@@ -377,16 +377,11 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     stepStyle: 'Pick a style',
     stepSize: 'Pick a size',
     stepAddons: 'Add-ons (optional)',
-    stepMultipliers: 'Multipliers (optional)',
     noSizes: 'No sizes configured for this style yet. Add them in Pricing first',
     noStyles: 'No styles configured yet. Set up styles in Pricing first',
     workDays: '~{n} days',
-    usage: 'Usage',
-    rush: 'Rush',
-    none: 'None',
     basePrice: 'Base price',
     multiplierNote: 'Multipliers',
-    optionPrice: 'Priced per option',
     disclaimer: 'For reference only. Final price is based on the actual quote',
     // 815 K2-5: keep the last result and surface the error instead of silently clearing
     calcFailed: 'Price calculation failed. Keeping the last result'
@@ -895,8 +890,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     statusOpen: 'Open', statusFull: 'Full', statusBreak: 'On break', statusHidden: 'Hidden',
     navPricing: 'Pricing', navWork: 'Work', navRules: 'How to order', navGuestbook: 'Guestbook',
     startCommission: 'Start a commission →', trackOrder: 'Track order',
-    // v0.42 Step 6: client gallery "load more"
-    loadMore: 'Load more',
     otherLink: 'Link',
     revisionNote: 'Revision policy',
     // #9: tier showcase
@@ -1288,8 +1281,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     bufferTag: 'Waitlist', bufferEmpty: 'No waitlist orders in the buffer zone',
     promote: 'Promote', promoted: 'Promoted to formal queue',
     slideToCancel: 'Slide to confirm cancellation', slideCancelConfirm: 'Confirm cancellation', statusUpdated: 'Status updated',
-    // 815 decision #1: paid-order cancel now uses an inline second confirmation (see QueueBoardList doCancelWithUndo; key kept for compatibility)
-    cancelPaidGoDetail: 'This order has payments. Please cancel from the order detail page after confirmation',
     advanceStage: 'Advance to next stage', stageAdvanced: 'Advanced to next stage',
     workflowLoadFailed: 'Failed to load workflow stages. The advance button is hidden. Please retry.',
     // P0-3b: tab labels
@@ -1308,8 +1299,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     dropToReplace: 'Drop to replace focus image',
     // SPEC-005: calendar view
     viewBoard: 'Board', viewCalendar: 'Calendar', viewTimeline: 'Timeline',
-    viewSwitchLabel: 'View Mode',
-    viewSwitchDesc: 'Switch between list, calendar and timeline views',
     calPrev: 'Previous month', calNext: 'Next month', calToday: 'Today',
     calTitle: '{y}-{m}',
     calMon: 'Mon', calTue: 'Tue', calWed: 'Wed', calThu: 'Thu', calFri: 'Fri', calSat: 'Sat', calSun: 'Sun',
@@ -1484,7 +1473,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // MN-2: single-payment cap (server MAX_MONEY_CENTS = ¥1,000,000; split larger amounts)
     payAmountTooLarge: 'A single payment is capped at ¥1,000,000 — split larger amounts into several payments',
     // v0.31 F4: node payments
-    payNodePaid: 'Paid', payNodeDue: 'Due', payNodeRemain: 'Remaining',
+    payNodePaid: 'Paid', payNodeDue: 'Due',
     // issue #54-2: whole line + param, ASCII parens, leading space
     payNodeRemainInParens: ' (Remaining ¥{amount})',
     payNodeCollect: 'Collect', payNodeTitle: 'Collect for "{name}"',
@@ -1787,7 +1776,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     previewClose: 'Close', previewStatusOpen: 'Open', previewStatusShow: 'Displaying - visible but not bookable', previewStatusClose: 'Closed - hidden from customers',
     // Size tri-state
     sizeStatusOpen: 'Open', sizeStatusShow: 'Display', sizeStatusClose: 'Closed',
-    styleInactiveTag: 'Inactive',
     styleInactiveInParens: ' (Inactive)',
     // Size summary line
     sizeSummaryLabel: 'Addons', sizeSummaryEmpty: 'No addons enabled (drag from pool above)'
@@ -1798,8 +1786,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     emptyHint: 'Uploaded images will appear here',
     uploaded: 'Uploaded', confirmDelete: 'Delete this artwork?', image: 'Artwork image', untitled: 'Untitled artwork',
     // 820-K: toolbar row structure
-    manageGroup: 'Manage',
-    manageLabel: 'Bulk Manage', manageDesc: 'Enter multi-select mode to delete multiple artworks at once',
+    manageDesc: 'Enter multi-select mode to delete multiple artworks at once',
     uploadTitle: 'Upload Images',
     // R45: multi-select delete
     manage: 'Manage', manageDone: 'Done',
@@ -1829,7 +1816,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // 815 K2-3: paste-upload isolation summary
     pastePartial: 'Paste upload complete: {ok} uploaded, {failed} failed',
     pasteFailedAll: 'Paste upload failed: {failed} file(s) not uploaded',
-    pasteFailTitle: 'These files failed to upload',
     pasteFailLine: 'File "{name}": {reason}'
   },
   rules: {
@@ -1949,8 +1935,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     loadFailedTitle: 'Failed to load settings', loadFailedDesc: 'The form currently holds default values. Saving now would overwrite your real settings. Retry loading first, then edit and save.',
     loadFailedHint: 'Settings have not loaded yet. Please retry before saving.',
     rulesLoadFailed: 'Failed to load rules. Saving is disabled to avoid overwriting existing rules.', retry: 'Retry',
-    // #3: quick actions config
-    quickTitle: 'Quick Actions', quickLabel: 'Dashboard quick buttons',
     quickActionBadge: '⚡Action',
     quickLocalFallback: 'Save failed: quick buttons kept locally; other changes were not saved',
     nameLabel: 'Artist name', bioLabel: 'Bio', bioPlaceholder: 'Introduce yourself',
@@ -1996,7 +1980,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // (the artist-side notification switch actually uses preferences.notifyLabel/notifyDesc; the client order form uses orderForm.notifyLabel),
     // and nothing in desktop/server/e2e references them either. Keeping them kept misleading people who search by copy —
     // today's ledger audit dispatched work against these dead keys — so they are removed. English mirror of the zh comment above.
-    defaultPanelLabel: 'Dashboard default panel', defaultPanelHint: 'Shortcut shown when entering the dashboard',
     announcementLabel: 'Homepage announcement', announcementPlaceholder: 'e.g.: On break this week, back on Monday',
     announcementHint: 'Shown above the fold on your public page (max 500 chars). Leave empty to hide.',
     announcementExpiresLabel: 'Auto-hide date (optional)', announcementExpiresHint: 'The announcement disappears automatically after this date. Leave unset to keep it indefinitely.',
@@ -2141,7 +2124,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     lastLogin: {
       never: 'Never', justNow: 'Just now',
       minutesAgo: '{n} min ago', hoursAgo: '{n} h ago', daysAgo: '{n} d ago',
-      detail: 'Last login', detailNone: 'Never logged in', detailIp: 'IP address'
+      detail: 'Last login', detailNone: 'Never logged in'
     },
     artistManage: 'Artist management', addArtist: '+ Add artist',
     addTitle: 'Add artist', qqLabel: 'QQ No.', qqPlaceholder: "Artist's QQ number (used for login)",
@@ -2179,7 +2162,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     orderColNo: 'Order No.', orderColQq: 'Client QQ', orderColStatus: 'Status',
     orderColType: 'Type', orderColTime: 'Order time',
     greetingManage: 'Greeting Manager', greetingPlaceholder: "Enter greeting, use {'{'}name{'}'} for artist name",
-    greetingPreview: 'Preview',
     // issue #54-2: colon lives in the message (ASCII colon + space in English)
     greetingPreviewLine: 'Preview: {text}',
     greetingColText: 'Greeting', greetingColSlot: 'Time slot', greetingColEnabled: 'Enabled',
@@ -2938,7 +2920,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     colCode: 'Invite Code',
     colStatus: 'Status',
     colExpires: 'Expires At',
-    colUsedBy: 'Used By',
     colUsage: 'Usage',
     colActions: 'Actions',
     statusAll: 'All',
