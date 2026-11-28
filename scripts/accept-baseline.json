@@ -2,7 +2,7 @@
   "server": 2395,
   "web": 1472,
   "e2e": 15,
-  "desktop": 700,
+  "desktop": 699,
   "shared": 68,
   "updatedAt": "2026-11-28",
   "note": "11-28 六路合入批：PR #116（交叉审计修复）+ R-2 导出留存 + 事件流水幕布 + 迁移测试路径级补齐 + 主页 Landing + 发版版本号。四端实跑同步 server 2264→2395 / web 1390→1472 / desktop 695→700 / shared 66→68；e2e 15 未动（本批未跑 Playwright）。R-1 路由守卫静态检查另加 accept.ps1 第二十一道，不带 countKey 故不进本文件。",
