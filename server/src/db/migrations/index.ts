@@ -89,6 +89,8 @@ import { migration as v83 } from './v83-invite-codes-bound-qq.js'
 import { migration as v84 } from './v84-drop-invite-codes-code-index.js'
 import { migration as v85 } from './v85-legacy-addon-link-backfill.js'
 import { migration as v86 } from './v86-activity-events.js'
+// 避让：v87 已被 PR #126（法律合规 v87-legal-consent）占用，本批顺延 v88
+import { migration as v88 } from './v88-artist-showcase.js'
 
 export const MIGRATIONS: Migration[] = [
   v01, v02, v03, v04, v05, v06, v07, v08, v09, v10,
@@ -128,6 +130,7 @@ export const MIGRATIONS: Migration[] = [
   v84,
   v85,
   v86,
+  v88,
 ]
 
 // 升序唯一性断言（构建期简单校验）：version 必须严格递增，重复/乱序直接抛错

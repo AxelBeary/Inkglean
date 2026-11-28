@@ -667,6 +667,9 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   await app.register(import('./features/tracking/tracking.routes.js'))
   await app.register(import('./features/compliance/compliance.routes.js'))  // REQ-042: 合规与内容安全
   await app.register(import('./features/activity/activity.routes.js'))  // v86: 事件流水幕布查询面
+  await app.register(import('./features/portal/showcase.routes.js'))  // v88: 门户展示位（公开读）
+  await app.register(import('./features/portal/github-version.routes.js'))  // v88: 门户 GitHub 版本号代理
+  await app.register(import('./features/portal/admin-showcase.routes.js'))  // v88: 管理端展示位编排
 
   // ─── 健康检查 ───
   app.get('/api/health', async (_request, reply) => {

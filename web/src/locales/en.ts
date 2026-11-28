@@ -2235,6 +2235,27 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     artistFilterLabel: 'Filter artists',
     artistFilterDesc: 'Search by name, home ID, QQ, or bio; filter by status',
     artistActions: 'Artist actions',
+    // v88 homepage showcase card (editorial picks + manual drag ordering; card t-mwzxgd9c-6w0kr6)
+    showcase: {
+      title: 'Featured on the homepage',
+      desc: 'Editorial picks: checked artists appear in the homepage showcase. Drag to set the order; changes take effect as soon as you save. Artists who are self-hidden, taken down, banned, or not open yet stay off the homepage even when featured.',
+      counter: '{n} / {max}',
+      selectedTitle: 'Featured (drag to reorder)',
+      dragHint: 'Drag a row to move it',
+      empty: 'No artists featured yet',
+      candidatesTitle: 'Available artists ({n})',
+      noCandidates: 'No artists left to add',
+      remove: 'Remove',
+      hiddenTag: 'Hidden',
+      notReadyTag: 'Not open',
+      save: 'Save showcase',
+      reset: 'Revert',
+      saved: 'Matches the server',
+      unsaved: 'Unsaved changes',
+      savedToast: '{n} featured artists saved',
+      limitReached: 'The showcase holds at most {max} artists — remove some first',
+      stepUpRequired: 'Admin verification expired. Verify again, then save.'
+    },
     platformManageSubtitle: 'Configure social platforms recognized on artist pages',
     trackingSubtitle: 'Tracking events and artist-facing stats visibility',
     // Recycle bin (incident fix: orphaned files are recoverable)

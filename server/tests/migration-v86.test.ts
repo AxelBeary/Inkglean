@@ -67,8 +67,11 @@ describe('迁移 v86: activity_events（事件流水幕布步 1）', () => {
     const v86 = MIGRATIONS.filter(m => m.version === 86)
     expect(v86).toHaveLength(1)
     expect(v86[0].name).toBe('activity_events')
-    // 链尾就是 v86（本批合入时 v85 尚未落地；#116 若先合则本批需顺移，届时此断言同步调整）
-    expect(MIGRATIONS[MIGRATIONS.length - 1].version).toBe(86)
+    // 链尾随新迁移右移（v87 合规整改 / v88 门户展示位 起）：只要求 v86 不是终态，不锁死具体尾号，
+    // 否则每加一条迁移都要回来改这一行；升序与唯一性由 migrations/index.ts 的构建期断言保证。
+    // 这条断言的本意是「v86 已正确挂在链上」，不是「链尾必须是 86」——放宽是修正，不是松绑。
+    // 口径与 PR #126 同款（该分支对 v87 落地时也按此放宽）。
+    expect(MIGRATIONS[MIGRATIONS.length - 1].version).toBeGreaterThanOrEqual(86)
   })
 
   it('TC-V86-01: 真实入口 initDatabase 跑完后 schema_migrations 有 v86 行（不是直调 up）', () => {

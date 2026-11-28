@@ -74,6 +74,7 @@ const KEY_INDEXES: Array<{ table: string; index: string }> = [
   { table: 'preview_uploads', index: 'idx_preview_uploads_artist' }, // v82 + schemaIndexes
   { table: 'activity_events', index: 'idx_activity_events_at' }, // v86 + schemaIndexes
   { table: 'activity_events', index: 'idx_activity_events_actor_at' }, // v86 + schemaIndexes
+  { table: 'artist_showcase', index: 'artist_showcase_sort_order_uniq' }, // v88 + schemaIndexes（排他唯一排序位）
 ]
 
 /**
@@ -399,7 +400,9 @@ describe('审计批 F-6: DDL 双事实源一致性（完整 schema vs v1 起步 
     `)
     // 模拟存量已应用 v32（及全部迁移），initDatabase 只 exec(schema) + 索引，不重放 v32
     database.exec('CREATE TABLE IF NOT EXISTS schema_migrations (version INTEGER PRIMARY KEY, name TEXT NOT NULL)')
-    for (let v = 1; v <= MIGRATIONS.length; v++) {
+    // 按 MIGRATIONS 的真实版本号预置（不能写 `v = 1..MIGRATIONS.length`：v87 号段被
+    // PR #126 预留后条数与版本号不再相等，用长度当上界会把未实现的 v87 标成已应用）
+    for (const v of MIGRATIONS.map(m => m.version)) {
       database.prepare('INSERT INTO schema_migrations (version, name) VALUES (?, ?)').run(v, `v${v}`)
     }
     expect(() => initDatabase(database)).not.toThrow()
@@ -410,8 +413,13 @@ describe('审计批 F-6: DDL 双事实源一致性（完整 schema vs v1 起步 
     // 关键：裁定生效——未新增迁移号来重建存量 discount_codes 表。
     // 迁移总数：PR114 MINOR-2 的 v84（DROP 冗余 idx_invite_codes_code）→ 84；
     // 交叉审计 DB-4 的 v85（style_addons 历史补链，PR #116）→ 85；
-    // 事件流水幕布步 1 的 v86（activity_events）→ 86。
-    expect(MIGRATIONS.length).toBe(86)
+    // 事件流水幕布步 1 的 v86（activity_events）→ 86；
+    // 门户展示位 v88（artist_showcase）→ **87 条**。
+    // ⚠ 条数 87 ≠ 链尾版本号 88：**v87 号段已被下游 PR #126（法律合规 v87-legal-consent）
+    // 预留**，本批按避让口径顺延 v88（理由见 v88-artist-showcase.ts 头注释）。
+    // 🔴 合批时须由一号统一重算本条：本分支（B1 只加 v88）= 87；
+    //    与 #126 的 v87 + B7 的 v89 合入后应为 **89**。不要跳过、不要删——这条是真防线。
+    expect(MIGRATIONS.length).toBe(87)
     database.close()
   })
 })
