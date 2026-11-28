@@ -2034,8 +2034,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     paletteDusk: '暮', paletteDuskDesc: '蓝灰暮色，冷静',
     paletteMoss: '苔', paletteMossDesc: '深绿自然，温润',
   },
-  embed: {
-  },
   workflow: {
     stageList: '流程节点', paymentBar: '收款比例', overview: '流程全览',
     addPlaceholder: '新节点名称，如「细化确认」', final: '尾款', auto: '自动',
