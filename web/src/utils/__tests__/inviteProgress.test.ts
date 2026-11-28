@@ -5,11 +5,15 @@ import {
   saveInviteTotpProgress,
   loadInviteTotpProgress,
   clearInviteTotpProgress,
-  setTotpBindRequiredNotice,
   takeTotpBindRequiredNotice,
   clearTotpBindRequiredNotice
 } from '../inviteProgress'
 import { INVITE_TOTP_PROGRESS_KEY, TOTP_BIND_REQUIRED_NOTICE_KEY } from '../../constants/auth'
+
+/** 造旗标：生产唯一写入方是 http.ts 拦截器直接 safeSessionSetItem（401 跳登录页前），此处等价直写 */
+function setNotice(): void {
+  sessionStorage.setItem(TOTP_BIND_REQUIRED_NOTICE_KEY, '1')
+}
 
 const originalDescriptor = Object.getOwnPropertyDescriptor(window, 'sessionStorage') as PropertyDescriptor
 
@@ -66,14 +70,14 @@ describe('inviteProgress 首绑进行中状态', () => {
 
 describe('inviteProgress 绑定失效提示旗标', () => {
   it('set → take 返回 true 且旗标被清除（展示后清除语义）', () => {
-    setTotpBindRequiredNotice()
+    setNotice()
     expect(sessionStorage.getItem(TOTP_BIND_REQUIRED_NOTICE_KEY)).toBe('1')
     expect(takeTotpBindRequiredNotice()).toBe(true)
     expect(sessionStorage.getItem(TOTP_BIND_REQUIRED_NOTICE_KEY)).toBeNull()
   })
 
   it('take 只消费一次：第二次返回 false', () => {
-    setTotpBindRequiredNotice()
+    setNotice()
     takeTotpBindRequiredNotice()
     expect(takeTotpBindRequiredNotice()).toBe(false)
   })
@@ -83,7 +87,7 @@ describe('inviteProgress 绑定失效提示旗标', () => {
   })
 
   it('clear 清除残留旗标', () => {
-    setTotpBindRequiredNotice()
+    setNotice()
     clearTotpBindRequiredNotice()
     expect(takeTotpBindRequiredNotice()).toBe(false)
   })
@@ -95,7 +99,6 @@ describe('inviteProgress 绑定失效提示旗标', () => {
         throw new Error('SecurityError: storage disabled')
       }
     })
-    expect(() => setTotpBindRequiredNotice()).not.toThrow()
     expect(takeTotpBindRequiredNotice()).toBe(false)
     expect(() => clearTotpBindRequiredNotice()).not.toThrow()
   })
