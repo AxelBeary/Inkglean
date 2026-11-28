@@ -12,7 +12,7 @@
 // TOTP 造码照 tests/last-login.test.ts（computeTotp）。
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist, seedOrder, type ArtistRow } from './setup.js'
+import { CONSENT_FIELDS, db, cleanDb, seedArtist, seedOrder, type ArtistRow } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { computeTotp } from '../src/features/auth/totp.js'
 import { buildApp } from '../src/app.js'
@@ -155,7 +155,7 @@ describe('v86 事件流水幕布：三条来源接线 + 查询面', () => {
     const regRes = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '30001', name: '新画师', subdomain: 'aenewbie' }
+      payload: { code: invite.code, qqNumber: '30001', name: '新画师', subdomain: 'aenewbie', ...CONSENT_FIELDS }
     })
     expect(regRes.statusCode).toBe(201)
     const secret = (regRes.json().otpauthUri as string).match(/secret=([A-Z2-7]+)/)![1]
@@ -371,7 +371,7 @@ describe('v86 事件流水幕布：三条来源接线 + 查询面', () => {
       method: 'POST',
       url: '/api/orders',
       remoteAddress: '203.0.113.71',
-      payload: { subdomain: artist.subdomain, clientQq: '88888', clientName: '客户', description: '画个猫', agreeRules: true }
+      payload: { subdomain: artist.subdomain, clientQq: '88888', clientName: '客户', description: '画个猫', agreeRules: true, ...CONSENT_FIELDS }
     })
     expect(res.statusCode).toBeLessThan(400)
 

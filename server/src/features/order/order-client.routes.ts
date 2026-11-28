@@ -11,6 +11,9 @@ import { clamp } from '../../shared/validate.js'
 import { signedUrl } from '../../shared/file-sign.js'
 import { AppError, E } from '../../shared/errors.js'
 import { withIdempotency, readIdempotencyKey } from '../../shared/idempotency.js'
+// 合规整改（legal-audit-20261128 · v85）: 同意语义校验（严格 boolean / 版本漂移 / 语种白名单）
+import { assertConsent } from '../legal/consent.js'
+import { CONSENT_LOCALES } from '../../shared/legal-versions.js'
 import { resolveAnonToken } from '../tracking/tracking.service.js'
 import db from '../../db/connection.js'
 import type { OrderDetail } from '../../types/entities.js'
@@ -95,6 +98,14 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
           priority: { type: 'string', enum: ['high', 'medium', 'low'] },
           clientNotify: { type: 'boolean' },
           agreeRules: { type: 'boolean' },
+          // ─── 合规整改（legal-audit-20261128 · v85）: 同意声明 ───
+          // agreementVersionDisplayed 仅做漂移检测（不落库）：≠ 服务端常量 → 409 LEGAL_UPDATED
+          agreementVersionDisplayed: { type: 'string', maxLength: 32 },
+          // crossBorderAgreed 故意**不声明 type**：全局 ajv 开了 coerceTypes，
+          // 声明 type:'boolean' 会让 'true'/1/'1' 静默转成 true —— 同意是证据，只认字面 true。
+          // 严格判定在 handler 里的 assertConsent（见 features/legal/consent.ts）。
+          crossBorderAgreed: {},
+          consentLocale: { type: 'string', enum: [...CONSENT_LOCALES] },
           // P2-12: 单条参考图路径限长，防超大字符串撑爆后续校验/落库
           references: { type: 'array', items: { type: 'string', maxLength: 2000 }, maxItems: 5 },
           discountCode: { type: ['string', 'null'], maxLength: 20 },
@@ -119,7 +130,7 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     guardRateLimit(`order-create:${request.ip}`, 10, 10 * 60_000)
 
-    const { subdomain, clientQq, clientName, description, priority, clientNotify, agreeRules, references, discountCode, styleSizeId, styleAddons } = request.body as { subdomain: string; clientQq: string; clientName?: string | null; description?: string | null; priority?: string; clientNotify?: boolean; agreeRules: boolean; references?: string[]; discountCode?: string | null; styleSizeId?: number | null; styleAddons?: Array<{ styleAddonId: number; quantity?: number }> }
+    const { subdomain, clientQq, clientName, description, priority, clientNotify, agreeRules, agreementVersionDisplayed, crossBorderAgreed, consentLocale, references, discountCode, styleSizeId, styleAddons } = request.body as { subdomain: string; clientQq: string; clientName?: string | null; description?: string | null; priority?: string; clientNotify?: boolean; agreeRules: boolean; agreementVersionDisplayed?: string; crossBorderAgreed?: unknown; consentLocale?: string; references?: string[]; discountCode?: string | null; styleSizeId?: number | null; styleAddons?: Array<{ styleAddonId: number; quantity?: number }> }
     const qq = clamp(clientQq, 'qq')!
 
     // audit-a P2-7: hidden/封禁/不存在统一 404，不泄露存在性
@@ -129,6 +140,12 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
     // 仅当画师设置了非空须知时，才要求客户勾选同意
     const rules = getRules(artist.id)
     if (rules?.content && !agreeRules) throw new AppError(E.RULES_NOT_AGREED)
+
+    // 合规整改（v85）: 条款/出境同意语义校验——**必须在 withIdempotency 之前**。
+    // 幂等命中直接回放缓存响应、exec 不执行（shared/idempotency.ts），校验写在 exec 里
+    // 会被「同 key 重放」整段跳过（工程官 §1.4）。放在画师可见性/状态检查之后：
+    // hidden/封禁画师仍统一 404，不因同意字段改变存在性语义。
+    const consent = assertConsent({ agreementVersionDisplayed, crossBorderAgreed, consentLocale })
 
     // C-3 + P2-12：参考图路径校验 — references/ 目录 + 拒绝穿越 + 文件真实存在
     if (references) {
@@ -166,7 +183,9 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
         styleAddons: styleAddons || [],
         anonId,
         // v86：下单来源 IP 只进事件流水（orders 表无 ip 列，也不加）
-        ip: request.ip
+        ip: request.ip,
+        // v87: 同意四列与订单同一条 INSERT（createOrder 内），此处只传已校验记录
+        consent
       })
       return {
         statusCode: 200,
@@ -189,7 +208,10 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
       priority: priority || 'medium',
       clientNotify: clientNotify || false,
       references: references || [],
-      discountCode: discountCode || null
+      discountCode: discountCode || null,
+      // v85: 同意字段进指纹——同一幂等键换同意声明（如改语种）不是重放而是新意图，
+      // 显式 409 让客户端换 key，绝不静默回放「已同意」的旧响应
+      consent
     })
     return reply.code(result.statusCode).send(result.body)
   })

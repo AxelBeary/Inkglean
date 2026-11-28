@@ -10,6 +10,7 @@ import { resolvePriceCents } from '../../utils/price.js'
 import { copyFileSync, existsSync, mkdirSync, statSync, unlinkSync } from 'fs'
 import { join, resolve, sep, extname, basename } from 'path'
 import { nanoid } from 'nanoid'
+import { stripPublishedCopy } from '../../shared/image-metadata.js'
 import { FILE_TTL_MS, signedUrl } from '../../shared/file-sign.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
 
@@ -344,6 +345,8 @@ export async function publishArtwork(
       copyFileSync(srcAbs, destAbs)
       copiedAbs.push(destAbs)
 
+      // 合规整改（§4.5）: 公开副本剥 EXIF；deliverables/ 原件逐字节不动
+      await stripPublishedCopy(destAbs, ext, `deliverableId=${d.id}, path=${destRel}`)
       // createArtwork 内 sharp 读宽高，故为 async，不走 db.transaction
       try {
         const artwork = await createArtwork(artistId, {

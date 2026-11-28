@@ -4,6 +4,9 @@ import { recordLastLogin } from '../artist/artist.service.js'
 import { recordEvent, ACTIONS } from '../activity/activity.service.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
+// 合规整改（legal-audit-20261128 · v85）: 入驻同意语义校验（与下单同源同码）
+import { assertConsent } from '../legal/consent.js'
+import { CONSENT_LOCALES } from '../../shared/legal-versions.js'
 import { AppError, E } from '../../shared/errors.js'
 import {
   getInviteStatus,
@@ -56,7 +59,14 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
           code: { type: 'string', minLength: 8, maxLength: 8, pattern: '^[A-Za-z0-9]{8}$' },
           qqNumber: { type: 'string', minLength: 5, maxLength: 15, pattern: '^[0-9]+$' },
           name: { type: 'string', minLength: 1, maxLength: 50 },
-          subdomain: { type: 'string', minLength: 2, maxLength: 20, pattern: '^[a-z0-9]+$' }
+          subdomain: { type: 'string', minLength: 2, maxLength: 20, pattern: '^[a-z0-9]+$' },
+          // ─── 合规整改（legal-audit-20261128 · v85）: 入驻同意声明（同下单接口口径） ───
+          // agreementVersionDisplayed 仅漂移检测（不落库）；≠ 服务端常量 → 409 LEGAL_UPDATED
+          agreementVersionDisplayed: { type: 'string', maxLength: 32 },
+          // 严格 boolean：故意不声明 type（全局 coerceTypes 会把 'true'/1 转成 true），
+          // 字面 true 的判定在 handler 的 assertConsent 里
+          crossBorderAgreed: {},
+          consentLocale: { type: 'string', enum: [...CONSENT_LOCALES] }
         },
         additionalProperties: false
       }
@@ -64,8 +74,16 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     guardRateLimit(`invite-register:${request.ip}`, 10, 5 * 60_000)
 
-    const body = request.body as { code: string; qqNumber: string; name: string; subdomain: string }
-    const result = await registerWithInvite(body)
+    const body = request.body as { code: string; qqNumber: string; name: string; subdomain: string; agreementVersionDisplayed?: string; crossBorderAgreed?: unknown; consentLocale?: string }
+    // 合规整改（v85）: 同意校验先于建号——不先落库再补同意（建号即产生画师行与 TOTP 密钥）
+    const consent = assertConsent(body)
+    const result = await registerWithInvite({
+      code: body.code,
+      qqNumber: body.qqNumber,
+      name: body.name,
+      subdomain: body.subdomain,
+      consent
+    })
     return reply.code(201).send(result)
   })
 

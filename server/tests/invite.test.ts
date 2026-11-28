@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist } from './setup.js'
+import { db, cleanDb, seedArtist, CONSENT_FIELDS, CONSENT_RECORD } from './setup.js'
 import type { ArtistRow } from './setup.js'
 import { initDatabase } from '../src/db/init.js'
 import { buildApp } from '../src/app.js'
@@ -54,7 +54,7 @@ function adminToken(artist: ArtistRow) {
  */
 function seedInviteShell(qqNumber: string, subdomain: string, name: string): ArtistRow {
   const [c] = generateInviteCodes(1, 3, 1)
-  registerWithInvite({ code: c.code, qqNumber, name, subdomain })
+  registerWithInvite({ code: c.code, qqNumber, name, subdomain, consent: CONSENT_RECORD })
   const row = db.prepare('SELECT * FROM artists WHERE qq_number = ?').get(qqNumber) as ArtistRow
   db.prepare('UPDATE artists SET totp_secret = NULL, totp_verified = 0 WHERE id = ?').run(row.id)
   return db.prepare('SELECT * FROM artists WHERE id = ?').get(row.id) as ArtistRow
@@ -154,7 +154,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '20001', name: '新画师', subdomain: 'newbie' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '20001', name: '新画师', subdomain: 'newbie' }
     })
 
     expect(res.statusCode).toBe(201)
@@ -187,7 +187,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '20002', name: '重复', subdomain: 'newbie2' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '20002', name: '重复', subdomain: 'newbie2' }
     })
 
     expect(res.statusCode).toBe(400)
@@ -210,7 +210,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '21001', name: '重来', subdomain: 'shell1x' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '21001', name: '重来', subdomain: 'shell1x' }
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().code).toBe('QQ_TAKEN')
@@ -241,7 +241,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const attack = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '21007', name: '攻击者', subdomain: 'hijack1' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '21007', name: '攻击者', subdomain: 'hijack1' }
     })
     expect(attack.statusCode).toBe(400)
     // 与「QQ 已被注册」不可区分（同码同文案）
@@ -268,7 +268,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const attack = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '10001', name: '接管者', subdomain: 'adminhijack' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '10001', name: '接管者', subdomain: 'adminhijack' }
     })
     expect(attack.statusCode).toBe(400)
     expect(attack.json().code).toBe('QQ_TAKEN')
@@ -289,7 +289,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const attack = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '10001', name: '抢注', subdomain: 'grabadmin' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '10001', name: '抢注', subdomain: 'grabadmin' }
     })
     expect(attack.statusCode).toBe(400)
     expect(attack.json().code).toBe('QQ_TAKEN')
@@ -304,7 +304,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const first = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite1.code, qqNumber: '21010', name: '受害者', subdomain: 'victim1' }
+      payload: { ...CONSENT_FIELDS, code: invite1.code, qqNumber: '21010', name: '受害者', subdomain: 'victim1' }
     })
     expect(first.statusCode).toBe(201)
 
@@ -313,7 +313,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const attack = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite2.code, qqNumber: '21010', name: '攻击者', subdomain: 'hacker1' }
+      payload: { ...CONSENT_FIELDS, code: invite2.code, qqNumber: '21010', name: '攻击者', subdomain: 'hacker1' }
     })
     expect(attack.statusCode).toBe(400)
     expect(attack.json().code).toBe('QQ_TAKEN')
@@ -334,7 +334,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const res2 = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '21002', name: '同名重来', subdomain: 'shell2' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '21002', name: '同名重来', subdomain: 'shell2' }
     })
     expect(res2.statusCode).toBe(400)
     expect(res2.json().code).toBe('QQ_TAKEN')
@@ -354,7 +354,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const res3 = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite3.code, qqNumber: '21003', name: '冲突', subdomain: 'occupied' }
+      payload: { ...CONSENT_FIELDS, code: invite3.code, qqNumber: '21003', name: '冲突', subdomain: 'occupied' }
     })
     // 方案 C：QQ 已存在 → QQ_TAKEN 先命中，不再走到 subdomain 碰撞判定
     expect(res3.statusCode).toBe(400)
@@ -380,7 +380,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/invite/register',
-        payload: { code: invite.code, qqNumber: qq, name: '覆盖尝试', subdomain: `probe${qq.slice(-2)}` }
+        payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: qq, name: '覆盖尝试', subdomain: `probe${qq.slice(-2)}` }
       })
       expect(res.statusCode).toBe(400)
       expect(res.json().code).toBe('QQ_TAKEN')
@@ -396,7 +396,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '20003', name: '保留', subdomain: 'admin' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '20003', name: '保留', subdomain: 'admin' }
     })
 
     expect(res.statusCode).toBe(400)
@@ -408,7 +408,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
   it('TC-INV-09: 一次性消费——同码第二次注册 INVITE_INVALID', async () => {
     setAdmin()
     const [invite] = generateInviteCodes(1, 3, 1)
-    const payload = { code: invite.code, qqNumber: '20004', name: '首用', subdomain: 'first' }
+    const payload = { ...CONSENT_FIELDS, code: invite.code, qqNumber: '20004', name: '首用', subdomain: 'first' }
 
     const first = await app.inject({ method: 'POST', url: '/api/invite/register', payload })
     expect(first.statusCode).toBe(201)
@@ -427,7 +427,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: 'ZZZZZZZZ', qqNumber: '20005', name: '枚举', subdomain: 'enumprobe' }
+      payload: { ...CONSENT_FIELDS, code: 'ZZZZZZZZ', qqNumber: '20005', name: '枚举', subdomain: 'enumprobe' }
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().code).toBe('INVITE_INVALID')
@@ -452,7 +452,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const register = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '20006', name: '手动模式', subdomain: 'manualmode' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '20006', name: '手动模式', subdomain: 'manualmode' }
     })
     expect(register.statusCode).toBe(400)
     expect(register.json().code).toBe('ONBOARDING_DISABLED')
@@ -470,7 +470,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const reg = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '20007', name: '绑码', subdomain: 'totpbind' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '20007', name: '绑码', subdomain: 'totpbind' }
     })
     const secret = secretFromUri(reg.json().otpauthUri)
     const code = computeTotp(secret, Date.now())
@@ -501,7 +501,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const reg = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '20008', name: '重放', subdomain: 'replay' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '20008', name: '重放', subdomain: 'replay' }
     })
     const secret = secretFromUri(reg.json().otpauthUri)
     const code = computeTotp(secret, Date.now())
@@ -557,7 +557,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '77003', name: '枚举', subdomain: 'enumunif' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '77003', name: '枚举', subdomain: 'enumunif' }
     })
     const wrongCode = await app.inject({
       method: 'POST',
@@ -581,7 +581,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const reg = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '77004', name: '封禁首绑', subdomain: 'bannedfirst' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '77004', name: '封禁首绑', subdomain: 'bannedfirst' }
     })
     const secret = secretFromUri(reg.json().otpauthUri)
     const code = computeTotp(secret, Date.now())
@@ -697,7 +697,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     seedArtist({ qq_number: '40001', subdomain: 'occupied', artist_code: 'OTHER' })
     const [invite] = generateInviteCodes(1, 3, 1)
     expect(() =>
-      registerWithInvite({ code: invite.code, qqNumber: '40002', name: '冲突', subdomain: 'occupied' })
+      registerWithInvite({ code: invite.code, qqNumber: '40002', name: '冲突', subdomain: 'occupied', consent: CONSENT_RECORD })
     ).toThrow('SUBDOMAIN_TAKEN')
     const row = db.prepare('SELECT * FROM invite_codes WHERE id = ?').get(invite.id) as InviteCodeRowLite
     expect(row.status).toBe('unused')
@@ -712,20 +712,20 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const [invite] = generateInviteCodes(1, 3, 2) // maxUses=2
 
     // 第一人：额度未用完，码保持 unused
-    registerWithInvite({ code: invite.code, qqNumber: '50001', name: '多次一', subdomain: 'multi1' })
+    registerWithInvite({ code: invite.code, qqNumber: '50001', name: '多次一', subdomain: 'multi1', consent: CONSENT_RECORD })
     const mid = db.prepare('SELECT * FROM invite_codes WHERE id = ?').get(invite.id) as InviteCodeRowLite
     expect(mid.status).toBe('unused')
     expect(mid.use_count).toBe(1)
 
     // 第二人：额度用满 → used
-    registerWithInvite({ code: invite.code, qqNumber: '50002', name: '多次二', subdomain: 'multi2' })
+    registerWithInvite({ code: invite.code, qqNumber: '50002', name: '多次二', subdomain: 'multi2', consent: CONSENT_RECORD })
     const full = db.prepare('SELECT * FROM invite_codes WHERE id = ?').get(invite.id) as InviteCodeRowLite
     expect(full.status).toBe('used')
     expect(full.use_count).toBe(2)
 
     // 第三人：额度已满 → INVITE_INVALID，且不残留账号
     expect(() =>
-      registerWithInvite({ code: invite.code, qqNumber: '50003', name: '超额', subdomain: 'multi3' })
+      registerWithInvite({ code: invite.code, qqNumber: '50003', name: '超额', subdomain: 'multi3', consent: CONSENT_RECORD })
     ).toThrow('INVITE_INVALID')
     const extra = db.prepare("SELECT COUNT(*) AS c FROM artists WHERE qq_number = '50003'").get() as { c: number }
     expect(extra.c).toBe(0)
@@ -809,8 +809,8 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const admin = setAdmin()
     const headers = { Authorization: `Bearer ${adminToken(admin)}` }
     const [invite] = generateInviteCodes(1, 3, 2)
-    registerWithInvite({ code: invite.code, qqNumber: '50011', name: '明细一', subdomain: 'usesone' })
-    registerWithInvite({ code: invite.code, qqNumber: '50012', name: '明细二', subdomain: 'usestwo' })
+    registerWithInvite({ code: invite.code, qqNumber: '50011', name: '明细一', subdomain: 'usesone', consent: CONSENT_RECORD })
+    registerWithInvite({ code: invite.code, qqNumber: '50012', name: '明细二', subdomain: 'usestwo', consent: CONSENT_RECORD })
 
     const res = await app.inject({ method: 'GET', url: `/api/admin/invite-codes/${invite.id}/uses`, headers })
     expect(res.statusCode).toBe(200)
@@ -871,7 +871,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const wrong = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '32999', name: '冒领者', subdomain: 'hijackqq' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '32999', name: '冒领者', subdomain: 'hijackqq' }
     })
     expect(wrong.statusCode).toBe(400)
     expect(wrong.json().code).toBe('INVITE_INVALID')
@@ -883,7 +883,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const ok = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '32001', name: '合法画师', subdomain: 'legitqq' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '32001', name: '合法画师', subdomain: 'legitqq' }
     })
     expect(ok.statusCode).toBe(201)
     expect(ok.json().qqNumber).toBe('32001')
@@ -897,7 +897,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '32123', name: '通用画师', subdomain: 'genericqq' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '32123', name: '通用画师', subdomain: 'genericqq' }
     })
     expect(res.statusCode).toBe(201)
     expect(res.json().qqNumber).toBe('32123')
@@ -918,7 +918,7 @@ describe('REQ-039 邀请码注册（invite）', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/invite/register',
-        payload: { code: `A${String(i).padStart(7, '0')}`, qqNumber: `200${String(i).padStart(4, '0')}`, name: '限流', subdomain: `rl${i}` }
+        payload: { ...CONSENT_FIELDS, code: `A${String(i).padStart(7, '0')}`, qqNumber: `200${String(i).padStart(4, '0')}`, name: '限流', subdomain: `rl${i}` }
       })
       if (res.statusCode === 429 && res.json().code === 'RATE_LIMITED') {
         seen429 = true

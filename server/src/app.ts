@@ -138,9 +138,14 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
             method: request.method,
             url,
             version: typeof version === 'string' ? version : version?.[0],
-            host: request.host,
-            remoteAddress: request.ip,
-            remotePort: request.socket?.remotePort
+            host: request.host
+            // 合规整改（legal-audit-20261128 · 裁决书 §4.5）：访问日志不落普通请求的 IP。
+            // 理由：IP 属个人信息，容器日志是纯容量滚动（json-file 无 max-age，见 docker-compose.yml），
+            // 没有「按人删除」能力，也没有留存闸；而真正需要来源信息的动作早已各存一列
+            // （deliverables.download_ip / reports.report_ip / guestbook.ip / artists.last_login_ip /
+            // admin_actions.admin_ip），取证不依赖访问日志。
+            // 注意：只删日志字段，request.ip 本身仍在（限流/落库/反代换算照旧）。
+            // remotePort 一并去掉：无独立的排查价值，且能反推连接归属。
           }
         }
       }
@@ -667,6 +672,7 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   await app.register(import('./features/tracking/tracking.routes.js'))
   await app.register(import('./features/compliance/compliance.routes.js'))  // REQ-042: 合规与内容安全
   await app.register(import('./features/activity/activity.routes.js'))  // v86: 事件流水幕布查询面
+  await app.register(import('./features/legal/legal.routes.js'))  // 合规整改（legal-audit-20261128）: 条款版本 + 站方信息（公开）
 
   // ─── 健康检查 ───
   app.get('/api/health', async (_request, reply) => {

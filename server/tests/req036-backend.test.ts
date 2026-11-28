@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { db, cleanDb, seedArtist } from './setup.js'
+import { db, cleanDb, seedArtist, CONSENT_FIELDS } from './setup.js'
 import { buildApp } from '../src/app.js'
 import * as styleService from '../src/features/pricing/style.service.js'
 import * as stylePricingService from '../src/features/pricing/style-pricing.service.js'
@@ -143,7 +143,7 @@ describe('REQ-036 尺寸三态', () => {
     try {
       const res = await app.inject({
         method: 'POST', url: '/api/orders',
-        payload: { subdomain: 'req036', clientQq: '99101', agreeRules: true, styleSizeId: sizeShowcase.id }
+        payload: { subdomain: 'req036', clientQq: '99101', agreeRules: true, ...CONSENT_FIELDS, styleSizeId: sizeShowcase.id }
       })
       expect(res.statusCode).toBe(400)
       expect(res.json().code).toBe('STYLE_SIZE_NOT_AVAILABLE')
@@ -157,7 +157,7 @@ describe('REQ-036 尺寸三态', () => {
     try {
       const res = await app.inject({
         method: 'POST', url: '/api/orders',
-        payload: { subdomain: 'req036', clientQq: '99102', agreeRules: true, styleSizeId: sizeClosed.id }
+        payload: { subdomain: 'req036', clientQq: '99102', agreeRules: true, ...CONSENT_FIELDS, styleSizeId: sizeClosed.id }
       })
       expect(res.statusCode).toBe(400)
     } finally { await app.close() }

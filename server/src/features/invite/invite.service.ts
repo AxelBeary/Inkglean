@@ -1,5 +1,6 @@
 import crypto from 'crypto'
 import db from '../../db/connection.js'
+import type { ConsentRecord } from '../legal/consent.js'
 import { AppError, E } from '../../shared/errors.js'
 import { isValidArtistCode } from '../../shared/validate.js'
 import { RESERVED_SUBDOMAINS } from '../../shared/validate.js'
@@ -254,6 +255,12 @@ export interface InviteRegisterParams {
   qqNumber: string
   name: string
   subdomain: string
+  /**
+   * 合规整改（v85）: 已由路由 assertConsent 校验过的入驻同意记录。
+   * 类型上必填——邀请注册是「画师本人点击同意」的唯一场景，漏传即编译期报错；
+   * 管理员建号与开箱首装走的是别的服务（不经过本函数），故那两条路径不会被迫代签。
+   */
+  consent: ConsentRecord
 }
 
 export interface InviteRegisterResult {
@@ -335,10 +342,13 @@ export function registerWithInvite(params: InviteRegisterParams): InviteRegister
 
     // 4. 建号（status='hidden'：CHECK 约束无 'closed' 值，与 REQ-038 管理员建号同口径，
     //    hidden = 不上客户端目录；画师登录后自己开启）。方案 C 下恒为 INSERT，无覆盖分支。
+    // v85（合规整改）: 同意四列与建号**同一条 INSERT**——建号即留证，不留「画师在、同意不在」的半态。
+    // 时间列用 CURRENT_TIMESTAMP（'YYYY-MM-DD HH:MM:SS' UTC），与全仓 DATETIME 同格式；
+    // 同一语句内两次引用取值相同，agreed_at 与 cross_border_agreed_at 必然相等。
     const result = db.prepare(`
-      INSERT INTO artists (qq_number, name, subdomain, artist_code, bio, status)
-      VALUES (?, ?, ?, ?, ?, 'hidden')
-    `).run(qqNumber, name, subdomain, artistCode, null)
+      INSERT INTO artists (qq_number, name, subdomain, artist_code, bio, status, agreement_version, agreed_at, cross_border_agreed_at, consent_locale)
+      VALUES (?, ?, ?, ?, ?, 'hidden', ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, ?)
+    `).run(qqNumber, name, subdomain, artistCode, null, params.consent.agreementVersion, params.consent.consentLocale)
     const artistId = Number(result.lastInsertRowid)
 
     // 初始化空的约稿须知 + 默认工作流（与 artistService.createArtist 三步写入对齐）

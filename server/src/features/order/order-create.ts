@@ -12,6 +12,7 @@ import { MAX_MONEY_CENTS } from './order-limits.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
 // v86（事件流水幕布步 1）：下单进流水（事务内写，与订单同成同败）
 import { recordEvent, ACTIONS } from '../activity/activity.service.js'
+import type { ConsentRecord } from '../legal/consent.js'
 
 // ============================================
 // 订单服务 - 下单子域（从 order.service.ts 拆出）
@@ -101,6 +102,13 @@ export interface CreateOrderParams {
    * 由路由层 request.ip 透传；测试直调等无 HTTP 上下文时可缺省（null 不写占位串）。
    */
   ip?: string | null
+  /**
+   * v87（合规整改）: 已由 assertConsent 校验过的同意记录。
+   * - 客户自助下单：必传（路由在 withIdempotency 之前校验）；
+   * - 画师代录（source='manual'）：不传 → 四列留 NULL。代录不等于客户同意，平台不代签，
+   *   边界由条款正文写明（裁决书 §五 风险 1）。
+   */
+  consent?: ConsentRecord | null
 }
 
 /**
@@ -111,7 +119,7 @@ export interface CreateOrderParams {
  * 返回对象附带 customerToken 明文（仅调用方可拿到一次）；订单号保持 CODE-xxx
  * 人类友好，安全由令牌承担（用户拍板）。
  */
-export function createOrder({ artistId, clientQq, clientName, description, priority, source, clientNotify, references, discountCode, styleSizeId, styleAddons, anonId, ip }: CreateOrderParams): OrderDetail & { customerToken: string } {
+export function createOrder({ artistId, clientQq, clientName, description, priority, source, clientNotify, references, discountCode, styleSizeId, styleAddons, anonId, ip, consent }: CreateOrderParams): OrderDetail & { customerToken: string } {
   return db.transaction(() => {
     const artist = db.prepare('SELECT * FROM artists WHERE id = ?').get(artistId) as Artist | undefined
     if (!artist) throw new AppError(E.ARTIST_NOT_FOUND)
@@ -192,9 +200,14 @@ export function createOrder({ artistId, clientQq, clientName, description, prior
           .get(styleSizeId) as { free_revisions: number } | undefined)?.free_revisions ?? 0
       : 0
 
+    // v85（合规整改）: 同意四列与订单**同一条 INSERT**（裁决书 §4.4 ④）。
+    // 时间列用 CURRENT_TIMESTAMP 而非 toISOString()：与全仓 DATETIME 列的
+    // 'YYYY-MM-DD HH:MM:SS'（UTC）同格式，跨表先后比较才成立；同一条语句内多次引用
+    // CURRENT_TIMESTAMP 取值相同（SQLite 语义），故 agreed_at 与 cross_border_agreed_at 必然相等。
+    // 无同意记录（画师代录/内部调用）时四列整组 NULL，不写半截。
     const result = db.prepare(`
-      INSERT INTO orders (order_no, artist_id, style_size_id, client_qq, client_name, description, priority, status, source, client_notify, queue_position, price_snapshot, total_price_cents, quote_snapshot, final_price_cents, queue_zone, discount_code_id, discount_amount_cents, customer_token_hash, free_revision_limit)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO orders (order_no, artist_id, style_size_id, client_qq, client_name, description, priority, status, source, client_notify, queue_position, price_snapshot, total_price_cents, quote_snapshot, final_price_cents, queue_zone, discount_code_id, discount_amount_cents, customer_token_hash, free_revision_limit, agreement_version, agreed_at, cross_border_agreed_at, consent_locale)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END, CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END, ?)
     `).run(
       orderNo, artistId, styleSizeId || null, clientQq,
       sanitizeStoredText(clientName) || null,
@@ -209,7 +222,11 @@ export function createOrder({ artistId, clientQq, clientName, description, prior
       discountCodeId,
       discountAmountCents,
       customerTokenHash,
-      freeRevisionLimit
+      freeRevisionLimit,
+      consent?.agreementVersion ?? null,
+      consent?.agreementVersion ?? null,
+      consent?.agreementVersion ?? null,
+      consent?.consentLocale ?? null
     )
 
     const orderId = Number(result.lastInsertRowid)

@@ -410,8 +410,9 @@ describe('审计批 F-6: DDL 双事实源一致性（完整 schema vs v1 起步 
     // 关键：裁定生效——未新增迁移号来重建存量 discount_codes 表。
     // 迁移总数：PR114 MINOR-2 的 v84（DROP 冗余 idx_invite_codes_code）→ 84；
     // 交叉审计 DB-4 的 v85（style_addons 历史补链，PR #116）→ 85；
-    // 事件流水幕布步 1 的 v86（activity_events）→ 86。
-    expect(MIGRATIONS.length).toBe(86)
+    // 事件流水幕布步 1 的 v86（activity_events）→ 86；
+    // 合规整改（legal-audit-20261128）的 v87（orders/artists 各 4 列同意记录）→ 87。
+    expect(MIGRATIONS.length).toBe(87)
     database.close()
   })
 })
