@@ -11,7 +11,7 @@
   - TC-F81-06 的链接断言时机错：PR #116 启动期 backfill 抢在 v36 前搬模板，v36 不再建 `style_addons`，缺口由 v85 补链
     - 实测全链终态正确（两画师各 1 条链接、price_addons 已 DROP、schema=v86）；断言改为跑完整链
     - 变异检查：注释掉 v85 的 up() 该用例变红，还原后绿
-- 🟡 **open issue = 3**：#117（M-1 存量库不可达）、#118（质量类修复需路径级回归）、#119（v49 重建型迁移丢数据风险）；#117/#118 已回帖订正
+- 🟡 **open issue = 4**：#117（M-1 存量库不可达）、#118（质量类修复需路径级回归）、#119（v49 重建型迁移丢数据风险）、#125（useOrderForm 用例间草稿防抖定时器泄漏）；#117–#119 均已回帖订正
   - #117 订正：洞是 v50 `de574dc0` 开的；可救窗口只有 **v36..v42**；≥v43 不可恢复但可翻 pre-v43 备份
   - #118 订正：文字已备好（4 行 ≤128 字），**建议暂不加自动化防线**，先落纪律
 - 🔴 **发版凭据仍空**（`gh secret list`/`gh variable list` 全空）：4 项，照做清单 `AGENTS/release-prep-20261128/RELEASE-CHECKLIST.md`
@@ -62,15 +62,15 @@
 - **遗留**：CodeQL `Analyze (rust)` 在最后一次推送时仍在跑（其余 9 项已 success）
 - 🔴 **发布前必读**：F0156 弱密钥判定会让低熵密钥的既有部署**升级即拒启**，发布说明必须写明
 
-## 看板（2026-11-29 刷新：master `0b1d4cda`，已推 origin）
+## 看板（2026-11-29 刷新：master `86431788`，已推 origin）
 
-- **基线**：master `0b1d4cda`；迁移 **v86**（链尾升序唯一性断言会拦乱序）；实跑 server 213/2395、web 203/1472、shared 9/68、desktop 52/700
+- **基线**：master `86431788`；迁移 **v86**（链尾升序唯一性断言会拦乱序）；实跑 server 213/2395、web 203/1459、shared 9/68、desktop 52/699
 - **open PR = 0**：#116 已修完并合并（`d3611bb8`）；BLOCKER B-1 已修，M-1/M-2 变异从存活转为被杀
-- **open issue = 3**：#117（M-1 存量库不可达）、#118（质量类修复需路径级回归）、#119（v49 重建型迁移丢数据风险）；#117/#118 已回帖订正
+- **open issue = 4**：#117（M-1 存量库不可达）、#118（质量类修复需路径级回归）、#119（v49 重建型迁移丢数据风险）、#125（useOrderForm 用例间草稿防抖定时器泄漏）；#117–#119 均已回帖订正
 - **已收口**：#96/#97/#98 全 CLOSED；#107–#113 全 MERGED。**主仓不是 fork**，「推上游」叙事作废
 - **私密 advisory = 2，均 `triage`**：`GHSA-vjr7-75pw-72mr`（4 条已随 #116 修完，待改公告）/ `GHSA-6pf3-g4xq-854w`（待改 summary 与 patched_versions）
-- **发版**：4 项凭据**仍全空**；版本号已落文件 root/web/server 1.2.0、desktop/tauri 0.2.0；U33 从未跑过
-- **Release 页旧账**：latest 仍 v1.1.0（tag `eb351f9a`）；公网实跑版本待用户再确认（影响 advisory 能否转公开）
+- **发版**：4 项凭据**已配齐**（2 secret + 2 variable，2026-11-28 01:41Z）；version 已落 1.2.0 / 0.2.0；U33 从未跑过
+- **Release 页**：latest 已 **v1.2.0**（2026-11-28T21:09:01Z，tag 指向 `2bd92124`）；公网实跑版本待用户再确认
 - **合并权口径**：`master-merge-gate` bypass 只有 AxelBeary（always）；Mistwhisker 仅 write、不可自合
 - 🔴 **上线前置硬警告**：公网部署前必须先确认 `platform_config.admin_qq` 非空
 - **在途卡（DSH taskboard，不在本仓）**：青芽季遇 `t-mwxzkrkv-cc3d9y` 手机主菜单承托重设计（todo，本批新立）
