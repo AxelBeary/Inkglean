@@ -163,11 +163,18 @@ jobs:
           }
           if (-not $tag) { throw 'GITHUB_REF_NAME 为空，无法确定发布 tag' }
 
-          $assets = @(Get-ChildItem $bundle -Include *.exe,*.nsis.zip,*.nsis.zip.sig,latest.json -File)
+          # ⚠ PowerShell 陷阱（2026-11-29 踩过，run 46186313289）：Get-ChildItem -Include 不带通配路径时恒返回空，
+          #   必须写成 "$bundle\*"。改用 -Filter 逐一收集，语义直白、无坑。
+          $assets = @()
+          foreach ($pat in @('*.exe','*.nsis.zip','*.nsis.zip.sig','latest.json')) {
+            $assets += @(Get-ChildItem $bundle -Filter $pat -File)
+          }
           if ($assets.Count -eq 0) { throw "未找到任何待发布产物（$bundle 为空）" }
           foreach ($need in @('*.nsis.zip','*.nsis.zip.sig','latest.json')) {
             if (-not (Get-ChildItem $bundle -Filter $need -File)) { throw "缺少必需产物：$need" }
           }
+          Write-Host "待发布资产 $($assets.Count) 个"
+          $assets | ForEach-Object { Write-Host "  - $($_.Name) ($($_.Length) bytes)" }
 
           # 已存在同 tag 的 Release 则复用（重跑 tag 时），否则新建
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
