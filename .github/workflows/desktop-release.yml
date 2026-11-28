@@ -176,6 +176,19 @@ jobs:
           Write-Host "待发布资产 $($assets.Count) 个"
           $assets | ForEach-Object { Write-Host "  - $($_.Name) ($($_.Length) bytes)" }
 
+          # ⚠ 非 ASCII 文件名守卫（2026-11-29 踩过，run 46187166988）：
+          #   productName 曾是「拾绘桌面版」，Tauri 用它生成产物名，而 GitHub 上传资产时会把
+          #   非 ASCII 字符剥掉（拾绘桌面版_0.2.0_x64-setup.nsis.zip → _0.2.0_x64-setup.nsis.zip），
+          #   于是 latest.json 里 client 要下的中文 URL 恒 404 —— 更新通道整体失效且不易察觉。
+          #   签名不受影响（已核 tauri-plugin-updater-2.14.1 src/updater.rs:1907 public_key.verify(data,…)
+          #   只验字节，file: 仅是 trusted comment 里的元数据）。故 productName 已改为 ASCII。
+          #   此处再加一道闸：资产名含非 ASCII 直接红，绝不再静默发出坏更新源。
+          foreach ($a in $assets) {
+            if ($a.Name -match '[^\x00-\x7F]') {
+              throw "产物名含非 ASCII 字符：$($a.Name)。GitHub 会剥离导致 latest.json 的 URL 404——请把 tauri.conf.json 的 productName 改为纯 ASCII"
+            }
+          }
+
           # 已存在同 tag 的 Release 则复用（重跑 tag 时），否则新建
           gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
           if ($LASTEXITCODE -eq 0) {
