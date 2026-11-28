@@ -135,7 +135,9 @@ const routes: RouteRecordRaw[] = [
       { path: 'admin-actions', name: 'AdminActions', component: () => import('../views/admin/AdminActions.vue'), meta: { titleKey: 'compliance.admin.adminActions', requiresAdmin: true } },
       { path: 'delivery', name: 'AdminDelivery', component: () => import('../views/admin/AdminDelivery.vue'), meta: { titleKey: 'admin.delivery.title', requiresAdmin: true } },
       // REQ-043 I4: 公告编辑
-      { path: 'announcement', name: 'AdminAnnouncement', component: () => import('../views/admin/AnnouncementManage.vue'), meta: { titleKey: 'announcement.admin.manage', requiresAdmin: true } }
+      { path: 'announcement', name: 'AdminAnnouncement', component: () => import('../views/admin/AnnouncementManage.vue'), meta: { titleKey: 'announcement.admin.manage', requiresAdmin: true } },
+      // 2026-11-29 合规整改：站方信息（运营者/邮箱/地区/云商；条款出境章与追踪页告知的数据源）
+      { path: 'site-info', name: 'AdminSiteInfo', component: () => import('../views/admin/SiteInfoManage.vue'), meta: { titleKey: 'admin.siteInfo.title', requiresAdmin: true } }
     ]
   },
 

@@ -38,7 +38,9 @@ export function buildMockComposable(
   const multi = mode === 'multi'
   const form = reactive({
     description: '', clientQq: '', clientName: '',
-    notifyEnabled: false, discountCode: '', agreed: false
+    notifyEnabled: false, discountCode: '', agreed: false,
+    // 2026-11-29 v85：A（第 1 步）/B（第 3 步上传区）两个必勾的父层状态
+    termsAgreed: false, crossBorderAgreed: false
   })
   const styles = ref(styleMode ? (multi ? [STYLE_A, STYLE_B] : [STYLE_A]) : [])
   // 单画风自动选中唯一画风（与真实 composable 行为一致）
@@ -51,6 +53,8 @@ export function buildMockComposable(
   return {
     artist: ref({ name: 'Alice', notifyEnabled: false, revisionNote: '', status }),
     rulesContent: ref(''),
+    // 公开法务信息（版本号 + 站方四字段）：未加载时 null，模板据此用 regionUnknown 兜底
+    legalInfo: ref(null),
     loading: ref(false),
     workflowStages: ref([] as WorkflowStageItem[]),
     form,

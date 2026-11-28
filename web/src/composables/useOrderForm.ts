@@ -18,6 +18,8 @@
  * - 表单校验规则（QQ 必填 / 须知同意必勾）
  * - 参考图上传（文件选择 + Ctrl+V 粘贴，走相同校验）
  * - 订单提交（API 调用 + 错误 toast + loading + 成功弹窗状态）
+ * - 合规同意（2026-11-29 整改）：A（18+ 与服务条款/隐私政策）在第 1 步、B（出境单独同意）
+ *   在第 3 步参考图上传区；提交带 agreementVersionDisplayed / crossBorderAgreed / consentLocale
  * - R57 表单防丢失（sessionStorage 草稿 + beforeunload 拦截 + 恢复询问）
  *
  * 巨型文件防阀（800 行硬上限）拆分口径：R57 草稿单元（落盘节流/恢复过滤/离开拦截）
@@ -40,6 +42,7 @@ import { fetchArtistPublicProfile } from './useArtistPublicProfile'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { sanitizeHtml } from '../utils/sanitize'
+import { loadLegalInfo } from './useLegalInfo'
 import { formatAddonPrice, formatYuanTrimmed } from '../utils/money'
 import { getAnonToken } from '../utils/track'
 import { generateId } from '../utils/id'
@@ -50,7 +53,7 @@ import { useOrderFormDiscount } from './orderFormDiscount'
 import { useOrderFormRefUpload, useOrderFormRefPaste } from './orderFormRefs'
 import type { AddonSelRecord } from './orderFormHelpers'
 import type {
-  ArtistPublicProfile, PublicArtStyle, PublicStyleAddon, PublicPricingResult,
+  ArtistPublicProfile, LegalInfo, PublicArtStyle, PublicStyleAddon, PublicPricingResult,
   StylePriceResult, StyleAddonSelection, WorkflowStageDTO
 } from '../api/types'
 import type { InstallmentItem } from '../views/client/order-form/types'
@@ -61,7 +64,7 @@ interface OrderFormRefLike {
 }
 
 export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | null>, initialQuery: Record<string, unknown> = {}) {
-  const { t } = useI18n()
+  const { t, locale } = useI18n()
 
   // ─── 数据加载状态 ───
   const artist = ref<ArtistPublicProfile | null>(null)
@@ -70,6 +73,11 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   const workflowStages = ref<WorkflowStageDTO[]>([])
   /** 公开报价元数据（getPricing：installments 分期比例 + discountEnabled） */
   const pricingData = ref<PublicPricingResult | null>(null)
+  /**
+   * 公开法务信息（GET /api/legal/info：版本号 + 站方四字段）。
+   * 版本号唯一事实源在服务端；模板里的 B 夹注用它填地区/接收方/邮箱。
+   */
+  const legalInfo = ref<LegalInfo | null>(null)
 
   // ─── 画风/尺寸状态（SPEC-PRICE-2 唯一下单模型） ───
   /** 公开画风列表（GET /public/styles/:subdomain，只含 is_active=1） */
@@ -143,7 +151,11 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     notifyEnabled: false,
     agreed: false,
     // REQ-042: 首单须勾选「已阅读服务条款/隐私政策」（前端门禁，未勾不可提交）
+    // 2026-11-29 整改：A 前移到第 1 步，文案并入 18+（legal.termsAdult）；键名保持不变
     termsAgreed: false,
+    // 2026-11-29 整改：B 出境单独同意（PIPL 39 条）——必须在第 3 步参考图上传区显式勾选，
+    // 未勾时上传按钮与粘贴入口禁用；服务端要求字面 true（400 CROSS_BORDER_NOT_AGREED）
+    crossBorderAgreed: false,
     discountCode: '' // v0.31 F3: 折扣码（验证通过后随订单提交，后端负责真正扣减）
   })
 
@@ -175,6 +187,14 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     termsAgreed: [{
       validator: (_rule: unknown, value: unknown, callback: (error?: Error) => void) => {
         if (!value) callback(new Error(t('order.validation.termsRequired')))
+        else callback()
+      },
+      trigger: 'change'
+    }],
+    // 2026-11-29 整改 B：出境单独同意（未勾不可提交；上传区另有一道 UI 门禁）
+    crossBorderAgreed: [{
+      validator: (_rule: unknown, value: unknown, callback: (error?: Error) => void) => {
+        if (value !== true) callback(new Error(t('order.validation.crossBorderRequired')))
         else callback()
       },
       trigger: 'change'
@@ -437,7 +457,9 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
 
   // ─── 粘贴上传（参考图） ───
   // 粘贴链路 + 错误提示 watch 本体在 ./orderFormRefs（逐字搬迁，调用点保持原位以维持 watch 注册顺序）
-  useOrderFormRefPaste({ refFileList, lockRefUploadToken })
+  // 2026-11-29 整改 B：未勾出境同意时粘贴入口禁用（合规要求与上传按钮同一道门禁）
+  const crossBorderAgreedRef = computed(() => form.crossBorderAgreed === true)
+  useOrderFormRefPaste({ refFileList, lockRefUploadToken, crossBorderAgreed: crossBorderAgreedRef })
 
   // ─── 提交 ───
   async function submit() {
@@ -517,6 +539,10 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
         return
       }
     }
+    // 2026-11-29 整改：提交前拿服务端版本号（缓存命中即同步返回；读不到就传空串，
+    // 由服务端 409 LEGAL_UPDATED 兜底——前端不伪造版本号）。
+    const info = await loadLegalInfo()
+    legalInfo.value = info
     try {
       // SPEC-PRICE-2: 画风尺寸 + 增项（含用途/加急单选），服务端唯一引擎算价
       const order = await orderApi.create({
@@ -530,7 +556,11 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
         agreeRules: form.agreed,
         references: refFilePaths.value,
         // v0.31 F3: 折扣码传后端，后端负责验证+扣减+incrementUsage
-        discountCode: form.discountCode.trim() || null
+        discountCode: form.discountCode.trim() || null,
+        // v85 合规同意三字段（服务端必填；详见 api/types/order.ts 注释）
+        agreementVersionDisplayed: info?.agreementVersion ?? '',
+        crossBorderAgreed: form.crossBorderAgreed === true,
+        consentLocale: locale.value === 'en' ? 'en' : 'zh-CN'
       }, {
         headers: {
           'idempotency-key': submitIdemKey,
@@ -575,6 +605,12 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
         .then(res => { workflowStages.value = res.stages || [] })
         .catch(err => {
           console.warn('[useOrderForm] getWorkflow 失败，流程步骤回落默认', err) // eslint-disable-line no-console -- 审计 F-4：失败留痕，回落逻辑不变
+        })
+      // 加载公开法务信息（版本号 + 站方四字段；失败不阻断，提交时再由服务端兜底）
+      loadLegalInfo()
+        .then((info) => { legalInfo.value = info })
+        .catch(err => {
+          console.warn('[useOrderForm] getLegalInfo 失败，版本号留空交服务端校验', err) // eslint-disable-line no-console -- 失败留痕，回落逻辑不变
         })
       // 加载报价元数据（分期比例 + 折扣开关）
       artistPublicApi.getPricing(subdomain)
@@ -656,6 +692,8 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   return {
     // 数据加载
     artist, rulesContent, loading, loadError, retryLoad, workflowStages, pricingData,
+    // 公开法务信息（版本号 + 站方四字段；B 夹注 & 提交版本号用）
+    legalInfo,
     // 表单 + 校验
     form, rules,
     // R57 草稿状态（导出供测试验证状态是否算"有内容"）

@@ -7,6 +7,8 @@
         <template #title><span aria-hidden="true">{{ $t('track.backHome') }}</span></template>
       </el-page-header>
 
+      <TrackLegalNotice v-if="legalNoticeVisible" :region="legalRegion" :email="legalEmail" />
+
       <!-- F1 围剿：查询入口改为粘贴完整追踪链接（令牌承载身份，不再用 QQ+订单号表单） -->
       <el-card style="margin-top: 16px" v-if="!order">
         <el-form @submit.prevent="searchFromInput" label-position="top">
@@ -171,13 +173,13 @@
           <div v-if="order.extraItems?.length" class="extra-lines">
             <div v-for="(item, index) in order.extraItems" :key="index" class="extra-line">
               <span class="extra-line-name">+ {{ item.name }}</span>
-              <span class="extra-line-price">¥{{ formatCents(item.priceCents) }}</span>
+              <span class="extra-line-price">{{ formatYuan(item.priceCents) }}</span>
             </div>
           </div>
           <!-- 最终价格 -->
           <div v-if="order.finalPriceCents != null" class="final-price-row">
             <span>{{ $t('track.finalPrice') }}</span>
-            <strong>¥{{ formatCents(order.finalPriceCents) }}</strong>
+            <strong>{{ formatYuan(order.finalPriceCents) }}</strong>
           </div>
           <!-- D-3（R-11）: 零元订单显式化——0 元单无分期无收款，徽标代替待收文案，避免误以为漏收款 -->
           <div v-if="order.finalPriceCents === 0" class="zero-order-row">
@@ -187,10 +189,10 @@
           <!-- B7: 付款进度（额度池模型：进度条 + 四项数据，不显示画师内部节点名） -->
           <div v-if="order.finalPriceCents != null && order.finalPriceCents > 0" class="pay-progress">
             <div class="pay-progress-nums">
-              <span>{{ $t('track.payPaid') }} <strong>¥{{ formatCents(order.paidTotalCents || 0) }}</strong></span>
-              <span>{{ $t('track.payNext') }} <strong>¥{{ formatCents(trackNextDueCents) }}</strong></span>
-              <span>{{ $t('track.payRemaining') }} <strong>¥{{ formatCents(trackRemainingCents) }}</strong></span>
-              <span>{{ $t('track.payTotal') }} <strong>¥{{ formatCents(order.finalPriceCents) }}</strong></span>
+              <span>{{ $t('track.payPaid') }} <strong>{{ formatYuan(order.paidTotalCents || 0) }}</strong></span>
+              <span>{{ $t('track.payNext') }} <strong>{{ formatYuan(trackNextDueCents) }}</strong></span>
+              <span>{{ $t('track.payRemaining') }} <strong>{{ formatYuan(trackRemainingCents) }}</strong></span>
+              <span>{{ $t('track.payTotal') }} <strong>{{ formatYuan(order.finalPriceCents) }}</strong></span>
             </div>
             <el-progress :percentage="trackPayPercent" :stroke-width="10" :color="trackPayPercent >= 100 ? 'var(--el-color-success)' : 'var(--el-color-primary)'" style="margin-top: 8px" />
             <!-- 815-P2 金额#2：收款后降价/多收场景，客户端显式提示多付差额（对齐画师端 PaymentPanel「多收」口径） -->
@@ -240,13 +242,13 @@
             <div v-for="inst in order.installments" :key="inst.id" class="receipt-item">
               <span class="receipt-item-name">{{ inst.name }}</span>
               <!-- 2-1（审计二章1）：降价压负节点金额展示钳制到 0，不向客户显示负数 -->
-              <span class="receipt-item-amount">¥{{ formatCents(Math.max(0, inst.amountCents || 0)) }}</span>
+              <span class="receipt-item-amount">{{ formatYuan(Math.max(0, inst.amountCents || 0)) }}</span>
             </div>
           </div>
           <div class="receipt-divider"></div>
-          <div class="receipt-row receipt-total"><span>{{ $t('track.receiptTotal') }}</span><strong>¥{{ formatCents(order.finalPriceCents || 0) }}</strong></div>
-          <div class="receipt-row"><span>{{ $t('track.receiptPaid') }}</span><strong>¥{{ formatCents(order.paidTotalCents || 0) }}</strong></div>
-          <div class="receipt-row"><span>{{ $t('track.receiptRemaining') }}</span><strong>¥{{ formatCents(trackRemainingCents) }}</strong></div>
+          <div class="receipt-row receipt-total"><span>{{ $t('track.receiptTotal') }}</span><strong>{{ formatYuan(order.finalPriceCents || 0) }}</strong></div>
+          <div class="receipt-row"><span>{{ $t('track.receiptPaid') }}</span><strong>{{ formatYuan(order.paidTotalCents || 0) }}</strong></div>
+          <div class="receipt-row"><span>{{ $t('track.receiptRemaining') }}</span><strong>{{ formatYuan(trackRemainingCents) }}</strong></div>
           <p class="receipt-note">{{ $t('track.receiptNote') }}</p>
         </div>
       </el-dialog>
@@ -263,7 +265,10 @@ import { fetchArtistPublicProfile } from '../../composables/useArtistPublicProfi
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { formatDateTime } from '../../utils/datetime'
-import { formatCents } from '../../utils/money'
+import { formatCents, formatYuan } from '../../utils/money'
+import { safeGetItem, safeSetItem } from '../../utils/storage'
+import { loadLegalInfo } from '../../composables/useLegalInfo'
+import TrackLegalNotice from '../../components/client/TrackLegalNotice.vue'
 import { ORDER_STATUS_TYPE } from '../../constants/order'
 import { useTrackDownloads } from '../../composables/useTrackDownloads'
 import { useNextDueCents } from '../../composables/useNextDueCents'
@@ -327,6 +332,26 @@ const savedLinks = ref<SavedLink[]>([])
 
 // REQ-031 A2: 收据弹窗开关（delivered 只读凭证）
 const showReceipt = ref(false)
+
+// 2026-11-29 整改 U6：首访告知（每浏览器一次；地区/邮箱来自公开法务信息，未填全不显示）
+const LEGAL_NOTICE_SEEN_KEY = 'huiyue_track_legal_notice_seen'
+const legalNoticeVisible = ref(false)
+const legalRegion = ref('')
+const legalEmail = ref('')
+
+// 2026-11-29 整改 U4：收据副标题改「由画师登记，平台不经手款项」
+// （fe-text 直接改 track.receiptSub 的值，不新增键；本页沿用原键，模板改读计算属性只为留注释锚点）
+
+/** 首访告知：仅在站方四字段里的地区/邮箱都填了时显示，并记一次已读 */
+async function maybeShowLegalNotice() {
+  if (safeGetItem(LEGAL_NOTICE_SEEN_KEY) === '1') return
+  const info = await loadLegalInfo()
+  if (!info?.serverRegion || !info?.contactEmail) return
+  legalRegion.value = info.serverRegion
+  legalEmail.value = info.contactEmail
+  legalNoticeVisible.value = true
+  safeSetItem(LEGAL_NOTICE_SEEN_KEY, '1')
+}
 
 // REQ-031 C4: 客户端时区（Intl 天然处理夏令时）
 const localTz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || ''
@@ -587,6 +612,7 @@ function onTrackImgError(e: Event) {
 // 支持从下单成功页跳转过来（?no=&token=）自动查询并保存
 onMounted(() => {
   loadSavedLinks()
+  void maybeShowLegalNotice()
   const { no, token: routeToken } = route.query
   if (typeof no === 'string' && no && typeof routeToken === 'string' && routeToken) {
     orderNo.value = no

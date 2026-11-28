@@ -33,6 +33,8 @@ vi.mock('../../../api/index.js', () => ({
     register: (...a: unknown[]) => h.register(...a),
     totpConfirm: (...a: unknown[]) => h.totpConfirm(...a)
   },
+  // 2026-11-29 v85：法务信息（useLegalInfo 读取；本组用例只关心同意流/上传，给 null 即可）
+  legalApi: { getInfo: () => Promise.resolve(null), getVersion: () => Promise.resolve(null) },
   webauthnApi: {
     loginOptions: (...a: unknown[]) => h.loginOptions(...a),
     loginVerify: (...a: unknown[]) => h.loginVerify(...a)
@@ -105,6 +107,8 @@ describe('Login 首绑防刷新（824）', () => {
     // 824 四步流程：文书窗（滑底解锁）→ 勾选 → 下一步 → 验证器预告 → 下一步 → 信息表单（jsdom 滚动量为 0，scroll 事件即判到底）
     await wrapper.find('.invite-docs').trigger('scroll')
     await wrapper.find('.invite-agree input').setValue(true)
+    // 2026-11-29 v85：入驻多了一个必勾的出境单独同意（服务端要求字面 true），未勾「下一步」是禁用的
+    await wrapper.find('.invite-cross-border-check input').setValue(true)
     await wrapper.findAll('button').find(b => b.text().includes('invite.docsNext'))!.trigger('click')
     await wrapper.findAll('button').find(b => b.text().includes('invite.prepNext'))!.trigger('click')
     await flushPromises()
@@ -118,7 +122,11 @@ describe('Login 首绑防刷新（824）', () => {
     await step1Form!.trigger('submit')
     await flushPromises()
 
-    expect(h.register).toHaveBeenCalledWith({ code: 'ABCD1234', qqNumber: '12345678', name: '画师甲', subdomain: 'myart' })
+    // v85：入驻载荷补同意三字段（版本号读 /api/legal/info，本用例 mock 为 null → 空串）
+    expect(h.register).toHaveBeenCalledWith({
+      code: 'ABCD1234', qqNumber: '12345678', name: '画师甲', subdomain: 'myart',
+      agreementVersionDisplayed: '', crossBorderAgreed: true, consentLocale: 'zh-CN'
+    })
     expect(sessionStorage.getItem(INVITE_TOTP_PROGRESS_KEY)).toBe(
       JSON.stringify({ qqNumber: '12345678', otpauthUri: 'otpauth://totp/x?secret=AAA' })
     )

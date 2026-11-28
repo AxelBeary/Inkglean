@@ -2,6 +2,7 @@
 // 形状以后端 routes/service 代码为唯一事实源；本文件经 api/types.ts（barrel）再导出，下游 import 路径不变
 
 import type { PagedResult } from './common'
+import type { ConsentLocale } from './legal'
 import type { StyleAddonSelection } from './pricing'
 import type { WorkflowStageDTO } from './workflow'
 
@@ -362,11 +363,21 @@ export interface CreateManualOrderRequest {
   styleAddons?: StyleAddonSelection[]
 }
 
-/** POST /orders 请求体（客户自助下单） */
+/**
+ * POST /orders 请求体（客户自助下单）
+ *
+ * 2026-11-29 合规整改（v85）三个同意字段：服务端**要求全传**（additionalProperties: false，少传即 400/409）。
+ * - agreementVersionDisplayed：只做条款漂移检测，不落库；≠ 服务端常量 → 409 LEGAL_UPDATED
+ * - crossBorderAgreed：必须是字面 true（服务端故意不吃 coerceTypes）；false/缺失 → 400 CROSS_BORDER_NOT_AGREED
+ * - consentLocale：'zh-CN' | 'en'（白名单），落库 consent_locale
+ */
 export interface CreateOrderRequest {
   subdomain: string
   clientQq: string
   agreeRules: boolean
+  agreementVersionDisplayed: string
+  crossBorderAgreed: boolean
+  consentLocale: ConsentLocale
   clientName?: string | null
   description?: string | null
   priority?: OrderPriority
