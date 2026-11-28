@@ -2,7 +2,7 @@
 // 由 api/index.ts（barrel）再导出，调用方 import 路径不变
 
 import { getJson, postJson, deleteJson } from './http'
-import type { HasMoreResult, ArtistListItem, ArtistPublicProfile, Artwork, PublicMessagesResult, PostMessageRequest, PostMessageResult, PlatformDTO, WorkflowResult, ValidateDiscountRequest, ValidateDiscountResult, PublicArtStyle, PublicPricingResult, StylePriceResult, PublicGalleryResult, LikeArtworkResult } from '../types'
+import type { ArtistListItem, ArtistPublicProfile, PublicMessagesResult, PostMessageRequest, PostMessageResult, PlatformDTO, WorkflowResult, ValidateDiscountRequest, ValidateDiscountResult, PublicArtStyle, PublicPricingResult, StylePriceResult, PublicGalleryResult, LikeArtworkResult } from '../types'
 // DTO 类型统一从 '../types'（barrel）按名取用；inline import('../types') 为原 import('./types') 的路径等价改写
 
 // ─── 画师公开主页 ───
@@ -21,9 +21,6 @@ export const artistPublicApi = {
     postJson('/public/calculate-style-price', data),
   // v0.35 F6: 画廊专用端点（作品 size_tags/描述 + filterSizes 筛选档位）
   getPublicGallery: (subdomain: string): Promise<PublicGalleryResult> => getJson(`/public/gallery/${subdomain}`),
-  // v0.42 Step 6: 公开作品分页（10/页 + 加载更多；封面置顶）
-  getPublicArtworksPaged: (artistId: number, { page = 1, pageSize = 10 }: { page?: number; pageSize?: number } = {}): Promise<HasMoreResult<Artwork>> =>
-    getJson(`/public/artworks/${artistId}`, { params: { page, pageSize } }),
   // F1: 作品点赞（匿名公开）
   likeArtwork: (id: number): Promise<LikeArtworkResult> => postJson(`/public/artworks/${id}/like`),
   unlikeArtwork: (id: number): Promise<LikeArtworkResult> => deleteJson(`/public/artworks/${id}/like`),

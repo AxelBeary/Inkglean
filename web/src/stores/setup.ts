@@ -56,14 +56,12 @@ export const useSetupStore = defineStore('setup', () => {
   // 初始化状态
   const initialized = ref(false)
   const tokenRequired = ref(false)
-  const checking = ref(true)
 
   // 设置令牌（安装口令）
   const setupToken = ref('')
 
   // 管理员信息
   const adminQq = ref('')
-  const adminName = ref('')
   const totpSecret = ref('')
   const otpauthUri = ref('')
 
@@ -83,7 +81,6 @@ export const useSetupStore = defineStore('setup', () => {
    * 不让 fetch 拒绝传播到调用方导致 onMounted 后续逻辑被跳过
    */
   async function checkStatus(): Promise<SetupStatus> {
-    checking.value = true
     try {
       const res = await fetchWithTimeout('/api/setup/status')
       // a3: res.ok 守卫——503/HTML 错误体直接 res.json() 会抛 SyntaxError，与路由守卫分支处理对齐
@@ -101,8 +98,6 @@ export const useSetupStore = defineStore('setup', () => {
       initialized.value = false
       tokenRequired.value = false
       return { initialized: false, tokenRequired: false }
-    } finally {
-      checking.value = false
     }
   }
 
@@ -125,7 +120,6 @@ export const useSetupStore = defineStore('setup', () => {
     }
     const data = await res.json() as SubmitAdminResult
     adminQq.value = data.artist.qqNumber
-    adminName.value = data.artist.name
     totpSecret.value = data.totpSecret
     otpauthUri.value = data.otpauthUri
     return data
@@ -153,31 +147,11 @@ export const useSetupStore = defineStore('setup', () => {
     return data
   }
 
-  /**
-   * 重置状态
-   */
-  function reset(): void {
-    initialized.value = false
-    tokenRequired.value = false
-    checking.value = true
-    setupToken.value = ''
-    adminQq.value = ''
-    adminName.value = ''
-    totpSecret.value = ''
-    otpauthUri.value = ''
-    studioName.value = ''
-    studioSubdomain.value = ''
-    createStudio.value = true
-    currentStep.value = 1
-  }
-
   return {
     initialized,
     tokenRequired,
-    checking,
     setupToken,
     adminQq,
-    adminName,
     totpSecret,
     otpauthUri,
     studioName,
@@ -186,7 +160,6 @@ export const useSetupStore = defineStore('setup', () => {
     currentStep,
     checkStatus,
     submitAdmin,
-    confirmTotp,
-    reset
+    confirmTotp
   }
 })

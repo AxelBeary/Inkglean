@@ -27,8 +27,6 @@ export const DASHBOARD_MODULE_IDS = [
   'incomeChart', 'incomeMonth', 'ddlSoon'
 ] as const
 
-/** 基础板块（默认在首页；可选板块默认在库里，自愿添加） */
-export const CORE_MODULE_IDS: readonly DashboardModuleId[] = DASHBOARD_MODULE_IDS.slice(0, 10)
 /** 可选板块（板块库：收入类与旧拍板「钱不进日报」并存——默认不见钱，自愿添加才上首页） */
 export const OPTIONAL_MODULE_IDS: readonly DashboardModuleId[] = DASHBOARD_MODULE_IDS.slice(10)
 
@@ -101,9 +99,6 @@ export const MODULE_STYLE_PICKS: Readonly<Partial<Record<DashboardModuleId, { fi
 }
 
 // ─── 页面宽度三档常量（与原型 820 / 服务端归一化口径一致） ───
-
-export const PAGE_ALIGNS = ['left', 'center', 'full'] as const
-export type PageAlign = (typeof PAGE_ALIGNS)[number]
 
 export const PAGE_MAX_MIN = 1000
 export const PAGE_MAX_MAX = 1680

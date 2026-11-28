@@ -82,15 +82,8 @@ export const useThemeStore = defineStore('theme', () => {
     applyTheme(base.value, a)
   })
 
-  const isDark = computed(() => resolveDark(base.value))
-
   function setBase(b: string): void { base.value = b }
   function setAccent(a: string): void { accent.value = a }
-
-  // 向后兼容：旧 ThemeToggle 调用 toggle()
-  function toggle(): void {
-    base.value = isDark.value ? 'light' : 'dark'
-  }
 
   // ─── v0.38: 画师后台宣纸/墨黑双主题（REQ-026 §1.2） ───
   // 与客户端 base/accent 互不干扰：客户端用 html.dark + data-accent，
@@ -121,7 +114,7 @@ export const useThemeStore = defineStore('theme', () => {
   }
 
   return {
-    base, accent, isDark, setBase, setAccent, toggle,
+    base, accent, setBase, setAccent,
     artistTheme, isArtistInk, toggleArtistTheme, enterArtistScope, leaveArtistScope
   }
 })

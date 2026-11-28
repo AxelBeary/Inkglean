@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { authApi, artistApi } from '../api/index'
 import { i18n } from '../i18n/index'
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../utils/storage'
-import type { AuthVerifyResult, ArtistProfileResult, ArtistStats } from '../api/types'
+import type { AuthVerifyResult, ArtistProfileResult } from '../api/types'
 
 // ============================================
 // 画师状态管理
@@ -23,8 +23,6 @@ type ProfileState = SessionProfile | ArtistProfileResult | null
 interface ArtistState {
   loggedIn: boolean
   profile: ProfileState
-  stats: ArtistStats | null
-  loading: boolean
   isAdmin: boolean
 }
 
@@ -41,13 +39,10 @@ export const useArtistStore = defineStore('artist', {
     // P3-10: 存储禁用/隐私模式时安全读取，失败按未登录降级（防 state 工厂抛错白屏）
     loggedIn: safeGetItem('artist_logged_in') === '1',
     profile: null,
-    stats: null,
-    loading: false,
     isAdmin: safeGetItem('artist_is_admin') === '1'
   }),
 
   getters: {
-    isLoggedIn: (state): boolean => state.loggedIn,
     artistName: (state): string => state.profile?.name || i18n.global.t('common.artist'),
     subdomain: (state): string => state.profile?.subdomain || ''
   },
@@ -58,15 +53,11 @@ export const useArtistStore = defineStore('artist', {
      * 同步 store 状态 + 写 localStorage 非敏感标记（唯一写入口之一）
      */
     applySession(profile: ProfileState, isAdmin: boolean): void {
-      // WEB-12: 新会话递增序号，使旧在途请求（fetchProfile/fetchStats）失效
+      // WEB-12: 新会话递增序号，使旧在途请求（fetchProfile）失效
       ++sessionSeq
       this.loggedIn = true
       this.isAdmin = !!isAdmin
       this.profile = profile || null
-      // a3: 换会话时清掉上一画师的统计残留（B 登录后 fetchStats 返回前不闪 A 的数据）
-      this.stats = null
-      // WEB-12: 新会话重置 loading（旧在途请求的 finally 不再负责熄灭）
-      this.loading = false
       safeSetItem('artist_logged_in', '1')
       safeSetItem('artist_is_admin', this.isAdmin ? '1' : '0')
     },
@@ -93,7 +84,6 @@ export const useArtistStore = defineStore('artist', {
       if (!this.loggedIn) return
       // WEB-12: 捕获当前会话序号（不递增——同一会话内并发 fetchProfile 不互斥）
       const mySeq = sessionSeq
-      this.loading = true
       try {
         const profile = await artistApi.getProfile()
         // WEB-12: 会话已切换（logout/applySession 递增了 sessionSeq）→ 丢弃旧响应
@@ -105,33 +95,17 @@ export const useArtistStore = defineStore('artist', {
         // 仅 Token 失效（401）登出；其余异常原样抛出，由调用方决定兜底
         if ((err as { status?: number }).status === 401) this.logout()
         throw err
-      } finally {
-        // WEB-12: 过期响应不得提前熄灭新请求的 loading
-        if (mySeq === sessionSeq) this.loading = false
       }
-    },
-
-    // 获取统计数据
-    async fetchStats(): Promise<void> {
-      if (!this.loggedIn) return
-      // WEB-12: 捕获当前会话序号
-      const mySeq = sessionSeq
-      const stats = await artistApi.getStats()
-      // WEB-12: 会话已切换 → 丢弃旧响应，不得回写新画师 stats
-      if (mySeq !== sessionSeq) return
-      this.stats = stats
     },
 
     /**
      * issue #52-1/#52-2: 会话清理的唯一入口（登出与 401 通路共用；$reset 不再承担此职责）。
-     * 先递增序号再清态——在途 fetchProfile/fetchStats 的响应到达时会被序号比对拦下。
+     * 先递增序号再清态——在途 fetchProfile 的响应到达时会被序号比对拦下。
      */
     resetSession(): void {
       ++sessionSeq
       this.loggedIn = false
       this.profile = null
-      this.stats = null
-      this.loading = false
       this.isAdmin = false
       safeRemoveItem('artist_logged_in')
       safeRemoveItem('artist_is_admin')
