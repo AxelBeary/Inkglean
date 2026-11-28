@@ -288,6 +288,20 @@ describe('⑥ LandingArtistBanner 定稿话术一字不动，且位置在下滑�
   })
 })
 
+describe('接后端只改一处（防误发布）', () => {
+  it('USE_MOCK 关闭前，两个真实端点必须已在 api/modules/portal.ts 里写好', async () => {
+    // 本卡发布时 USE_MOCK 必须为 true（B1 后端未落地）。
+    // 若有人为了跑截图改成 false 后忘了改回，页面会对不存在的端点发请求 →
+    // 线上表现为「作品墙永远断网态」，而单测全绿。这条用例把那个失手钉住。
+    const src = await import('../../../composables/usePortalShowcase.ts?raw')
+    expect(src.default).toContain('const USE_MOCK = true')
+    // 端点契约已经写定，翻转开关即可用（不是「等以后再说」）
+    const modules = await import('../../../api/modules/portal.ts?raw')
+    expect(modules.default).toContain("getJson('/public/showcase')")
+    expect(modules.default).toContain("getJson('/public/github-version')")
+  })
+})
+
 describe('composable：展示位按 rank 排序、两路失败互不影响', () => {
   const OK: PortalDataSource = {
     getShowcase: () => Promise.resolve({ items: ruffle() as never }),
