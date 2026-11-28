@@ -59,8 +59,6 @@ export const EVENT_WHITELIST = [
   'onboarding_dismiss'
 ] as const
 
-export type TrackedEventName = (typeof EVENT_WHITELIST)[number]
-
 /** 上报事件结构（payload 开放扩展，白名单校验在路由层） */
 export interface TrackedEvent {
   name: string

@@ -20,7 +20,6 @@ export const PREFS_SCHEMA_VERSION = 1
 export const CORE_MODULES = [
   'greet', 'plaque', 'stats', 'schedule', 'todo', 'guestbook', 'activity', 'announcement', 'onboarding', 'quick'
 ] as const
-export type CoreModule = typeof CORE_MODULES[number]
 
 /** 批二可选板块（板块库：默认不上首页，画师自愿添加；收入类与旧拍板「钱不进日报」并存：默认不见钱） */
 export const OPTIONAL_MODULES = ['incomeChart', 'incomeMonth', 'ddlSoon'] as const
