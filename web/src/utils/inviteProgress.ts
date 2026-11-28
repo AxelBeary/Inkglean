@@ -44,11 +44,6 @@ export function clearInviteTotpProgress(): void {
   safeSessionRemoveItem(INVITE_TOTP_PROGRESS_KEY)
 }
 
-/** 写入「绑定失效」提示旗标（api 拦截器在 401 TOTP_BIND_REQUIRED 跳登录页前调用） */
-export function setTotpBindRequiredNotice(): void {
-  safeSessionSetItem(TOTP_BIND_REQUIRED_NOTICE_KEY, '1')
-}
-
 /** 消费提示旗标：存在则读取并立即清除（登录页展示后清除，防重复展示） */
 export function takeTotpBindRequiredNotice(): boolean {
   const hit = safeSessionGetItem(TOTP_BIND_REQUIRED_NOTICE_KEY) === '1'

@@ -87,8 +87,6 @@ export const adminApi = {
   // SPEC-PRICE-2 (v50): 旧档位 CRUD 已退役；管理员价格概览（画风/尺寸只读）
   getArtistPricingOverview: (id: number): Promise<ArtistPricingOverviewItem[]> => getJson(`/admin/artists/${id}/pricing-overview`),
   getArtistArtworks: (id: number): Promise<Artwork[]> => getJson(`/admin/artists/${id}/artworks`),
-  createArtistArtwork: (id: number, data: Record<string, unknown>): Promise<Artwork> =>
-    postJson(`/admin/artists/${id}/artworks`, data),
   deleteArtistArtwork: (id: number, aid: number): Promise<SimpleSuccessResult> =>
     deleteJson(`/admin/artists/${id}/artworks/${aid}`),
   getArtistRules: (id: number): Promise<CommissionRule | null> => getJson(`/admin/artists/${id}/rules`),

@@ -138,21 +138,79 @@ jobs:
           Set-Content -Path "$bundle/latest.json" -Value $manifest -Encoding utf8
           Write-Host $manifest
 
+      # ─── 发布 Release 产物（2026-11-29 改：gh CLI 替代第三方 action）───
+      # 为什么不再用 softprops/action-gh-release：
+      #   本仓 Actions 策略为 allowed_actions=selected + github_owned_allowed=true + verified_allowed=false
+      #   + patterns_allowed=[]，第三方 action 一律拒。该 action 是唯一第三方件，导致整条 workflow
+      #   在启动校验阶段 startup_failure（0 个 job，连 checkout 都不跑）。
+      #   实测证据（2026-11-29）：run 46186103151 = startup_failure / jobs=[]；
+      #   同仓 ci.yml 只用 actions/checkout + setup-node（官方），一直正常。
+      # 改用 runner 预装的 gh CLI：零第三方依赖，且不必放开仓库安全策略。
+      #
+      # F-06 Ⓜ 空跑保险保留：手动 dispatch（不推 tag）只建草稿、不正式发布，
+      # 让「先验证 shared 安装 + vue-tsc 环节」这条路可走；tag 触发时 DRAFT_FLAG 为空，正式发布行为不变。
       - name: 发布 Release 产物（安装包 + 更新包 + 签名 + 清单）
-        uses: softprops/action-gh-release@v2
-        with:
-          # F-06 Ⓜ 空跑保险：手动 dispatch（不推 tag）时只建草稿、不正式发布，
-          # 让「先验证 shared 安装 + vue-tsc 环节」这条路可走（构建/类型检查排在签名步之前，红绿当场可见）；
-          # tag 触发时表达式为 false，正式发布行为不变。
-          # ⚠ 此处刻意不用 dry_run：已核 softprops/action-gh-release 的 action.yml（v2 线），
-          #   inputs 只有 body/draft/prerelease/files/overwrite_files 等 17 项，**没有 dry_run**，
-          #   写了会被 action 静默忽略＝假保险（dispatch 照样真建正式 Release）。draft 是官方真输入。
-          draft: ${{ github.event_name == 'workflow_dispatch' }}
-          files: |
-            desktop/src-tauri/target/release/bundle/nsis/*.exe
-            desktop/src-tauri/target/release/bundle/nsis/*.nsis.zip
-            desktop/src-tauri/target/release/bundle/nsis/*.nsis.zip.sig
-            desktop/src-tauri/target/release/bundle/nsis/latest.json
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $bundle = 'src-tauri/target/release/bundle/nsis'
+          $tag = $env:GITHUB_REF_NAME
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            # dispatch 无 tag 上下文：用 run id 造占位 tag，明确标注为草稿试跑，绝不覆盖正式版本号
+            $tag = "dispatch-$env:GITHUB_RUN_ID"
+            Write-Host "手动 dispatch：以草稿方式试跑，tag=$tag（不会发给客户端，也不动 desktop-latest）"
+          }
+          if (-not $tag) { throw 'GITHUB_REF_NAME 为空，无法确定发布 tag' }
+
+          # ⚠ PowerShell 陷阱（2026-11-29 踩过，run 46186313289）：Get-ChildItem -Include 不带通配路径时恒返回空，
+          #   必须写成 "$bundle\*"。改用 -Filter 逐一收集，语义直白、无坑。
+          $assets = @()
+          foreach ($pat in @('*.exe','*.nsis.zip','*.nsis.zip.sig','latest.json')) {
+            $assets += @(Get-ChildItem $bundle -Filter $pat -File)
+          }
+          if ($assets.Count -eq 0) { throw "未找到任何待发布产物（$bundle 为空）" }
+          foreach ($need in @('*.nsis.zip','*.nsis.zip.sig','latest.json')) {
+            if (-not (Get-ChildItem $bundle -Filter $need -File)) { throw "缺少必需产物：$need" }
+          }
+          Write-Host "待发布资产 $($assets.Count) 个"
+          $assets | ForEach-Object { Write-Host "  - $($_.Name) ($($_.Length) bytes)" }
+
+          # ⚠ 非 ASCII 文件名守卫（2026-11-29 踩过，run 46187166988）：
+          #   productName 曾是「拾绘桌面版」，Tauri 用它生成产物名，而 GitHub 上传资产时会把
+          #   非 ASCII 字符剥掉（拾绘桌面版_0.2.0_x64-setup.nsis.zip → _0.2.0_x64-setup.nsis.zip），
+          #   于是 latest.json 里 client 要下的中文 URL 恒 404 —— 更新通道整体失效且不易察觉。
+          #   签名不受影响（已核 tauri-plugin-updater-2.14.1 src/updater.rs:1907 public_key.verify(data,…)
+          #   只验字节，file: 仅是 trusted comment 里的元数据）。故 productName 已改为 ASCII。
+          #   此处再加一道闸：资产名含非 ASCII 直接红，绝不再静默发出坏更新源。
+          foreach ($a in $assets) {
+            if ($a.Name -match '[^\x00-\x7F]') {
+              throw "产物名含非 ASCII 字符：$($a.Name)。GitHub 会剥离导致 latest.json 的 URL 404——请把 tauri.conf.json 的 productName 改为纯 ASCII"
+            }
+          }
+
+          # 已存在同 tag 的 Release 则复用（重跑 tag 时），否则新建
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag 已存在，复用并覆盖资产"
+          } else {
+            $draftFlag = @()
+            if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $draftFlag = @('--draft') }
+            # --latest=false 是硬要求（2026-11-29 补）：本仓同时发网页版 Release，桌面版绝不能抢走
+            # releases/latest 标记——否则网页版 latest 会被桌面安装包顶掉，下载页指向错误产物。
+            # 实测踩过：desktop-v0.2.0 首发后 /releases/latest 指向了桌面版而非 v1.1.0。
+            $createArgs = @('release','create',$tag,'--repo',$env:GITHUB_REPOSITORY,
+                             '--title',"拾绘桌面版 $tag",'--notes',"由 desktop-release 流水线自动构建。",
+                             '--latest=false') + $draftFlag
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { throw "Release $tag 创建失败" }
+          }
+
+          # 顺序即防线：先包装与签名，最后清单（反过来的话客户端会先读到新清单、包还没上传）
+          $files = $assets.FullName
+          & gh release upload $tag $files --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Release 资产上传失败' }
+          Write-Host "已发布 $($assets.Count) 个资产到 $tag"
 
       # ─── 同步固定更新源 Release（2026-11-28 拍板：桌面 0.2.0 更新通道改挂 GitHub Releases）───
       # 为什么要这一步：updater 的 endpoint 一旦发出去就写在用户机器上了，换域名 = 老用户全失联。
