@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist, seedOrder, type ArtistRow } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, CONSENT_FIELDS } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { seedArtistStages } from '../src/features/artist/workflow.service.js'
 import { buildApp } from '../src/app.js'
@@ -64,7 +64,7 @@ describe('SPEC-004 名额与缓冲系统', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      payload: { subdomain: 'batch-test', clientQq: '99010', agreeRules: true }
+      payload: { subdomain: 'batch-test', clientQq: '99010', agreeRules: true, ...CONSENT_FIELDS }
     })
     expect(res.statusCode).toBe(200)
     const order = db.prepare('SELECT queue_zone FROM orders WHERE order_no = ?').get(res.json().orderNo) as QueueZoneRow
@@ -83,7 +83,7 @@ describe('SPEC-004 名额与缓冲系统', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      payload: { subdomain: 'batch-test', clientQq: '99011', agreeRules: true }
+      payload: { subdomain: 'batch-test', clientQq: '99011', agreeRules: true, ...CONSENT_FIELDS }
     })
     expect(res.statusCode).toBe(200)
     const order = db.prepare('SELECT queue_zone FROM orders WHERE order_no = ?').get(res.json().orderNo) as QueueZoneRow
@@ -102,7 +102,7 @@ describe('SPEC-004 名额与缓冲系统', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      payload: { subdomain: 'batch-test', clientQq: '99012', agreeRules: true }
+      payload: { subdomain: 'batch-test', clientQq: '99012', agreeRules: true, ...CONSENT_FIELDS }
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().code).toBe('BATCH_FULL')
@@ -118,7 +118,7 @@ describe('SPEC-004 名额与缓冲系统', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      payload: { subdomain: 'batch-test', clientQq: '99013', agreeRules: true }
+      payload: { subdomain: 'batch-test', clientQq: '99013', agreeRules: true, ...CONSENT_FIELDS }
     })
     expect(res.statusCode).toBe(200)
     const order = db.prepare('SELECT queue_zone FROM orders WHERE order_no = ?').get(res.json().orderNo) as QueueZoneRow
@@ -339,7 +339,7 @@ describe('SPEC-004 名额与缓冲系统', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      payload: { subdomain: 'batch-test', clientQq: '99040', agreeRules: true, styleSizeId: size.id }
+      payload: { subdomain: 'batch-test', clientQq: '99040', agreeRules: true, ...CONSENT_FIELDS, styleSizeId: size.id }
     })
     expect(res.statusCode).toBe(200)
     const orderNo = res.json().orderNo
@@ -365,7 +365,7 @@ describe('SPEC-004 名额与缓冲系统', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      payload: { subdomain: 'batch-test', clientQq: '99041', agreeRules: true, styleSizeId: size.id }
+      payload: { subdomain: 'batch-test', clientQq: '99041', agreeRules: true, ...CONSENT_FIELDS, styleSizeId: size.id }
     })
     const orderNo = res.json().orderNo
     const order = db.prepare('SELECT * FROM orders WHERE order_no = ?').get(orderNo) as { id: number; queue_zone: string }
@@ -421,7 +421,7 @@ describe('SPEC-004 名额与缓冲系统', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      payload: { subdomain: 'batch-test', clientQq: '99050', agreeRules: true }
+      payload: { subdomain: 'batch-test', clientQq: '99050', agreeRules: true, ...CONSENT_FIELDS }
     })
     expect(res.statusCode).toBe(200)
     const order = db.prepare('SELECT queue_zone FROM orders WHERE order_no = ?').get(res.json().orderNo) as QueueZoneRow

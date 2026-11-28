@@ -7,6 +7,18 @@
       {{ $t('compliance.common.report') }}
     </button>
 
+    <!-- 2026-11-29 整改 U5：统计同意唯一入口（默认关）。
+         只 gate /api/events 埋点发送，不碰 anon-token；关闭即清空未发队列停发。
+         形态跟随页脚小字，不做卡片/警示色。 -->
+    <label class="compliance-stats">
+      <input
+        type="checkbox" class="compliance-stats-box"
+        :checked="statsAllowed" @change="onStatsToggle"
+      >
+      <span class="compliance-stats-label">{{ $t('legal.stats.toggle') }}</span>
+    </label>
+    <p class="compliance-stats-hint">{{ $t('legal.stats.body') }}</p>
+
     <el-dialog
       v-model="dialogVisible"
       :title="$t('compliance.report.title')"
@@ -67,12 +79,21 @@ import type { FormItemRule } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { complianceApi } from '../../api/index'
 import type { ReportTargetType } from '../../api/types'
+import { isStatsAllowed, setStatsConsent } from '../../utils/statsConsent'
 
 const { t } = useI18n()
 
 const dialogVisible = ref(false)
 const submitting = ref(false)
 const formRef = ref(null)
+
+// 统计同意（默认关）：勾上 = allow 并开始发送；取消 = deny 并立即停发（清空未发队列）
+const statsAllowed = ref(isStatsAllowed())
+function onStatsToggle(e: Event) {
+  const allowed = (e.target as HTMLInputElement).checked
+  setStatsConsent(allowed)
+  statsAllowed.value = allowed
+}
 
 const form = reactive<{
   targetType: ReportTargetType
@@ -171,6 +192,24 @@ async function submit() {
 }
 .compliance-link:hover { color: var(--color-primary, var(--pal-text, #333)); }
 .compliance-link--button { font-family: inherit; }
+.compliance-stats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  font-size: 12px;
+  color: var(--text-footer, var(--pal-text-dim, #888));
+  cursor: pointer;
+}
+.compliance-stats-box { margin: 0; cursor: pointer; }
+.compliance-stats-hint {
+  flex-basis: 100%;
+  margin: -4px 0 0;
+  font-size: 12px;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--text-secondary, #888);
+}
 .compliance-report-hint {
   margin: 0 0 8px;
   font-size: 12px;

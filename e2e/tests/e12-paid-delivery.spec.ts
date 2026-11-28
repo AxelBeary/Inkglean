@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/auth.js'
 import { E2E_BASE_URL } from '../../playwright.config.js'
+import { CONSENT_PAYLOAD } from '../fixtures/consent.js'
 
 const png = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==',
@@ -9,7 +10,8 @@ const png = Buffer.from(
 // 客户沿用保存的查单链接；后台通过正常的双重认证会话为同一已交付文件补签。
 test('E12 已收款订单下架后可取件，管理员可从后台补发', async ({ page, artistPage, adminPage }) => {
   const create = await page.request.post(E2E_BASE_URL + '/api/orders', {
-    data: { subdomain: 'alice', clientQq: '66689', description: '本地已付款交付验证', agreeRules: true }
+    // 合规整改（v85）: 同意三字段为服务端必填
+    data: { ...CONSENT_PAYLOAD, subdomain: 'alice', clientQq: '66689', description: '本地已付款交付验证', agreeRules: true }
   })
   expect(create.ok()).toBe(true)
   const { orderNo, customerToken } = await create.json()

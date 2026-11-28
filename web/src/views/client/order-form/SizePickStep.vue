@@ -6,6 +6,7 @@
          issue #50-4：全是展示档尺寸时同样卡死，判定口径与服务端 style-pricing 一致） -->
     <div v-if="!hasAvailable" class="no-size-hint">
       <p>{{ sizes.length ? t('orderForm.sizeNoneAvailable') : t('orderForm.noSizeHint') }}</p>
+      <slot name="consent" />
       <div class="step-nav">
         <el-button v-if="isMultiStyle" @click="emit('prev')">{{ t('orderForm.prevStep') }}</el-button>
         <el-button type="primary" @click="emit('skip')">{{ t('orderForm.noSizeContinue') }}</el-button>
@@ -36,6 +37,8 @@
           <span v-if="selectedSizeId === sz.id" class="size-pick-check">✓</span>
         </button>
       </div>
+      <!-- 合规整改 A：18+ 与条款同意（第 1 步底部，位于「下一步」之前） -->
+      <slot name="consent" />
       <div class="step-nav" :class="{ 'step-nav--end': !isMultiStyle }">
         <el-button v-if="isMultiStyle" @click="emit('prev')">{{ t('orderForm.prevStep') }}</el-button>
         <el-button type="primary" :disabled="!selectedSizeId" @click="emit('next')">{{ t('orderForm.nextStep') }}</el-button>

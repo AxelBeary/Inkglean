@@ -124,7 +124,7 @@ import { useSessionGuard } from '../../composables/useSessionGuard'
 // REQ-041: 管理后台二次验证对话框（入口级守卫）
 import StepUpDialog from './StepUpDialog.vue'
 import { stepUpApi, type ApiError } from '../../api/index'
-import { Management, User, ChatLineSquare, SetUp, Share, Files, Monitor, TrendCharts, Operation, Back, Warning, Bell, Document, FolderOpened } from '@element-plus/icons-vue'
+import { Management, User, ChatLineSquare, SetUp, Share, Files, Monitor, TrendCharts, Operation, Back, Warning, Bell, Document, FolderOpened, Postcard } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -158,7 +158,9 @@ const navItems = [
   // 815 第三批 I 路: 系统增项模板管理
   { path: '/admin/addon-templates', icon: Files, labelKey: 'admin.addonTemplates', group: 'config' },
   { path: '/admin/health', icon: Monitor, labelKey: 'admin.health.title', group: 'config' },
-  { path: '/admin/analytics', icon: TrendCharts, labelKey: 'admin.tracking.title', group: 'config' }
+  { path: '/admin/analytics', icon: TrendCharts, labelKey: 'admin.tracking.title', group: 'config' },
+  // 2026-11-29 合规整改：站方信息编辑（条款出境章 / 追踪页告知 / 下单页 B 夹注的数据源）
+  { path: '/admin/site-info', icon: Postcard, labelKey: 'admin.siteInfo.title', group: 'config' }
 ]
 
 // 分组渲染：按 NAV_GROUPS 顺序展平为 [{ group, items }]

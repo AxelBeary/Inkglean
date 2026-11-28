@@ -3,7 +3,7 @@
 ## 看板（2026-11-17 刷新：模块包批——模块导入/导出 + 摘要校验 + 静态体检）
 
 - **HEAD** 随主仓 `master`：本批 `74f26fcf`（模块包）；上一笔 `5e00ec87`（#22 五项）
-- **基线 672**（48 文件；模块包批 +36 + 确定性组包 1；只跑 desktop 三件，十九道未跑）；版本 0.1.0，**尚未发布**（无 `desktop-v*` tag）
+- **基线 700**（52 文件；11-28 六路合入批后实测）；版本 0.2.0，**已发**（`desktop-v0.2.0` tag，2026-11-28 内测 Release）
 - **Rust 测试 39**（lib 28 + `tests/acl.rs` 1 + `tests/app_acl.rs` 7 + `tests/release_config.rs` 3）；发布 release exe 已产出（`tauri build --no-bundle`，1m40s）
 - **U45 已闭合**：截稿悬浮窗走 `openLocalDbReadOnly()`（不建表）；`floating-deadline.json` 单独授 `sql:default`（无 execute），timer/todo 零 SQL；失败说「暂时取不到截稿」
 - **U46 防线**：`tests/acl.rs` 用 tauri::test mock runtime 走真 IPC/ACL；`build.rs` 把 Windows manifest 链进测试 exe；CI desktop job 由 `cargo check` 改 `cargo test`
@@ -12,7 +12,7 @@
 - **默认窗 1200×820**（9/5 拍板，内滚实测 1px≈零）；最小窗 **768×600**（2026-11-06 issue #83 拍板：`minWidth=768`，1080P@125% 半屏仅 768、原 1200 必 Snap 失败；旧「1200×600 不动」已作废，768 档真机终验见主 STATUS 下一步第 9 条）
 - **待用户终验（两摊）**：波1 终验清单 9 组 37 条（=待办 U6）+ 10-13 成对升级后的窗口行为清单（标题栏/托盘/通知/文件选择器/本地库/悬浮窗）
 - **本批新增待真机**：发布包启动后的 asset 图缓存与模块 data 帧、悬浮窗逐窗回执/贴回同步各一遍
-- **发布前必查**：`desktop/docs/发布前待办清单-825.md`（第 19/20 项发布流水线缺陷；第 1 项已改 v74→现状 v76）
+- **发布前必查**：`desktop/docs/发布前待办清单-825.md`（第 19/20 项发布流水线缺陷；第 1 项已改 v74→现状 v86）
 - 体例提示：9/05~8/26 五块已归档至 `desktop/docs/archive-20261021/`；新条目一律短标题 + 分组要点。
 - 细目见主 `docs/changelog.md` 2026-11-17 模块包条、2026-10-28 条与 `AGENTS/artifacts/模块包-20261117/`。
 

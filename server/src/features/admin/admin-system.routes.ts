@@ -6,6 +6,8 @@ import { verifyTotpLogin } from '../auth/auth.service.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import db from '../../db/connection.js'
 import { savePlatformAnnouncement } from '../announcement/announcement.service.js'
+// 合规整改（legal-audit-20261128 · 契约 §0.1）: 站方信息四键（platform_config 复用，不建新表）
+import { getSiteInfo, saveSiteInfo, type SiteInfoPatch } from '../legal/site-info.service.js'
 // B7-F0111：更换管理员属高危管理动作，与移除画师/补发链接同款写 admin_actions 留痕
 import { writeAdminAction } from '../compliance/compliance.service.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
@@ -206,5 +208,38 @@ export async function adminSystemRoutes(fastify: FastifyInstance) {
     }
   }, async (request: FastifyRequest) => {
     return savePlatformAnnouncement((request.body || {}) as { title?: string | null; content?: string | null })
+  })
+
+  /**
+   * GET /api/admin/site-info
+   * 合规整改（legal-audit-20261128 · 契约 §0.1）: 站方信息读取（管理端）
+   * 四键缺省为 null —— 后台据此显示「合规信息未填写」提示。
+   * step-up 由 admin.routes.ts 的 registerAdminStepUpHooks 按 /api/admin 前缀自动挂载。
+   */
+  fastify.get('/api/admin/site-info', { preHandler: requireAdmin }, async () => getSiteInfo())
+
+  /**
+   * PUT /api/admin/site-info
+   * 站方信息编辑：字段缺省 = 保持原值，传 null/空串 = 清空；
+   * 服务层校验邮箱格式与长度上限（SITE_INFO_MAX_LENGTH=120）。
+   * schema 的 maxLength 取 200 只做粗粒度护栏（真正上限与中文报错在 service），
+   * 避免粗栏先报「请求参数格式不正确(contactEmail)」这类把字段名怼给管理员的文案。
+   */
+  fastify.put('/api/admin/site-info', {
+    preHandler: requireAdmin,
+    schema: {
+      body: {
+        type: 'object',
+        additionalProperties: false,
+        properties: {
+          operatorName: { type: ['string', 'null'], maxLength: 200 },
+          contactEmail: { type: ['string', 'null'], maxLength: 200 },
+          serverRegion: { type: ['string', 'null'], maxLength: 200 },
+          cloudProvider: { type: ['string', 'null'], maxLength: 200 }
+        }
+      }
+    }
+  }, async (request: FastifyRequest) => {
+    return saveSiteInfo((request.body || {}) as SiteInfoPatch)
   })
 }
