@@ -52,7 +52,22 @@
           <input v-model="policyAgreed" type="checkbox" :disabled="!policyReached">
           <span>{{ t('invite.agreeLabel') }}</span>
         </label>
-        <button class="login-btn" type="button" :disabled="!policyAgreed" @click="inviteStep = 2">
+        <!-- 2026-11-29 v85：入驻接口要求出境单独同意（PIPL 39 条，服务端 400 CROSS_BORDER_NOT_AGREED）。
+             夹注形态：12px ink3 + 左 2px line，无底色/无圆角/无阴影。 -->
+        <div class="invite-cross-border">
+          <label class="invite-cross-border-check">
+            <input v-model="crossBorderAgreed" type="checkbox">
+            <span>{{ t('legal.crossBorder.checkbox', { region: legalRegion }) }}</span>
+          </label>
+          <p class="invite-cross-border-note">
+            {{ t('legal.crossBorder.summary', { region: legalRegion }) }}
+          </p>
+          <!-- 四要素展开依赖接收方邮箱（行权路径）；没有邮箱就不显示，避免裸占位符与空头承诺 -->
+          <p v-if="crossBorderAgreed && legalEmail" class="invite-cross-border-note">
+            {{ t('legal.crossBorder.expand', { email: legalEmail }) }}
+          </p>
+        </div>
+        <button class="login-btn" type="button" :disabled="!policyAgreed || !crossBorderAgreed" @click="inviteStep = 2">
           {{ t('invite.docsNext') }}
         </button>
       </div>
@@ -208,6 +223,7 @@ import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useArtistStore } from '../../../stores/artist'
 import { inviteApi } from '../../../api/index'
+import { loadLegalInfo } from '../../../composables/useLegalInfo'
 import {
   loadInviteTotpProgress,
   saveInviteTotpProgress,
@@ -218,7 +234,7 @@ import '../../../styles/login-shared.css'
 
 const emit = defineEmits<{ (e: 'close'): void }>()
 
-const { t, tm } = useI18n()
+const { t, tm, locale } = useI18n()
 const router = useRouter()
 const store = useArtistStore()
 
@@ -264,6 +280,11 @@ let inviteNavTimer: number | null = null
 // ─── 824: 步骤 1 文书必读（滑底/勾选；纸签与文书章节事实源 compliance，只渲染不复制） ───
 const policyReached = ref(false)
 const policyAgreed = ref(false)
+/** 2026-11-29 v85：出境单独同意（服务端要求字面 true；单独一个勾，不与文书勾合并） */
+const crossBorderAgreed = ref(false)
+/** 公开法务信息：地区/接收方邮箱（未填全时地区用 regionUnknown 兜底，展开段只在有邮箱时显示） */
+const legalRegion = ref(t('legal.crossBorder.regionUnknown'))
+const legalEmail = ref('')
 /** compliance.privacy/terms.sections 的章节形状（标题/段落/可选条目列表） */
 interface DocSection { title: string; paragraphs: string[]; items?: string[] }
 const inviteStepTags = computed(() => [t('invite.tagDocs'), t('invite.tagPrep'), t('invite.tagInfo'), t('invite.tagBind')])
@@ -278,6 +299,14 @@ function onDocsScroll(e: Event) {
 }
 
 onMounted(async () => {
+  // v85：拉公开法务信息（地区/接收方/邮箱）用于出境同意文案；失败留空交服务端兜底
+  loadLegalInfo().then((info) => {
+    // 地区未填时用 legal.crossBorder.regionUnknown 兜底（境外），不把裸 {region} 渲染给画师
+    legalRegion.value = info?.serverRegion || t('legal.crossBorder.regionUnknown')
+    legalEmail.value = info?.contactEmail || ''
+  }).catch(() => {
+    legalRegion.value = t('legal.crossBorder.regionUnknown')
+  })
   // 824: 防刷新——恢复进行中的首绑（二维码页=四步流程步骤 4）；找回入口预填 QQ，刷新后少填一项
   const progress = loadInviteTotpProgress()
   if (progress) {
@@ -392,7 +421,18 @@ async function submitInvite() {
 
   inviteSubmitting.value = true
   try {
-    const res = await inviteApi.register({ code, qqNumber: qq, name, subdomain })
+    const res = await inviteApi.register({
+      code,
+      qqNumber: qq,
+      name,
+      subdomain,
+      // v85 合规同意四字段（服务端必填；版本号读服务端公开信息，不用 i18n 的 updated）
+      agreementVersionDisplayed: (await loadLegalInfo())?.agreementVersion ?? '',
+      // 条款 + 18 岁同意：就是界面上的 policyAgreed 那个勾（服务端严格判字面 true）
+      termsAgreed: policyAgreed.value === true,
+      crossBorderAgreed: crossBorderAgreed.value === true,
+      consentLocale: locale.value === 'en' ? 'en' : 'zh-CN'
+    })
     // 824: 防刷新——进行中状态落 sessionStorage（QQ + 二维码源），刷新后直接恢复到本页
     saveInviteTotpProgress({ qqNumber: qq, otpauthUri: res.otpauthUri })
     inviteQr.value = await generateInviteQr(res.otpauthUri)
@@ -627,6 +667,30 @@ async function submitRecover() {
 }
 .invite-agree input { margin-top: 3px; accent-color: var(--hq); }
 .invite-agree.locked { color: var(--ink4); }
+
+/* 2026-11-29 v85 出境单独同意（夹注：无底色/无圆角/无阴影） */
+.invite-cross-border { margin: 0 0 16px; }
+.invite-cross-border-check {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: calc(var(--font-scale, 1) * 12px);
+  line-height: 1.6;
+  color: var(--ink2);
+}
+.invite-cross-border-check input { margin-top: 3px; accent-color: var(--hq); }
+.invite-cross-border-note {
+  margin: 8px 0 0;
+  padding-left: 10px;
+  border-left: 2px solid var(--line);
+  background: none;
+  border-radius: 0;
+  box-shadow: none;
+  font-size: calc(var(--font-scale, 1) * 12px);
+  line-height: 1.7;
+  color: var(--ink3);
+  white-space: pre-line;
+}
 
 /* 验证器预告：推荐口径盒（同源 authApp 词条） */
 .invite-app-list {

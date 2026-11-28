@@ -67,6 +67,14 @@ CREATE TABLE IF NOT EXISTS artists (
   -- 不复用 status='hidden'（画师自助态、可一键解除），不碰 token_version（不踢登录，画师要能进来整改）
   home_takedown_at TEXT,
   home_takedown_reason TEXT,
+  -- 合规整改（v85）: 邀请入驻的同意记录——版本号 / 服务端同意时刻 /
+  -- 信息出境单独同意时刻 / 展示语种（zh-CN|en）。四列全可空：管理员建号、开箱首装、
+  -- 存量画师均不写 = 「未记录」，不伪造同意（迁移 v85 用 PRAGMA 守卫幂等补齐老库）。
+  -- 注意：orders 的同名四列**故意不在本文件声明**，理由见 v85 迁移头注释（v50 重建雷）。
+  agreement_version TEXT NULL,
+  agreed_at TEXT NULL,
+  cross_border_agreed_at TEXT NULL,
+  consent_locale TEXT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

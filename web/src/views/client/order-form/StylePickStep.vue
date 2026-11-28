@@ -22,6 +22,8 @@
         <div v-if="s.description" class="style-pick-desc">{{ s.description }}</div>
       </button>
     </div>
+    <!-- 合规整改 A：18+ 与条款同意（第 1 步底部，位于「下一步」之前，先看到再行动） -->
+    <slot name="consent" />
     <div class="step-nav step-nav--end">
       <el-button type="primary" :disabled="!selectedStyleId" @click="emit('next')">{{ t('orderForm.nextStep') }}</el-button>
     </div>

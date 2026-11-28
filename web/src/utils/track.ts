@@ -9,8 +9,12 @@
  *  - 与 Sentry 分工：Sentry=错误监控，本文件=业务埋点，不混用
  *  - G-7（P2-13 前端侧）: 匿名凭证同时供参考图上传/下单归属校验使用
  *    （getAnonToken 取缓存/签发；getFreshAnonToken 强制换新，供上传遇 INVALID 时重试）
+ *  - 统计同意（2026-11-29 合规整改 / 裁决书冲突 8）：默认关。未同意时 trackEvent 直接返回，
+ *    连队列都不进；撤销时清空未发队列即停发。**本开关只 gate /api/events**，
+ *    不碰 anon token（参考图上传与下单归属复用同一凭证，关掉它上传会 400）。
  */
 import { safeGetItem, safeSetItem, safeRemoveItem } from './storage'
+import { isStatsAllowed, STATS_CONSENT_EVENT } from './statsConsent'
 
 /** 埋点事件（name/ts/version 为固定骨架，payload 任意附加字段） */
 interface TrackEventRecord {
@@ -81,6 +85,8 @@ export function getFreshAnonToken(): Promise<string | null> {
 
 export function trackEvent(name: string, payload: Record<string, unknown> = {}): TrackEventRecord {
   const record: TrackEventRecord = { name, ts: Date.now(), version: EVENT_VERSION, ...payload }
+  // 统计同意默认关：未同意不入队、不发请求（返回值形状不变，调用方无需分支）
+  if (!isStatsAllowed()) return record
   queue.push(record)
   if (queue.length > MAX_QUEUE_SIZE) queue.splice(0, queue.length - MAX_QUEUE_SIZE)
   // F0278: flush() 会同步 splice 清空队列，触发 flush 的那次调用不能再从 queue 尾部取值（否则返回 undefined，违背声明类型）
@@ -96,6 +102,8 @@ export function flushNow(): void {
 
 async function flush(): Promise<void> {
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
+  // 撤回同意后不再补发任何积压（已入队事件随清空丢弃）
+  if (!isStatsAllowed()) { queue = []; return }
   if (flushBusy || !queue.length) return
   flushBusy = true
   try {
@@ -174,7 +182,7 @@ export function buildBeaconBodies(events: TrackEventRecord[], token: string): st
 // 页面关闭/跳转：sendBeacon 分片带走全部积压（每片 ≤ SEND_BATCH_MAX 条且 ≤ 60KB 体积上限）；
 // 离线/无凭证积压同样不会在关页时补发（beforeunload 无法发普通 fetch）
 window.addEventListener('pagehide', () => {
-  if (!queue.length) return
+  if (!isStatsAllowed() || !queue.length) return
   const token = anonToken
   if (!token) return // 无凭证（首次即关页/禁存）：丢弃，不阻塞关闭
   try {
@@ -184,4 +192,11 @@ window.addEventListener('pagehide', () => {
       navigator.sendBeacon?.('/api/events', new Blob([body], { type: 'application/json' }))
     }
   } catch { /* 静默 */ }
+})
+
+// 撤回统计同意：立即清空未发队列并停掉定时器（「关闭即停发」；已入库事件按政策联系管理员删除）
+window.addEventListener(STATS_CONSENT_EVENT, () => {
+  if (isStatsAllowed()) return
+  queue = []
+  if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
 })

@@ -100,11 +100,16 @@ export function useOrderFormRefUpload() {
 export interface OrderFormRefPasteState {
   refFileList: Ref<RefFileItem[]>
   lockRefUploadToken: (token: string) => void
+  /**
+   * 2026-11-29 整改 B：出境单独同意是否已勾（computed<boolean>）。
+   * 未勾时粘贴入口禁用——合规要求与上传按钮同一道门禁；缺省 true 仅供不关心同意的旧调用点。
+   */
+  crossBorderAgreed?: Ref<boolean>
 }
 
 export function useOrderFormRefPaste(state: OrderFormRefPasteState) {
   const { t } = useI18n()
-  const { refFileList, lockRefUploadToken } = state
+  const { refFileList, lockRefUploadToken, crossBorderAgreed } = state
 
   // ─── 粘贴上传（参考图） ───
   async function handlePasteRefFiles(files: File[]) {
@@ -143,7 +148,9 @@ export function useOrderFormRefPaste(state: OrderFormRefPasteState) {
   const { pasteError } = usePasteUpload({
     onFiles: handlePasteRefFiles,
     maxCount: MAX_IMAGE_COUNT,
-    maxSizeMB: MAX_IMAGE_MB
+    maxSizeMB: MAX_IMAGE_MB,
+    // 未勾出境同意 → 不响应粘贴（不 preventDefault，不影响正常文本粘贴）
+    enabled: crossBorderAgreed
   })
   watch(pasteError, (msg) => { if (msg) ElMessage.warning(msg) })
 }

@@ -24,6 +24,8 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('../../../api/index.js', () => ({
   orderApi: { track: h.track, refreshTrackSignatures: h.refresh },
+  // 2026-11-29 v85：法务信息（useLegalInfo 读取；本组用例只关心同意流/上传，给 null 即可）
+  legalApi: { getInfo: () => Promise.resolve(null), getVersion: () => Promise.resolve(null) },
   artistApi: { refreshSignatures: vi.fn() }
 }))
 

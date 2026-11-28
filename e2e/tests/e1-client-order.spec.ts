@@ -9,6 +9,9 @@ test('E1 客户下单完整流程', async ({ page }) => {
   // ── 步骤一：选尺寸 ──
   await page.locator('.size-pick').first().click()
   await expect(page.locator('.size-pick--on')).toHaveCount(1)
+  // 合规整改（v85）A：18+ 与《服务条款》《隐私政策》同意前移到第 1 步底部（唯一必勾之一）
+  // 点视觉方框而非标签文本（标签内含 router-link，点击链接会跳页）
+  await page.locator('.consent-adult-check .el-checkbox__inner').click()
   await page.getByRole('button', { name: '下一步' }).click()
 
   // ── 步骤二：选增项（可不选直接下一步） ──
@@ -18,6 +21,8 @@ test('E1 客户下单完整流程', async ({ page }) => {
   // ── 步骤三：写需求 ──
   await expect(page.getByText('描述你的需求')).toBeVisible() // locator-ok: step2Title 唯一（step-indicator 用短文本「写需求」不同文案）
   await page.locator('textarea').fill('E2E 测试约稿：一只猫')
+  // 合规整改（v85）B：出境单独同意在参考图上传控件上方（第 2 个必勾；未勾上传/粘贴禁用）
+  await page.locator('.ref-consent-check .el-checkbox__inner').click()
   await page.getByRole('button', { name: '下一步' }).click()
 
   // ── 步骤四：联系方式 ──
@@ -25,9 +30,8 @@ test('E1 客户下单完整流程', async ({ page }) => {
   await page.getByPlaceholder('画师会通过QQ联系你').fill('99999')
   // 勾选须知（Alice 有须知内容）
   await page.getByText('我已阅读并同意以上约稿须知').click() // locator-ok: agreeLabel 唯一（校验错误提示是「请勾选…」不同文案）
-  // REQ-042: 首单须勾选服务条款/隐私政策（新门禁，未勾不可提交）
-  // 点视觉方框而非标签文本（标签内含 router-link，点击链接会跳页）
-  await page.locator('.el-checkbox', { hasText: '隐私政策' }).locator('.el-checkbox__inner').click()
+  // 合规整改（v85）：最后一步不再有第三个勾（条款同意已前移至第 1 步），只留 13 字夹注 + 条款链接
+  await expect(page.locator('.inline-notice')).toBeVisible()
   await page.locator('.step-nav').getByRole('button', { name: /提交约稿/ }).click()
 
   // ── 小票确认（CSS 类选择器，语言无关） ──

@@ -1,6 +1,14 @@
 // 前端测试全局 setup（vitest setupFiles）
 /* eslint-disable no-console -- 本文件职责就是接管 console.warn 做警告过滤 */
 
+// ─── 语言基线（2026-11-29 合规整改 04b-3） ───
+// money.ts 的货币符号跟随 <html lang>（中文 ¥ / 英文 CN¥），而 i18n/index.ts 在模块加载时按
+// navigator.language 检测并写 <html lang>。happy-dom 默认 en-US → 测试里会静默变成英文态，
+// 全仓既有断言（¥50.00 / ¥80 等）随之转红。测试统一以中文为基线（要测英文的用例自己
+// createI18n({locale:'en'}) 或显式改 lang），故在模块图加载前把浏览器语言钉成 zh-CN。
+Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true })
+document.documentElement.lang = 'zh-CN'
+
 // ─── 已知无害警告的定向过滤（2026-08-22 用户拍板：测试结果不再被警告刷屏） ───
 // 背景：单测有意不注册 Element Plus / vue-router 组件（断言只针对文本与逻辑，
 // 不测组件长相），Vue 会对每处 el-*/router-link 喊一声 "Failed to resolve component"，

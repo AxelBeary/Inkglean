@@ -1,11 +1,14 @@
 import { test, expect } from '../fixtures/auth.js'
 import { E2E_BASE_URL } from '../../playwright.config.js'
+import { CONSENT_PAYLOAD } from '../fixtures/consent.js'
 
 // E3: 画师改状态 — 登录 → 订单详情 → 改阶段 → 成功
 test('E3 画师推进流程节点', async ({ artistPage: page }) => {
   // 通过 API 创建订单（公开接口）
   const res = await page.request.post(`${E2E_BASE_URL}/api/orders`, {
     data: {
+      // 合规整改（v85）: 同意三字段为服务端必填
+      ...CONSENT_PAYLOAD,
       subdomain: 'alice',
       clientQq: '77777',
       description: 'E2E 画师改状态测试',
