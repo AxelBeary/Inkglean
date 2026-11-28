@@ -285,7 +285,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   disclaimer: {
     title: 'Platform notice',
-    text: 'Inkglean is a commission tool: it only helps verify the identities of both parties and connect them. Communication and payment happen outside the platform, which holds no funds. Deliverable files are transferred once through the platform delivery channel, without the platform intervening in the delivery outcome; the platform offers no arbitration — please assume your own risk when transacting.'
+    text: 'Inkglean is a commission tool: it only provides contact and display channels and does not guarantee the authenticity of either party’s identity. Communication and payment happen outside the platform, which holds no funds. Deliverable files are transferred once through the platform delivery channel, without the platform intervening in the delivery outcome; the platform offers no arbitration — please assume your own risk when transacting.'
   },
   // Plan B: deliver dialog modes (upload file / no-file delivery)
   deliverMode: {
@@ -1006,7 +1006,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       title: 'Please complete the following first',
       confirm: 'Got it',
       agreeRequired: 'Please tick "I have read and agree to the guidelines above"',
-      termsRequired: 'Please read and agree to the Terms of Service and Privacy Policy first'
+      termsRequired: 'Please read and agree to the Terms of Service and Privacy Policy first',
+      crossBorderRequired: 'Please agree to the cross-border transfer of your information first'
     }
   },
   track: {
@@ -1053,7 +1054,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // REQ-031 A2: order receipt
     receiptBtn: 'Receipt',
     receiptTitle: 'Order Receipt',
-    receiptSub: 'Delivered · Read-only receipt',
+    receiptSub: 'Registered by the artist · The platform does not handle payments',
     receiptOrderNo: 'Order No.',
     receiptArtist: 'Artist',
     receiptItems: 'Payment Nodes',
@@ -2373,6 +2374,24 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       days7: 'Last 7 days', days14: 'Last 14 days', days30: 'Last 30 days', days90: 'Last 90 days',
       empty: 'No event data',
 
+    },
+    // 2026-11-29 legal rewrite: operator/site-info editor (GET/PUT /api/admin/site-info; when incomplete the transfer chapter and contact details stay hidden)
+    siteInfo: {
+      title: 'Site information',
+      subtitle: 'Once filled in, the transfer clause, operator contact details and the tracking-page region notice will be shown',
+      operatorName: 'Operator name',
+      operatorNameHint: 'e.g. Inkglean · sole operator',
+      contactEmail: 'Public contact email',
+      contactEmailHint: 'Rights requests and consent withdrawals go to this address',
+      serverRegion: 'Server region',
+      serverRegionHint: 'e.g. United States',
+      cloudProvider: 'Cloud provider',
+      cloudProviderHint: 'e.g. Hetzner / AWS us-east-1',
+      save: 'Save',
+      saved: 'Site information saved',
+      loadFailed: 'Failed to load site information',
+      incomplete: 'Compliance information not filled in',
+      emailInvalid: 'Invalid email format'
     }
   },
   setup: {
@@ -2437,6 +2456,34 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     confirmTotpFailed: 'Verification failed',
     prevStep: 'Previous',
   },
+  // ═══ 2026-11-29 legal compliance rewrite (brief v3 §0.5): shared copy for order/track/analytics ═══
+  // Namespace owned by FE-text; FE-flow may read but must not add keys. Key names are a frozen contract.
+  legal: {
+    termsAdult: 'I am at least 18 years old and agree to the Terms of Service and the Privacy Policy',
+    adultOnly: 'This service is only available to users aged 18 or over',
+    crossBorder: {
+      // {region} is supplied by the caller from serverRegion in GET /api/legal/info; never hardcode the region
+      checkbox: 'I agree that my information is stored on servers located in {region}',
+      summary: 'Your QQ, nickname, order requirements and reference images are transmitted encrypted to servers located in {region}, shared by you and the artist. Details ▾',
+      // {email} comes from /api/legal/info
+      expand: 'Recipient: the platform operator (contact email: {email}); purpose: completing commissions; method: storage and encrypted transmission; data: QQ, nickname, order requirements, reference images, technical and log data. You may email {email} to access, correct or delete your data, or to withdraw consent; after withdrawal we stop new cross-border transfers.',
+      uploadLocked: 'Agree to the cross-border transfer above before uploading reference images',
+      // Fallback when serverRegion is not configured (not a region fact; keeps the sentence grammatical)
+      regionUnknown: 'an overseas region'
+    },
+    inlineNotice: 'The platform only connects you — payment and artwork are handled directly between you and the artist.',
+    referenceHint: 'Only you and the artist can see reference images; they are never public. Do not upload ID cards, bank cards or similar documents.',
+    adultStatement: 'Inkglean is for users aged 18 and over',
+    trackNotice: 'Your information was entered by the artist or submitted by you and is stored in {region}; email {email} to request deletion',
+    stats: {
+      toggle: 'Allow anonymous analytics',
+      body: 'Records only which pages were visited — no chats or files. You can turn it off at any time.',
+      allow: 'Allow',
+      deny: 'Don’t allow',
+      necessary: 'Necessary'
+    }
+  },
+
   // ═══ REQ-042 Compliance & Content Safety (2026-08-11 decision: privacy rights path A — contact the admin) ═══
   compliance: {
     common: {
@@ -2449,77 +2496,130 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       and: 'and',
       agreePrefix: 'I have read and agree to the'
     },
+    // 2026-11-29 legal rewrite: operator information, injected by LegalDoc from GET /api/legal/info (a row is hidden when its field is blank)
+    siteInfo: {
+      title: 'Operator and Contact',
+      operatorLine: 'Operator: {value}',
+      emailLine: 'Contact email: {value}',
+      regionLine: 'Server region: {value}',
+      cloudLine: 'Cloud provider: {value}',
+      addressLine: 'Address: within mainland China; the full address is available on request.'
+    },
+    // 2026-11-29 legal rewrite: cross-border transfer notice (the whole chapter is hidden when any of the four operator fields is null; all values come from /api/legal/info)
+    crossBorder: {
+      title: 'Cross-Border Data Transfer Notice',
+      paragraphs: [
+        'This service is hosted in {serverRegion}, with {cloudProvider} as the cloud provider. Your QQ, nickname, order requirements and reference images, and technical and log data are transmitted encrypted to servers located in {serverRegion}, stored by the operator {operatorName} ({contactEmail}) and used together with the artist.',
+        'Recipient: {operatorName} ({contactEmail}); purpose: completing commissions, account security and troubleshooting; method: storage and encrypted transmission; data: QQ, nickname, order requirements, reference images, technical and log data.',
+        'Rights and withdrawal: email {contactEmail} to access, correct, copy or delete your personal data, or to withdraw your consent to the cross-border transfer. After withdrawal we stop new cross-border transfers; information necessary to perform an order continues to be used until the order is complete and is then deleted according to the retention periods in the Privacy Policy.',
+        'This notice corresponds to terms version {agreementVersion}, effective {effectiveAt}.'
+      ]
+    },
     privacy: {
       pageTitle: 'Privacy Policy',
-      // 2026-09-12 user decision: the date now follows the actual body edit; 2026-09-13 R1 W6: added three IP-collection disclosures (login/report/guestbook), date synced to the actual edit
-      updated: '2026-09-13',
-      note: 'This policy is a standard template (human-reviewed), not legal advice. The platform will update it when business changes materially.',
+      // 2026-11-29 legal rewrite (T1–T19): the date follows the actual body edit and is pinned by the honesty-copy test
+      updated: '2026-11-29',
+      note: 'This text is not legal advice for any specific case; if our business or the law changes materially, we will update this policy and publish the new version and effective date.',
       sections: [
         {
-          title: '1. Data We Collect',
-          paragraphs: ['Inkglean (拾绘) only collects data necessary to provide the commission service:'],
+          title: '1. Scope and Data Controller',
+          paragraphs: [
+            'This policy applies to the Inkglean commission platform. The platform mainly serves users in mainland China; we have no establishment in the European Union, the United Kingdom or the United States, and we do not actively target those regions.',
+            'If mandatory law where you are requires local law to apply, we handle it under that local law; in all other respects the law of the People’s Republic of China applies. The Chinese version of this policy prevails; other language versions are translations for convenience only.',
+            'Rights that mandatory law grants you and that cannot be excluded by contract are not limited by this policy.',
+            'The data controller, contact email, server region and cloud provider are listed in the “Operator and Contact” section on this page; if that section is not shown, the operator information has not been configured, and you can contact us through the email published in the footer.'
+          ]
+        },
+        {
+          title: '2. Data We Collect',
+          paragraphs: ['Inkglean collects only the data necessary to provide the commission service:'],
           items: [
             'QQ number (artist/client identification and contact)',
             'Contact information (contact_qq, the artist’s public contact channel)',
             'Order requirements, notes and reference images (required to complete commissions)',
             'Artwork images and final deliverables (artist showcase and delivery)',
-            'Browsing behavior (tracking: records which pages were visited and which features were used — not chat or message content and not files; switched on or off site-wide by the platform administrator, there is no per-user opt-out; logs retained for 180 days)',
+            'Reference-image and preview upload records (IP address and time of upload; visible only to admins, for dispute evidence and abuse prevention)',
+            'Browsing behavior (analytics: records only which pages were visited and which features were used, not chat or message content and not files; off by default, you can allow or turn it off with the footer switch and nothing is sent while it is off; events retained for 180 days)',
+            'Access logs (the server automatically records request time, path and method, **without source IP** — source information is recorded only for the specific actions that need it for dispute evidence; container logs roll over by size rather than a fixed retention period)',
             'Passkey public key (for passwordless login; only the public credential is stored)',
             'Deliverable download records (IP and timestamp at download, for dispute evidence of one-time downloads)',
             'Artist login IP (recorded on successful login, for account security and dispute evidence; visible only to admins)',
-            'Report submission IP (for dispute evidence and abuse prevention; visible only to admins)',
-            'Guestbook message submission IP (for dispute evidence and abuse prevention; visible only to admins)',
+            'Report and guestbook submission IP (visible only to admins, for dispute evidence and abuse prevention; retained for 180 days)',
             'Fault and error reports (automatically sent to the third-party service Sentry for troubleshooting when errors occur)'
           ]
         },
         {
-          title: '2. Purpose of Use',
+          title: '3. Purpose and Method of Processing',
           paragraphs: [
-            'Data is used only for: account login and security, commission communication and delivery, artist homepage display, and platform statistics. The platform does not sell personal data to third parties.'
+            'Data is used only for: account login and security, commission communication and delivery, artist homepage display, platform statistics, and dispute evidence and abuse prevention. The platform does not sell personal data to third parties, and does not use your information for automated decision-making or targeted advertising.'
           ]
         },
         {
-          title: '3. Storage Location and Retention',
+          title: '4. Cross-Border Transfer',
           paragraphs: [
-            'The service currently runs on overseas servers, so data from users in mainland China may involve cross-border data transfer; the platform has made this disclosure in accordance with the PIPL. If the platform moves to domestic hosting, data will remain in-country.',
-            'Tracking logs are automatically deleted after 180 days; business data (orders/artworks/messages) is retained while the account exists.'
+            'Our servers are located outside mainland China, and some information is transferred to and processed on overseas servers, which constitutes cross-border data transfer. See the “Cross-Border Data Transfer Notice” section on this page for the recipient, data categories, purpose, and how to exercise rights and withdraw; if that section is not shown, the operator information has not been configured — please contact us through the email published in the footer.'
           ]
         },
         {
-          title: '4. Your Rights',
+          title: '5. Retention',
           paragraphs: [
-            'You may request to access, correct, copy, delete or receive an explanation of how your personal data is processed. Implementation path: contact the administrator (this platform is currently an individual site; requests are handled manually by the admin).'
+            'Network logs roll over by size (no fixed retention period); source IPs of reports and guestbook messages are retained for 180 days; analytics events are retained for 180 days.',
+            'Order and accounting records (order number, amount, status, time) are retained for at least 3 years.',
+            'Within 90 days after an order is completed, the order requirement text and reference images are deleted.',
+            'For orders entered by an artist on a client’s behalf, if the client has not claimed the order, we delete the requirement text and reference images promptly after discovery.',
+            'Deletion means deletion of live data; copies in backups will be overwritten within the backup rotation cycle.',
+            'Where laws or administrative regulations require longer retention, those requirements prevail.'
           ]
         },
         {
-          title: '5. Contact',
-          paragraphs: ['For any privacy questions, use the artist’s contact channels on their homepage or the "Report" entry in the footer.']
-        },
-        {
-          title: '6. Legal Basis',
-          paragraphs: ['This policy references China’s Personal Information Protection Law (PIPL), Cybersecurity Law, and Data Security Law.']
-        },
-        {
-          title: '7. Third-Party Services',
+          title: '6. Your Rights and How to Exercise Them',
           paragraphs: [
-            'Error monitoring: when the website or admin console encounters errors, error reports (including IP address, browser information, and the failing page) are automatically sent to the third-party service Sentry, solely for troubleshooting. This data is stored by Sentry and may be located outside China mainland.',
-            'Image recognition: the "Recognize image" feature runs locally in your browser — images are never uploaded to any server. On first use, your browser downloads the recognition engine and language data (a few megabytes, cached afterwards) from a public content delivery network (CDN).'
+            'You may access, copy, correct, supplement or delete your personal data, ask for an explanation of the processing rules, or withdraw consent in accordance with the law.',
+            'How to exercise them: email the address listed in the “Operator and Contact” section on this page, or the contact email published in the footer; we will handle your request promptly after verifying your identity.',
+            'Withdrawing consent does not affect processing carried out on the basis of that consent before the withdrawal. Analytics events already stored cannot be traced back to an individual; to delete them, please contact us so we can handle them by anonymous identifier.'
+          ]
+        },
+        {
+          title: '7. Minors',
+          paragraphs: [
+            'This service is only available to adults aged 18 or over. We do not knowingly collect personal information from minors; if we discover a minor using this service, we will stop providing the service to them and delete the relevant personal information (except where retention is required by law).',
+            'If you discover a minor using this service, please notify us through the email above.'
+          ]
+        },
+        {
+          title: '8. Third-Party Services',
+          paragraphs: [
+            'Error monitoring: when the website or admin console encounters errors, error reports (including IP address, browser information and the failing page) are automatically sent to the third-party service Sentry, solely for troubleshooting. This data is stored by Sentry and may be located outside mainland China.',
+            'Image recognition: the “Recognize image” feature runs locally in your browser — images are never uploaded to any server. On first use, your browser downloads the recognition engine and language data (a few megabytes, cached afterwards) from a public content delivery network (CDN).'
+          ]
+        },
+        {
+          title: '9. Policy Updates',
+          paragraphs: [
+            'If our business or the law changes materially, we will update this policy and publish the new version and effective date on this page. For material changes to the purpose, method or categories of processing, we will ask you to confirm again the next time you use the service.'
           ]
         }
       ]
     },
     terms: {
       pageTitle: 'Terms of Service & Artist Agreement',
-      updated: '2026-08-23',
-      note: 'These terms are a standard template (human-reviewed), not legal advice. Transactions are negotiated between artists and clients; the platform does not intervene.',
+      // 2026-11-29 legal rewrite (T1–T19): the date follows the actual body edit
+      updated: '2026-11-29',
+      note: 'This text is not legal advice for any specific case; transactions are agreed between artists and clients, and the platform only provides information display and file transfer channels.',
       sections: [
         {
-          title: '1. Platform Role',
-          paragraphs: ['Inkglean (拾绘) is a tool platform where artists showcase works and receive commissions. The platform does not participate in transaction negotiation or payment between artists and clients. Deliverable files are transferred through the platform as a delivery channel, but the platform does not intervene in the act or outcome of delivery, nor does it mediate in transaction disputes.']
+          title: '1. Scope and Platform Role',
+          paragraphs: [
+            'These terms apply to the Inkglean commission platform. The platform mainly serves users in mainland China; we have no establishment in the European Union, the United Kingdom or the United States, and we do not actively target those regions. If mandatory law where you are requires local law to apply, we handle it under that local law; in all other respects the law of the People’s Republic of China applies.',
+            'The Chinese versions of these terms and the Privacy Policy prevail; other language versions are translations for convenience only.',
+            'Inkglean is a tool platform where artists showcase works and receive commissions. The platform provides quotation and scheduling tools, information display and technical channels for file transfer; the content of a transaction is agreed between the artist and the client. The platform is not a party to the transaction and does not collect, hold or advance any payment.',
+            'Submitting an order only means that you are sending a commission request to the artist. Whether the order is formed, and whether the artist accepts it, is determined by the artist’s confirmation within the platform. The platform only provides information display and technical channels for file transfer and gives no guarantee as to the formation or acceptance of an order, delivery time or quality.',
+            'Rights that mandatory law grants you and that cannot be excluded by contract are not limited by these terms.'
+          ]
         },
         {
           title: '2. Content Red Lines',
-          paragraphs: ['Published content (artworks/messages/homepages/announcements) must not contain:'],
+          paragraphs: ['Published content (artworks, messages, homepages, announcements) must not contain:'],
           items: [
             'Illegal information (gambling, drugs, firearms, fraud, fake invoicing, etc.)',
             'Pornography or content involving minors in violation of regulations',
@@ -2529,33 +2629,64 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         },
         {
           title: '3. Artist Content Responsibility',
-          paragraphs: ['Artists are responsible for all content they upload, including legality, originality and license completeness. The platform manages content on a "publish-first, review-later + report-driven" basis.']
+          paragraphs: [
+            'Artists are responsible for all content they upload, including legality, originality and completeness of authorization. The platform manages content on a “publish first, review later + report-driven” basis.',
+            'Artist accounts are opened by platform invitation; the platform does not guarantee the authenticity of users’ identities.'
+          ]
         },
         {
-          title: '4. Enforcement Ladder',
-          paragraphs: ['The platform handles violations and accounts in escalating steps: warning → content removal → ban. All actions are logged.'],
+          title: '4. Artwork Licence',
+          paragraphs: [
+            'Copyright in artworks belongs to the artist. To display, store and transfer artworks and to generate share images, the artist grants the platform a non-exclusive, royalty-free licence limited to what is necessary to operate this platform.',
+            'If an artwork is deleted or the artist’s account is closed, that licence terminates (except for shares that already occurred before termination).',
+            'The artist warrants that uploaded artworks do not infringe the rights of others; losses caused to the platform or a third party by defective title are borne by the artist in accordance with the law.'
+          ]
+        },
+        {
+          title: '5. Payment, Refunds and Cancellation',
+          paragraphs: [
+            'The platform does not collect, hold or advance any payment; payment, refunds and cancellation are agreed between you and the artist.',
+            'The number of free revisions and the delivery standard are stated by the artist in the quotation; the quota recorded by the platform is for record-keeping only and is not a platform commitment.'
+          ]
+        },
+        {
+          title: '6. Reports, Infringement Notices and Enforcement',
+          paragraphs: [
+            'You may report violating content or submit an infringement notice through the “Report” entry in the footer or by email. Reports and guestbook messages record the source IP at submission; it is visible only to admins and retained for 180 days for dispute evidence and abuse prevention.',
+            'After receiving an infringement notice, the platform will take necessary measures promptly and forward the notice to the artist concerned; the artist may submit a counter-notice, which the platform will forward to the notifying party. Please attach proof of ownership and submit infringement notices by email.',
+            'The platform handles violations and accounts in escalating steps: warning → content removal → ban. All actions are logged; artists who disagree with an action may appeal by email.'
+          ],
           items: [
             'Content removal: artwork deletion or message hiding, immediately invisible to clients',
             'Ban: homepage taken down, login rejected, existing sessions invalidated; can be lifted'
           ]
         },
         {
-          title: '5. Real-Name Reservation',
-          paragraphs: ['When required by law, the platform may implement real-name verification; the specific plan will be announced separately.']
+          title: '7. Minors',
+          paragraphs: [
+            'This service is only available to adults aged 18 or over. We do not knowingly collect personal information from minors; if we discover a minor using this service, we will stop providing the service to them and delete the relevant personal information (except where retention is required by law).',
+            'If you discover a minor using this service, please notify us through the email above.'
+          ]
         },
         {
-          title: '6. Minor Statement',
-          paragraphs: ['This platform serves adults. Minors should use it with guardian consent and guidance; content involving minors must remain lawful and compliant.']
+          title: '8. Orders Entered by Artists',
+          paragraphs: [
+            'For orders entered by an artist on a client’s behalf, the information is entered by the artist, who is responsible for communicating these terms and the Privacy Policy to the client offline. The platform does not give consent on your behalf and does not confirm on your behalf; you can view the information on the tracking page and request deletion by email.'
+          ]
         },
         {
-          title: '7. Disclaimer',
-          paragraphs: ['The platform is a tool only. Transactions are negotiated between artists and clients; the platform merely provides the delivery channel for deliverable files, does not guarantee delivery quality, does not mediate disputes, and is not liable for losses arising from transactions.']
+          title: '9. Disclaimer and Limitation of Liability',
+          // T3 / conflict 1: 496-style prominent notice — 12px --ink3 with a 2px --line left rule; no vermilion, no card
+          emphasis: 'warning',
+          paragraphs: [
+            'The platform provides the service on an “as is” basis and does not guarantee uninterrupted or error-free operation. Where intentional misconduct or gross negligence of the platform causes you direct loss, the platform bears corresponding liability under the law within the scope of what was reasonably foreseeable; for losses caused by force majeure, third-party service failures, your own reasons, or the artist/client, the platform bears no liability under the law. The platform is not liable for indirect losses, loss of expected profits or loss of goodwill; where mandatory provisions of law require otherwise, those provisions prevail.'
+          ]
         }
       ]
     },
     report: {
       title: 'Report',
-      hint: 'Reports are submitted anonymously. Please describe the issue truthfully; the platform will process and log it.',
+      hint: 'Reports record the source IP at submission (visible only to admins, retained for 180 days for dispute evidence and abuse prevention). Please describe the issue truthfully; the platform will process and log it.',
       targetType: 'Report type',
       targetTypeRequired: 'Please choose a report type',
       targetId: 'Target ID (optional)',

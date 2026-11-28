@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from 'fastify'
 import { pruneIdempotencyKeys } from '../shared/idempotency.js'
 import { pruneAdminActions, ADMIN_ACTIONS_TTL_DAYS } from '../features/compliance/compliance.service.js'
 import { gcActivityEvents } from '../features/activity/activity.ttl.js'
+import { purgeOrderText } from './order-text-ttl.js'
 
 /**
  * 数据库侧 TTL 清理（2026-11-28 从 app.ts 抽出）
@@ -25,6 +26,8 @@ export interface DatabaseTtlWindows {
   activityAdmin: number
   activityAuth: number
   activityOther: number
+  /** 订单完成后多少天清空需求文本与客户姓名（隐私政策「五、保存期限」承诺的 90 天） */
+  orderText: number
 }
 
 export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindows): void {
@@ -35,7 +38,8 @@ export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindow
     previewUpload: PREVIEW_UPLOAD_TTL_DAYS,
     activityAdmin: ACTIVITY_ADMIN_TTL_DAYS,
     activityAuth: ACTIVITY_AUTH_TTL_DAYS,
-    activityOther: ACTIVITY_OTHER_TTL_DAYS
+    activityOther: ACTIVITY_OTHER_TTL_DAYS,
+    orderText: ORDER_TEXT_TTL_DAYS
   } = windows
 
   try {
@@ -117,5 +121,17 @@ export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindow
     }
   } catch (err) {
     log.warn(`事件流水 TTL 清理失败: ${(err as Error).message}`)
+  }
+
+  try {
+    // 隐私政策「五、保存期限」承诺「订单完成后 90 天内，删除订单需求文本与参考图」。
+    // PR #126 审计 BLOCKER-2：此前全仓零实现，属对外文书虚假陈述。实现见 order-text-ttl.ts
+    //（SQL 独立成模块是为了能用内存库做路径级回归——本函数走全局单例，测不了）。
+    const { cleared } = purgeOrderText(ORDER_TEXT_TTL_DAYS)
+    if (cleared > 0) {
+      log.info(`订单需求文本 TTL 清理: orders 清空 ${cleared} 条的 description/client_name（窗 ${ORDER_TEXT_TTL_DAYS} 天，仅终态单）`)
+    }
+  } catch (err) {
+    log.warn(`订单需求文本 TTL 清理失败: ${(err as Error).message}`)
   }
 }

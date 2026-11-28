@@ -2,6 +2,21 @@
 # Artist Commission Platform - Docker Compose
 # 一键启动: docker compose up -d
 # ============================================
+# ─── 日志留存声明（合规整改 legal-audit-20261128 · 裁决书 §4.5：做不到就诚实降级）───
+# 事实：Docker 的 json-file / local 日志驱动只有「容量轮转」（max-size × max-file），
+#   **没有 max-age**，因此无法表达「按日轮转、保留 180 天」。要硬保证 180 天只有外置方案：
+#   syslog / fluentd / loki，或宿主机 logrotate + 把容器日志落到独立卷——当前部署都未启用。
+# 所以这里**诚实降级为「容量滚动覆盖」**，不写、也不假装「180 天」：
+#   实配 10MB × 3 文件 = 30MB/容器（web 与 caddy 同）。
+#   · app 请求日志单条约 0.2~0.4KB（普通请求的 IP 已从 serializer 去掉，见 server/src/app.ts）；
+#     30MB ≈ 10 万条量级 → 日均 1,000 请求约覆盖 100 天；日均 5,000 约 20 天；日均 20,000 约 5 天。
+#   · caddy 侧：当前 Caddyfile **没有 `log` 指令**，Caddy 默认不产生逐请求访问日志，30MB 里是
+#     运行时日志（启动/停服/TLS/错误），默认不含客户端 IP；**不要**靠它做访问留存。将来若开启
+#     访问日志（会含 remote_ip），必须同时补留存期与屏蔽口径，这属运维变更，不在本批范围。
+#   即：低流量站可能超过 180 天，高流量站会短于 180 天；且系统没有任何「按时间删除」能力，
+#   超出容量的旧日志是被覆盖删除的，不是按留存期删除的。
+# 若要 180 天硬保证：改外置日志驱动（需运维拍板 + 外部服务），改完再把上面这段替换成真实口径。
+# 附：GDPR/网安法口径下「访问日志保留 180 天」的适用性标为判断项（见裁决书 §五 风险 5）。
 services:
   # Web 应用（前端 + 后端）
   web:
@@ -14,6 +29,7 @@ services:
     container_name: commission-web
     restart: unless-stopped
     # P2-运维：日志轮转（10MB x 3 文件），防磁盘被日志撑爆
+    # 合规整改：容量滚动、**不是**按日轮转、**不足 180 天保证**——实际覆盖口径见文件头「日志留存声明」
     logging:
       driver: json-file
       options:
@@ -60,6 +76,7 @@ services:
     container_name: commission-caddy
     restart: unless-stopped
     # P2-运维：日志轮转（10MB x 3 文件）
+    # 合规整改：同上，容量滚动覆盖、无 max-age，口径见文件头「日志留存声明」
     logging:
       driver: json-file
       options:
