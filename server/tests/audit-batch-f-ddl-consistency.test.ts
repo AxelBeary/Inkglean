@@ -411,7 +411,11 @@ describe('审计批 F-6: DDL 双事实源一致性（完整 schema vs v1 起步 
     // 迁移总数：PR114 MINOR-2 的 v84（DROP 冗余 idx_invite_codes_code）→ 84；
     // 交叉审计 DB-4 的 v85（style_addons 历史补链，PR #116）→ 85；
     // 事件流水幕布步 1 的 v86（activity_events）→ 86。
-    expect(MIGRATIONS.length).toBe(86)
+    // B7（画师悄悄话）的 v89（artist_exposure_daily）→ 本分支 **87 条**。
+    //   ⚠️ v87/v88 分别由下游 PR #126（法律合规）与本批 B1（门户展示位）占用，不在本分支；
+    //   本分支只多出 v89 这一条，故条数为 86+1=87（版本号不是连续值，条数才是本断言的对象）。
+    //   **合批时由一号按最终链长统一重算此值**（三条迁移合入后应为 89）。
+    expect(MIGRATIONS.length).toBe(87)
     database.close()
   })
 })

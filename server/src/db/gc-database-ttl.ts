@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from 'fastify'
 import { pruneIdempotencyKeys } from '../shared/idempotency.js'
 import { pruneAdminActions, ADMIN_ACTIONS_TTL_DAYS } from '../features/compliance/compliance.service.js'
 import { gcActivityEvents } from '../features/activity/activity.ttl.js'
+import { exposureDay } from '../features/exposure/exposure.service.js'
 
 /**
  * 数据库侧 TTL 清理（2026-11-28 从 app.ts 抽出）
@@ -25,6 +26,8 @@ export interface DatabaseTtlWindows {
   activityAdmin: number
   activityAuth: number
   activityOther: number
+  /** B7/v89: 展示位曝光按天聚合表保留天数（默认 90） */
+  exposure: number
 }
 
 export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindows): void {
@@ -35,7 +38,8 @@ export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindow
     previewUpload: PREVIEW_UPLOAD_TTL_DAYS,
     activityAdmin: ACTIVITY_ADMIN_TTL_DAYS,
     activityAuth: ACTIVITY_AUTH_TTL_DAYS,
-    activityOther: ACTIVITY_OTHER_TTL_DAYS
+    activityOther: ACTIVITY_OTHER_TTL_DAYS,
+    exposure: EXPOSURE_TTL_DAYS
   } = windows
 
   try {
@@ -100,6 +104,21 @@ export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindow
     }
   } catch (err) {
     log.warn(`管理留痕 TTL 清理失败: ${(err as Error).message}`)
+  }
+
+  try {
+    // B7/v89：展示位曝光按天聚合表的 TTL。
+    // day 是 'YYYY-MM-DD' 文本（Asia/Shanghai，服务端算好写入），故直接与 JS 算出的
+    // 同一格式字符串比较——不引 datetime()/localtime，避免与写入口径分叉。
+    // 表里只有 (画师, 日, 类型, 位置, 计数)，没有访客标识，删旧行不涉及任何个人数据留存承诺；
+    // 90 天是「悄悄话只看昨天」的百倍余量，只为保留一点回看能力，不是审计证据。
+    const cutoffDay = exposureDay(new Date(Date.now() - EXPOSURE_TTL_DAYS * 86_400_000))
+    const exposureDeleted = db.prepare('DELETE FROM artist_exposure_daily WHERE day < ?').run(cutoffDay).changes
+    if (exposureDeleted > 0) {
+      log.info(`展示位曝光 TTL 清理: artist_exposure_daily 删除 ${exposureDeleted} 行（窗 ${EXPOSURE_TTL_DAYS} 天，早于 ${cutoffDay}）`)
+    }
+  } catch (err) {
+    log.warn(`展示位曝光 TTL 清理失败: ${(err as Error).message}`)
   }
 
   try {

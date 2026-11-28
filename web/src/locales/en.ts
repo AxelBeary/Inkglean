@@ -1274,6 +1274,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // #4: slot overview revamp
     slotCombined: '{used}/{total} filled',
     slotUsedOnly: '{used} booked',
+    // B7: artist "quiet note" — collapse button; the sentence itself comes from the server
+    quietNoteDismiss: 'Got it',
   },
   queue: {
     title: 'Queue Board',

@@ -29,9 +29,13 @@
         />
 
         <div v-else-if="artists.length" class="artist-grid">
+          <!-- B7：展示位曝光采集（无感）。函数式 ref 拿组件实例再取 $el——
+               模板 ref 在 v-for 内会被 Vue 收成数组，且卡片根节点是组件内部节点。
+               阈值 0.6 + 停留 0.8s 才算一次，每会话每位置只记一次，DNT/GPC 开了完全不采集。 -->
           <LandingArtistCard
             v-for="artist in artists"
             :key="artist.id"
+            :ref="(el) => observeCard(el, artist)"
             :artist="artist"
             @enter="enterArtist(artist)"
           />
@@ -73,6 +77,8 @@ import LandingStatePanel from '../../components/client/LandingStatePanel.vue'
 import LandingArtistBanner from '../../components/client/LandingArtistBanner.vue'
 import Disclaimer from '../../components/Disclaimer.vue'
 import ComplianceFooterLinks from '../../components/client/ComplianceFooterLinks.vue'
+// B7：展示位曝光采集（无感埋点，DNT/GPC 开启则完全不采集）
+import { useImpression, trackExposureOnce } from '../../composables/useExposure'
 
 /** 骨架卡数量：桌面 1000px 容器三列时正好铺满两行，不制造空缝 */
 const SKELETON_COUNT = 6
@@ -96,10 +102,35 @@ const countText = computed(() =>
   t('landing.artistCount', { total: artists.value.length, open: openCount.value })
 )
 
+// ─── B7：展示位曝光采集（无感；阈值 0.6 + 停留 0.8s + 每会话每位置一次 + DNT/GPC 全跳过） ───
+// 每个 slug 一个观察者（slug 是观察者的构造参数，不能共用），按 slug 缓存避免重复建观察者。
+const cardObservers = new Map<string, (el: Element | null) => void>()
+
+function observerFor(slug: string): (el: Element | null) => void {
+  let observer = cardObservers.get(slug)
+  if (!observer) {
+    observer = useImpression(() => slug, 'impression', 'hub')
+    cardObservers.set(slug, observer)
+  }
+  return observer
+}
+
+/**
+ * 卡片模板 ref：Vue 传来的可能是组件实例（取 $el = 卡片根 <article>）或直接是元素。
+ * 组件卸载时 Vue 以 null 回调，这里直接忽略——观察者随元素一起被回收。
+ */
+function observeCard(el: unknown, artist: ArtistListItem): void {
+  const node = (el as { $el?: Element } | null)?.$el ?? (el as Element | null)
+  if (!node || !artist?.subdomain) return
+  observerFor(artist.subdomain)(node)
+}
+
 function enterArtist(artist: ArtistListItem) {
   // a2 猎杀修复：数据异常时拒绝拼 /artist/undefined 死链（与后端创建口径一致；823 规则对齐批：去连字符）
   const sub = artist?.subdomain
   if (typeof sub !== 'string' || !/^[a-z0-9]{2,20}$/i.test(sub)) return
+  // B7：从展示位走进画师主页 = visit（自带每会话每位置去重）
+  trackExposureOnce(sub, 'visit', 'hub')
   router.push(`/artist/${sub}`)
 }
 
