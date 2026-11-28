@@ -377,16 +377,11 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     stepStyle: '选画风',
     stepSize: '选尺寸',
     stepAddons: '增项（选填）',
-    stepMultipliers: '倍率（选填）',
     noSizes: '该画风还没有配置尺寸，请先到价格管理添加',
     noStyles: '还没有配置画风与尺寸，请先到价格管理配置',
     workDays: '约 {n} 天',
-    usage: '用途',
-    rush: '加急',
-    none: '无',
     basePrice: '基础价',
     multiplierNote: '倍率合计',
-    optionPrice: '按选项计价',
     disclaimer: '仅供参考，以实际报价为准',
     // 815 K2-5: 算价失败保留上次结果并明示（禁止静默清空）
     calcFailed: '算价失败，已保留上次结果'
@@ -898,8 +893,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     statusOpen: '可约稿', statusFull: '已排满', statusBreak: '休息中', statusHidden: '已隐藏',
     navPricing: '价格', navWork: '作品', navRules: '约稿须知', navGuestbook: '留言板',
     startCommission: '开始约稿 →', trackOrder: '查询进度',
-    // v0.42 Step 6: 客户端画廊「加载更多」
-    loadMore: '加载更多',
     otherLink: '链接',
     revisionNote: '修改说明',
     // #9: 档位展示柜
@@ -1289,8 +1282,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     bufferTag: '候补', bufferEmpty: '缓冲区暂无候补订单',
     promote: '递补', promoted: '已递补到正式队列',
     slideToCancel: '滑动确认取消订单', slideCancelConfirm: '确认取消订单', statusUpdated: '状态已更新',
-    // 815 拍板 #1：已收款取消走内联二次确认（详见 QueueBoardList doCancelWithUndo；本键保留兼容）
-    cancelPaidGoDetail: '该订单已有收款，请到订单详情页确认后取消',
     advanceStage: '推进到下一节点', stageAdvanced: '已推进到下一节点',
     workflowLoadFailed: '工作流节点加载失败，推进按钮已隐藏，请重试',
     // P0-3b: 标签切换
@@ -1309,8 +1300,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     dropToReplace: '拖入替换焦点图',
     // SPEC-005: 月历视图
     viewBoard: '看板', viewCalendar: '月历', viewTimeline: '时间条',
-    viewSwitchLabel: '视图切换',
-    viewSwitchDesc: '在列表、月历与时间条之间切换排期视图',
     calPrev: '上个月', calNext: '下个月', calToday: '今天',
     calTitle: '{y}年{m}月',
     calMon: '一', calTue: '二', calWed: '三', calThu: '四', calFri: '五', calSat: '六', calSun: '日',
@@ -1485,7 +1474,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // MN-2: 单笔收款上限（服务端 MAX_MONEY_CENTS = 100 万元，超出需分多笔）
     payAmountTooLarge: '单笔收款上限 100 万元，超出请分多笔记录',
     // v0.31 F4: 节点收款
-    payNodePaid: '已收', payNodeDue: '应收', payNodeRemain: '差额',
+    payNodePaid: '已收', payNodeDue: '应收',
     // issue #54-2：差额行整句带参（英文态半角括号）
     payNodeRemainInParens: '（差额 ¥{amount}）',
     payNodeCollect: '收款', payNodeTitle: '「{name}」节点收款',
@@ -1788,7 +1777,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     previewClose: '关闭', previewStatusOpen: '可约', previewStatusShow: '展示中 · 顾客可见但不可约稿', previewStatusClose: '已关闭 · 顾客不可见',
     // 尺寸三态
     sizeStatusOpen: '可约', sizeStatusShow: '展示', sizeStatusClose: '关闭',
-    styleInactiveTag: '已停用',
     styleInactiveInParens: '（已停用）',
     // 尺寸摘要行
     sizeSummaryLabel: '已配增项', sizeSummaryEmpty: '未启用增项（可拖入上方胶囊）'
@@ -1799,8 +1787,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     emptyHint: '上传图片后，作品会展示在这里',
     uploaded: '上传成功', confirmDelete: '确定删除这张作品？', image: '作品图片', untitled: '未命名作品',
     // 820-K：工具条按行结构整理
-    manageGroup: '管理工具',
-    manageLabel: '批量管理', manageDesc: '进入多选模式，可一次删除多张作品',
+    manageDesc: '进入多选模式，可一次删除多张作品',
     uploadTitle: '图片上传',
     // R45: 多选删除
     manage: '管理', manageDone: '完成',
@@ -1830,7 +1817,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // 815 K2-3: 批量粘贴上传逐文件隔离汇总
     pastePartial: '粘贴上传完成：成功 {ok} 张，失败 {failed} 张',
     pasteFailedAll: '粘贴上传失败：{failed} 张未上传',
-    pasteFailTitle: '以下文件上传失败',
     pasteFailLine: '文件「{name}」：{reason}'
   },
   rules: {
@@ -1950,7 +1936,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     loadFailedTitle: '设置加载失败', loadFailedDesc: '表单当前是默认值，保存会覆盖你的真实设置。请重试加载成功后再编辑保存。',
     loadFailedHint: '设置尚未加载成功，无法保存，请先重试',
     rulesLoadFailed: '须知内容加载失败，保存已禁用以防止覆盖现有须知', retry: '重试加载',
-    quickTitle: '快捷按钮', quickLabel: '仪表盘快捷按钮',
     quickActionBadge: '⚡动作',
     quickLocalFallback: '保存失败：快捷按钮已暂存本机，其余设置未保存',
     nameLabel: '画师昵称', bioLabel: '个人简介', bioPlaceholder: '介绍一下自己',
@@ -1995,7 +1980,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // 2026-09-12 死键清理：原 settings.notifyLabel / notifyText / notifyPanelTitle 三键全仓零渲染
     //（画师侧通知开关实际用的是 preferences.notifyLabel/notifyDesc，客户下单页用的是 orderForm.notifyLabel），
     // desktop/server/e2e 全域亦无引用；留着会反复骗到「按文案找功能」的人（本日台账对账即据此把死键当活文案派了工），故删。
-    defaultPanelLabel: '仪表盘默认面板', defaultPanelHint: '进入仪表盘时显示的快捷入口',
     announcementLabel: '主页公告', announcementPlaceholder: '如：本周休息，下周一恢复接单',
     announcementHint: '显示在客户主页首屏，最多 500 字。留空则不显示。',
     announcementExpiresLabel: '自动隐藏日期（可选）', announcementExpiresHint: '到期后公告自动消失，不设置则长期显示',
@@ -2047,8 +2031,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     paletteInk: '墨', paletteInkDesc: '画廊深炭，层灰，克制',
     paletteDusk: '暮', paletteDuskDesc: '蓝灰暮色，冷静',
     paletteMoss: '苔', paletteMossDesc: '深绿自然，温润',
-  },
-  embed: {
   },
   workflow: {
     stageList: '流程节点', paymentBar: '收款比例', overview: '流程全览',
@@ -2139,7 +2121,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     lastLogin: {
       never: '尚未登录', justNow: '刚刚',
       minutesAgo: '{n} 分钟前', hoursAgo: '{n} 小时前', daysAgo: '{n} 天前',
-      detail: '上次登录', detailNone: '尚未登录', detailIp: 'IP 地址'
+      detail: '上次登录', detailNone: '尚未登录'
     },
     artistManage: '画师管理', addArtist: '+ 添加画师',
     addTitle: '添加画师', qqLabel: 'QQ号', qqPlaceholder: '画师的QQ号（用于登录）',
@@ -2177,7 +2159,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     orderColNo: '订单号', orderColQq: '客户QQ', orderColStatus: '状态',
     orderColType: '类型', orderColTime: '下单时间',
     greetingManage: '问候语管理', greetingPlaceholder: "输入问候语，用 {'{'}name{'}'} 代替画师名",
-    greetingPreview: '预览',
     // issue #54-2：冒号收进词条（英文态半角冒号 + 空格）
     greetingPreviewLine: '预览：{text}',
     greetingColText: '问候语', greetingColSlot: '时段', greetingColEnabled: '启用',
@@ -2804,7 +2785,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     colCode: '邀请码',
     colStatus: '状态',
     colExpires: '过期时间',
-    colUsedBy: '使用人',
     colUsage: '使用情况',
     colActions: '操作',
     statusAll: '全部',

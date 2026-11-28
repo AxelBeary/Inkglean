@@ -35,11 +35,5 @@ export const PANEL_REGISTRY: readonly PanelContract[] = [
   { id: 'orders', label: '订单速览', zone: 'tail', hideable: true, tearables: ['deadline'], focusPolicy: 'fold', heightRule: 'fixed-rows', api: 'panel@1' }
 ]
 
-export function getPanel(id: PanelId): PanelContract {
-  const p = PANEL_REGISTRY.find(x => x.id === id)
-  if (!p) throw new Error(`未登记的板块: ${id}`)
-  return p
-}
-
 // 状态挂牌（plaque）＝题签壳控件，不是板块：云端模式渲染 / 本地模式整体不渲染（810 联网职能隐藏纪律，§4.2 拍板）。
 // 墨笔菜单 / 卷尾状态带同为壳层控件。

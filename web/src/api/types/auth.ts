@@ -5,12 +5,6 @@ import type { ArtistStatus } from './artist'
 
 // ─── 认证（auth.routes.ts） ───
 
-/** POST /auth/verify 请求体（REQ-027: QQ 号 + TOTP 动态口令） */
-export interface VerifyRequest {
-  qqNumber: string
-  code: string
-}
-
 /** POST /auth/verify 响应 */
 export interface AuthVerifyResult {
   isAdmin: boolean

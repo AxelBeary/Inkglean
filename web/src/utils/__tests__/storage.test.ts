@@ -2,7 +2,10 @@
 // 覆盖：get/set/remove 在 localStorage 抛错时静默降级（返回 null / 不抛错），正常路径照常
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import type { MockInstance } from 'vitest'
-import { safeGetItem, safeSetItem, safeRemoveItem } from '../storage'
+import {
+  safeGetItem, safeSetItem, safeRemoveItem,
+  safeSessionGetItem, safeSessionSetItem, safeSessionRemoveItem
+} from '../storage'
 
 // vitest 4 的 restoreAllMocks 对 happy-dom Storage.prototype spy 不生效，须显式 mockRestore
 let storageSpy:
@@ -58,5 +61,35 @@ describe('safe storage（P3-10）', () => {
     expect(safeGetItem('storage-test-key')).toBe('v1')
     safeRemoveItem('storage-test-key')
     expect(safeGetItem('storage-test-key')).toBeNull()
+  })
+})
+describe('safe session storage', () => {
+  // PR #122 删掉了 inviteProgress.setTotpBindRequiredNotice 这个死 wrapper（生产唯一写入方是
+  // http.ts 直接调 safeSessionSetItem），但当时只删了用例里的断言、没把 session 三件的降级覆盖
+  // 挪到本该在的地方 —— 于是 sessionStorage 禁用路径一度失去覆盖。这里补齐：
+  // 不再复活死 wrapper，而是直接锁 safeSession* 三件的行为契约。
+  const originalSessionDescriptor = Object.getOwnPropertyDescriptor(window, 'sessionStorage')
+
+  afterEach(() => {
+    Object.defineProperty(window, 'sessionStorage', originalSessionDescriptor!)
+  })
+
+  it('sessionStorage 禁用（属性访问抛错）→ get 返回 null、set/remove 静默不抛', () => {
+    Object.defineProperty(window, 'sessionStorage', {
+      configurable: true,
+      get() {
+        throw new Error('SecurityError: storage disabled')
+      }
+    })
+    expect(safeSessionGetItem('k')).toBeNull()
+    expect(() => safeSessionSetItem('k', 'v')).not.toThrow()
+    expect(() => safeSessionRemoveItem('k')).not.toThrow()
+  })
+
+  it('sessionStorage 可用时读写删除照常', () => {
+    safeSessionSetItem('session-test-key', 'v1')
+    expect(safeSessionGetItem('session-test-key')).toBe('v1')
+    safeSessionRemoveItem('session-test-key')
+    expect(safeSessionGetItem('session-test-key')).toBeNull()
   })
 })

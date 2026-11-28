@@ -22,7 +22,7 @@
 - **复制**：`copy-text({text})` 事件出，剪贴板与成败提示归宿主
 - **导出**：`export-png({blob,filename})` 事件出，下载/保存归宿主；另 expose `buildCanvas()`
 - **取数**：平台数据经 props 回灌（如 `artworks`）+ `request-*` 事件请求，组件不碰 API
-- **宿主注入 token**：组件样式消费 `--paper2/--card/--ink/--ink2/--ink3/--line/--line2/--hq/--zs/--white/--r-s/--r-m/--r-paper/--font-scale/--dur-fast`；web 由 artist-tokens.css 注入；**desktop 侧 token 注入层待桌面端施工批建立（开放项）**
+- **宿主注入 token**：组件样式消费 `--paper2/--card/--ink/--ink2/--ink3/--line/--line2/--hq/--zs/--white/--r-s/--r-m/--r-paper/--font-scale/--dur-fast`；web 由 artist-tokens.css 注入；**desktop 侧 token 注入层已建立**（`desktop/src/styles/paper-ink.css`，由 `desktop/src/main.ts:10` 导入）
 
 ## 搬家计划（分步纪律）
 

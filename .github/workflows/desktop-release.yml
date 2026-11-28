@@ -163,10 +163,30 @@ jobs:
           }
           if (-not $tag) { throw 'GITHUB_REF_NAME 为空，无法确定发布 tag' }
 
-          $assets = @(Get-ChildItem $bundle -Include *.exe,*.nsis.zip,*.nsis.zip.sig,latest.json -File)
+          # ⚠ PowerShell 陷阱（2026-11-29 踩过，run 46186313289）：Get-ChildItem -Include 不带通配路径时恒返回空，
+          #   必须写成 "$bundle\*"。改用 -Filter 逐一收集，语义直白、无坑。
+          $assets = @()
+          foreach ($pat in @('*.exe','*.nsis.zip','*.nsis.zip.sig','latest.json')) {
+            $assets += @(Get-ChildItem $bundle -Filter $pat -File)
+          }
           if ($assets.Count -eq 0) { throw "未找到任何待发布产物（$bundle 为空）" }
           foreach ($need in @('*.nsis.zip','*.nsis.zip.sig','latest.json')) {
             if (-not (Get-ChildItem $bundle -Filter $need -File)) { throw "缺少必需产物：$need" }
+          }
+          Write-Host "待发布资产 $($assets.Count) 个"
+          $assets | ForEach-Object { Write-Host "  - $($_.Name) ($($_.Length) bytes)" }
+
+          # ⚠ 非 ASCII 文件名守卫（2026-11-29 踩过，run 46187166988）：
+          #   productName 曾是「拾绘桌面版」，Tauri 用它生成产物名，而 GitHub 上传资产时会把
+          #   非 ASCII 字符剥掉（拾绘桌面版_0.2.0_x64-setup.nsis.zip → _0.2.0_x64-setup.nsis.zip），
+          #   于是 latest.json 里 client 要下的中文 URL 恒 404 —— 更新通道整体失效且不易察觉。
+          #   签名不受影响（已核 tauri-plugin-updater-2.14.1 src/updater.rs:1907 public_key.verify(data,…)
+          #   只验字节，file: 仅是 trusted comment 里的元数据）。故 productName 已改为 ASCII。
+          #   此处再加一道闸：资产名含非 ASCII 直接红，绝不再静默发出坏更新源。
+          foreach ($a in $assets) {
+            if ($a.Name -match '[^\x00-\x7F]') {
+              throw "产物名含非 ASCII 字符：$($a.Name)。GitHub 会剥离导致 latest.json 的 URL 404——请把 tauri.conf.json 的 productName 改为纯 ASCII"
+            }
           }
 
           # 已存在同 tag 的 Release 则复用（重跑 tag 时），否则新建
@@ -176,8 +196,12 @@ jobs:
           } else {
             $draftFlag = @()
             if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $draftFlag = @('--draft') }
+            # --latest=false 是硬要求（2026-11-29 补）：本仓同时发网页版 Release，桌面版绝不能抢走
+            # releases/latest 标记——否则网页版 latest 会被桌面安装包顶掉，下载页指向错误产物。
+            # 实测踩过：desktop-v0.2.0 首发后 /releases/latest 指向了桌面版而非 v1.1.0。
             $createArgs = @('release','create',$tag,'--repo',$env:GITHUB_REPOSITORY,
-                             '--title',"拾绘桌面版 $tag",'--notes',"由 desktop-release 流水线自动构建。") + $draftFlag
+                             '--title',"拾绘桌面版 $tag",'--notes',"由 desktop-release 流水线自动构建。",
+                             '--latest=false') + $draftFlag
             & gh @createArgs
             if ($LASTEXITCODE -ne 0) { throw "Release $tag 创建失败" }
           }
