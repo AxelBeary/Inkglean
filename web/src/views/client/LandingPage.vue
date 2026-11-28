@@ -45,6 +45,30 @@
         />
       </section>
 
+      <!-- ══ 下滑区（B4）：展示位 → 双栏能力 → 开源条 ══
+           已拍板「展示位往主页下滑放」，分流区一个画师都不放。
+           这一段承担 3~4 屏的滚动纵深（制作人：现有原型页面有点短）。
+
+           ⚠️ 已知版面冲突（**本卡未擅自处置，交一号/制作人裁决**）：
+             上面那段旧「画师目录」（#artist-directory）与新作品墙**都在列画师**，同页两份列表。
+             冻结视觉稿 design/preview/home.html 的页序是 hero → showcase → why → oss → footer，
+             其中 `grep -E "artist-directory|artist-grid|LandingArtistCard"` = **0 命中**，即定稿版面没有目录区。
+             但卡片验收项没要求删目录，且删它会红掉既有 LandingPage.states / .hero 两组用例（14 例），
+             故本卡**保留原样**，实测高度差写在交付报告里供裁决。 -->
+      <PortalShowcaseWall
+        :items="showcase.items.value"
+        :loading="showcase.loading.value"
+        :error="showcase.error.value"
+        @retry="showcase.load"
+      />
+
+      <PortalCapabilityColumns />
+
+      <PortalOpenSourceStrip :version="githubVersion.result.value" :loading="githubVersion.loading.value" />
+
+      <!-- ⚠ LandingArtistBanner 的正文是 REQ-044:27 A 项第一层定稿话术，逐字照抄，
+           改一个标点都要重新拍板。本卡只**换位置**（原在目录下方，现压到开源条下方），
+           组件与文案一字未动。 -->
       <LandingArtistBanner />
 
       <Disclaimer />
@@ -65,12 +89,16 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { artistPublicApi } from '../../api/index'
 import type { ArtistListItem } from '../../api/types'
+import { usePortalShowcase, useGithubVersion } from '../../composables/usePortalShowcase'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import LandingHero from '../../components/client/LandingHero.vue'
 import LandingArtistCard from '../../components/client/LandingArtistCard.vue'
 import LandingArtistSkeleton from '../../components/client/LandingArtistSkeleton.vue'
 import LandingStatePanel from '../../components/client/LandingStatePanel.vue'
 import LandingArtistBanner from '../../components/client/LandingArtistBanner.vue'
+import PortalShowcaseWall from '../../components/portal/PortalShowcaseWall.vue'
+import PortalCapabilityColumns from '../../components/portal/PortalCapabilityColumns.vue'
+import PortalOpenSourceStrip from '../../components/portal/PortalOpenSourceStrip.vue'
 import Disclaimer from '../../components/Disclaimer.vue'
 import ComplianceFooterLinks from '../../components/client/ComplianceFooterLinks.vue'
 
@@ -89,6 +117,10 @@ const loading = ref(true)
 const loadError = ref(false)
 /** 具体错误文案（服务端 code 译文或网络异常兜底），仅作失败面板的补充说明 */
 const errorDetail = ref('')
+
+/** 下滑区两路数据：各自独立结算（版本号挂了不影响展示位，反之亦然） */
+const showcase = usePortalShowcase()
+const githubVersion = useGithubVersion()
 
 /** 目录事实计数：数据已在手，纯前端 reduce，不引入新请求 */
 const openCount = computed(() => artists.value.filter((a) => a.status === 'open').length)
@@ -129,7 +161,12 @@ async function load() {
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  // 三路并发、各自结算：任一失败都只影响自己那一块，不拖累其余
+  void load()
+  void showcase.load()
+  void githubVersion.load()
+})
 </script>
 
 <style scoped>
