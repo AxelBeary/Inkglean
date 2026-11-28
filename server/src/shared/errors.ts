@@ -301,7 +301,15 @@ export const E = {
 
   // 计价引擎（v0.37 REQ-025）
   PRICING_CONSERVATION: 'PRICING_CONSERVATION',
-  PRICE_CHANGE_AFTER_DONE: 'PRICE_CHANGE_AFTER_DONE'
+  PRICE_CHANGE_AFTER_DONE: 'PRICE_CHANGE_AFTER_DONE',
+
+  // 门户展示位（v88，编辑精选）
+  /** 超过展示位上限（12）——不静默截断，宁可 400 让管理员看到「排不下」 */
+  SHOWCASE_LIMIT: 'SHOWCASE_LIMIT',
+  /** 提交的列表内有重复画师（画师手工拖不会产生重复，出现即前端/调用方拼错） */
+  SHOWCASE_DUPLICATE: 'SHOWCASE_DUPLICATE',
+  /** 提交的列表内有不存在/已移除的画师 */
+  SHOWCASE_ARTIST_NOT_FOUND: 'SHOWCASE_ARTIST_NOT_FOUND'
 } as const
 
 // ─── 错误码 → 中文用户友好消息 ───
@@ -566,6 +574,11 @@ export const ERROR_MESSAGES: Record<string, string> = {
 
   // 计价引擎（v0.37 REQ-025）
   PRICING_CONSERVATION: '计价数据不守恒，操作已拒绝（请刷新后重试）',
-  PRICE_CHANGE_AFTER_DONE: '订单已完成，改价请通过增减附加项操作（done 半终态仅允许条目化变动）'
+  PRICE_CHANGE_AFTER_DONE: '订单已完成，改价请通过增减附加项操作（done 半终态仅允许条目化变动）',
+
+  // 门户展示位（v88）
+  SHOWCASE_LIMIT: '展示位最多 {limit} 位，当前提交了 {got} 位，请先取消若干再保存',
+  SHOWCASE_DUPLICATE: '展示位列表里有重复的画师，请刷新页面后重试',
+  SHOWCASE_ARTIST_NOT_FOUND: '展示位列表里有不存在或已移除的画师，请刷新页面后重试'
 }
 

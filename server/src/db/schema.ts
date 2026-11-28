@@ -642,6 +642,21 @@ CREATE TABLE IF NOT EXISTS activity_events (
   meta_json TEXT NOT NULL DEFAULT '{}',
   outcome TEXT NOT NULL DEFAULT 'ok' CHECK(outcome IN ('ok', 'fail'))
 );
+
+-- 门户展示位表（v88，编辑精选 + 管理员手工排序；2026-11-28 制作人拍板）
+-- 定位：artists.status 是画师自述态（open/full/break/hidden），**不是运营展示位**，不复用；
+--   顺序由管理员手工拖决定，故必须有独立 sort_order 列而非 artists 上的布尔位。
+-- 边界：编辑精选、**不做付费**——无钱包/账单/到期列（不建 expires_at / paid_*）。
+--   本表只是「愿意展示」的候选；真正能否出现在首页由读路径的三重过滤决定
+--   （readyIds ∪ !is_banned ∪ !isArtistHomeHidden，与 GET /api/artists 同口径）。
+-- 行数上限 12 由写路径强制（运营口径，版面桌面 3 列 / 手机 2 列），不写成 CHECK。
+-- FK ON DELETE CASCADE：画师物理删时展示位一并消失（软删不触发，靠读路径过滤）。
+-- 注：schema 是模板字符串，注释内一律不用反引号（会截断模板）。
+CREATE TABLE IF NOT EXISTS artist_showcase (
+  artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE,
+  sort_order INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `
 
 /**
@@ -690,4 +705,8 @@ CREATE INDEX IF NOT EXISTS idx_order_previews_file ON order_previews(file_path);
 CREATE INDEX IF NOT EXISTS idx_activity_events_at ON activity_events(at DESC);
 CREATE INDEX IF NOT EXISTS idx_activity_events_action_at ON activity_events(action, at DESC);
 CREATE INDEX IF NOT EXISTS idx_activity_events_actor_at ON activity_events(actor_kind, actor_id, at DESC);
+-- v88：展示位排序位唯一索引（禁止并列——管理员手工拖出的次序必须是全序）。
+-- 索引只登记本段（F0101 归口口径）：initDatabase 每次启动在迁移之后 exec，老库升级与新装同径拿到；
+-- v88 迁移内也建一次同款 IF NOT EXISTS，照顾「只跑迁移、不跑本段」的历史库。
+CREATE UNIQUE INDEX IF NOT EXISTS artist_showcase_sort_order_uniq ON artist_showcase(sort_order);
 `

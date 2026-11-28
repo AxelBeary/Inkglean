@@ -2217,6 +2217,27 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     artistFilterLabel: '筛选画师',
     artistFilterDesc: '按昵称、主页标识、QQ 或简介搜索，可按状态过滤',
     artistActions: '画师操作',
+    // v88 门户展示位卡片（编辑精选 + 管理员手工拖排序；卡 t-mwzxgd9c-6w0kr6）
+    showcase: {
+      title: '展示在主页',
+      desc: '编辑精选：勾选的画师会出现在首页展示位。次序由你拖动决定，保存后立即生效。被用户自助隐身、被平台下架、被封禁或尚未开张的画师，即使勾上也不会出现在首页。',
+      counter: '{n} / {max} 位',
+      selectedTitle: '已选（可拖动排序）',
+      dragHint: '按住行拖动即可换位',
+      empty: '还没有选任何画师',
+      candidatesTitle: '可选画师（{n}）',
+      noCandidates: '没有可添加的画师',
+      remove: '移出',
+      hiddenTag: '已隐身',
+      notReadyTag: '未开张',
+      save: '保存展示位',
+      reset: '还原',
+      saved: '与服务端一致',
+      unsaved: '有未保存的改动',
+      savedToast: '已保存 {n} 位展示画师',
+      limitReached: '展示位最多 {max} 位，请先移出若干位',
+      stepUpRequired: '管理员验证已过期，请重新验证后再保存'
+    },
     platformManageSubtitle: '配置客户主页可识别的社交平台',
     trackingSubtitle: '埋点事件统计与画师门面可见开关',
     // 回收站（事故修复：孤儿文件可恢复）
