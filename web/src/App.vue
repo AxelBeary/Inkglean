@@ -71,6 +71,9 @@ const loginCross = computed(() => route.name === 'ArtistLogin' || !!route.meta.r
 @import './styles/theme.css';
 /* v0.38: 画师后台纸墨 token（scoped html[data-artist-theme]，客户端路由下不生效，见文件头注释） */
 @import './styles/artist-tokens.css';
+/* B2: 门户双主题 token（scoped html[data-portal]，仅门户路由挂载属性；
+   亮/暗两套值 + 暗色四件事 + 季节皮肤接口，见文件头注释） */
+@import './styles/portal-tokens.css';
 
 /* ===== 全局基础样式 ===== */
 * { margin: 0; padding: 0; box-sizing: border-box; }

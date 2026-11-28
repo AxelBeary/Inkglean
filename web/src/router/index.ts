@@ -19,6 +19,8 @@ declare module 'vue-router' {
     titleKey?: string
     requiresAuth?: boolean
     requiresAdmin?: boolean
+    /** B2: 门户路由标记——挂 html[data-portal]，让 portal-tokens.css 的整套变量生效 */
+    portal?: boolean
   }
 }
 
@@ -138,6 +140,18 @@ const routes: RouteRecordRaw[] = [
       { path: 'announcement', name: 'AdminAnnouncement', component: () => import('../views/admin/AnnouncementManage.vue'), meta: { titleKey: 'announcement.admin.manage', requiresAdmin: true } }
     ]
   },
+
+  // ─── 门户设计走查页（B2 / t-mwzxgnvm-o3sbix）───
+  // 只在 dev 构建里注册：生产包不含这条路由，线上门户不暴露任何走查入口。
+  // 用途 = 亮暗 × 中英四组合截图取证（portal-tokens.css 的暗色四件事靠它验）。
+  ...(import.meta.env.DEV
+    ? [{
+        path: '/portal-preview',
+        name: 'PortalPreview',
+        component: () => import('../views/portal/PortalPreview.vue'),
+        meta: { titleKey: 'portalPreview.pageTitle', portal: true }
+      } as RouteRecordRaw]
+    : []),
 
   // ─── 404 ───
   // v0.34 任务A：独立 404 页（不再复用 LandingPage）
