@@ -2031,8 +2031,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     paletteDusk: 'Dusk', paletteDuskDesc: 'Blue-grey twilight, cool',
     paletteMoss: 'Moss', paletteMossDesc: 'Deep green, natural, warm',
   },
-  embed: {
-  },
   workflow: {
     stageList: 'Workflow Stages', paymentBar: 'Payment Split', overview: 'Full Workflow',
     addPlaceholder: 'New stage name, e.g. "Detailing"', final: 'Final', auto: 'Auto',
