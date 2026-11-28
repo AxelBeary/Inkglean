@@ -7,6 +7,8 @@ import { useThemeStore } from '../stores/theme'
 import { useSetupStore } from '../stores/setup'
 import { DEFAULT_TIMEOUT_MS } from '../api/modules/http'
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../utils/storage'
+import { scrollBehavior } from './scrollBehavior'
+import { reportLoadError, clearLoadErrorPanel } from '../utils/loadErrorFallback'
 
 // ============================================
 // 路由配置
@@ -147,7 +149,45 @@ const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', name: 'NotFound', component: () => import('../views/client/NotFound.vue'), meta: { titleKey: 'pageTitle.notFound' } }
 ]
 
-const router = createRouter({ history: createWebHistory(), routes })
+/**
+ * P0-3（2026-11-29）：补 scrollBehavior。改前这里只有 { history, routes }，全仓 0 处滚动恢复，
+ * 实测首页滚到 y=1500 → 进画师页 → 返回，落回 y=0。
+ *
+ * 连带后果（读源码，非推断）：只要传了 scrollBehavior，vue-router 会立刻把
+ * history.scrollRestoration 设为 'manual'（vue-router.mjs:1173）——浏览器原生滚动恢复就此失效，
+ * 所以这个实现必须是**真的对**，不能只是加个函数交差。决策逻辑与理由见 ./scrollBehavior.ts。
+ */
+const router = createRouter({ history: createWebHistory(), routes, scrollBehavior })
+
+/**
+ * P0-1（2026-11-29）：懒加载路由组件的 chunk 加载失败兜底。
+ *
+ * 改前实测：拦掉 LandingPage 的构建 chunk 后 #app 子节点 0、body.innerText 长度 0、
+ * 无面板无吐司——纯白屏。根因是 import() 失败发生在组件挂载**之前**，
+ * LandingPage.vue 里的 loadError 根本没有运行的机会（B1 结论）。
+ *
+ * 这里只做「接线」：判别、自动重载一次、渲染可重试面板的逻辑都在 utils/loadErrorFallback.ts。
+ * 非 chunk 错误不拦——那是 main.ts 的 app.config.errorHandler + Sentry 的职责，抢了会双弹。
+ */
+router.onError((error) => {
+  reportLoadError(error)
+})
+
+/**
+ * 成功导航后撤掉上一轮残留的面板（重试成功不该还挂着「加载失败」）。
+ *
+ * ⚠️ 关于 clearLoadErrorPanel 里同时清 RELOAD_GUARD_KEY 会不会让防死循环失效——
+ * 不会，理由是可验证的：自动重载走的是 window.location.reload()（整页重载），
+ * 那次跳转根本不经过 afterEach；afterEach 只在**成功的客户端导航**之后触发，
+ * 而导航成功恰恰证明这次 chunk 已经加载回来了，护栏本就该清。
+ * 反过来说，永久失败的 chunk 永远走不到 afterEach，护栏一直有效。
+ * 这条结论在本轮用「永久失败 chunk」实测过（见报告 fb.md「死循环实测」一节）。
+ */
+router.afterEach((_to, _from, failure) => {
+  // 失败的导航不清面板、不清护栏：失败即证明问题还在
+  if (failure) return
+  clearLoadErrorPanel()
+})
 
 // 815 拍板 #6（A2 物理销毁）：已初始化的系统启动即移除 /setup 路由（直访落 NotFound）；
 // 源码保留定义，服务端重置后由逃逸口 addRoute 自动回归
