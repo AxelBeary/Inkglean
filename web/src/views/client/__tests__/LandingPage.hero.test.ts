@@ -1,6 +1,9 @@
 // 主页（根域名 Landing）· 首屏层级与画师向横幅（本批提交②，方向 A + Q1 兜底 (c)）
+// B3（2026-11-29）更新：首屏由 LandingHero 换成 PortalSplit 左右分屏，选择器随之换，
+//   断言强度**只增不减**——原来断言 1 个主行动，现在断言两侧各 2 个 CTA 共 4 个，
+//   且逐个核对 i18n 文案与目标路径。h1→h2→h3 不跳级的约束原样保留。
 // 锁四条：
-//   ① 首屏有定位句与主行动，标题层级 h1→h2→h3 不跳级（旧实现 h1 直接跳 h3）；
+//   ① 首屏有主行动，标题层级 h1→h2→h3 不跳级（旧实现 h1 直接跳 h3）；
 //   ② 目录计数是事实数字（总数 + 可约数由列表 reduce 得出，不额外请求）；
 //   ③ 卡片可访问名含可约性（P1-3：旧 aria-label 只有名字，读屏听不到能不能约）；
 //   ④ 画师向横幅逐字引用 REQ-044 A 项定稿话术（REQ-044:37 拍板「不得自行改动此句」）。
@@ -68,11 +71,28 @@ describe('首屏与目录层级（方向 A）', () => {
     const wrapper = mountPage()
     await flushPromises()
 
-    expect(wrapper.find('h1').exists()).toBe(true)
+    // h1 只有一处（左面板画师向标题）；右面板客户向标题刻意用 h2，两个入口不是并列的两条主标题
+    expect(wrapper.findAll('h1')).toHaveLength(1)
+    expect(wrapper.find('h1').text()).toBe(zhCN.portal.artistTitle)
     // 目录区段标题必须是 h2（旧实现 h1 直接跳到 h3）
     expect(wrapper.find('h2.directory-title').text()).toBe(zhCN.landing.directoryTitle)
     expect(wrapper.findAll('h3')).toHaveLength(3)
-    expect(wrapper.find('.hero-cta').text()).toBe(zhCN.landing.browseArtists)
+
+    // 主行动：两侧各两枚，逐一核对文案与去向（比旧版「只有一个 .hero-cta」更严）
+    const artistBtns = wrapper.findAll('.pane-left .btn')
+    expect(artistBtns.map((b) => b.text())).toEqual([
+      zhCN.portal.artistCtaPrimary + '→',
+      zhCN.portal.artistCtaSecondary,
+    ])
+    // 卡面已拍板「它是什么？」也进 /for-artists（先介绍再登录），两个按钮同目的地
+    expect(artistBtns[0].attributes('href')).toBe('/for-artists')
+    expect(artistBtns[1].attributes('href')).toBe('/for-artists')
+    const clientBtns = wrapper.findAll('.pane-right .btn')
+    expect(clientBtns.map((b) => b.text())).toEqual([
+      zhCN.portal.clientCtaPrimary + '→',
+      zhCN.portal.clientCtaSecondary,
+    ])
+    expect(clientBtns[0].attributes('href')).toBe('/artists')
   })
 
   it('目录计数是事实数字：总数 + 可约数由列表 reduce 得出', async () => {
@@ -109,7 +129,15 @@ describe('首屏与目录层级（方向 A）', () => {
     getAll.mockResolvedValue(ARTISTS)
     const wrapper = mountPage('en')
     await flushPromises()
-    expect(wrapper.find('.hero-cta').text()).toBe(en.landing.browseArtists)
+    // 两侧四个 CTA 全部取英文词条（任一处回落中文即红）
+    expect(wrapper.findAll('.pane-left .btn').map((b) => b.text())).toEqual([
+      en.portal.artistCtaPrimary + '→',
+      en.portal.artistCtaSecondary,
+    ])
+    expect(wrapper.findAll('.pane-right .btn').map((b) => b.text())).toEqual([
+      en.portal.clientCtaPrimary + '→',
+      en.portal.clientCtaSecondary,
+    ])
     expect(wrapper.find('h2.directory-title').text()).toBe(en.landing.directoryTitle)
   })
 })

@@ -853,6 +853,26 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     copied: 'Page link copied',
     noSubdomain: 'No home ID set — go to settings'
   },
+  // B3 (2026-11-29): portal first-screen split. Copy mirrors the frozen design (home.html).
+  portal: {
+    splitLabel: 'Home split: artist entry on the left, commissioning entry on the right',
+    brand: '拾绘', brandLatin: 'INKGLEAN', brandSeal: '拾',
+    artistEyebrow: "I'm an artist",
+    artistTitle: 'Taking orders, bookkeeping and scheduling — all in one back office.',
+    artistLead: 'Clients order and track by themselves. You just draw, and get paid.',
+    artistCtaPrimary: 'Enter the artist side', artistCtaSecondary: 'What is this?',
+    artistFootLeft: 'Open source · self-hosted · v1.2.0',
+    license: 'AGPL-3.0',
+    clientKicker: 'COMMISSION · 约稿',
+    clientEyebrow: 'I want to commission',
+    clientTitle: 'Find an artist who is taking work.',
+    clientLead:
+      'Browse works, pick a tier, send a brief, then track it by link. No back-and-forth typing, no friend requests.',
+    clientCtaPrimary: 'Browse all artists', clientCtaSecondary: 'See the works first',
+    clientFootPrefix: 'Right now', clientFootSuffix: 'artists are taking commissions',
+    scrollHint: 'Scroll down',
+    progressLabel: 'First-screen load progress',
+  },
   landing: {
     title: 'Inkglean', subtitle: 'Find your favorite artist and start commissioning',
     heroLead: 'Pick an artist whose style fits, check the prices, order, and follow the progress — all without leaving this page.',

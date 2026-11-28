@@ -1,12 +1,31 @@
 <template>
+  <!-- 根域名 Landing（B3 薄壳）。
+       首屏 = PortalSplit（零数据依赖，JS 一到就画出来）；下滑区仍是旧目录 + 横幅（B4 接手）。
+       ⚠ 本文件必须保持「薄壳」：只做拼装与路由，业务逻辑下沉到 components/portal/。
+       路由 / import 路径不变：router/index.ts:34 直接 import 本文件。 -->
   <div class="landing">
-    <!-- Q3 兜底 (b)：主题/语言控件收敛到全客户端统一浮窗（此前是唯一内联在页头的客户端页） -->
     <ClientFloatingActions />
 
-    <main class="landing-main">
-      <LandingHero @browse="scrollToDirectory" />
+    <PortalSplit @enter="onEnter">
+      <template #artist>
+        <SplitPaneArtist @enter="go('/for-artists')" />
+      </template>
+      <template #client>
+        <SplitPaneClient
+          :open-count="paneOpenCount"
+          @enter="go('/artists')"
+          @showcase="scrollToShowcase"
+        />
+      </template>
+    </PortalSplit>
 
-      <section id="artist-directory" class="directory" aria-labelledby="directory-title">
+    <main class="landing-main">
+      <!-- 首屏唯一的数据依赖：只喂给右面板的「此刻 N 位画师接稿中」小字。
+           失败/为空一律 null → 整条隐藏，绝不阻塞首屏渲染。 -->
+      <!-- ⚠ 本区属 B4（下滑区）管辖：B4 合并后这里换成其作品墙 #showcase。
+           本卡不撤销它，只把 B3 自己错挂的 portal-what / portal-showcase 两个 id 摘掉，
+           避免「锚点指向不属于它的内容」。 -->
+      <section class="directory" aria-labelledby="directory-title">
         <div class="directory-head">
           <h2 id="directory-title" class="directory-title">{{ $t('landing.directoryTitle') }}</h2>
           <p v-if="!loading && !loadError" class="directory-count">{{ countText }}</p>
@@ -66,13 +85,16 @@ import { ElMessage } from 'element-plus'
 import { artistPublicApi } from '../../api/index'
 import type { ArtistListItem } from '../../api/types'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
-import LandingHero from '../../components/client/LandingHero.vue'
 import LandingArtistCard from '../../components/client/LandingArtistCard.vue'
 import LandingArtistSkeleton from '../../components/client/LandingArtistSkeleton.vue'
 import LandingStatePanel from '../../components/client/LandingStatePanel.vue'
 import LandingArtistBanner from '../../components/client/LandingArtistBanner.vue'
 import Disclaimer from '../../components/Disclaimer.vue'
 import ComplianceFooterLinks from '../../components/client/ComplianceFooterLinks.vue'
+import PortalSplit from '../../components/portal/PortalSplit.vue'
+import SplitPaneArtist from '../../components/portal/SplitPaneArtist.vue'
+import SplitPaneClient from '../../components/portal/SplitPaneClient.vue'
+import { PORTAL_SHOWCASE_ID, type PortalSide } from '../../components/portal/types'
 
 /** 骨架卡数量：桌面 1000px 容器三列时正好铺满两行，不制造空缝 */
 const SKELETON_COUNT = 6
@@ -95,20 +117,43 @@ const openCount = computed(() => artists.value.filter((a) => a.status === 'open'
 const countText = computed(() =>
   t('landing.artistCount', { total: artists.value.length, open: openCount.value })
 )
+/** 喂给右面板小字的数字：没拿到数据（加载中/失败/空）→ null，整条隐藏，不写 0 骗人 */
+const paneOpenCount = computed(() =>
+  loading.value || loadError.value || artists.value.length === 0 ? null : openCount.value
+)
+
+function go(path: string): void {
+  // 记忆已由 PortalSplit 在 emit 之前写好（safe 封装），这里只管导航
+  router.push(path)
+}
+
+/** PortalSplit 的「进某侧」统一出口：面板空白处点击与整块键盘 Enter 都走这里 */
+function onEnter(side: PortalSide): void {
+  go(side === 'artist' ? '/for-artists' : '/artists')
+}
 
 function enterArtist(artist: ArtistListItem) {
   // a2 猎杀修复：数据异常时拒绝拼 /artist/undefined 死链（与后端创建口径一致；823 规则对齐批：去连字符）
   const sub = artist?.subdomain
-  if (typeof sub !== 'string' || !/^[a-z0-9]{2,20}$/i.test(sub)) return
+  if (typeof sub !== 'string' || /^[a-z0-9]{2,20}$/i.test(sub) === false) return
   router.push(`/artist/${sub}`)
 }
 
-function scrollToDirectory() {
-  const el = document.getElementById('artist-directory')
+/** 滚动落点：尊重系统「减少动态效果」偏好（滚动动画同属动效） */
+function scrollToEl(id: string): void {
+  const el = document.getElementById(id)
   if (!el) return
-  // 尊重系统「减少动态效果」偏好（滚动动画同属动效）
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
   el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
+}
+
+/**
+ * 客户面板「先看看作品」的滚动落点。
+ * 目标元素属 B4 的新下滑区（id="showcase"）；B4 合并前本页找不到它，
+ * scrollToEl 静默返回（不抛错、不白屏）。这是有意的过渡态，不是遗留 bug。
+ */
+function scrollToShowcase(): void {
+  scrollToEl(PORTAL_SHOWCASE_ID)
 }
 
 async function load() {

@@ -852,6 +852,29 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     copied: '接稿页链接已复制',
     noSubdomain: '未设置主页标识，去设置'
   },
+  // B3（2026-11-29）：门户首屏分屏。文案照视觉稿 design/preview/home.html（设计已冻结），
+  // 中英成对。品牌名「拾绘 / INKGLEAN」与「拾」印章是 WHITELIST 同口径的展示字，不翻译。
+  portal: {
+    splitLabel: '首页分流：左边是画师入口，右边是约稿入口',
+    brand: '拾绘', brandLatin: 'INKGLEAN', brandSeal: '拾',
+    // 左 = 纸墨（画师向）
+    artistEyebrow: '我是画师',
+    artistTitle: '把接单、记账、排期，收进一个后台。',
+    artistLead: '客户自助下单、查进度；你只管画，以及收钱。',
+    artistCtaPrimary: '进入画师端', artistCtaSecondary: '它是什么？',
+    artistFootLeft: '开源 · 自部署 · v1.2.0',
+    license: 'AGPL-3.0',
+    // 右 = 现代（客户向）
+    clientKicker: 'COMMISSION · 约稿',
+    clientEyebrow: '我要约稿',
+    clientTitle: '找到正在接稿的画师。',
+    clientLead: '看作品、选档位、填需求，凭链接查进度。不用来回打字，也不用加好友。',
+    clientCtaPrimary: '浏览全部画师', clientCtaSecondary: '先看看作品',
+    clientFootPrefix: '此刻', clientFootSuffix: '位画师接稿中',
+    // 接缝提示与加载掩护
+    scrollHint: '往下看',
+    progressLabel: '首屏加载进度',
+  },
   landing: {
     title: '拾绘 Inkglean', subtitle: '找到你喜欢的画师，开始约稿',
     // A 批（2026-11-28）：首屏价值说明。客户向定位句为本批新写文案，待制作人过目；
