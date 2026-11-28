@@ -74,19 +74,6 @@ export interface Artist {
   created_at: string
 }
 
-/** 价格档位（历史类型：v50 后 price_tiers 已 DROP，仅遗留测试/admin 兼容引用） */
-export interface Tier {
-  id: number
-  artist_id: number
-  name: string
-  price: number
-  description: string | null
-  example_image: string | null
-  work_days: number | null
-  sort_order: number
-  visibility: string
-}
-
 /** 订单状态 */
 export type OrderStatus = 'pending' | 'confirmed' | 'wip' | 'revision' | 'done' | 'delivered' | 'cancelled'
 
@@ -134,45 +121,6 @@ export interface WorkflowStage {
   basis_points: number
   speech_template: string | null
   random_template: number
-}
-
-/**
- * 倍率
- */
-export interface Multiplier {
-  id: number
-  artist_id: number
-  type: 'usage' | 'rush'
-  name: string
-  multiplier: number
-  description: string | null
-  sort_order: number
-  enabled: number
-}
-
-/** 价格明细行 */
-export interface PriceBreakdownItem {
-  // F-CAPTAIN-01 (captain 补充线索, entities.ts:154): 旧枚举 tier/addon 已在 v50 退役，
-  // DB order_price_breakdown.item_type 现口径为 base/addon_fixed/addon_percent/usage/rush/discount。
-  // 全仓零构造/消费（本类型仅 PriceResult.breakdown 自引用），属死类型漂移，同步到新口径避免误导。
-  type: 'base' | 'addon_fixed' | 'addon_percent' | 'usage' | 'rush' | 'discount'
-  name: string
-  amount: number
-  quantity: number
-  multiplier: number
-}
-
-/** 计算结果 */
-export interface PriceResult {
-  basePrice: number
-  addonTotal: number
-  subtotal: number
-  usageMultiplier: number
-  rushMultiplier: number
-  totalPrice: number
-  totalPriceCents: number
-  installments: Array<{ label: string; basisPoints: number; amount: number }>
-  breakdown: PriceBreakdownItem[]
 }
 
 /** 订单详情（getOrder 增强结构：Order 基础字段 + 关联数组 + 画师字段；order.routes 与 fastify.d.ts 共用）
