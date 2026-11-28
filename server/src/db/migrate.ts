@@ -6,6 +6,7 @@ import { REPO_ROOT } from './connection.js'
 import { schema, schemaIndexes } from './schema.js'
 import { MIGRATIONS } from './migrations/index.js'
 import { backfillLegacyAddons } from './legacy-addon-backfill.js'
+import { recoverCrashResidue } from './crash-residue-guard.js'
 import type { IdRow } from './migrations/types.js'
 
 /**
@@ -189,6 +190,16 @@ export function initDatabase(database: Database.Database) {
   }
 
   try {
+    // ─── 崩溃残留守卫（issue #119）：必须在任何历史修复/迁移之前 ───
+    // 重建型迁移在 DROP 主表与 RENAME 之间被强杀时，_new 持唯一数据副本、主表在下次启动被
+    // schema 重建成 0 行空壳；此处按行数判据恢复/中止/清理，绝不静默删数据。
+    // 顺序约束（勿挪）：schema 已跑（才能看到空壳形态）→ 本守卫 → backfillLegacyAddons
+    // （历史修复会往空壳主表插数据，先跑会破坏「主表 0 行」判据）→ 迁移链。
+    const residue = recoverCrashResidue(database)
+    if (residue.recovered.length > 0 || residue.dropped.length > 0) {
+      console.log(`📦 崩溃残留守卫: 恢复 ${residue.recovered.length} 张 / 清理 ${residue.dropped.length} 张（issue #119）`)
+    }
+
     // ─── DB-1 历史修复：必须在迁移链之前 ───
     // M-1 的受害库（F5 补过画风、v36 旧全局守卫没搬旧增项）v36/v37 早已记录，迁移链按 version
     // 跳过、永不重放——改 v36 本体够不到它们（见 findings/db.md DB-1）。`price_addons` 存在即

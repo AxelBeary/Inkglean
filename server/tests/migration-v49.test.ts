@@ -108,7 +108,7 @@ describe('迁移 v49: req036_backend_core（#97 覆盖缺口，真实入口）',
    * ⚠️ 关键：必须用 buildPreTarget（不先跑调度器）——initDatabase 的第一步是 exec(schema)，
    * 而 schema.ts 的 CREATE TABLE IF NOT EXISTS addon_templates 会把「手工删掉的主表」
    * 按**当前基线（新形）**重建出来（实测：重建后列为 price_mode/category，无 pricing_mode）。
-   * 详见 TC-V49-02b 的实测记录。
+   * 这正是 issue #119 完整丢数据链的形态；翻新后的 TC-V49-02b 断言入口守卫能把它恢复。
    */
   function buildCrashScene(d: Database.Database): void {
     revertToV48(d)
@@ -129,30 +129,35 @@ describe('迁移 v49: req036_backend_core（#97 覆盖缺口，真实入口）',
       )
     `)
     d.prepare("INSERT INTO addon_templates_new (id, artist_id, name, default_price) VALUES (1, 1, '加背景', 50)").run()
+    // 真实顺序：v49 先 pragma foreign_keys=OFF 再 DROP 主表；夹具照做，否则 FK ON DELETE CASCADE
+    // 会把 style_addons 的关联行一起删掉（夹具失真）
+    d.pragma('foreign_keys = OFF')
     d.exec('DROP TABLE addon_templates')
+    d.pragma('foreign_keys = ON')
   }
 
-  it('TC-V49-02b (缺陷实录 · issue #117 发现): 崩溃残留分支在生产入口下不可达', () => {
-    // ⚠️ 本条记录的是**实测到的真实行为**，不是期望行为。原用例 TC-V49-02 直调 migration.up(mem)
-    // 时绿（up() 内 for 循环看到 hasMain=false → 走「续 RENAME 恢复」），但生产入口先 exec(schema)：
-    //   schema.ts 已把 addon_templates 定义成当前基线（price_mode/category 新形），
-    //   CREATE TABLE IF NOT EXISTS 于是把被 DROP 的主表按新形重建 → hasMain 变 true，
-    //   代码走「主表完好 → 丢弃 _new」分支，把**唯一数据副本删掉**；随后重建守卫因
-    //   category 已存在而跳过，接着 style_addons 重建 SELECT at.pricing_mode 撞「no such column」抛错。
-    //
-    // 生产后果：v49 崩溃窗口（DROP 主表后、RENAME 前被杀）重启 → 旧增项模板数据丢失 + 迁移永久失败。
-    // 这是 issue #117「直调 up() 绿 / 生产路径零效果」的又一实例，故在此钉死当前行为：
-    // 若将来修好（例如让 schema 不为 v49 目标表兜底建表，或守卫改用列探测而非建表兜底），
-    // 本条会变红，提醒把 02/02b 一对用例一起翻新。
+  it('TC-V49-02b (缺陷实录翻新 · issue #119): 崩溃残留——入口守卫先恢复唯一副本，数据不丢、迁移不再卡死', () => {
+    // 【旧行为 → 新行为】
+    // 旧（2026-11-29 之前本用例钉住的实测行为）：生产入口先 exec(schema) 把被 DROP 的主表按当前
+    //   基线重建成 0 行空壳 → v49 残留分支只看「表存在」，把 _new（唯一副本）当陈旧残留 DROP →
+    //   旧增项模板数据静默丢失；随后 style_addons 重建 SELECT at.pricing_mode 撞
+    //   「no such column」抛错，v49 永久失败（isApplied=false，每次启动重复失败）。
+    // 新（issue #119 入口守卫）：initDatabase 在迁移链前、BEGIN IMMEDIATE 内、backfillLegacyAddons
+    //   之前先跑 crash-residue-guard —— 主表 0 行空壳 + _new 持数据 → DROP 空壳 + RENAME 恢复
+    //   唯一副本（绝不删数据）；随后 v49 看到恢复表的 kind 列跳过重建，style_addons 重建能正常
+    //   读到 pricing_mode，整条迁移跑完并写回版本行。v49 的「DROP _new」丢数据分支自此不可达。
     const mem = buildPreTarget(49, buildCrashScene)
     try {
+      // 迁移前：_new 持唯一数据副本
       expect(mem.prepare('SELECT COUNT(*) AS c FROM addon_templates_new').get()).toEqual({ c: 1 })
-      expect(() => initDatabase(mem)).toThrow(/no such column: at\.pricing_mode/)
-      // 数据丢失：_new（唯一副本）被删，主表是 schema 重建的空壳
+      expect(() => initDatabase(mem)).not.toThrow()
+      // 唯一副本被守卫恢复为主表（旧行为下是被删后留下的 0 行空壳）
       expect(tableExists(mem, 'addon_templates_new')).toBe(false)
-      expect((mem.prepare('SELECT COUNT(*) AS c FROM addon_templates').get() as { c: number }).c).toBe(0)
-      // 迁移未被标记为已应用，下次启动仍会失败（不是静默跳过）
-      expect(isApplied(mem, 49)).toBe(false)
+      expect(mem.prepare('SELECT name FROM addon_templates ORDER BY id').all()).toEqual([{ name: '加背景' }])
+      // v49 后续 style_addons 重建正常完成（旧行为死在这里）
+      expect(mem.prepare('SELECT tpl_name FROM style_addons').all()).toEqual([{ tpl_name: '加背景' }])
+      // 迁移完整跑完并写回版本行（旧行为下永久失败、每次启动重复失败）
+      expect(isApplied(mem, 49)).toBe(true)
     } finally {
       mem.close()
     }
