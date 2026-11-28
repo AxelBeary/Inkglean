@@ -891,7 +891,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       emptyDesc: '管理员还没有挑选展示位。可以先看全部画师，按自己的喜好挑。',
       emptyCta: '去看全部画师',
       loadFailed: '展示位没能加载出来',
-      loadFailedDesc: '通常是网络或服务端临时故障，稍后再试一次即可。下面的画师目录不受影响。',
+      loadFailedDesc: '通常是网络或服务端临时故障，稍后再试一次即可。下面的能力介绍与开源信息不受影响。',
       viewAll: '查看全部画师 →',
       /** 状态非 open 时替代起价的位置 */
       full: '已排满',

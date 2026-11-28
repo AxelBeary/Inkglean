@@ -888,7 +888,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       emptyDesc: 'The admin has not picked any showcase entries yet. You can browse the full artist list and choose by yourself.',
       emptyCta: 'Browse all artists',
       loadFailed: "The showcase didn't load",
-      loadFailedDesc: 'Usually a temporary network or server problem — try once more in a moment. The artist directory below is unaffected.',
+      loadFailedDesc: 'Usually a temporary network or server problem — try once more in a moment. The sections below are unaffected.',
       viewAll: 'View all artists →',
       /** Replaces the price slot when the artist is not open */
       full: 'Fully booked',

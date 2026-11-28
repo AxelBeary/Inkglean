@@ -3,7 +3,7 @@
        为什么手机不用 columns：两列瀑布流会在列底留竖向空洞（视觉稿已实测），
        故 <=520px 切 CSS Grid 两列等高。
        数据来自 usePortalShowcase（GET /api/public/showcase 按 rank 排序）。 -->
-  <section class="showcase" aria-labelledby="showcase-title">
+  <section id="showcase" class="showcase" aria-labelledby="showcase-title">
     <div class="showcase-head">
       <div>
         <p class="kicker">{{ $t('portal.showcase.kicker') }}</p>
