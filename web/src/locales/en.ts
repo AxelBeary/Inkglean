@@ -314,6 +314,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     track: 'Track Order',
     delivery: 'Download Artwork',
     login: 'Artist Login',
+    forArtists: 'For Artists',
     healthCheck: 'System Health',
     notFound: 'Page Not Found'
   },
@@ -873,6 +874,64 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     artistBannerCta: 'Artist sign in',
     noBio: 'This artist has not written a bio yet',
     noArtists: 'No artists have joined yet', loadFailed: 'Failed to load artist list',
+  },
+  // B6 artist landing page /for-artists (new route). Every key here is new.
+  // ⚠ The hero lead is NOT here: it is the REQ-044:27 tier-1 approved copy, referenced
+  //   via landing.artistBannerText (same single key as LandingArtistBanner.vue) — never a second copy.
+  forArtists: {
+    navLabel: 'Artist introduction page navigation',
+    navHome: 'Home',
+    navArtists: 'All artists',
+    navLogin: 'Sign in',
+    brandName: '拾绘',
+    brandSub: 'INKGLEAN',
+    backHome: '← Back to home',
+
+    heroEyebrow: 'FOR ARTISTS',
+    heroTitleLine1: 'You just draw,',
+    heroTitleLine2: 'we handle the rest — including getting paid.',
+    heroLeadDetail: 'Inkglean is an open-source, self-hostable commission platform: clients order on their own, check the progress themselves and download the finished piece themselves — so you stop retyping "still open?", "where is it?" and "send it again" in chat.',
+    ctaLogin: 'Sign in / Sign up',
+    ctaHow: 'See how it works',
+
+    stepsEyebrow: 'HOW · THREE STEPS',
+    stepsTitle: 'From signing up to your first payment',
+    step1Title: 'Set up your page',
+    step1Desc: 'Avatar, portfolio, price tiers and commission notes. Once it is filled in, the page is live — no review queue.',
+    step2Title: 'Take orders',
+    step2Desc: 'Clients pick a tier on your page, describe the job and submit. The order lands in your queue board.',
+    step3Title: 'Deliver and get paid',
+    step3Desc: 'Move the order through your workflow; clients check the same status themselves. Deposit and balance are tracked on one page.',
+
+    whyEyebrow: 'WHY · WHAT IT REPLACES',
+    whyTitle: 'What you do now works — there is a calmer way',
+    whyOldTitle: 'How it works now',
+    whyOld1: 'Orders in QQ / WeChat, briefs scattered across dozens of chats',
+    whyOld2: 'A spreadsheet for money; balances quietly forgotten',
+    whyOld3: 'Schedule in a memo — change it once and tell everyone',
+    whyOld4: '“Still open? / Where is it? / Send it again” every single day',
+    whyOld5: 'New machine or a reinstall, and the records are gone',
+    whyNewTitle: 'With Inkglean',
+    whyNew1: 'Orders come through your public page, briefs land in the order itself',
+    whyNew2: 'Deposit and balance on one page; unpaid amounts are flagged',
+    whyNew3: 'Drag to reorder the queue; clients see the same status you do',
+    whyNew4: 'Clients track by link on their own — you type nothing',
+    whyNew5: 'SQLite on your own machine; a backup is one file copy',
+
+    lookEyebrow: 'LOOK · THE INTERFACE',
+    lookTitle: 'What you actually see',
+    shot1Title: 'Queue board',
+    shot1Desc: 'Drag to reorder the queue; see at a glance what is on your desk.',
+    shot2Title: 'Order detail',
+    shot2Desc: 'Workflow stages, revision history and payment status on one page.',
+    shot3Title: 'Page settings',
+    shot3Desc: 'Avatar, portfolio, prices and notes — saved and live immediately.',
+    shotHint: 'Screenshot pending — to be replaced with the real UI',
+
+    endTitle: 'Start when you are ready',
+    endText: 'Open source, so you can self-host it — or use this instance. If you are not sure yet, go look at what other artists\' pages look like.',
+    ctaSeeArtists: 'Browse other artists',
+    endNote: 'The sign-in button stays at the top of this page, whenever you need it.'
   },
   // v0.34 task A: standalone 404 page
   notFound: {

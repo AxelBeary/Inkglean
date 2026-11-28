@@ -32,6 +32,9 @@ export const SETUP_ROUTE: RouteRecordRaw = { path: '/setup', name: 'SetupWizard'
 const routes: RouteRecordRaw[] = [
   // ─── 客户端（公开） ───
   { path: '/', name: 'Landing', component: () => import('../views/client/LandingPage.vue'), meta: { titleKey: 'pageTitle.home' } },
+  // B6: 画师介绍页（产品介绍 + 登录入口；先介绍再登录，/login 逻辑零改动，本页只链接过去）。
+  // 首屏左侧「进入画师端」「它是什么？」两个按钮（B3）都落在这里，缺了这条两条按钮就是死链。
+  { path: '/for-artists', name: 'ForArtists', component: () => import('../views/client/ForArtists.vue'), meta: { titleKey: 'pageTitle.forArtists' } },
   // REQ-042: 合规静态页（隐私政策 / 服务条款，页脚可达）
   { path: '/privacy', name: 'PrivacyPolicy', component: () => import('../views/client/LegalDoc.vue'), meta: { titleKey: 'compliance.privacy.pageTitle' } },
   { path: '/terms', name: 'TermsOfService', component: () => import('../views/client/LegalDoc.vue'), meta: { titleKey: 'compliance.terms.pageTitle' } },

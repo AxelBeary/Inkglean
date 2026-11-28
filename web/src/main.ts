@@ -12,6 +12,8 @@ import './assets/fonts/wencai/font.css'
 import './assets/fonts/noto/font.css'
 import './styles/palettes.css'
 import './styles/templates.css'
+// B6: 画师介绍页的纸墨面别名（只新增 --portal-*，不改 theme.css/palettes.css 任何既有值）
+import './styles/portal.css'
 import App from './App.vue'
 import router from './router/index'
 import i18n from './i18n/index'
