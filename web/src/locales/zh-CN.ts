@@ -1271,6 +1271,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // #4: 名额概览改版
     slotCombined: '已接 {used}/{total}',
     slotUsedOnly: '已接 {used} 单',
+    // B7：画师「悄悄话」——一行斜体小字右侧的收起按钮（正文句子由后端按当天数据现算）
+    quietNoteDismiss: '知道了',
   },
   queue: {
     title: '排期看板',

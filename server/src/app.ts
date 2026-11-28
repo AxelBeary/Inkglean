@@ -220,6 +220,13 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   // 早退（!existsSync(UPLOAD_ROOT) / 画师表为空）之后——首轮启动时甚至早于上传目录创建，
   // 导致开箱前永不清理。拆为独立函数后不受文件早退连坐，各表 try/catch 互不连坐。
   const gcDatabaseTtl = () => gcDatabaseTtlModule(app.log, { events: EVENTS_TTL_DAYS, anonTokens: ANON_TOKENS_TTL_DAYS, referenceUpload: REFERENCE_UPLOAD_TTL_DAYS, previewUpload: PREVIEW_UPLOAD_TTL_DAYS, activityAdmin: ACTIVITY_ADMIN_TTL_DAYS, activityAuth: ACTIVITY_AUTH_TTL_DAYS, activityOther: ACTIVITY_OTHER_TTL_DAYS, orderText: ORDER_TEXT_TTL_DAYS })
+  // B7/v89（画师悄悄话）：展示位曝光按天聚合表保留期。默认 90 天——悄悄话只读「昨天」，
+  // 90 天是百倍余量，只为留一点回看能力。本表只有计数、无访客标识，删旧行不涉及个人数据承诺。
+  const EXPOSURE_TTL_DAYS = envPositiveInt(process.env.EXPOSURE_TTL_DAYS, 90)
+  // M-1 拆分动机：这几张表的清理不依赖文件系统，此前挂在 gcUploads 内、排在两处文件类
+  // 早退（!existsSync(UPLOAD_ROOT) / 画师表为空）之后——首轮启动时甚至早于上传目录创建，
+  // 导致开箱前永不清理。拆为独立函数后不受文件早退连坐，各表 try/catch 互不连坐。
+  const gcDatabaseTtl = () => gcDatabaseTtlModule(app.log, { events: EVENTS_TTL_DAYS, anonTokens: ANON_TOKENS_TTL_DAYS, referenceUpload: REFERENCE_UPLOAD_TTL_DAYS, previewUpload: PREVIEW_UPLOAD_TTL_DAYS, activityAdmin: ACTIVITY_ADMIN_TTL_DAYS, activityAuth: ACTIVITY_AUTH_TTL_DAYS, activityOther: ACTIVITY_OTHER_TTL_DAYS, exposure: EXPOSURE_TTL_DAYS })
 
   // ─── 孤儿文件回收（内联执行 + 启动时立即跑一次）───
   // 事故修复：删除→移入回收站（.recycle-bin/YYYY-MM-DD/），画师表空时跳过
@@ -689,6 +696,7 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   await app.register(import('./features/pricing/style.routes.js'))
   await app.register(import('./features/guestbook/guestbook.routes.js'))
   await app.register(import('./features/tracking/tracking.routes.js'))
+  await app.register(import('./features/exposure/exposure.routes.js'))  // B7/v89: 展示位曝光 + 画师悄悄话
   await app.register(import('./features/compliance/compliance.routes.js'))  // REQ-042: 合规与内容安全
   await app.register(import('./features/activity/activity.routes.js'))  // v86: 事件流水幕布查询面
   await app.register(import('./features/legal/legal.routes.js'))  // 合规整改（legal-audit-20261128）: 条款版本 + 站方信息（公开）

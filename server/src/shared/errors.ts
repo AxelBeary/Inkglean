@@ -152,6 +152,8 @@ export const E = {
 
   // 埋点（REQ-033）
   INVALID_EVENT_PAYLOAD: 'INVALID_EVENT_PAYLOAD',
+  // 展示位曝光（B7/v89）：悄悄话只准看自己的——:slug 与登录画师不符时 403
+  ARTIST_SLUG_MISMATCH: 'ARTIST_SLUG_MISMATCH',
   // 审计 #23 条目 1: 开箱设置（首次部署）错误码——此前散落在 setup 里用裸字符串抛出，
   // 不在本表内 ⇒ 全局处理器回落 error.message（AppError 的 message 就是码名本身），
   // 首次部署者屏幕上直接出现 SETUP_TOKEN_INVALID 这类机器码
@@ -349,6 +351,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
 
   // 画师
   ARTIST_NOT_FOUND: '画师不存在',
+  // B7/v89：悄悄话是画师本人的私信，看别人的一律拒
+  ARTIST_SLUG_MISMATCH: '这不是你的主页',
   NAME_EMPTY: '名称不能为空',
   CODE_FORMAT: '身份码格式不正确（仅限大写字母和数字，2-20 位）',
   CODE_TAKEN: '该身份码已被使用',

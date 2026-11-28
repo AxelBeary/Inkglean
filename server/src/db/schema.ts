@@ -75,6 +75,10 @@ CREATE TABLE IF NOT EXISTS artists (
   agreed_at TEXT NULL,
   cross_border_agreed_at TEXT NULL,
   consent_locale TEXT NULL,
+  -- B7 画师「悄悄话」（v89）: 今天那句悄悄话是否已说过。
+  -- 只存日期（'YYYY-MM-DD'，固定 Asia/Shanghai 自然日），不存说过什么——文案按当天数据现算。
+  -- NULL = 从没说过（首次露出时走「你的主页已经出现在展示位里了」那一句）。
+  quiet_note_day TEXT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -656,6 +660,20 @@ CREATE TABLE IF NOT EXISTS artist_showcase (
   artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE,
   sort_order INTEGER NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
+-- 展示位曝光按天聚合表（v89，B7「画师悄悄话」）
+-- 只有五列：(画师, 日, 类型, 位置, 计数)——**没有 IP/UA/cookie/指纹/会话 id**，
+-- 计数按天累加，无法回溯到任何访客（用户拍板「埋点无感」的落地形态）。
+-- day 为 'YYYY-MM-DD' 文本，固定 Asia/Shanghai 自然日（服务端算好再写，不用 SQLite localtime）。
+-- 带 ON DELETE CASCADE：本表是纯计数缓存，画师物理删除后计数无保留价值（对比 activity_events 审计语义相反）。
+-- 保留期 90 天，接 db/gc-database-ttl.ts 统一 TTL。
+CREATE TABLE IF NOT EXISTS artist_exposure_daily (
+  artist_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('impression', 'peek', 'visit')),
+  surface TEXT NOT NULL CHECK(surface IN ('hub', 'list', 'peek')),
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (artist_id, day, kind, surface),
+  FOREIGN KEY (artist_id) REFERENCES artists(id) ON DELETE CASCADE
 );
 `
 
@@ -709,4 +727,9 @@ CREATE INDEX IF NOT EXISTS idx_activity_events_actor_at ON activity_events(actor
 -- 索引只登记本段（F0101 归口口径）：initDatabase 每次启动在迁移之后 exec，老库升级与新装同径拿到；
 -- v88 迁移内也建一次同款 IF NOT EXISTS，照顾「只跑迁移、不跑本段」的历史库。
 CREATE UNIQUE INDEX IF NOT EXISTS artist_showcase_sort_order_uniq ON artist_showcase(sort_order);
+-- v89（B7 悄悄话）：两个查询面各一条索引——
+--   ① 悄悄话按「画师 + 某一天」求和（PRIMARY KEY 首列 artist_id 已覆盖，day 紧随其后，无需另建）；
+--   ② TTL 按 day 文本范围删 90 天前的行 → 需要以 day 打头的索引。
+-- 索引只登记本段（F0101 归口口径）：initDatabase 每次启动在迁移之后 exec，老库升级与新装同径拿到。
+CREATE INDEX IF NOT EXISTS idx_exposure_daily_day ON artist_exposure_daily(day);
 `

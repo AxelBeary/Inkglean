@@ -92,6 +92,7 @@ import { migration as v86 } from './v86-activity-events.js'
 import { migration as v87 } from './v87-legal-consent.js'
 // 避让：v87 已被 PR #126（法律合规 v87-legal-consent）占用，本批顺延 v88
 import { migration as v88 } from './v88-artist-showcase.js'
+import { migration as v89 } from './v89-artist-exposure-daily.js'
 
 export const MIGRATIONS: Migration[] = [
   v01, v02, v03, v04, v05, v06, v07, v08, v09, v10,
@@ -133,6 +134,9 @@ export const MIGRATIONS: Migration[] = [
   v86,
   v87,
   v88,
+  // v87 已由下游 PR #126（法律合规）占用、v88 已由本批 B1（门户展示位）占用；
+  // 本批（B7 画师悄悄话）让号到 v89——升序唯一性断言在链尾保证不撞。
+  v89,
 ]
 
 // 升序唯一性断言（构建期简单校验）：version 必须严格递增，重复/乱序直接抛错
