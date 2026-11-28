@@ -90,9 +90,10 @@ function reply(reqId: string, type: string, payload: unknown) {
 }
 
 // ─── 私有存储（write.own）：壳侧 localStorage 命名空间代管，配额 5MB（拍板二） ───
-// DSK-13c 说明：实际使用壳的 localStorage（键 shihui-module-storage:<id>），非独立文件。
-// Rust 侧 desktop_module_storage_path 命令与 bridge/modules.ts moduleStoragePath 为历史死代码，
-// 当前未调用（保留兼容但标记 @deprecated）。模块数据随壳 localStorage 存储，清站点数据会一并丢失。
+// DSK-13c 说明：实际使用壳的 localStorage（键 shihui-module-storage:<id>），非独立文件；
+// 历史上的独立文件方案（Rust 命令 desktop_module_storage_path 与 bridge/modules.ts 的
+// moduleStoragePath 包装）从未被调用，已在死代码清理批整链删除。
+// 模块数据随壳 localStorage 存储，清站点数据会一并丢失。
 const STORAGE_NS = computed(() => `shihui-module-storage:${moduleId.value}`)
 
 function storageRead(): unknown {
