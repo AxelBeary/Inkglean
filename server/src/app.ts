@@ -17,6 +17,7 @@ import { gcDatabaseTtl as gcDatabaseTtlModule } from './db/gc-database-ttl.js'
 import { verifyFileTokenDetailed, isPublicUploadPath, safeDecodeUploadPath } from './shared/file-sign.js'
 import { consumeAdminDeliverableDownload, consumeCustomerDeliverableDownload, isAdminDeliveryNonce, trackDeliverableTransfer } from './features/order/order-gallery.service.js'
 import { isWeakSessionSecret } from './shared/secrets.js'
+import { isSiteInfoComplete } from './features/legal/site-info.service.js'
 import { ERROR_MESSAGES } from './shared/errors.js'
 import type { AppError } from './shared/errors.js'
 import { isSetupMode } from './features/setup/setup.service.js'  // REQ-038: 开箱设置守卫
@@ -172,6 +173,19 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
     )
   }
 
+  // ─── 启动自检：合规信息（PR #126 审计 MAJOR-3）───
+  // 条款页的「数据出境告知」一节整段由 site-info 四键渲染（LegalDoc.vue:102-115），
+  // 未填全时该节**整行不渲染** → 开箱部署的条款页没有任何撤回/行权收件人，
+  // 而隐私政策已承诺「可通过页脚联系邮箱行使权利」。这是一个「上线即无撤回入口」的静默缺陷。
+  // 只告警：不写库、不阻断启动（合规信息属运营侧待办，不是代码缺陷）。
+  if (!isSiteInfoComplete()) {
+    app.log.warn(
+      '合规信息未填全（运营者名称 / 联系邮箱 / 服务器地区 / 云服务商）：' +
+      '条款页的「数据出境告知」与撤回/行权联系方式将整段不渲染，' +
+      '请到后台「站方信息」补齐（当前部署的对隐私政策行权路径不可达）'
+    )
+  }
+
   // ─── 数据库 TTL 清理（260830 审计 M-1：从 gcUploads 拆出，职责分离）───
   // R-20（审计批E）：埋点表 TTL——events/anon_tokens 只进不出，生产代码零清理，慢性膨胀。
   // events 保留 180 天：管理端统计窗口最宽 90 天（tracking.routes 钳制），留一倍余量；
@@ -197,10 +211,15 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   const ACTIVITY_ADMIN_TTL_DAYS = envPositiveInt(process.env.ACTIVITY_ADMIN_TTL_DAYS, 365)
   const ACTIVITY_AUTH_TTL_DAYS = envPositiveInt(process.env.ACTIVITY_AUTH_TTL_DAYS, 180)
   const ACTIVITY_OTHER_TTL_DAYS = envPositiveInt(process.env.ACTIVITY_OTHER_TTL_DAYS, 90)
+  // 隐私政策「五、保存期限」承诺「订单完成后 90 天内，删除订单需求文本与参考图」。
+  // 该承诺必须有实现（PR #126 审计 BLOCKER-2：此前全仓零实现，属对外文书虚假陈述）。
+  // 只清终态单（done/delivered/cancelled）的 description / client_name，订单本体与金额不动
+  // ——账务留存要求「不少于 3 年」是同一节第二条，两者不冲突。
+  const ORDER_TEXT_TTL_DAYS = envPositiveInt(process.env.ORDER_TEXT_TTL_DAYS, 90)
   // M-1 拆分动机：这几张表的清理不依赖文件系统，此前挂在 gcUploads 内、排在两处文件类
   // 早退（!existsSync(UPLOAD_ROOT) / 画师表为空）之后——首轮启动时甚至早于上传目录创建，
   // 导致开箱前永不清理。拆为独立函数后不受文件早退连坐，各表 try/catch 互不连坐。
-  const gcDatabaseTtl = () => gcDatabaseTtlModule(app.log, { events: EVENTS_TTL_DAYS, anonTokens: ANON_TOKENS_TTL_DAYS, referenceUpload: REFERENCE_UPLOAD_TTL_DAYS, previewUpload: PREVIEW_UPLOAD_TTL_DAYS, activityAdmin: ACTIVITY_ADMIN_TTL_DAYS, activityAuth: ACTIVITY_AUTH_TTL_DAYS, activityOther: ACTIVITY_OTHER_TTL_DAYS })
+  const gcDatabaseTtl = () => gcDatabaseTtlModule(app.log, { events: EVENTS_TTL_DAYS, anonTokens: ANON_TOKENS_TTL_DAYS, referenceUpload: REFERENCE_UPLOAD_TTL_DAYS, previewUpload: PREVIEW_UPLOAD_TTL_DAYS, activityAdmin: ACTIVITY_ADMIN_TTL_DAYS, activityAuth: ACTIVITY_AUTH_TTL_DAYS, activityOther: ACTIVITY_OTHER_TTL_DAYS, orderText: ORDER_TEXT_TTL_DAYS })
 
   // ─── 孤儿文件回收（内联执行 + 启动时立即跑一次）───
   // 事故修复：删除→移入回收站（.recycle-bin/YYYY-MM-DD/），画师表空时跳过

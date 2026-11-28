@@ -64,7 +64,8 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
           // agreementVersionDisplayed 仅漂移检测（不落库）；≠ 服务端常量 → 409 LEGAL_UPDATED
           agreementVersionDisplayed: { type: 'string', maxLength: 32 },
           // 严格 boolean：故意不声明 type（全局 coerceTypes 会把 'true'/1 转成 true），
-          // 字面 true 的判定在 handler 的 assertConsent 里
+          // 字面 true 的判定在 handler 的 assertConsent 里（termsAgreed 同样不声明 type）
+          termsAgreed: {},
           crossBorderAgreed: {},
           consentLocale: { type: 'string', enum: [...CONSENT_LOCALES] }
         },
@@ -74,7 +75,7 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     guardRateLimit(`invite-register:${request.ip}`, 10, 5 * 60_000)
 
-    const body = request.body as { code: string; qqNumber: string; name: string; subdomain: string; agreementVersionDisplayed?: string; crossBorderAgreed?: unknown; consentLocale?: string }
+    const body = request.body as { code: string; qqNumber: string; name: string; subdomain: string; agreementVersionDisplayed?: string; termsAgreed?: unknown; crossBorderAgreed?: unknown; consentLocale?: string }
     // 合规整改（v85）: 同意校验先于建号——不先落库再补同意（建号即产生画师行与 TOTP 密钥）
     const consent = assertConsent(body)
     const result = await registerWithInvite({

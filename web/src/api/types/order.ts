@@ -366,8 +366,10 @@ export interface CreateManualOrderRequest {
 /**
  * POST /orders 请求体（客户自助下单）
  *
- * 2026-11-29 合规整改（v85）三个同意字段：服务端**要求全传**（additionalProperties: false，少传即 400/409）。
+ * 2026-11-29 合规整改（v85）四个同意字段：服务端**要求全传**（additionalProperties: false，少传即 400/409）。
  * - agreementVersionDisplayed：只做条款漂移检测，不落库；≠ 服务端常量 → 409 LEGAL_UPDATED
+ * - termsAgreed：服务条款 + 已满 18 周岁，必须是字面 true；false/缺失 → 400 TERMS_NOT_AGREED
+ *   （缺它服务端仍会写 agreement_version/agreed_at，等于伪造同意记录）
  * - crossBorderAgreed：必须是字面 true（服务端故意不吃 coerceTypes）；false/缺失 → 400 CROSS_BORDER_NOT_AGREED
  * - consentLocale：'zh-CN' | 'en'（白名单），落库 consent_locale
  */
@@ -376,6 +378,7 @@ export interface CreateOrderRequest {
   clientQq: string
   agreeRules: boolean
   agreementVersionDisplayed: string
+  termsAgreed: boolean
   crossBorderAgreed: boolean
   consentLocale: ConsentLocale
   clientName?: string | null

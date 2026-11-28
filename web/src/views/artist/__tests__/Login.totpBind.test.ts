@@ -122,10 +122,11 @@ describe('Login 首绑防刷新（824）', () => {
     await step1Form!.trigger('submit')
     await flushPromises()
 
-    // v85：入驻载荷补同意三字段（版本号读 /api/legal/info，本用例 mock 为 null → 空串）
+    // v85：入驻载荷补同意四字段（版本号读 /api/legal/info，本用例 mock 为 null → 空串）
+    // termsAgreed 就是界面上的 policyAgreed 那个勾；服务端严格判字面 true，缺它即 400
     expect(h.register).toHaveBeenCalledWith({
       code: 'ABCD1234', qqNumber: '12345678', name: '画师甲', subdomain: 'myart',
-      agreementVersionDisplayed: '', crossBorderAgreed: true, consentLocale: 'zh-CN'
+      agreementVersionDisplayed: '', termsAgreed: true, crossBorderAgreed: true, consentLocale: 'zh-CN'
     })
     expect(sessionStorage.getItem(INVITE_TOTP_PROGRESS_KEY)).toBe(
       JSON.stringify({ qqNumber: '12345678', otpauthUri: 'otpauth://totp/x?secret=AAA' })

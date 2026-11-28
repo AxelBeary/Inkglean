@@ -124,8 +124,11 @@ export const E = {
   ARTIST_NOT_OPEN: 'ARTIST_NOT_OPEN',
   RULES_NOT_AGREED: 'RULES_NOT_AGREED',
   // 合规整改（legal-audit-20261128 · v85）：同意证据链专用码
+  // TERMS_NOT_AGREED：未取得「服务条款 + 已满 18 周岁」同意（第 1 步那一个勾）
+  //   —— 没有它，服务端照写 agreement_version/agreed_at 等于伪造同意记录
   // CROSS_BORDER_NOT_AGREED：未取得「信息出境单独同意」（PIPL 39 条要求单独同意）
   // LEGAL_UPDATED：客户端展示的条款版本 ≠ 服务端当前版本（只做漂移检测，不落库）
+  TERMS_NOT_AGREED: 'TERMS_NOT_AGREED',
   CROSS_BORDER_NOT_AGREED: 'CROSS_BORDER_NOT_AGREED',
   LEGAL_UPDATED: 'LEGAL_UPDATED',
   STATUS_REQUIRED: 'STATUS_REQUIRED',
@@ -423,6 +426,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   ARTIST_NOT_OPEN: '该画师当前不接受新约稿',
   RULES_NOT_AGREED: '请先阅读并同意约稿须知',
   // 合规整改（legal-audit-20261128 · v85）：前端按码提示，勿把字段名直接怼给用户
+  TERMS_NOT_AGREED: '请先阅读并同意服务条款与隐私政策，并确认已满 18 周岁',
   CROSS_BORDER_NOT_AGREED: '请先阅读并勾选跨境传输同意',
   LEGAL_UPDATED: '服务条款已更新，请刷新后重新确认',
   STATUS_REQUIRED: '请指定状态',

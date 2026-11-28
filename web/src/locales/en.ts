@@ -2560,7 +2560,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
             'Artwork images and final deliverables (artist showcase and delivery)',
             'Reference-image and preview upload records (IP address and time of upload; visible only to admins, for dispute evidence and abuse prevention)',
             'Browsing behavior (analytics: records only which pages were visited and which features were used, not chat or message content and not files; off by default, you can allow or turn it off with the footer switch and nothing is sent while it is off; events retained for 180 days)',
-            'Access logs (the server automatically records request time, path and source IP for security and troubleshooting; logs retained for at least 180 days)',
+            'Access logs (the server automatically records request time, path and method, **without source IP** — source information is recorded only for the specific actions that need it for dispute evidence; container logs roll over by size rather than a fixed retention period)',
             'Passkey public key (for passwordless login; only the public credential is stored)',
             'Deliverable download records (IP and timestamp at download, for dispute evidence of one-time downloads)',
             'Artist login IP (recorded on successful login, for account security and dispute evidence; visible only to admins)',
@@ -2583,7 +2583,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         {
           title: '5. Retention',
           paragraphs: [
-            'Network logs are retained for at least 180 days; source IPs of reports and guestbook messages are retained for 180 days; analytics events are retained for 180 days.',
+            'Network logs roll over by size (no fixed retention period); source IPs of reports and guestbook messages are retained for 180 days; analytics events are retained for 180 days.',
             'Order and accounting records (order number, amount, status, time) are retained for at least 3 years.',
             'Within 90 days after an order is completed, the order requirement text and reference images are deleted.',
             'For orders entered by an artist on a client’s behalf, if the client has not claimed the order, we delete the requirement text and reference images promptly after discovery.',

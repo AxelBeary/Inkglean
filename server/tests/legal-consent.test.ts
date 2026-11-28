@@ -159,8 +159,11 @@ describe('POST /api/orders 同意校验与落库', () => {
 
   it('TC-CONSENT-05: consentLocale 缺失/非白名单 → 400 VALIDATION（field=consentLocale）', async () => {
     seedArtist({ qq_number: '66014', subdomain: 'consent-a' })
+    // 只缺 consentLocale（termsAgreed 必须带上，否则会先撞 TERMS_NOT_AGREED，
+    // 测不到本用例要验的 locale 校验）
     const withoutLocale = {
       agreementVersionDisplayed: CONSENT_FIELDS.agreementVersionDisplayed,
+      termsAgreed: CONSENT_FIELDS.termsAgreed,
       crossBorderAgreed: CONSENT_FIELDS.crossBorderAgreed
     }
     const missing = await createOrder(withoutLocale)

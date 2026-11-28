@@ -19,7 +19,7 @@
  * - 参考图上传（文件选择 + Ctrl+V 粘贴，走相同校验）
  * - 订单提交（API 调用 + 错误 toast + loading + 成功弹窗状态）
  * - 合规同意（2026-11-29 整改）：A（18+ 与服务条款/隐私政策）在第 1 步、B（出境单独同意）
- *   在第 3 步参考图上传区；提交带 agreementVersionDisplayed / crossBorderAgreed / consentLocale
+ *   在第 3 步参考图上传区；提交带 agreementVersionDisplayed / termsAgreed / crossBorderAgreed / consentLocale
  * - R57 表单防丢失（sessionStorage 草稿 + beforeunload 拦截 + 恢复询问）
  *
  * 巨型文件防阀（800 行硬上限）拆分口径：R57 草稿单元（落盘节流/恢复过滤/离开拦截）
@@ -559,6 +559,9 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
         discountCode: form.discountCode.trim() || null,
         // v85 合规同意三字段（服务端必填；详见 api/types/order.ts 注释）
         agreementVersionDisplayed: info?.agreementVersion ?? '',
+        // 条款 + 18 岁同意（第 1 步那一个勾）：服务端严格判字面 true，缺失 → 400 TERMS_NOT_AGREED。
+        // 没有它，服务端照写 agreement_version/agreed_at 等于伪造同意记录（PR #126 审计 BLOCKER-1）。
+        termsAgreed: form.termsAgreed === true,
         crossBorderAgreed: form.crossBorderAgreed === true,
         consentLocale: locale.value === 'en' ? 'en' : 'zh-CN'
       }, {

@@ -23,6 +23,9 @@ import type { Artist, Order } from '../src/types/entities.js'
  */
 export const CONSENT_FIELDS = {
   agreementVersionDisplayed: AGREEMENT_VERSION,
+  // 条款 + 18 岁同意：服务端严格判字面 true，缺失即 400 TERMS_NOT_AGREED。
+  // 集中在这里改一处，全部下单/入驻用例自动跟上（PR #126 审计 BLOCKER-1 的修复需要它）。
+  termsAgreed: true as const,
   crossBorderAgreed: true as const,
   consentLocale: 'zh-CN' as const
 }

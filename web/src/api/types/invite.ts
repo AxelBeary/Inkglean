@@ -17,7 +17,7 @@ export interface InviteStatusResult {
  * POST /api/invite/register 请求体
  *
  * v85 合规同意三字段与 POST /orders 同口径（同一组校验/落库）：agreementVersionDisplayed 仅漂移检测、
- * crossBorderAgreed 必须字面 true、consentLocale 白名单 'zh-CN' | 'en'。
+ * termsAgreed（条款 + 18 岁）与 crossBorderAgreed 都必须字面 true、consentLocale 白名单 'zh-CN' | 'en'。
  */
 export interface InviteRegisterRequest {
   code: string
@@ -25,6 +25,7 @@ export interface InviteRegisterRequest {
   name: string
   subdomain: string
   agreementVersionDisplayed: string
+  termsAgreed: boolean
   crossBorderAgreed: boolean
   consentLocale: ConsentLocale
 }

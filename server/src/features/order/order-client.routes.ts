@@ -101,9 +101,13 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
           // ─── 合规整改（legal-audit-20261128 · v85）: 同意声明 ───
           // agreementVersionDisplayed 仅做漂移检测（不落库）：≠ 服务端常量 → 409 LEGAL_UPDATED
           agreementVersionDisplayed: { type: 'string', maxLength: 32 },
-          // crossBorderAgreed 故意**不声明 type**：全局 ajv 开了 coerceTypes，
+          // termsAgreed / crossBorderAgreed 故意**不声明 type**：全局 ajv 开了 coerceTypes，
           // 声明 type:'boolean' 会让 'true'/1/'1' 静默转成 true —— 同意是证据，只认字面 true。
           // 严格判定在 handler 里的 assertConsent（见 features/legal/consent.ts）。
+          // ⚠️ termsAgreed（服务条款 + 已满 18 周岁）不可省：缺它服务端仍会写
+          // agreement_version/agreed_at，等于伪造一份用户从未做出的同意记录
+          // （PR #126 审计 BLOCKER-1）。
+          termsAgreed: {},
           crossBorderAgreed: {},
           consentLocale: { type: 'string', enum: [...CONSENT_LOCALES] },
           // P2-12: 单条参考图路径限长，防超大字符串撑爆后续校验/落库
@@ -130,7 +134,7 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     guardRateLimit(`order-create:${request.ip}`, 10, 10 * 60_000)
 
-    const { subdomain, clientQq, clientName, description, priority, clientNotify, agreeRules, agreementVersionDisplayed, crossBorderAgreed, consentLocale, references, discountCode, styleSizeId, styleAddons } = request.body as { subdomain: string; clientQq: string; clientName?: string | null; description?: string | null; priority?: string; clientNotify?: boolean; agreeRules: boolean; agreementVersionDisplayed?: string; crossBorderAgreed?: unknown; consentLocale?: string; references?: string[]; discountCode?: string | null; styleSizeId?: number | null; styleAddons?: Array<{ styleAddonId: number; quantity?: number }> }
+    const { subdomain, clientQq, clientName, description, priority, clientNotify, agreeRules, agreementVersionDisplayed, termsAgreed, crossBorderAgreed, consentLocale, references, discountCode, styleSizeId, styleAddons } = request.body as { subdomain: string; clientQq: string; clientName?: string | null; description?: string | null; priority?: string; clientNotify?: boolean; agreeRules: boolean; agreementVersionDisplayed?: string; termsAgreed?: unknown; crossBorderAgreed?: unknown; consentLocale?: string; references?: string[]; discountCode?: string | null; styleSizeId?: number | null; styleAddons?: Array<{ styleAddonId: number; quantity?: number }> }
     const qq = clamp(clientQq, 'qq')!
 
     // audit-a P2-7: hidden/封禁/不存在统一 404，不泄露存在性
@@ -145,7 +149,7 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
     // 幂等命中直接回放缓存响应、exec 不执行（shared/idempotency.ts），校验写在 exec 里
     // 会被「同 key 重放」整段跳过（工程官 §1.4）。放在画师可见性/状态检查之后：
     // hidden/封禁画师仍统一 404，不因同意字段改变存在性语义。
-    const consent = assertConsent({ agreementVersionDisplayed, crossBorderAgreed, consentLocale })
+    const consent = assertConsent({ agreementVersionDisplayed, termsAgreed, crossBorderAgreed, consentLocale })
 
     // C-3 + P2-12：参考图路径校验 — references/ 目录 + 拒绝穿越 + 文件真实存在
     if (references) {

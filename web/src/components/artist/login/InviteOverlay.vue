@@ -426,8 +426,10 @@ async function submitInvite() {
       qqNumber: qq,
       name,
       subdomain,
-      // v85 合规同意三字段（服务端必填；版本号读服务端公开信息，不用 i18n 的 updated）
+      // v85 合规同意四字段（服务端必填；版本号读服务端公开信息，不用 i18n 的 updated）
       agreementVersionDisplayed: (await loadLegalInfo())?.agreementVersion ?? '',
+      // 条款 + 18 岁同意：就是界面上的 policyAgreed 那个勾（服务端严格判字面 true）
+      termsAgreed: policyAgreed.value === true,
       crossBorderAgreed: crossBorderAgreed.value === true,
       consentLocale: locale.value === 'en' ? 'en' : 'zh-CN'
     })
