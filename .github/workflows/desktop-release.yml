@@ -196,8 +196,12 @@ jobs:
           } else {
             $draftFlag = @()
             if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $draftFlag = @('--draft') }
+            # --latest=false 是硬要求（2026-11-29 补）：本仓同时发网页版 Release，桌面版绝不能抢走
+            # releases/latest 标记——否则网页版 latest 会被桌面安装包顶掉，下载页指向错误产物。
+            # 实测踩过：desktop-v0.2.0 首发后 /releases/latest 指向了桌面版而非 v1.1.0。
             $createArgs = @('release','create',$tag,'--repo',$env:GITHUB_REPOSITORY,
-                             '--title',"拾绘桌面版 $tag",'--notes',"由 desktop-release 流水线自动构建。") + $draftFlag
+                             '--title',"拾绘桌面版 $tag",'--notes',"由 desktop-release 流水线自动构建。",
+                             '--latest=false') + $draftFlag
             & gh @createArgs
             if ($LASTEXITCODE -ne 0) { throw "Release $tag 创建失败" }
           }
