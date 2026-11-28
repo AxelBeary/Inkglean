@@ -9,6 +9,9 @@ export const AGREEMENT_VERSION_FOR_E2E = '2026-11-29'
 
 export const CONSENT_PAYLOAD = {
   agreementVersionDisplayed: AGREEMENT_VERSION_FOR_E2E,
+  // 条款 + 18 岁同意：服务端严格判字面 true，缺失 → 400 TERMS_NOT_AGREED。
+  // 集中在这里补一处，全部 e2e 下单/入驻用例自动跟上。
+  termsAgreed: true,
   crossBorderAgreed: true,
   consentLocale: 'zh-CN'
 } as const
