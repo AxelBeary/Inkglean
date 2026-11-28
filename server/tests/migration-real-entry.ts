@@ -156,14 +156,3 @@ export function buildPreTarget(
   markApplied(database, ALL_VERSIONS.filter(v => v !== target))
   return database
 }
-
-/**
- * 建一个全量迁移跑完的内存库（等价于全新安装），供需要链尾形态的用例使用。
- * 注意：不要拿它顶替 setup.js 的共享 db（那是全 worker 共用实例，会被写坏）。
- */
-export function freshMigratedDb(): Database.Database {
-  const database = new Database(':memory:')
-  database.pragma('foreign_keys = ON')
-  initDatabase(database)
-  return database
-}
