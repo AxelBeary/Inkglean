@@ -88,11 +88,25 @@ describe('QuietNote：有内容才渲染 / 1.2s 淡入 / 可收起', () => {
     expect(wrapper.find('.quiet-note').exists()).toBe(false)
   })
 
-  it('TC-QNUI-06: 没有 slug → 根本不请求（悄悄话是彩蛋，不值得为它阻塞）', async () => {
-    h.quietNote.mockResolvedValue({ note: 'x' })
-    const wrapper = await mountWith('')
+  it('TC-QNUI-06: slug 为空 → 先不请求；profile 到位后补一次（真机实测抓到的回归）', async () => {
+    // 背景：Dashboard 先渲染板块、store.profile 异步落地。旧实现用 onMounted 读 slug，
+    // 那一刻是空串就直接早退、再也不重试 —— 真 Chromium 实测下悄悄话永远不出现。
+    h.quietNote.mockResolvedValue({ note: '昨天，你的主页被看到 4 次。' })
+    const wrapper = mount(QuietNote, { props: { slug: '' } })
+    await flushPromises()
     expect(h.quietNote).not.toHaveBeenCalled()
     expect(wrapper.find('.quiet-note').exists()).toBe(false)
+
+    // profile 到达 → slug 从 '' 变成 'alice' → 立刻补请求并渲染
+    await wrapper.setProps({ slug: 'alice' })
+    await flushPromises()
+    expect(h.quietNote).toHaveBeenCalledWith('alice')
+    expect(wrapper.find('.quiet-note').exists()).toBe(true)
+
+    // 只问一次：slug 再变（同一次挂载内）不重复请求
+    await wrapper.setProps({ slug: 'alice' })
+    await flushPromises()
+    expect(h.quietNote).toHaveBeenCalledTimes(1)
   })
 
   it('TC-QNUI-07: 没内容时不挂 1.2s 定时器（不占位、不闪）', async () => {

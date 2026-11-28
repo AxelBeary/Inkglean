@@ -13,7 +13,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { exposureApi } from '../../../api/index'
 
@@ -36,11 +36,20 @@ const visible = computed(() => !!note.value && !dismissed.value)
 
 let timer: ReturnType<typeof setTimeout> | null = null
 
-onMounted(async () => {
+/**
+ * 取悄悄话。**必须 watch 而不是 onMounted**：
+ * Dashboard 先渲染板块、store.profile 由 fetchProfile 异步落地，onMounted 那一刻
+ * slug 还是空串——浏览器实测（真 Chromium）抓到过：早退之后再也不重试，悄悄话永远不出现。
+ * watch + immediate:true 保证 profile 到达时立刻补一次。
+ */
+let requested = false
+
+watch(() => props.slug, async (slug) => {
+  // 没有 slug（profile 还没到）就先等着；已经请求过就不再请求（一次挂载只问一次）
+  if (!slug || requested) return
+  requested = true
   try {
-    // 没有 slug（profile 还没到）就当今天不打扰：悄悄话是彩蛋，不值得为它阻塞或重试
-    if (!props.slug) return
-    const { note: text } = await exposureApi.quietNote(props.slug)
+    const { note: text } = await exposureApi.quietNote(slug)
     note.value = text && text.trim() ? text : null
   } catch {
     // 悄悄话是彩蛋，不是功能：任何失败都静默（没内容就等于不说）
@@ -49,7 +58,7 @@ onMounted(async () => {
   // 没内容就什么都不做——连 1.2s 定时器都不挂（不占位、不闪、不留空行）
   if (!note.value) return
   timer = setTimeout(() => { shown.value = true }, FADE_IN_DELAY_MS)
-})
+}, { immediate: true })
 
 onUnmounted(() => {
   if (timer) clearTimeout(timer)
