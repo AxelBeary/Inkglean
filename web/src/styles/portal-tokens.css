@@ -1,0 +1,42 @@
+/* ============================================
+   门户页 token（B5 搭架子）
+   ── 为什么是新文件：theme.css 是全站同源（admin 也吃它），本批不得改其既有值；
+      新 token 一律落新文件，只在本文件内新增，不改动任何既有 token。
+   ── 约定：命名空间 --portal-*，挂在 .portal-scope（客户端门户页根节点）作用域内，
+      不写 :root，杜绝向后台/管理端泄漏。
+   ── B2（主题层：门户双主题 token + 亮暗双套）落地后：把下面这组「引用既有变量」的
+      映射换成双主题实现即可，消费方（ArtistDirectory / ArtistPeekPanel）一行不用改。
+      预留挂载点：html[data-portal='client'] —— 本批不写该属性，避免全站 DOM 变更。
+   ============================================ */
+
+.portal-scope {
+  /* 纸（亮暗由 html.dark 决定，值全部引用既有 token，不新增色值） */
+  --portal-bg: var(--pal-bg);
+  --portal-surface: var(--pal-surface);
+  --portal-text: var(--pal-text);
+  --portal-text-dim: var(--pal-text-dim);
+  --portal-line: var(--pal-border);
+  --portal-line-strong: var(--border-color-strong);
+  /* 朱砂（品牌色）与三档状态色：与后台/画师主页同一口径 */
+  --portal-seal: var(--color-danger);
+  --portal-st-open: var(--color-success);
+  --portal-st-full: var(--color-warning);
+  --portal-st-break: var(--color-info);
+  /* 形状与层级（纯长度，不含主题色值，与 --r-paper 同先例） */
+  --portal-r-card: 12px;
+  --portal-r-ctl: 8px;
+  --portal-r-pill: 999px;
+  --portal-shadow-card: var(--shadow-card);
+  --portal-shadow-pop: var(--shadow-pop);
+  /* 状态色底：状态点/徽标用的半透明底，取自同一批语义色（color-mix 后期绑定） */
+  --portal-st-open-soft: color-mix(in oklab, var(--portal-st-open) 14%, transparent);
+  --portal-st-full-soft: color-mix(in oklab, var(--portal-st-full) 16%, transparent);
+  --portal-st-break-soft: color-mix(in oklab, var(--portal-st-break) 16%, transparent);
+}
+
+/* 旧名兼容：LandingStatePanel 等既有公共件在 .landing 作用域内自建了 --r-card/--r-pill，
+   门户页复用这些公共件时同样需要这两个名字存在（只在本作用域补别名，不动 :root）。 */
+.portal-scope {
+  --r-card: var(--portal-r-card);
+  --r-pill: var(--portal-r-pill);
+}

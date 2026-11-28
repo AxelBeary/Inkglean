@@ -12,6 +12,8 @@ import './assets/fonts/wencai/font.css'
 import './assets/fonts/noto/font.css'
 import './styles/palettes.css'
 import './styles/templates.css'
+// B5：门户页 token（--portal-*，作用域 .portal-scope）。新文件，不触碰 theme.css 既有值。
+import './styles/portal-tokens.css'
 import App from './App.vue'
 import router from './router/index'
 import i18n from './i18n/index'

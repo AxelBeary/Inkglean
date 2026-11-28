@@ -10,6 +10,9 @@
         <div class="directory-head">
           <h2 id="directory-title" class="directory-title">{{ $t('landing.directoryTitle') }}</h2>
           <p v-if="!loading && !loadError" class="directory-count">{{ countText }}</p>
+          <!-- B5：全部画师页（/artists）的入口。视觉稿 home.html 的 .wall-foot「查看全部画师 →」；
+               本页目录区仍保留（B3/B4 批次若重构首屏与作品墙，这个入口应一并迁到新结构里）。 -->
+          <RouterLink to="/artists" class="directory-more">{{ $t('landing.viewAllArtists') }}</RouterLink>
         </div>
 
         <!-- 读屏进度播报：骨架屏本身 aria-hidden，靠这条承担「在加载」的语义 -->
@@ -187,6 +190,18 @@ html.dark .landing {
   font-size: 13px;
   color: var(--text-secondary);
 }
+.directory-more {
+  /* 触控目标 ≥44：用 inline-flex + min-height 撑，不改行盒 */
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-primary);
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+.directory-more:hover { border-bottom-color: currentColor; }
 /* 375 实测：标题 118px + 计数 197px 挤在同一行只剩 44px 余隙，视觉上贴在一起；
    320 下计数已被挤到第二行却仍左对齐。窄屏统一改成竖排，标题在上、计数在下。 */
 @media (max-width: 768px) {
