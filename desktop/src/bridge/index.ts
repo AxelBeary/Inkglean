@@ -14,7 +14,7 @@ export { openLocalDb, openLocalDbReadOnly, closeLocalDb, localDbPath, checkpoint
 export { saveFile, checkFiles, fileSizes, readFileB64, readBackupB64, shihuiHome, cacheDir, copyFile, exportSaveB64, importReadB64 } from './files'
 export type { FilePickerFilter, ExportSaveOutcome, ImportReadOutcome } from './files'
 export { foregroundTitle, inputIdleSecs } from './monitor'
-export { listModuleDirs, readModuleManifest, readModuleEntry, moduleStoragePath } from './modules'
+export { listModuleDirs, readModuleManifest, readModuleEntry } from './modules'
 export {
   minimizeWindow,
   toggleMaximizeWindow,
@@ -45,12 +45,4 @@ export async function openWithSystem(target: string): Promise<void> {
   requireDesktop('openWithSystem')
   const { openPath } = await import('@tauri-apps/plugin-opener')
   await openPath(target)
-}
-
-/** 弹系统目录选择框（如画师自选委托归档目录）；用户取消返回 null */
-export async function pickDirectory(title?: string): Promise<string | null> {
-  requireDesktop('pickDirectory')
-  const { open } = await import('@tauri-apps/plugin-dialog')
-  const picked = await open({ directory: true, multiple: false, title })
-  return typeof picked === 'string' ? picked : null
 }

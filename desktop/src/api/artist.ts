@@ -10,7 +10,6 @@ import { useAuthStore } from '../stores/auth'
 import type {
   ArtistOrderItem,
   ArtistProfile,
-  ArtistStats,
   DeadlineSoonResult,
   GuestbookMessage,
   IncomeOverview,
@@ -81,11 +80,6 @@ export function fetchIncomeOverview(): Promise<IncomeOverview> {
 /** 收入统计（柱状图数据 + 汇总 + 环比） */
 export function fetchRevenue(period: 'month' | 'quarter' | 'year' = 'month'): Promise<RevenueResult> {
   return getJson(`/api/artist/dashboard/revenue?period=${period}`)
-}
-
-/** 画师统计（接单数等；F8 本地时间统计不走此接口——永不上传承诺） */
-export function fetchArtistStats(): Promise<ArtistStats> {
-  return getJson('/api/artist/stats')
 }
 
 // ─── 分页累积（#22-4）───

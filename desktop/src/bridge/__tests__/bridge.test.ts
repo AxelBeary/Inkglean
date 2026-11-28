@@ -6,7 +6,6 @@ import {
   isDesktop,
   ping,
   openWithSystem,
-  pickDirectory,
   BridgeUnavailableError,
   notify,
   setCloseBehavior,
@@ -40,10 +39,6 @@ describe('原生能力逃生门', () => {
 
   it('openWithSystem 在浏览器环境抛 BridgeUnavailableError', async () => {
     await expect(openWithSystem('C:\\test.clip')).rejects.toThrow(BridgeUnavailableError)
-  })
-
-  it('pickDirectory 在浏览器环境抛 BridgeUnavailableError', async () => {
-    await expect(pickDirectory()).rejects.toThrow(BridgeUnavailableError)
   })
 
   it('错误信息带能力名便于排查', async () => {

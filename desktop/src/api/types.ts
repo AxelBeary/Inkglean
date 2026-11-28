@@ -89,20 +89,6 @@ export interface RevenueResult {
   }
 }
 
-/** GET /artist/stats 响应（order-stats.service.ts，主仓同名抄入） */
-export interface ArtistStats {
-  pendingCount: number
-  activeCount: number
-  monthRevenue: number
-  monthRevenueCents: number
-  totalCompleted: number
-  todayNewOrderCents: number
-  todayNewOrderCount: number
-  todayRevenueCents: number
-  todayRevenueCount: number
-  todayTodoCount: number
-}
-
 // ─── msgs 留言 ───
 
 /** 画师/管理端留言行（snake_case 实体，主仓同名抄入） */

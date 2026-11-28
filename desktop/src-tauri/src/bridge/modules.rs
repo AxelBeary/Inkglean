@@ -80,18 +80,6 @@ pub fn desktop_read_module_entry(app: AppHandle, dir_name: String) -> Result<Str
     fs::read_to_string(&entry).map_err(|e| e.to_string())
 }
 
-/// DSK-13c：此命令为历史死代码（前端 moduleStoragePath 全文无调用）。
-/// 模块私有存储（write.own）实际使用壳的 localStorage，并非独立文件。
-/// 保留注册以避免 Tauri invoke handler 报错；待后续统一清理。
-#[tauri::command]
-pub fn desktop_module_storage_path(app: AppHandle, dir_name: String) -> Result<String, String> {
-    if !is_safe_dir_name(&dir_name) {
-        return Err("模块目录名非法".to_string());
-    }
-    let dir = modules_dir(&app)?.join(&dir_name);
-    Ok(dir.join("storage.json").to_string_lossy().to_string())
-}
-
 // ─── 示例模块「稿情气象台」（波17 五件）：随壳内嵌，一键装进 modules 目录 ───
 // 模块即本机透明文件（AI 可照样板直写）；示例随包内嵌免分发，装了即是活样板。
 const SAMPLE_MODULE_ID: &str = "mood-weather";

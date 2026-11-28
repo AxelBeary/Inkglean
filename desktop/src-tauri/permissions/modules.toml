@@ -7,12 +7,11 @@
 
 [[set]]
 identifier = "modules-read"
-description = "模块扫描与读取：列模块目录（desktop_list_module_dirs）、读 manifest.json（desktop_read_module_manifest）、读入口 panel.js（desktop_read_module_entry）、取模块私有存储路径（desktop_module_storage_path，DSK-13c 历史死代码，仅保注册）"
+description = "模块扫描与读取：列模块目录（desktop_list_module_dirs）、读 manifest.json（desktop_read_module_manifest）、读入口 panel.js（desktop_read_module_entry）"
 permissions = [
   "allow-desktop-list-module-dirs",
   "allow-desktop-read-module-manifest",
   "allow-desktop-read-module-entry",
-  "allow-desktop-module-storage-path",
 ]
 
 [[set]]

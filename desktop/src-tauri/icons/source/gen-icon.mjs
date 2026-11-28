@@ -1,8 +1,21 @@
 // 拾绘桌面版正式图标生成（826 图标批）：朱砂印章「拾」字印。
 // 程序化路线：系统楷体渲染汉字（字形 100% 正确），色值取纸墨设计语言 token 真值，
 // 扁平无渐变（anti-slop 纪律）。产出 1024 PNG 交 `npx tauri icon` 生成全尺寸。
-import { Resvg } from '@resvg/resvg-js'
+//
+// 依赖说明（文档口径，不新增声明）：本脚本是**手工工具**，不在构建/测试/发布链上，
+// 需要可选依赖 `@resvg/resvg-js`；为避免为一次性图标生成往桌面端依赖树挂原生包，
+// 该依赖不写入 package.json / package-lock.json。首次使用前在本目录手工安装：
+//   npm i --no-save @resvg/resvg-js
+// 未安装时脚本打印上述提示后退出（而不是抛裸 ERR_MODULE_NOT_FOUND）。
 import { writeFileSync } from 'node:fs'
+
+let Resvg
+try {
+  ({ Resvg } = await import('@resvg/resvg-js'))
+} catch {
+  console.error('缺少可选依赖 @resvg/resvg-js；请先在本目录执行：npm i --no-save @resvg/resvg-js')
+  process.exit(1)
+}
 
 const SIZE = 1024
 const ZS = '#BC3A2B'   // --zs 朱砂
