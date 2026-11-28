@@ -2,6 +2,7 @@
 // 形状以后端 routes/service 代码为唯一事实源；本文件经 api/types.ts（barrel）再导出，下游 import 路径不变
 
 import type { AuthVerifyResult } from './auth'
+import type { ConsentLocale } from './legal'
 
 // ─── REQ-039: 邀请码注册 ───
 
@@ -12,12 +13,21 @@ export interface InviteStatusResult {
   enabled: boolean
 }
 
-/** POST /api/invite/register 请求体 */
+/**
+ * POST /api/invite/register 请求体
+ *
+ * v85 合规同意三字段与 POST /orders 同口径（同一组校验/落库）：agreementVersionDisplayed 仅漂移检测、
+ * termsAgreed（条款 + 18 岁）与 crossBorderAgreed 都必须字面 true、consentLocale 白名单 'zh-CN' | 'en'。
+ */
 export interface InviteRegisterRequest {
   code: string
   qqNumber: string
   name: string
   subdomain: string
+  agreementVersionDisplayed: string
+  termsAgreed: boolean
+  crossBorderAgreed: boolean
+  consentLocale: ConsentLocale
 }
 
 /** POST /api/invite/register 响应（TOTP 首绑上下文） */

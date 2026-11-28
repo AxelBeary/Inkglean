@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { db, cleanDb, seedArtist, seedOrder } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, CONSENT_FIELDS } from './setup.js'
 import { buildApp } from '../src/app.js'
 import type { FastifyInstance } from 'fastify'
 
@@ -118,7 +118,7 @@ describe('audit-a P2-7 公开订单路由可见性', () => {
       method: 'POST',
       url: '/api/orders',
       remoteAddress: uniqueIp(),
-      payload: { subdomain: 'hidden-b', clientQq: '66001', agreeRules: true }
+      payload: { subdomain: 'hidden-b', clientQq: '66001', agreeRules: true, ...CONSENT_FIELDS }
     })
     expect(res.statusCode).toBe(404)
     expect(res.json().code).toBe('ARTIST_NOT_FOUND')
@@ -130,7 +130,7 @@ describe('audit-a P2-7 公开订单路由可见性', () => {
       method: 'POST',
       url: '/api/orders',
       remoteAddress: uniqueIp(),
-      payload: { subdomain: 'closed-a', clientQq: '66001', agreeRules: true }
+      payload: { subdomain: 'closed-a', clientQq: '66001', agreeRules: true, ...CONSENT_FIELDS }
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().code).toBe('ARTIST_NOT_OPEN')

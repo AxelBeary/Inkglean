@@ -22,6 +22,8 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('../../../api/index.js', () => ({
   orderApi: { track: h.track, refreshTrackSignatures: h.refresh },
+  // 2026-11-29 v85：法务信息（useLegalInfo 读取；本组用例只关心同意流/上传，给 null 即可）
+  legalApi: { getInfo: () => Promise.resolve(null), getVersion: () => Promise.resolve(null) },
   // TrackOrder 复用 useSignatureRefresh，其默认换签函数引用画师端点——本页显式注入客户端点，
   // 这里只为满足模块具名导出（mock 缺 artistApi 会在 import 期报错）
   artistApi: { refreshSignatures: vi.fn() }

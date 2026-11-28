@@ -27,6 +27,8 @@ vi.mock('../../../../api/index', () => ({
     validateDiscount: () => Promise.resolve({})
   },
   orderApi: { create: vi.fn() },
+  // 2026-11-29 v85：法务信息（useLegalInfo 读取；本组用例只关心同意流/上传，给 null 即可）
+  legalApi: { getInfo: () => Promise.resolve(null), getVersion: () => Promise.resolve(null) },
   uploadApi: { reference: mocks.uploadRef }
 }))
 
@@ -67,6 +69,9 @@ function mountStep() {
       return () => h(DetailStep, {
         refFileList: of.refFileList.value,
         'onUpdate:refFileList': (next: RefFileItem[]) => { of.refFileList.value = next },
+        // 2026-11-29 合规整改 B：本组用例验证的是「已同意后的上传链路」，故显式勾上出境同意
+        crossBorderAgreed: true,
+        'onUpdate:crossBorderAgreed': () => {},
         inspireTags: [],
         workflowStages: [],
         revisionNote: '',

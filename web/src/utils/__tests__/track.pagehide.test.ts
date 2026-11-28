@@ -4,10 +4,16 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { MockInstance } from 'vitest'
 
+// 统计同意默认关（2026-11-29 合规整改）：本组用例验证的是「已同意时的分片发送」，
+// 故存储按 key 返回——匿名凭证 + 已同意统计；其余键返回 null（保持默认关的口径不被放宽）。
+const stored = vi.hoisted(() => new Map<string, string>([
+  ['huiyue_anon_token', 'anon-token-test'],
+  ['huiyue_stats_consent', 'allow']
+]))
 vi.mock('../storage.js', () => ({
-  safeGetItem: vi.fn(() => 'anon-token-test'),
-  safeSetItem: vi.fn<(key: string, value?: string) => void>(),
-  safeRemoveItem: vi.fn<(key: string) => void>()
+  safeGetItem: vi.fn((key: string) => stored.get(key) ?? null),
+  safeSetItem: vi.fn<(key: string, value: string) => void>((key: string, value: string) => { stored.set(key, value) }),
+  safeRemoveItem: vi.fn<(key: string) => void>((key: string) => { stored.delete(key) })
 }))
 
 /** beacon/在途请求的事件载荷结构（token + events） */

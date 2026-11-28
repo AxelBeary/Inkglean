@@ -13,6 +13,8 @@ import { ref } from 'vue'
 const i18nCalls = vi.hoisted(() => ({ args: [] as unknown[][] }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
+    // 2026-11-29 v85：提交载荷带 consentLocale（i18n locale 白名单），mock 需提供 locale
+    locale: { value: 'zh-CN' },
     t: (key: string, params?: unknown) => {
       i18nCalls.args.push([key, params])
       return key
@@ -35,6 +37,8 @@ vi.mock('../../api/index.js', () => ({
     validateDiscount: vi.fn()
   },
   orderApi: { create: vi.fn() },
+  // 2026-11-29 v85：法务信息（useLegalInfo 读取；本组用例只关心同意流/上传，给 null 即可）
+  legalApi: { getInfo: vi.fn(), getVersion: vi.fn() },
   uploadApi: { reference: vi.fn(), signReferences: vi.fn() }
 }))
 
@@ -63,7 +67,8 @@ vi.mock('../../utils/track.js', () => ({
 }))
 
 import { useOrderForm } from '../useOrderForm'
-import { artistPublicApi, orderApi, uploadApi } from '../../api/index'
+import { artistPublicApi, orderApi, uploadApi, legalApi } from '../../api/index'
+import { resetLegalInfoCache } from '../useLegalInfo'
 import { MAX_IMAGE_COUNT } from '../../constants/upload'
 import { ElMessage, ElMessageBox } from 'element-plus'
 
@@ -74,6 +79,7 @@ const getPricingMock = artistPublicApi.getPricing as unknown as Mock
 const getPublicStylesMock = artistPublicApi.getPublicStyles as unknown as Mock
 const calcPriceMock = artistPublicApi.calculateStylePrice as unknown as Mock
 const orderCreateMock = orderApi.create as unknown as Mock
+const legalInfoMock = legalApi.getInfo as unknown as Mock
 const refUploadMock = uploadApi.reference as unknown as Mock
 const refSignMock = uploadApi.signReferences as unknown as Mock
 const confirmMock = ElMessageBox.confirm as unknown as Mock
@@ -158,6 +164,7 @@ function setupMocks({ profile = MOCK_PROFILE, pricing = MOCK_PRICING, workflow =
   getPublicStylesMock.mockResolvedValue(styles)
   calcPriceMock.mockResolvedValue(MOCK_STYLE_CALC_RESULT)
   orderCreateMock.mockResolvedValue({ orderNo: 'ALICE-001' })
+  legalInfoMock.mockResolvedValue(null)
   // 路径按文件名派生（reference 上传接口的真实形状：filePath + url）
   refUploadMock.mockImplementation((file: File) => Promise.resolve({
     filePath: `references/${file.name}`,
@@ -250,6 +257,8 @@ beforeEach(() => {
   vi.clearAllMocks()
   i18nCalls.args.length = 0
   sessionStorage.clear()
+  // v85：法务信息模块级缓存跨用例共享，不清会让「版本号」用例污染后续断言
+  resetLegalInfoCache()
 })
 
 afterEach(() => {
@@ -866,6 +875,20 @@ describe('校验规则', () => {
     })).resolves.toBeUndefined()
   })
 
+  it('crossBorderAgreed 校验（v85）：未勾 → 报错；勾上 → 通过', async () => {
+    const { of } = await createForm()
+    const rule = of.rules.crossBorderAgreed[0] as
+      { validator: (rule: unknown, value: unknown, cb: (error?: Error) => void) => void }
+
+    let message: string | null = null
+    rule.validator(null, false, (error?: Error) => { message = error ? error.message : null })
+    expect(message).toBe('order.validation.crossBorderRequired')
+
+    let passed: string | null = 'unset'
+    rule.validator(null, true, (error?: Error) => { passed = error ? error.message : null })
+    expect(passed).toBeNull()
+  })
+
   it('agreed 校验：无须知内容 → 不要求勾选', async () => {
     const { of } = await createForm({ profile: { ...MOCK_PROFILE, rules: '' } })
     await expect(new Promise<void>((resolve, reject) => {
@@ -935,6 +958,7 @@ describe('提交', () => {
     await settlePrice()
     of.form.clientQq = '12345678'
     of.form.agreed = true
+    of.form.crossBorderAgreed = true
     await of.submit()
     expect(orderApi.create).toHaveBeenCalledTimes(1)
     const payload = orderCreateMock.mock.calls[0][0]
@@ -948,6 +972,10 @@ describe('提交', () => {
     expect(payload).not.toHaveProperty('tierId')
     expect(payload).not.toHaveProperty('usageMultiplierId')
     expect(payload).not.toHaveProperty('rushMultiplierId')
+    // 2026-11-29 v85：服务端必填的同意三字段（版本号/出境同意/语种白名单）
+    expect(payload.crossBorderAgreed).toBe(true)
+    expect(payload.consentLocale).toBe('zh-CN')
+    expect(payload.agreementVersionDisplayed).toBe('')
     // D-2（R-9）: 提交带 idempotency-key header（UUID）
     const options = orderCreateMock.mock.calls[0][1]
     expect(options.headers['idempotency-key']).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
@@ -955,6 +983,27 @@ describe('提交', () => {
     expect(of.resultNo.value).toBe('ALICE-001')
     // 提交成功清草稿键
     expect(sessionStorage.getItem('orderForm_draft_alice')).toBeNull()
+  })
+
+  it('v85：提交带服务端版本号（读 /api/legal/info）+ consentLocale 白名单', async () => {
+    const { of } = await createForm()
+    // 挂载期取到的是 null（setupMocks 默认），这里换成真实形状并清缓存，模拟「服务端版本号已下发」
+    legalInfoMock.mockResolvedValue({
+      agreementVersion: '2026-11-29', effectiveAt: '2026-11-29',
+      operatorName: '拾绘', contactEmail: 'hi@example.com', serverRegion: '美国', cloudProvider: 'Hetzner'
+    })
+    resetLegalInfoCache()
+    of.selectStyle(11)
+    of.selectSize(111)
+    await settlePrice()
+    of.form.clientQq = '12345678'
+    of.form.agreed = true
+    of.form.crossBorderAgreed = true
+    await of.submit()
+    const payload = orderCreateMock.mock.calls[0][0]
+    expect(payload.agreementVersionDisplayed).toBe('2026-11-29')
+    expect(payload.crossBorderAgreed).toBe(true)
+    expect(payload.consentLocale).toBe('zh-CN')
   })
 
   it('提交失败 → 错误消息提示，showSuccess 保持 false', async () => {

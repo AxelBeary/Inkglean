@@ -1,7 +1,7 @@
 // 817 科学计数法消毒回归：money.js 展示函数绝不输出 e/E 形态，非法输入归 0
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import {
-  formatCents, formatYuan, formatYuanValue, formatAddonPrice, formatYuanTrimmed, yuanToCents
+  formatCents, formatYuan, formatYuanValue, formatAddonPrice, formatYuanTrimmed, yuanToCents, currencySymbol
 } from '../money'
 
 describe('money.js 科学计数法消毒（817）', () => {
@@ -59,5 +59,47 @@ describe('money.js 科学计数法消毒（817）', () => {
     expect(yuanToCents(1.005)).toBe(101)
     expect(yuanToCents(8.215)).toBe(822)
     expect(yuanToCents('1e5')).toBe(10000000)
+  })
+})
+
+// ─── 04b-3 裁决：英文价格 CN¥、中文保持 ¥（货币符号随 <html lang> 切换） ───
+describe('money 货币符号本地化（04b-3）', () => {
+  const originalLang = document.documentElement.lang
+  afterEach(() => { document.documentElement.lang = originalLang })
+
+  it('TC-MONEY-L10N-01: 中文语境保持 ¥（空 lang 也按中文默认）', () => {
+    document.documentElement.lang = 'zh-CN'
+    expect(currencySymbol()).toBe('¥')
+    expect(formatYuan(8050)).toBe('¥80.50')
+    expect(formatYuanValue(80)).toBe('¥80')
+    expect(formatYuanTrimmed(8000)).toBe('¥80')
+    expect(formatAddonPrice(80, 'fixed', { controlType: 'quantity', unitLabel: '位' })).toBe('¥80/位')
+
+    document.documentElement.lang = ''
+    expect(currencySymbol()).toBe('¥')
+    expect(formatYuan(8050)).toBe('¥80.50')
+  })
+
+  it('TC-MONEY-L10N-02: 英文语境一律 CN¥，数值口径与中文完全一致', () => {
+    document.documentElement.lang = 'en'
+    expect(currencySymbol()).toBe('CN¥')
+    expect(formatYuan(8050)).toBe('CN¥80.50')
+    expect(formatYuan(-1200)).toBe('CN¥-12.00')
+    expect(formatYuanValue(80)).toBe('CN¥80')
+    expect(formatYuanValue(80.5)).toBe('CN¥80.50')
+    expect(formatYuanTrimmed(8000)).toBe('CN¥80')
+    expect(formatYuanTrimmed(8050)).toBe('CN¥80.50')
+    expect(formatAddonPrice(80, 'fixed')).toBe('CN¥80')
+    // 百分比形态无货币符号，不因语言变化
+    expect(formatAddonPrice(20, 'percent')).toBe('+20%')
+  })
+
+  it('TC-MONEY-L10N-03: 英文语境下非法输入与极大值仍按既有口径消毒', () => {
+    document.documentElement.lang = 'en'
+    expect(formatYuan('abc')).toBe('CN¥0.00')
+    expect(formatYuanValue(Infinity)).toBe('CN¥0')
+    const huge = formatYuanTrimmed(1e23)
+    expect(huge.startsWith('CN¥')).toBe(true)
+    expect(huge).not.toMatch(/e/i)
   })
 })

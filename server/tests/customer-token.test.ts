@@ -2,7 +2,7 @@ import { readFileSync } from 'fs'
 import { createHash } from 'crypto'
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist, seedOrder, type ArtistRow } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, CONSENT_FIELDS } from './setup.js'
 import { seedArtistStages } from '../src/features/artist/workflow.service.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { buildApp } from '../src/app.js'
@@ -48,7 +48,7 @@ describe('F1 客户访问令牌化', () => {
         subdomain: 'ct-create',
         clientQq: '99001',
         clientName: '令牌测试',
-        agreeRules: true
+        agreeRules: true, ...CONSENT_FIELDS
       }
     })
     expect(res.statusCode).toBe(200)
@@ -74,7 +74,7 @@ describe('F1 客户访问令牌化', () => {
       method: 'POST',
       url: '/api/orders',
       headers: { 'idempotency-key': 'ct-f0134-key' },
-      payload: { subdomain: 'ct-create-idem', clientQq: '99019', clientName: '信封测试', agreeRules: true }
+      payload: { subdomain: 'ct-create-idem', clientQq: '99019', clientName: '信封测试', agreeRules: true, ...CONSENT_FIELDS }
     })
     expect(res.statusCode).toBe(200)
     const body = res.json()

@@ -4,7 +4,7 @@
 // 覆盖：建号/邀请两入口的长短边界 + 连字符拒绝 + 自定义码 20 位合法 / 21 位拒绝。
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist } from './setup.js'
+import { db, cleanDb, seedArtist, CONSENT_FIELDS } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { generateInviteCodes } from '../src/features/invite/invite.service.js'
 import { buildApp } from '../src/app.js'
@@ -47,7 +47,7 @@ describe('标识/身份码规则对齐批（823）', () => {
     return app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: String(qqSeq++), name: '入驻画师', subdomain }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: String(qqSeq++), name: '入驻画师', subdomain }
     })
   }
 

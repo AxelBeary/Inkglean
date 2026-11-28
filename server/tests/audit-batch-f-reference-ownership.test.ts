@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist, type ArtistRow } from './setup.js'
+import { db, cleanDb, seedArtist, type ArtistRow, CONSENT_FIELDS } from './setup.js'
 import { buildApp } from '../src/app.js'
 import { mkdirSync, writeFileSync } from 'fs'
 import { join, resolve } from 'path'
@@ -69,7 +69,7 @@ describe('审计批 F-10 参考图归属凭据', () => {
     return {
       subdomain: artist.subdomain,
       clientQq: '88441',
-      agreeRules: true,
+      agreeRules: true, ...CONSENT_FIELDS,
       references: [filePath]
     }
   }
@@ -166,7 +166,7 @@ describe('审计批 F-10 参考图归属凭据', () => {
       payload: {
         subdomain: artist.subdomain,
         clientQq: '88442',
-        agreeRules: true
+        agreeRules: true, ...CONSENT_FIELDS
       }
     })
     expect(res.statusCode).toBe(200)

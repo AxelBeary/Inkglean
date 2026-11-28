@@ -4,7 +4,7 @@
 // ============================================
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist } from './setup.js'
+import { db, cleanDb, seedArtist, CONSENT_FIELDS } from './setup.js'
 import { initDatabase } from '../src/db/init.js'
 import { buildApp } from '../src/app.js'
 import { createSession } from '../src/features/auth/auth.service.js'
@@ -39,7 +39,7 @@ describe('P0-1: 邀请注册空壳覆盖防护', () => {
     const first = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite1.code, qqNumber: '21001', name: '受害者', subdomain: 'victim1' }
+      payload: { ...CONSENT_FIELDS, code: invite1.code, qqNumber: '21001', name: '受害者', subdomain: 'victim1' }
     })
     expect(first.statusCode).toBe(201)
     // 确认 totp_secret 已写入
@@ -51,7 +51,7 @@ describe('P0-1: 邀请注册空壳覆盖防护', () => {
     const attack = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite2.code, qqNumber: '21001', name: '攻击者', subdomain: 'hacker1' }
+      payload: { ...CONSENT_FIELDS, code: invite2.code, qqNumber: '21001', name: '攻击者', subdomain: 'hacker1' }
     })
     expect(attack.statusCode).toBe(400)
     expect(attack.json().code).toBe('QQ_TAKEN')
@@ -78,7 +78,7 @@ describe('P0-1: 邀请注册空壳覆盖防护', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '21002', name: '重来', subdomain: 'shell1x' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '21002', name: '重来', subdomain: 'shell1x' }
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().code).toBe('QQ_TAKEN')
@@ -98,7 +98,7 @@ describe('P0-1: 邀请注册空壳覆盖防护', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '21002', name: '攻击者', subdomain: 'hijack' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '21002', name: '攻击者', subdomain: 'hijack' }
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().code).toBe('QQ_TAKEN')
@@ -129,7 +129,7 @@ describe('P0-1: 邀请注册空壳覆盖防护', () => {
     const reg = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '21004', name: '正常用户', subdomain: 'normal1' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '21004', name: '正常用户', subdomain: 'normal1' }
     })
     expect(reg.statusCode).toBe(201)
     const secret = reg.json().otpauthUri.match(/[?&]secret=([A-Z2-7]+)/)?.[1]

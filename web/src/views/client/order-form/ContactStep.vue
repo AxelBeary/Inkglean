@@ -25,7 +25,7 @@
       </div>
     </el-form-item>
 
-    <!-- 须知确认（消毒后渲染） -->
+    <!-- 须知确认（消毒后渲染）。画师自写须知卡与勾选**保留**：那是画师规则，不是合规文字（裁决书 U3） -->
     <el-form-item v-if="hasRules" prop="agreed">
       <el-card shadow="never" class="rules-preview">
         <SanitizedRichText :html="sanitizedRules" class="rules-html" />
@@ -35,21 +35,19 @@
       </el-checkbox>
     </el-form-item>
 
-    <!-- REQ-042: 服务条款/隐私政策同意（首单恒显示，未勾不可提交） -->
-    <el-form-item prop="termsAgreed">
-      <el-checkbox v-model="termsAgreed" style="margin-top: 8px">
-        <span>
-          {{ $t('compliance.common.agreePrefix') }}
-          <router-link to="/terms" class="terms-link">{{ $t('compliance.common.terms') }}</router-link>
-          {{ $t('compliance.common.and') }}
-          <router-link to="/privacy" class="terms-link">{{ $t('compliance.common.privacy') }}</router-link>
-        </span>
-      </el-checkbox>
-    </el-form-item>
-
-    <!-- 平台职责声明 -->
+    <!-- ── 2026-11-29 合规整改 U3：删掉橙色 Disclaimer（el-alert），
+         改 13 字夹注 + 条款链接。合规文字不进任何 card/alert/带边框容器：
+         12px --ink3 + 左侧 2px --line，无底色/无圆角/无阴影，禁用 --zs 朱砂。
+         A（18+ 与条款同意）已前移到第 1 步、B（出境）在第 3 步上传区——本屏不再有第三个勾。 ── -->
     <el-form-item>
-      <Disclaimer />
+      <ComplianceNote>
+        <p class="inline-notice">{{ t('legal.inlineNotice') }}</p>
+        <p class="inline-links">
+          <router-link to="/terms" class="terms-link">{{ t('compliance.common.terms') }}</router-link>
+          <span class="link-sep" aria-hidden="true">·</span>
+          <router-link to="/privacy" class="terms-link">{{ t('compliance.common.privacy') }}</router-link>
+        </p>
+      </ComplianceNote>
     </el-form-item>
 
     <div class="step-nav">
@@ -64,7 +62,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import Disclaimer from '../../../components/Disclaimer.vue'
+import ComplianceNote from '../../../components/client/ComplianceNote.vue'
 import SanitizedRichText from '../../../components/shared/SanitizedRichText.vue'
 
 defineProps<{
@@ -91,8 +89,6 @@ const clientName = defineModel<string>('clientName', { default: '' })
 /** REQ-028 过渡期：QQ 通知未接通，本项灰置不可勾，默认不勾（通道上线后再放回用户可选） */
 const notifyEnabled = defineModel<boolean>('notifyEnabled', { default: false })
 const agreed = defineModel<boolean>('agreed', { default: false })
-/** REQ-042: 首单同意条款（服务条款/隐私政策） */
-const termsAgreed = defineModel<boolean>('termsAgreed', { default: false })
 
 const { t } = useI18n()
 </script>
@@ -122,4 +118,8 @@ const { t } = useI18n()
   text-underline-offset: 3px;
   margin: 0 4px;
 }
+/* 13 字夹注 + 条款链接：只做行内小字，不加任何容器装饰 */
+.inline-notice { margin: 0; }
+.inline-links { margin: 2px 0 0; }
+.link-sep { margin: 0 2px; }
 </style>

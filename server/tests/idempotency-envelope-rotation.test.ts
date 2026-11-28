@@ -1,7 +1,7 @@
 // TASK2-01 端到端：密钥轮换 + 同 key 重提 → 独立 409，不产生第二笔订单/第二笔扣款
 // 独立测试文件避免与 TC-D2-02 等共用下单限流计数（guardRateLimit 模块级状态按文件隔离）
 import { describe, it, expect, beforeEach } from 'vitest'
-import { db, cleanDb, seedArtist } from './setup.js'
+import { db, cleanDb, seedArtist, CONSENT_FIELDS } from './setup.js'
 import { buildApp } from '../src/app.js'
 
 describe('TASK2-01 幂等信封密钥轮换与前端 key 生命周期契约', () => {
@@ -17,7 +17,7 @@ describe('TASK2-01 幂等信封密钥轮换与前端 key 生命周期契约', ()
     const app = await buildApp({ logger: false })
     await app.ready()
     try {
-      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true }
+      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS }
       const headers = { 'idempotency-key': 'order-key-rotation' }
 
       // 1) S1 首响：订单 #1 创建、缓存封为 enc:v1
@@ -56,12 +56,12 @@ describe('TASK2-01 幂等信封密钥轮换与前端 key 生命周期契约', ()
       const headers = { 'idempotency-key': 'order-key-payload-conflict' }
       const first = await app.inject({
         method: 'POST', url: '/api/orders', headers,
-        payload: { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true }
+        payload: { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS }
       })
       expect(first.statusCode).toBe(200)
       const changed = await app.inject({
         method: 'POST', url: '/api/orders', headers,
-        payload: { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, clientName: '改了内容' }
+        payload: { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS, clientName: '改了内容' }
       })
       expect(changed.statusCode).toBe(409)
       expect(changed.json().code).toBe('IDEMPOTENCY_CONFLICT')
