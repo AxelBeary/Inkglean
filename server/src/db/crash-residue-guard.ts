@@ -60,6 +60,36 @@ function countRows(database: Database.Database, table: string): number {
   return (database.prepare(`SELECT COUNT(*) AS n FROM ${quoteIdent(table)}`).get() as CountRow).n
 }
 
+/** 一行的规范化文本（列顺序稳定：按列名排序后取值） */
+function rowKey(database: Database.Database, table: string, columns: string[]): string {
+  const cols = columns.map(quoteIdent).join(', ')
+  const rows = database.prepare(`SELECT ${cols} FROM ${quoteIdent(table)} ORDER BY ${cols}`).all() as Array<Record<string, unknown>>
+  return rows.map(r => JSON.stringify(columns.map(c => r[c] ?? null))).join('\n')
+}
+
+/**
+ * 主表与 `_new` 的内容是否等价（= `_new` 只是主表在某个时刻的逐行拷贝）。
+ *
+ * 判据刻意保守，**任一条件不满足就返回 false**（= 交给外层 throw，绝不误删）：
+ *   1. 行数相同；
+ *   2. 两表的公共列非空（否则没有可比字段）；
+ *   3. 按公共列名排序后逐行逐列取值，序列化结果逐字节相同。
+ *
+ * 为什么只比**公共列**：`_new` 通常比主表多几列（重建型迁移新增的列），
+ * 公共列足以证明「这堆行是同一批数据」。若 `_new` 还改写了某个公共列的值
+ * （真正的数据变换），比对会失败 → 走 throw 分支，这正是我们要的。
+ */
+function sameContent(database: Database.Database, main: string, residue: string): boolean {
+  const colsOf = (table: string): string[] =>
+    (database.prepare(`PRAGMA table_info(${quoteIdent(table)})`).all() as Array<{ name: string }>).map(c => c.name)
+  const mainCols = colsOf(main)
+  const residueCols = new Set(colsOf(residue))
+  const shared = mainCols.filter(c => residueCols.has(c)).sort()
+  if (shared.length === 0) return false
+  if (countRows(database, main) !== countRows(database, residue)) return false
+  return rowKey(database, main, shared) === rowKey(database, residue, shared)
+}
+
 /**
  * 扫描并处置重建型迁移的 `_new` 崩溃残留。必须在 `initDatabase` 的迁移锁事务内调用。
  *
@@ -116,12 +146,30 @@ export function recoverCrashResidue(database: Database.Database): CrashResidueRe
       continue
     }
 
-    // 主表有数据、_new 也有数据：异常半态。任一方都可能是用户真实数据，守卫没有资格裁决，
-    // 必须中止启动让人工确认（与 v50 的 throw 口径一致：宁可升级失败，不可静默删数据）。
-    // 措辞保留「崩溃残留半态」——与 v50 既有判据/测试用词对齐（TC-P14-02 断言该词）。
+    // 主表与 _new 都有数据。两种可能必须区分开，否则会用「高概率的新故障」换掉「低概率的旧故障」：
+    //
+    //   (a) **陈旧副本**：v49/v64 这类重建型迁移的 INSERT..SELECT 已完成、但 DROP 主表之前被杀。
+    //       此时 _new 是主表在那一刻的逐行拷贝，内容等价。正确处置与 v49 自己的 `hasMain && hasNew`
+    //       分支一致：主表完好，_new 是陈旧残留 → DROP _new，让迁移重走重建。
+    //       ⚠️ 这是 v49 最宽的崩溃窗口（INSERT..SELECT 耗时远长于 DROP+RENAME 的微秒级），
+    //       一律 throw 会让原本能自愈的启动变成永久启动失败（PR #124 审计 BLOCKER-1）。
+    //
+    //   (b) **真半态**：两侧内容不同，任一方都可能是用户真实数据。守卫没有资格裁决，
+    //       必须中止启动让人工确认（与 v50 的口径一致：宁可升级失败，不可静默删数据）。
+    if (sameContent(database, main, residue)) {
+      console.warn(`⚠️ 崩溃残留守卫: ${residue} 与主表 ${main} 内容等价（均为 ${mainCount} 行），判定为陈旧副本并清理（issue #119）`)
+      database.exec(`DROP TABLE ${quoteIdent(residue)}`)
+      report.dropped.push(residue)
+      existing.delete(residue)
+      continue
+    }
+
+    // 主表有数据、_new 也有数据且内容不同：异常半态。任一方都可能是用户真实数据，
+    // 守卫没有资格裁决，必须中止启动让人工确认（与 v50 的 throw 口径一致：宁可升级失败，
+    // 不可静默删数据）。措辞保留「崩溃残留半态」——与 v50 既有判据/测试用词对齐。
     throw new Error(
-      `崩溃残留半态（issue #119）：主表 ${main} 有 ${mainCount} 行、残留表 ${residue} 有 ${newCount} 行数据。` +
-      '守卫已中止迁移以保护数据，绝不自动删除任何一方。请人工确认哪份是正确数据后，' +
+      `崩溃残留半态（issue #119）：主表 ${main} 有 ${mainCount} 行、残留表 ${residue} 有 ${newCount} 行数据，` +
+      '且两边内容不同。守卫已中止迁移以保护数据，绝不自动删除任何一方。请人工确认哪份是正确数据后，' +
       `保留其一（推荐用迁移前备份 .bak.vN 核对）并删除另一份残留表，再重新启动。`
     )
   }

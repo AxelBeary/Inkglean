@@ -179,6 +179,40 @@ describe('崩溃残留启动守卫（issue #119，真实入口 initDatabase）',
     }
   })
 
+
+  it('TC-CRG-08 (等价副本·自愈): 主表与 _new 内容相同 → 判定陈旧副本并清理，不 throw（v49 DROP 前窗口）', () => {
+    // 【为什么必须有这一条】
+    // 守卫原实现的第 5 分支「两侧都有数据 → throw」在 v49 一个**真实可达**的窗口上把
+    // 「本来能自愈的启动」变成了「永久启动失败」：
+    //   v49 是 noTransaction（:10）、DROP 主表前先 INSERT..SELECT 完成 → 若在「INSERT 完成、
+    //   DROP 之前」被杀，物理态就是「主表有数据 + _new 有数据」，且两者内容**完全相同**
+    //   （_new 就是主表的逐行拷贝）。v49 自己的 hasMain && hasNew 分支对此的处置是
+    //   「主表完好，_new 是陈旧副本，丢弃它」——master 上这条路径能自愈。
+    //   guard 一律 throw 等于用「高概率新故障」换「低概率旧故障」（INSERT..SELECT 耗时
+    //   远长于 DROP+RENAME 的微秒级）。
+    // 本用例钉住修复后的口径：内容等价 → 当陈旧副本清理并 warn；内容不同 → 才 throw（TC-CRG-03）。
+    const mem = buildPreTarget(49, d => {
+      revertToV48(d) // 主表 1 行（'加背景' 50）
+      d.exec(V49_TEMPLATE_NEW_DDL)
+      // _new 是主表的逐行拷贝（v49 真实产物：INSERT INTO _new ... SELECT ... FROM 主表）
+      d.exec("INSERT INTO addon_templates_new (id, artist_id, name, default_price) VALUES (1, 1, '加背景', 50)")
+    })
+    const { warns, restore } = captureWarn()
+    try {
+      expect(() => initDatabase(mem)).not.toThrow()
+      // 陈旧副本被清掉，主表数据完好，v49 继续重走重建并写回版本行
+      expect(tableExists(mem, 'addon_templates_new')).toBe(false)
+      expect(isApplied(mem, 49)).toBe(true)
+      expect(mem.prepare('SELECT name FROM addon_templates ORDER BY id').all())
+        .toEqual([{ name: '加背景' }])
+      // 必须明确记「内容等价 → 判定陈旧副本」这条判据（生产可检索）
+      expect(warns.some(w => w.includes('内容等价') && w.includes('issue #119'))).toBe(true)
+    } finally {
+      restore()
+      mem.close()
+    }
+  })
+
   it('TC-CRG-04 (无残留): 正常 v49 升级路径 → 守卫零操作、零告警，v49 照常完成', () => {
     const mem = buildPreTarget(49, revertToV48)
     const { warns, restore } = captureWarn()
