@@ -35,7 +35,7 @@
 - **档② 本地模块机制**：manifest 校验 → 注册表/目录扫描 → 管理页 → data: URL 沙箱帧 + 帧级 CSP → 桥协议（握手口令 + 心跳保险丝）→ 示例模块「稿情气象台」 → `desktop/src/modules/`、`desktop/src-tauri/src/bridge/modules.rs`；规范 `docs/comms/拾绘模块规范-v0.1-20260825-已拍板立项.md`
 - **暗色主题**：`html[data-desktop-theme="dark"]` 作用域（值与 web 墨黑块同口径移植），偏好 auto/light/dark 进 prefs、墨笔菜单三档循环 → `desktop/src/styles/paper-ink.css`
 - **工具箱六条目**：价目分享卡 / 小票打印机 / 我的档案 / 工程模板 / 数据导出与导入 / 模块管理 → `desktop/src/views/tools/`（路由 `/tools/*`）
-- **排期域**：独立排期页 `/schedule` 三视图（**只读**，拖拽改期属波2）+ 卷心主位「今日要办 ⇄ 排期月历」+ 卷尾近 7 天摘要签 → 纯函数 `desktop/src/schedule/`、双模式 store `desktop/src/stores/schedule.ts`（本地零云端调用）
+- **排期域**：独立排期页 `/schedule` 三视图（**拖拽改期/拖排已实现**，含乐观锁、撤销与在途守卫；证据 `desktop/src/schedule/drag.ts`、`desktop/src/stores/schedule.ts`、`desktop/src/components/schedule/ScheduleList.vue`，4 个测试文件 125 例）+ 卷心主位「今日要办 ⇄ 排期月历」+ 卷尾近 7 天摘要签 → 纯函数 `desktop/src/schedule/`、双模式 store `desktop/src/stores/schedule.ts`（本地零云端调用）
 - **本地七张表**：`local_orders` / `local_files` / `local_profile` / `local_templates` / `local_img_cache` / `local_time_log` / `local_order_time` → 幂等建表在 `desktop/src/bridge/db.ts`
 - **凭证保险箱**：Windows DPAPI（`CryptProtectData`）密文落 `app_data_dir/secrets/<key>.bin`，key 白名单防穿越 → `desktop/src-tauri/src/bridge/secure_store.rs`
 - **首启引导与壳层偏好**：三步引导页（模式选择/桌面习惯/文件口径）+ 开机自启 + 关闭行为双选 → `desktop/src/views/OnboardingView.vue`、`desktop/src-tauri/src/bridge/{autostart,window}.rs`
