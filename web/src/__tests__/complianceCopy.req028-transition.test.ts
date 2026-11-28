@@ -1,7 +1,7 @@
 // REQ-028 过渡期（P1 修复批）对外文书与共用文案键的防漂移断言
 // 覆盖：① common.notifyDevTag / notifyDevHint 中英成对且非空（客户下单页与画师录单页共用同一个键）；
-//       ② 隐私政策「浏览行为」条目不再向用户承诺可自行关闭埋点（实际只有管理员全站开关），
-//          同时保留原有数据范围与 180 天留存说明；中英双份同口径
+//       ② 隐私政策「浏览行为」条目与统计同意的实现对齐（2026-11-29 合规整改：默认关闭 + 页脚开关 +
+//          只 gate /api/events；不再写「个人端暂不提供关闭入口」），数据范围与 180 天留存说明保留；中英同口径
 import { describe, it, expect } from 'vitest'
 import zhCN from '../locales/zh-CN'
 import en from '../locales/en'
@@ -40,11 +40,13 @@ describe('隐私政策埋点条目（告知与实际能力一致）', () => {
     expect(enItem).toBeTypeOf('string')
   })
 
-  it('不再承诺用户能自己关闭埋点，改为写明管理员全站开关', () => {
-    expect(zhItem).not.toMatch(/可在偏好中关闭|可在偏好里关闭|可自行关闭|随时关闭/)
-    expect(enItem!.toLowerCase()).not.toMatch(/can be disabled in preferences|you can (?:disable|turn off|opt out)/)
-    expect(zhItem).toContain('管理员')
-    expect(enItem!.toLowerCase()).toContain('administrator')
+  it('开关与实现对齐：默认关闭 + 页脚开关，不再写「个人端暂不提供关闭入口」', () => {
+    expect(zhItem).not.toMatch(/个人端暂不提供关闭入口|仅由平台管理员统一开关/)
+    expect(zhItem).toContain('默认关闭')
+    expect(zhItem).toContain('页脚')
+    expect(enItem!.toLowerCase()).not.toContain('no per-user opt-out')
+    expect(enItem!.toLowerCase()).toContain('off by default')
+    expect(enItem!.toLowerCase()).toContain('footer')
   })
 
   it('原有的数据范围说明与 180 天留存没有被删', () => {

@@ -117,15 +117,16 @@ describe('B1-F0086: v49 崩溃残留半态恢复', () => {
     `)
   }
 
-  it('TC-B1-F0086-01 (缺陷实录 · issue #117 发现): 半态恢复分支在生产入口下不可达，孤儿数据丢失', () => {
-    // ⚠️ 本条记录**实测到的真实行为**。原用例直调 v49.up(mem) 时绿（up() 的 for 循环看到
-    // hasMain=false → 走「续 RENAME 恢复」，孤儿增项得以保留），但生产入口 initDatabase 的
-    // 第一步是 exec(schema)：schema.ts 把 addon_templates 定义成当前基线（price_mode/category），
-    // CREATE TABLE IF NOT EXISTS 于是把被 DROP 的主表按新形重建 → hasMain 变 true →
-    // 走「主表完好 → 丢弃 _new」分支，把唯一数据副本删掉，孤儿增项永久丢失。
-    //
-    // 与 migration-v49.test.ts 的 TC-V49-02b 是同一缺陷的两个入口（这里用裸夹具、
-    // 那边用 schema 基线夹具，结论一致）。issue #117 判据的标准样本。
+  it('TC-B1-F0086-01 (缺陷实录翻新 · issue #119): 半态恢复分支——入口守卫先恢复孤儿数据，不再丢失', () => {
+    // 【旧行为 → 新行为】
+    // 旧（2026-11-29 之前本用例钉住的实测行为）：原用例直调 v49.up(mem) 时绿（up() 的 for 循环
+    //   看到 hasMain=false → 走「续 RENAME 恢复」），但生产入口 initDatabase 先 exec(schema)：
+    //   schema.ts 把 addon_templates 定义成当前基线（price_mode/category），CREATE TABLE
+    //   IF NOT EXISTS 于是把被 DROP 的主表按新形重建 → hasMain 变 true → 走「主表完好 →
+    //   丢弃 _new」分支，把唯一数据副本删掉，孤儿增项永久丢失。
+    // 新（issue #119 入口守卫）：initDatabase 在迁移链前、backfillLegacyAddons 之前先跑
+    //   crash-residue-guard —— 主表 0 行空壳 + _new 持数据 → DROP 空壳 + RENAME 恢复唯一副本；
+    //   v49 看到恢复表的 kind 列跳过重建，孤儿增项保留、版本行写回。
     const mem = buildPreTarget(49, buildHalfState)
     try {
       // 迁移前：_new 持唯一数据副本
@@ -133,11 +134,10 @@ describe('B1-F0086: v49 崩溃残留半态恢复', () => {
 
       initDatabase(mem)
 
-      // 调度器虽然没抛错，但孤儿增项已被丢弃（只有 v49 的四个系统种子）
+      // 孤儿增项被守卫恢复（旧行为下被丢弃，只剩 v49 的四个系统种子）
       const names = (mem.prepare('SELECT name FROM addon_templates ORDER BY id').all() as Array<{ name: string }>).map(r => r.name)
-      expect(names).not.toContain('孤儿增项')
-      expect(names).toEqual(['个人用途', '商业用途', '标准', '加急'])
-      // 唯一副本已被删
+      expect(names).toEqual(['孤儿增项'])
+      // 唯一副本已被 RENAME 消化
       expect(tableExists(mem, 'addon_templates_new')).toBe(false)
       expect(isApplied(mem, 49)).toBe(true)
     } finally {
@@ -153,10 +153,12 @@ describe('B1-F0086: v49 崩溃残留半态恢复', () => {
     const mem = preTargetDb(50, d => {
       // orders 已是新形（含 style_size_id、无 tier_id）→ 跳过 orders 重建，走 else 恢复分支
       dropColumnIfExists(d, 'orders', 'tier_id')
-      // breakdown 新形空壳（DDL 文本须含 addon_fixed 才会走 else 恢复分支）+ _new 持数据
+      // breakdown 新形空壳（DDL 文本须含 addon_fixed 才会走 else 恢复分支）+ _new 持数据。
+      // _new 的 DDL 也与 v50 真实产物对齐带上 addon_fixed：issue #119 入口守卫会先于 v50 把
+      // 唯一副本 RENAME 成主表，v50 再按主表 DDL 判断是否已迁移——不带标记会被误判成旧形重建。
       d.exec('DROP TABLE IF EXISTS order_price_breakdown')
       d.exec("CREATE TABLE order_price_breakdown (id INTEGER PRIMARY KEY, item_type TEXT CHECK(item_type IN ('base','addon_fixed')))")
-      d.exec('CREATE TABLE order_price_breakdown_new (id INTEGER PRIMARY KEY, order_id INTEGER, item_type TEXT, item_name TEXT, amount_cents INTEGER, multiplier REAL, quantity INTEGER, sort_order INTEGER)')
+      d.exec("CREATE TABLE order_price_breakdown_new (id INTEGER PRIMARY KEY, order_id INTEGER, item_type TEXT CHECK(item_type IN ('base','addon_fixed')), item_name TEXT, amount_cents INTEGER, multiplier REAL, quantity INTEGER, sort_order INTEGER)")
       d.exec("INSERT INTO order_price_breakdown_new (id, order_id, item_type, item_name, amount_cents) VALUES (42, 1, 'base', '基础价', 10000)")
       d.exec('DROP TABLE IF EXISTS addon_templates')
       d.exec('CREATE TABLE addon_templates (id INTEGER PRIMARY KEY, category TEXT, price_mode TEXT)')

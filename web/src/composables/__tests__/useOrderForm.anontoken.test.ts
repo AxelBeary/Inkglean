@@ -7,7 +7,8 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
 
 vi.mock('vue-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key })
+  // 2026-11-29 v85：提交载荷带 consentLocale（i18n locale 白名单），mock 需提供 locale
+  useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh-CN' } })
 }))
 
 const h = vi.hoisted(() => ({
@@ -34,6 +35,8 @@ vi.mock('../../api/index.js', () => ({
     calculateStylePrice: () => Promise.resolve(null)
   },
   orderApi: { create: h.create },
+  // 2026-11-29 v85：法务信息（useLegalInfo 读取；本组用例只关心同意流/上传，给 null 即可）
+  legalApi: { getInfo: () => Promise.resolve(null), getVersion: () => Promise.resolve(null) },
   uploadApi: { reference: h.reference }
 }))
 

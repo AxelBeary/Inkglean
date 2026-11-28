@@ -17,6 +17,7 @@ import { gcDatabaseTtl as gcDatabaseTtlModule } from './db/gc-database-ttl.js'
 import { verifyFileTokenDetailed, isPublicUploadPath, safeDecodeUploadPath } from './shared/file-sign.js'
 import { consumeAdminDeliverableDownload, consumeCustomerDeliverableDownload, isAdminDeliveryNonce, trackDeliverableTransfer } from './features/order/order-gallery.service.js'
 import { isWeakSessionSecret } from './shared/secrets.js'
+import { isSiteInfoComplete } from './features/legal/site-info.service.js'
 import { ERROR_MESSAGES } from './shared/errors.js'
 import type { AppError } from './shared/errors.js'
 import { isSetupMode } from './features/setup/setup.service.js'  // REQ-038: 开箱设置守卫
@@ -138,9 +139,14 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
             method: request.method,
             url,
             version: typeof version === 'string' ? version : version?.[0],
-            host: request.host,
-            remoteAddress: request.ip,
-            remotePort: request.socket?.remotePort
+            host: request.host
+            // 合规整改（legal-audit-20261128 · 裁决书 §4.5）：访问日志不落普通请求的 IP。
+            // 理由：IP 属个人信息，容器日志是纯容量滚动（json-file 无 max-age，见 docker-compose.yml），
+            // 没有「按人删除」能力，也没有留存闸；而真正需要来源信息的动作早已各存一列
+            // （deliverables.download_ip / reports.report_ip / guestbook.ip / artists.last_login_ip /
+            // admin_actions.admin_ip），取证不依赖访问日志。
+            // 注意：只删日志字段，request.ip 本身仍在（限流/落库/反代换算照旧）。
+            // remotePort 一并去掉：无独立的排查价值，且能反推连接归属。
           }
         }
       }
@@ -164,6 +170,19 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
     app.log.warn(
       '管理员判定以 platform_config.admin_qq 为唯一真值，环境变量 ADMIN_QQ 已不再参与判定，' +
       '请在开箱向导/后台「更换管理员」里把管理员 QQ 落库（当前库值为空，无人具备管理员权限）'
+    )
+  }
+
+  // ─── 启动自检：合规信息（PR #126 审计 MAJOR-3）───
+  // 条款页的「数据出境告知」一节整段由 site-info 四键渲染（LegalDoc.vue:102-115），
+  // 未填全时该节**整行不渲染** → 开箱部署的条款页没有任何撤回/行权收件人，
+  // 而隐私政策已承诺「可通过页脚联系邮箱行使权利」。这是一个「上线即无撤回入口」的静默缺陷。
+  // 只告警：不写库、不阻断启动（合规信息属运营侧待办，不是代码缺陷）。
+  if (!isSiteInfoComplete()) {
+    app.log.warn(
+      '合规信息未填全（运营者名称 / 联系邮箱 / 服务器地区 / 云服务商）：' +
+      '条款页的「数据出境告知」与撤回/行权联系方式将整段不渲染，' +
+      '请到后台「站方信息」补齐（当前部署的对隐私政策行权路径不可达）'
     )
   }
 
@@ -192,10 +211,15 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   const ACTIVITY_ADMIN_TTL_DAYS = envPositiveInt(process.env.ACTIVITY_ADMIN_TTL_DAYS, 365)
   const ACTIVITY_AUTH_TTL_DAYS = envPositiveInt(process.env.ACTIVITY_AUTH_TTL_DAYS, 180)
   const ACTIVITY_OTHER_TTL_DAYS = envPositiveInt(process.env.ACTIVITY_OTHER_TTL_DAYS, 90)
+  // 隐私政策「五、保存期限」承诺「订单完成后 90 天内，删除订单需求文本与参考图」。
+  // 该承诺必须有实现（PR #126 审计 BLOCKER-2：此前全仓零实现，属对外文书虚假陈述）。
+  // 只清终态单（done/delivered/cancelled）的 description / client_name，订单本体与金额不动
+  // ——账务留存要求「不少于 3 年」是同一节第二条，两者不冲突。
+  const ORDER_TEXT_TTL_DAYS = envPositiveInt(process.env.ORDER_TEXT_TTL_DAYS, 90)
   // M-1 拆分动机：这几张表的清理不依赖文件系统，此前挂在 gcUploads 内、排在两处文件类
   // 早退（!existsSync(UPLOAD_ROOT) / 画师表为空）之后——首轮启动时甚至早于上传目录创建，
   // 导致开箱前永不清理。拆为独立函数后不受文件早退连坐，各表 try/catch 互不连坐。
-  const gcDatabaseTtl = () => gcDatabaseTtlModule(app.log, { events: EVENTS_TTL_DAYS, anonTokens: ANON_TOKENS_TTL_DAYS, referenceUpload: REFERENCE_UPLOAD_TTL_DAYS, previewUpload: PREVIEW_UPLOAD_TTL_DAYS, activityAdmin: ACTIVITY_ADMIN_TTL_DAYS, activityAuth: ACTIVITY_AUTH_TTL_DAYS, activityOther: ACTIVITY_OTHER_TTL_DAYS })
+  const gcDatabaseTtl = () => gcDatabaseTtlModule(app.log, { events: EVENTS_TTL_DAYS, anonTokens: ANON_TOKENS_TTL_DAYS, referenceUpload: REFERENCE_UPLOAD_TTL_DAYS, previewUpload: PREVIEW_UPLOAD_TTL_DAYS, activityAdmin: ACTIVITY_ADMIN_TTL_DAYS, activityAuth: ACTIVITY_AUTH_TTL_DAYS, activityOther: ACTIVITY_OTHER_TTL_DAYS, orderText: ORDER_TEXT_TTL_DAYS })
 
   // ─── 孤儿文件回收（内联执行 + 启动时立即跑一次）───
   // 事故修复：删除→移入回收站（.recycle-bin/YYYY-MM-DD/），画师表空时跳过
@@ -667,6 +691,7 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   await app.register(import('./features/tracking/tracking.routes.js'))
   await app.register(import('./features/compliance/compliance.routes.js'))  // REQ-042: 合规与内容安全
   await app.register(import('./features/activity/activity.routes.js'))  // v86: 事件流水幕布查询面
+  await app.register(import('./features/legal/legal.routes.js'))  // 合规整改（legal-audit-20261128）: 条款版本 + 站方信息（公开）
 
   // ─── 健康检查 ───
   app.get('/api/health', async (_request, reply) => {

@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { Writable } from 'stream'
-import { db, cleanDb, seedArtist, seedOrder } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, CONSENT_FIELDS } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { seedArtistStages } from '../src/features/artist/workflow.service.js'
 import { buildApp } from '../src/app.js'
@@ -220,7 +220,7 @@ describe('路由层测试 (Route Integration)', () => {
         payload: {
           subdomain: 'nonexistent-artist',
           clientQq: '123456',
-          agreeRules: true
+          agreeRules: true, ...CONSENT_FIELDS
         }
       })
       expect(res.statusCode).toBe(404)
@@ -560,7 +560,7 @@ describe('路由层测试 (Route Integration)', () => {
       const res = await app.inject({
         method: 'POST',
         url: '/api/orders',
-        payload: { subdomain: 'hidden-order', clientQq: '123456', agreeRules: true }
+        payload: { subdomain: 'hidden-order', clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS }
       })
       expect(res.statusCode).toBe(404)
       expect(res.json().code).toBe('ARTIST_NOT_FOUND')

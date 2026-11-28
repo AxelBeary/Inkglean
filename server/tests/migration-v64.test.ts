@@ -195,15 +195,17 @@ describe('迁移 v64: greeting_special_days（真实入口）', () => {
     }
   })
 
-  it('TC-MV64-07: 崩溃残留（greeting_templates 已 DROP、_new 持数据）—— 如实记录真实行为', () => {
-    // ⚠️ 与 v49（TC-V49-02b / TC-B1-F0086-01）同型的窗口：DROP 主表后、RENAME 前被杀。
-    // 生产入口先 exec(schema)，而 schema.ts 已把 greeting_templates 定义为当前基线
-    // （含 special_day_id）→ CREATE TABLE IF NOT EXISTS 把主表按新形重建 →
-    // v64 的列存在性守卫看到 special_day_id 直接 return，**且顺手 DROP 掉 _new**，
-    // 唯一数据副本就此消失。
-    //
-    // 本条钉住当前真实行为；将来若修好（守卫改为「_new 存在时优先续 RENAME」），
-    // 本条会变红，提醒把 07/08 一对用例一起翻新。
+  it('TC-MV64-07 (缺陷实录翻新 · issue #119): 崩溃残留（greeting_templates 已 DROP、_new 持数据）—— 入口守卫恢复唯一副本', () => {
+    // 【旧行为 → 新行为】（本用例 2026-11-29 之前钉的是旧行为，其注释已预告「将来修好会变红」）
+    // 旧：生产入口先 exec(schema)，而 schema.ts 已把 greeting_templates 定义为当前基线
+    //   （含 special_day_id）→ CREATE TABLE IF NOT EXISTS 把主表按新形重建 →
+    //   v64 的列存在性守卫看到 special_day_id 直接 return，且顺手 DROP 掉 _new，
+    //   唯一数据副本就此消失（主表 0 行）。
+    // 新：issue #119 入口守卫（crash-residue-guard）在迁移链前、BEGIN IMMEDIATE 内先跑：
+    //   主表 0 行空壳 + _new 持数据 → DROP 空壳 + RENAME 恢复唯一副本；
+    //   v64 随后按列存在性命中同名幂等守卫（不重建），崩溃前那条文案保留。
+    // 说明：按本轮独立核实（impact-scope.md），v64 的 DROP→RENAME 实际在迁移内事务里，
+    // 该崩溃窗口在生产不可达；本用例属「若真出现该残留，守卫兜底不丢数据」的前向防护验证。
     const mem = buildPreTarget(64, d => {
       revertToV63(d)
       // _new 持唯一数据副本（v64 真实产物的 DDL 形态）
@@ -226,9 +228,9 @@ describe('迁移 v64: greeting_special_days（真实入口）', () => {
       expect((mem.prepare('SELECT COUNT(*) AS c FROM greeting_templates_new').get() as { c: number }).c).toBe(1)
       initDatabase(mem)
 
-      // 实测：_new 被守卫清掉，重建后的空主表 0 行 —— 崩溃前那条文案永久丢失
+      // 新行为：唯一副本被守卫恢复（旧行为下被清掉、主表 0 行、文案永久丢失）
       expect(tableExists(mem, 'greeting_templates_new')).toBe(false)
-      expect((mem.prepare('SELECT COUNT(*) AS c FROM greeting_templates').get() as { c: number }).c).toBe(0)
+      expect(mem.prepare('SELECT text FROM greeting_templates').all()).toEqual([{ text: '崩溃前唯一的文案' }])
       expect(isApplied(mem, 64)).toBe(true)
     } finally {
       mem.close()

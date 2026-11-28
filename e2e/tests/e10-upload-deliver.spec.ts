@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/auth.js'
 import { E2E_BASE_URL } from '../../playwright.config.js'
+import { CONSENT_PAYLOAD } from '../fixtures/consent.js'
 
 // P1-10 补链二：上传/交付链路 + 一次性下载（815 拍板 #4）
 // 客户下单 → 画师上传交付文件并交付 → 客户凭查单令牌完整下载一次后锁定
@@ -18,6 +19,8 @@ test('E10 上传交付与一次性下载链路', async ({ page, artistPage }) =>
   // ── 1. 客户下单（公开 API），拿到 orderNo + 一次性下发的 customerToken ──
   const createRes = await page.request.post(base + '/api/orders', {
     data: {
+      // 合规整改（v85）: 同意三字段为服务端必填
+      ...CONSENT_PAYLOAD,
       subdomain: 'alice',
       clientQq: '66688',
       clientName: 'E2E 交付链路',

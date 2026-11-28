@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { db, cleanDb, seedArtist, seedOrder } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, CONSENT_FIELDS } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { buildApp } from '../src/app.js'
 import type { FastifyInstance } from 'fastify'
@@ -35,7 +35,7 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      payload: { subdomain: 'p212-client', clientQq: '123456', agreeRules: true, references: ['references/nope.png'] }
+      payload: { subdomain: 'p212-client', clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS, references: ['references/nope.png'] }
     })
     expect(res.statusCode).toBe(400)
     expect(res.json().code).toBe('ILLEGAL_PATH')
@@ -51,7 +51,7 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
       method: 'POST',
       url: '/api/orders',
       headers: { 'x-anon-token': anon.json().token },
-      payload: { subdomain: 'p212-ok', clientQq: '123456', agreeRules: true, references: [ref] }
+      payload: { subdomain: 'p212-ok', clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS, references: [ref] }
     })
     expect(res.statusCode).toBe(200)
     const refRow = db.prepare('SELECT file_path FROM order_references').get() as { file_path: string }
@@ -103,7 +103,7 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      payload: { subdomain: 'p212-len', clientQq: '123456', agreeRules: true, references: ['references/' + 'a'.repeat(2000)] }
+      payload: { subdomain: 'p212-len', clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS, references: ['references/' + 'a'.repeat(2000)] }
     })
     expect(res.statusCode).toBe(400)
   })

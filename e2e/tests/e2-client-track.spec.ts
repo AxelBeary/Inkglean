@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/auth.js'
 import { E2E_BASE_URL } from '../../playwright.config.js'
+import { CONSENT_PAYLOAD } from '../fixtures/consent.js'
 
 // E2: 客户查进度 — 下单响应取 customerToken，凭令牌链接直达 → 看到阶段信息
 // F1 围剿：QQ+订单号弱双因子已退役，查询身份 = 高熵令牌
@@ -7,6 +8,8 @@ test('E2 客户查进度', async ({ page }) => {
   // 先通过 API 创建一笔订单（公开接口，无需登录）
   const res = await page.request.post(`${E2E_BASE_URL}/api/orders`, {
     data: {
+      // 合规整改（v85）: 同意三字段为服务端必填（版本漂移 → 409，未同意出境 → 400）
+      ...CONSENT_PAYLOAD,
       subdomain: 'alice',
       clientQq: '88888',
       clientName: 'E2E查进度',
