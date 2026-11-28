@@ -53,7 +53,12 @@
                 :selected-style-id="selectedStyleId"
                 @select="selectStyle"
                 @next="step = sizeStep"
-              />
+              >
+                <!-- 合规整改 A：18+ 与《服务条款》《隐私政策》同意（第 1 步底部，「下一步」之上） -->
+                <template #consent>
+                  <StepOneConsent v-model:terms-agreed="form.termsAgreed" />
+                </template>
+              </StylePickStep>
 
               <!-- ── v0.32: 选尺寸（画风模式步骤 2 / 单画风步骤 1） ── -->
               <SizePickStep
@@ -65,7 +70,12 @@
                 @prev="step = 1"
                 @next="step = addonStep"
                 @skip="step = addonStep"
-              />
+              >
+                <!-- 单画风时第 1 步就是选尺寸：A 放在「下一步」之上（多画风时该面板已渲染在隐藏态，避免第二个勾） -->
+                <template #consent>
+                  <StepOneConsent v-if="!isMultiStyle" v-model:terms-agreed="form.termsAgreed" />
+                </template>
+              </SizePickStep>
 
               <!-- ── SPEC-PRICE-2: 选增项（普通多选 + 用途单选 + 加急单选）+ 实时价格明细 ── -->
               <AddonStep
@@ -100,10 +110,12 @@
                 v-show="step === detailStep"
                 v-model:description="form.description"
                 v-model:ref-file-list="refFileList"
+                v-model:cross-border-agreed="form.crossBorderAgreed"
                 :inspire-tags="inspireTags"
                 :workflow-stages="workflowStages"
                 :revision-note="artist?.revisionNote || ''"
                 :upload-request="handleRefUpload"
+                :legal-info="legalInfo"
                 @prev="step = isStyleMode ? addonStep : 1"
                 @next="goNextFromDetail"
               />
@@ -115,7 +127,6 @@
                 v-model:client-name="form.clientName"
                 v-model:notify-enabled="form.notifyEnabled"
                 v-model:agreed="form.agreed"
-                v-model:terms-agreed="form.termsAgreed"
                 :notify-visible="!!artist?.notifyEnabled"
                 :has-rules="!!rulesContent"
                 :sanitized-rules="sanitizedRules"
@@ -206,6 +217,8 @@
             {{ inst.label }} {{ formatYuan(inst.amountCents) }}
           </span>
         </div>
+        <!-- 2026-11-29 整改 U4：C 陈述（无勾）——「拾绘面向 18 岁以上用户」-->
+        <p class="receipt-adults">{{ $t('legal.adultStatement') }}</p>
         <div class="receipt-barcode" aria-hidden="true"></div>
         <div class="receipt-actions">
           <button type="button" class="receipt-btn" @click="receiptVisible = false">{{ $t('common.cancel') }}</button>
@@ -267,6 +280,7 @@ import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
 import type { VisibleArtistProfile, PublicStyleAddon } from '../../api/types'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
+import StepOneConsent from './order-form/StepOneConsent.vue'
 import StepIndicator from './order-form/StepIndicator.vue'
 import StylePickStep from './order-form/StylePickStep.vue'
 import SizePickStep from './order-form/SizePickStep.vue'
@@ -296,6 +310,7 @@ const formRef = ref<FormRefLike | null>(null)
 // R58-1: 表单业务逻辑全部由共享 composable 提供，页面只保留布局与样式
 const {
   artist: artistRaw, rulesContent, loading, loadError, retryLoad, workflowStages,
+  legalInfo,
   form, rules,
   submitting, showSuccess, resultNo, trackUrl, submit,
   refFileList, handleRefUpload: rawHandleRefUpload,
@@ -627,6 +642,13 @@ function goTrack() {
   grid-template-columns: minmax(0, 1fr) 280px;
   gap: 20px;
   align-items: start;
+}
+/* 小票底部 C 陈述：同一行小字，无容器 */
+.receipt-adults {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--ink3, #6A6455);
+  text-align: center;
 }
 .step-eyebrow {
   font-size: 11px; letter-spacing: .14em;

@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/auth.js'
 import { E2E_BASE_URL } from '../../playwright.config.js'
+import { CONSENT_PAYLOAD } from '../fixtures/consent.js'
 import { currentTotp } from '../totp-util.js'
 
 // P1-10 补链一：邀请码注册链路（REQ-039）
@@ -28,7 +29,8 @@ test('E9 邀请码注册链路', async ({ page, adminPage }) => {
 
   // ── 2. 新画师注册（邀请码 + QQ + 昵称 + 子域名）──
   const regRes = await page.request.post(base + '/api/invite/register', {
-    data: { code, qqNumber, name: 'E9 入驻画师', subdomain }
+    // 合规整改（v85）: 入驻同样要求三字段同意声明
+    data: { ...CONSENT_PAYLOAD, code, qqNumber, name: 'E9 入驻画师', subdomain }
   })
   expect(regRes.status()).toBe(201)
   const regJson = await regRes.json()

@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist } from './setup.js'
+import { db, cleanDb, seedArtist, CONSENT_FIELDS } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { buildApp } from '../src/app.js'
 import * as styleService from '../src/features/pricing/style.service.js'
@@ -207,7 +207,7 @@ describe('画风模式下单路由 (POST /api/orders)', () => {
       payload: {
         subdomain: 'style-order',
         clientQq: '88301',
-        agreeRules: true,
+        agreeRules: true, ...CONSENT_FIELDS,
         styleSizeId: sizeHead.id,
         styleAddons: [{ styleAddonId: saSwitch.id }]
       }
@@ -242,7 +242,7 @@ describe('画风模式下单路由 (POST /api/orders)', () => {
       payload: {
         subdomain: 'old-rt',
         clientQq: '88303',
-        agreeRules: true,
+        agreeRules: true, ...CONSENT_FIELDS,
         tierId: 123
       }
     })
@@ -256,7 +256,7 @@ describe('画风模式下单路由 (POST /api/orders)', () => {
       payload: {
         subdomain: 'style-order',
         clientQq: '88305',
-        agreeRules: true,
+        agreeRules: true, ...CONSENT_FIELDS,
         styleSizeId: 99999
       }
     })

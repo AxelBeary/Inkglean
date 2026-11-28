@@ -10,10 +10,31 @@
  */
 import db from '../src/db/connection.js'
 import { initDatabase } from '../src/db/init.js'
+import { AGREEMENT_VERSION } from '../src/shared/legal-versions.js'
 import { createHash, randomBytes } from 'crypto'
 import { rmSync, rmdirSync } from 'fs'
 import { afterAll } from 'vitest'
 import type { Artist, Order } from '../src/types/entities.js'
+
+/**
+ * 合规整改（legal-audit-20261128 · v85）: 下单/邀请入驻必填的同意字段。
+ * 版本号引用服务端常量（单一事实源），不要在各测试文件里抄字面量；
+ * 需要故意制造版本漂移的用例请显式覆盖 `agreementVersionDisplayed`。
+ */
+export const CONSENT_FIELDS = {
+  agreementVersionDisplayed: AGREEMENT_VERSION,
+  // 条款 + 18 岁同意：服务端严格判字面 true，缺失即 400 TERMS_NOT_AGREED。
+  // 集中在这里改一处，全部下单/入驻用例自动跟上（PR #126 审计 BLOCKER-1 的修复需要它）。
+  termsAgreed: true as const,
+  crossBorderAgreed: true as const,
+  consentLocale: 'zh-CN' as const
+}
+
+/** 直接调用 service 层（绕过 HTTP）时的同意记录入参（版本号同源服务端常量） */
+export const CONSENT_RECORD = {
+  agreementVersion: AGREEMENT_VERSION,
+  consentLocale: 'zh-CN' as const
+}
 
 /** 测试用画师行：Artist 已知字段带类型，其余列按 unknown 透传（测试可访问任意列） */
 export type ArtistRow = Artist & Record<string, unknown>

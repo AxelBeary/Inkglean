@@ -4,6 +4,8 @@ import { join, extname, basename, resolve, relative, sep } from 'path'
 import { pipeline } from 'stream/promises'
 import { createWriteStream } from 'fs'
 import { nanoid } from 'nanoid'
+// 合规整改（legal-audit-20261128 · 裁决书 §4.5）: 公开作品图剥 EXIF（与「发布为作品」共用一份实现）
+import { stripPublicImageMetadata } from '../../shared/image-metadata.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { signedUrl } from '../../shared/file-sign.js'
 import { AppError, E } from '../../shared/errors.js'
@@ -362,6 +364,21 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
       const result = await saveUpload(data, join('images', String(request.artist.id)), UPLOAD_DIR)
       if (!result) return reply.code(400).send({ error: '文件大小超过10MB限制' })
 
+      // 合规整改（legal-audit-20261128 · 裁决书 §4.5）: 公开作品剥 EXIF/IPTC/XMP。
+      // 为什么是这里：images/{artistId} 是 /uploads/ 静态路由中的公开前缀（无鉴权、inline），
+      // 唯一能把「原图 + GPS」直接交给任何人的出口。写进该前缀只有两条路：本端点上传，
+      // 与 order-gallery.publishArtwork 的「交付物复制为作品」——两处都调同一份剥离实现
+      //（shared/image-metadata.ts）。
+      // 为什么 references/ 不动（不是懒，是判断）：参考图走签名 URL 且按匿名凭证登记归属，
+      //   是客户交给画师的**素材原件**；重编码会改变画师实际收到的保真度，且文件名/路径被
+      //   reference_uploads 与订单绑定，替换内容属于改动客户提交物，不在本次授权内。
+      // 为什么 deliverables/ 不动：成品交付物，重编码等于篡改客户实际下载到的东西。
+      // previews/ 与 notes/ 不动：仅登录画师/持令牌客户可见，非公开目录。
+      const publicExt = extname(result.absPath).toLowerCase()
+      await stripPublicImageMetadata(result.absPath, publicExt, err => {
+        request.log.warn({ err }, '公开作品元数据剥离失败，保留原图（不阻断上传）')
+      })
+
       const typeCheck = checkFileType(data.mimetype, data.filename)
 
       return {
@@ -369,7 +386,8 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
         url: `/uploads/${result.filePath}`,
         originalName: data.filename,
         mimeType: data.mimetype,
-        size: result.size,
+        // 重编码后体积会变，size 以落盘终态为准（前端配额/提示显示的是真实值）
+        size: statSync(result.absPath).size,
         typeWarning: typeCheck.recommended ? null : typeCheck.message
       }
     } catch (err) {

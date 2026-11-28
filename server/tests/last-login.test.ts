@@ -2,7 +2,7 @@
 // 覆盖三个登录入口（TOTP / 邀请首绑 / WebAuthn）与 DTO 剥离 + 管理端读回
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist } from './setup.js'
+import { db, cleanDb, seedArtist, CONSENT_FIELDS } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { computeTotp } from '../src/features/auth/totp.js'
 import { generateInviteCodes } from '../src/features/invite/invite.service.js'
@@ -60,7 +60,7 @@ describe('登录留痕批: last_login_at / last_login_ip', () => {
     const regRes = await app.inject({
       method: 'POST',
       url: '/api/invite/register',
-      payload: { code: invite.code, qqNumber: '30001', name: '新画师', subdomain: 'newbie72' }
+      payload: { ...CONSENT_FIELDS, code: invite.code, qqNumber: '30001', name: '新画师', subdomain: 'newbie72' }
     })
     expect(regRes.statusCode).toBe(201)
     const uri = regRes.json().otpauthUri as string

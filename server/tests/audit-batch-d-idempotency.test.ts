@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { db, cleanDb, seedArtist } from './setup.js'
+import { db, cleanDb, seedArtist, CONSENT_FIELDS } from './setup.js'
 import type { ArtistRow } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { buildApp } from '../src/app.js'
@@ -31,7 +31,7 @@ describe('审计批 D-2 幂等键', () => {
     const app = await buildApp({ logger: false })
     await app.ready()
     try {
-      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true }
+      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS }
       const headers = { 'idempotency-key': 'order-key-0001' }
       const first = await app.inject({ method: 'POST', url: '/api/orders', headers, payload })
       const second = await app.inject({ method: 'POST', url: '/api/orders', headers, payload })
@@ -56,7 +56,7 @@ describe('审计批 D-2 幂等键', () => {
     const app = await buildApp({ logger: false })
     await app.ready()
     try {
-      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true }
+      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS }
       await app.inject({ method: 'POST', url: '/api/orders', headers: { 'idempotency-key': 'order-key-0002' }, payload })
       await app.inject({ method: 'POST', url: '/api/orders', headers: { 'idempotency-key': 'order-key-0003' }, payload })
       expect(db.prepare('SELECT * FROM orders').all()).toHaveLength(2)
@@ -69,7 +69,7 @@ describe('审计批 D-2 幂等键', () => {
     const app = await buildApp({ logger: false })
     await app.ready()
     try {
-      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true }
+      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS }
       const res = await app.inject({ method: 'POST', url: '/api/orders', payload })
       expect(res.statusCode).toBe(200)
       expect(res.json().orderNo).toBeTruthy()
@@ -87,13 +87,13 @@ describe('审计批 D-2 幂等键', () => {
       // 第一次：带折扣码但无计价基准 → VALIDATION 400（服务层抛错，不写缓存）
       const bad = await app.inject({
         method: 'POST', url: '/api/orders', headers,
-        payload: { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, discountCode: 'FREE' }
+        payload: { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS, discountCode: 'FREE' }
       })
       expect(bad.statusCode).toBe(400)
       // 第二次同 key 合法参数 → 成功（未被失败缓存挡住）
       const ok = await app.inject({
         method: 'POST', url: '/api/orders', headers,
-        payload: { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true }
+        payload: { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS }
       })
       expect(ok.statusCode).toBe(200)
       expect(db.prepare('SELECT * FROM orders').all()).toHaveLength(1)
@@ -106,7 +106,7 @@ describe('审计批 D-2 幂等键', () => {
     const app = await buildApp({ logger: false })
     await app.ready()
     try {
-      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true }
+      const payload = { subdomain: artist.subdomain, clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS }
       const badChar = await app.inject({
         method: 'POST', url: '/api/orders', headers: { 'idempotency-key': 'bad_key!' }, payload
       })

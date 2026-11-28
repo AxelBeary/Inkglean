@@ -1,5 +1,6 @@
 import { test, expect } from '../fixtures/auth.js'
 import { E2E_BASE_URL } from '../../playwright.config.js'
+import { CONSENT_PAYLOAD } from '../fixtures/consent.js'
 
 // E6: 金钱链路（报价→定金→尾款→退款→对账）
 // 全部走 API：客户下单（公开）→ 画师改价/收款/推进节点（artist_token cookie）
@@ -10,6 +11,8 @@ test('E6 金钱链路完整流程', async ({ page, artistPage }) => {
   // ── 1. 客户下单（公开 API，无需登录）──
   const createRes = await page.request.post(base + '/api/orders', {
     data: {
+      // 合规整改（v85）: 同意三字段为服务端必填
+      ...CONSENT_PAYLOAD,
       subdomain: 'alice',
       clientQq: '66666',
       clientName: 'E2E 金钱链路',
@@ -170,6 +173,8 @@ test('E6b SPEC-PRICE-2 风格模式算价+下单+收款', async ({ page, artistP
   // ── 6. 下单（同算价选择）→ 总价一致，快照含画风/尺寸 ──
   const orderRes = await page.request.post(base + '/api/orders', {
     data: {
+      // 合规整改（v85）: 同意三字段为服务端必填
+      ...CONSENT_PAYLOAD,
       subdomain: 'alice',
       clientQq: '66667',
       clientName: 'E2E 风格链路',
