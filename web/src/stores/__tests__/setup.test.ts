@@ -78,7 +78,7 @@ describe('setup store 先判 ok 后解析（issue #52-7）', () => {
     const store = useSetupStore()
     const res = await store.submitAdmin({})
     expect(res.artist.name).toBe('画师A')
-    expect(store.adminName).toBe('画师A')
+    expect(store.adminQq).toBe('10001')
     expect(store.totpSecret).toBe('SECRET')
   })
 })

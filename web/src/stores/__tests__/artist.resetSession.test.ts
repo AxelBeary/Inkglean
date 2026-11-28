@@ -1,19 +1,18 @@
 // issue #52-1/#52-2: 会话清理收敛为 store.resetSession
 // 覆盖：登出先清本地态（不等服务端撤销）、401 通路经 resetSession 递增 sessionSeq 拦住旧 profile 回写、
-// 5 个 state 字段归零、3 个持久 key 清除（artist_logged_in / artist_is_admin / huiyue_track_links）
+// 3 个 state 字段归零、3 个持久 key 清除（artist_logged_in / artist_is_admin / huiyue_track_links）
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
 const h = vi.hoisted(() => ({
   verify: vi.fn(),
   logout: vi.fn(),
-  getProfile: vi.fn(),
-  getStats: vi.fn()
+  getProfile: vi.fn()
 }))
 
 vi.mock('../../api/index.js', () => ({
   authApi: { verify: h.verify, logout: h.logout },
-  artistApi: { getProfile: h.getProfile, getStats: h.getStats }
+  artistApi: { getProfile: h.getProfile }
 }))
 
 // 401 通路会动态 import router：打桩避免拉起真实路由表与元素库
@@ -48,12 +47,10 @@ describe('artist store 会话清理（issue #52-1/#52-2）', () => {
     window.localStorage.clear()
   })
 
-  it('resetSession：5 个 state 字段归零 + 3 个持久 key 清除', async () => {
+  it('resetSession：3 个 state 字段归零 + 3 个持久 key 清除', async () => {
     h.verify.mockResolvedValueOnce({ artist: { id: 1, name: 'A', subdomain: 'a' }, isAdmin: true })
     const store = useArtistStore()
     await store.login('10001', 'code')
-    store.stats = { totalOrders: 1, totalIncome: 2 } as never
-    store.loading = true
     window.localStorage.setItem('huiyue_track_links', '[]')
     expect(window.localStorage.getItem('artist_is_admin')).toBe('1')
 
@@ -61,8 +58,6 @@ describe('artist store 会话清理（issue #52-1/#52-2）', () => {
 
     expect(store.loggedIn).toBe(false)
     expect(store.profile).toBeNull()
-    expect(store.stats).toBeNull()
-    expect(store.loading).toBe(false)
     expect(store.isAdmin).toBe(false)
     expect(window.localStorage.getItem('artist_logged_in')).toBeNull()
     expect(window.localStorage.getItem('artist_is_admin')).toBeNull()
