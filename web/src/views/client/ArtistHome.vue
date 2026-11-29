@@ -33,6 +33,8 @@
     <div v-if="!loading && !artist && !hasSectionErrors" class="empty-state">
       <p>{{ $t('artistHome.loadFailed') }}</p>
     </div>
+    <!-- B5：从「全部画师」点进来时给一个返回入口（不用 back()/lastList() 猜，见组件头注释） -->
+    <ArtistBackToDirectory v-if="artist && artist.status !== 'hidden'" :subdomain="subdomain" />
     <!-- #55/61: 客户端统一浮窗（4 模板共用，CTA 避让由模板 inject 同步） -->
     <ClientFloatingActions v-if="artist && artist.status !== 'hidden'" :raised="ctaRaised" />
   </div>
@@ -50,6 +52,7 @@ import { useI18n } from 'vue-i18n'
 import { sanitizeHtml } from '../../utils/sanitize'
 import { usePalette } from '../../composables/usePalette'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
+import ArtistBackToDirectory from '../../components/client/ArtistBackToDirectory.vue'
 
 const { t } = useI18n()
 const route = useRoute()

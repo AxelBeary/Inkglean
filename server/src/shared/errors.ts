@@ -152,6 +152,8 @@ export const E = {
 
   // 埋点（REQ-033）
   INVALID_EVENT_PAYLOAD: 'INVALID_EVENT_PAYLOAD',
+  // 展示位曝光（B7/v89）：悄悄话只准看自己的——:slug 与登录画师不符时 403
+  ARTIST_SLUG_MISMATCH: 'ARTIST_SLUG_MISMATCH',
   // 审计 #23 条目 1: 开箱设置（首次部署）错误码——此前散落在 setup 里用裸字符串抛出，
   // 不在本表内 ⇒ 全局处理器回落 error.message（AppError 的 message 就是码名本身），
   // 首次部署者屏幕上直接出现 SETUP_TOKEN_INVALID 这类机器码
@@ -301,7 +303,15 @@ export const E = {
 
   // 计价引擎（v0.37 REQ-025）
   PRICING_CONSERVATION: 'PRICING_CONSERVATION',
-  PRICE_CHANGE_AFTER_DONE: 'PRICE_CHANGE_AFTER_DONE'
+  PRICE_CHANGE_AFTER_DONE: 'PRICE_CHANGE_AFTER_DONE',
+
+  // 门户展示位（v88，编辑精选）
+  /** 超过展示位上限（12）——不静默截断，宁可 400 让管理员看到「排不下」 */
+  SHOWCASE_LIMIT: 'SHOWCASE_LIMIT',
+  /** 提交的列表内有重复画师（画师手工拖不会产生重复，出现即前端/调用方拼错） */
+  SHOWCASE_DUPLICATE: 'SHOWCASE_DUPLICATE',
+  /** 提交的列表内有不存在/已移除的画师 */
+  SHOWCASE_ARTIST_NOT_FOUND: 'SHOWCASE_ARTIST_NOT_FOUND'
 } as const
 
 // ─── 错误码 → 中文用户友好消息 ───
@@ -341,6 +351,8 @@ export const ERROR_MESSAGES: Record<string, string> = {
 
   // 画师
   ARTIST_NOT_FOUND: '画师不存在',
+  // B7/v89：悄悄话是画师本人的私信，看别人的一律拒
+  ARTIST_SLUG_MISMATCH: '这不是你的主页',
   NAME_EMPTY: '名称不能为空',
   CODE_FORMAT: '身份码格式不正确（仅限大写字母和数字，2-20 位）',
   CODE_TAKEN: '该身份码已被使用',
@@ -566,6 +578,11 @@ export const ERROR_MESSAGES: Record<string, string> = {
 
   // 计价引擎（v0.37 REQ-025）
   PRICING_CONSERVATION: '计价数据不守恒，操作已拒绝（请刷新后重试）',
-  PRICE_CHANGE_AFTER_DONE: '订单已完成，改价请通过增减附加项操作（done 半终态仅允许条目化变动）'
+  PRICE_CHANGE_AFTER_DONE: '订单已完成，改价请通过增减附加项操作（done 半终态仅允许条目化变动）',
+
+  // 门户展示位（v88）
+  SHOWCASE_LIMIT: '展示位最多 {limit} 位，当前提交了 {got} 位，请先取消若干再保存',
+  SHOWCASE_DUPLICATE: '展示位列表里有重复的画师，请刷新页面后重试',
+  SHOWCASE_ARTIST_NOT_FOUND: '展示位列表里有不存在或已移除的画师，请刷新页面后重试'
 }
 

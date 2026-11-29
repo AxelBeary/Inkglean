@@ -144,3 +144,34 @@ export interface TransferAdminRequest {
   currentCode: string
   newCode: string
 }
+// ─── 门户展示位（v88，编辑精选 + 管理员手工排序） ───
+
+/** GET /admin/showcase 的 selected / candidates 行（后端 showcase.service.ShowcaseAdminItem） */
+export interface ShowcaseAdminItem {
+  id: number
+  name: string
+  subdomain: string
+  avatar: string | null
+  status: string
+  /** 已封禁：选了也不会出现在公开端 */
+  is_banned: boolean
+  /** 主页对客户不可见（画师隐身 ∪ 平台下架）：同上 */
+  hidden: boolean
+  /** 开业就绪（作品 + 启用画风尺寸齐备）：未就绪的在首页会被 readyIds 过滤掉 */
+  ready: boolean
+  /** 仅 selected 有：当前排序位（0 起）；candidates 恒为 null */
+  rank: number | null
+}
+
+/** GET /admin/showcase 响应 */
+export interface ShowcaseAdminResult {
+  selected: ShowcaseAdminItem[]
+  candidates: ShowcaseAdminItem[]
+}
+
+/** PUT /admin/showcase 响应（整体覆盖写后回显落库的次序） */
+export interface SaveShowcaseResult {
+  success: boolean
+  count: number
+  items: number[]
+}

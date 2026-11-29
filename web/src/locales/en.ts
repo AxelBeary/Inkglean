@@ -309,11 +309,13 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   pageTitle: {
     home: 'Artist Commission Platform',
+    artists: 'All Artists',
     artistHome: 'Artist Home',
     order: 'Commission',
     track: 'Track Order',
     delivery: 'Download Artwork',
     login: 'Artist Login',
+    forArtists: 'For Artists',
     healthCheck: 'System Health',
     notFound: 'Page Not Found'
   },
@@ -848,6 +850,89 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     copied: 'Page link copied',
     noSubdomain: 'No home ID set — go to settings'
   },
+  // B3 (2026-11-29): portal first-screen split. Copy mirrors the frozen design (home.html).
+  portal: {
+    splitLabel: 'Home split: artist entry on the left, commissioning entry on the right',
+    brand: '拾绘', brandLatin: 'INKGLEAN', brandSeal: '拾',
+    artistColophon: 'PAPER & INK · STUDIO',
+    artistEyebrow: "I'm an artist",
+    artistTitle: 'Taking orders, bookkeeping and scheduling — all in one back office.',
+    artistLead: 'Clients order and track by themselves. You just draw, and get paid.',
+    artistCtaPrimary: 'Enter the artist side', artistCtaSecondary: 'What is this?',
+    artistFootLeft: 'Open source · self-hosted',
+    license: 'AGPL-3.0',
+    clientKicker: 'COMMISSION · DIVERSE STYLES',
+    clientEyebrow: 'I want to commission',
+    clientTitle: 'Find an artist who is taking work.',
+    clientLead:
+      'Browse works, pick a tier, send a brief, then track it by link. No back-and-forth typing, no friend requests.',
+    clientCtaPrimary: 'Browse all artists', clientCtaSecondary: 'See the works first',
+    clientFootPrefix: 'Right now', clientFootSuffix: 'artists are taking commissions',
+    styleCard1: 'Painterly · Mood',
+    styleCard2: 'Cel · Character',
+    styleCard3: 'Watercolor',
+    styleCard4: 'Pixel · Scene',
+    styleTag1: 'Painterly',
+    styleTag2: 'Cel',
+    styleTag3: 'Watercolor',
+    styleTag4: 'Pixel',
+    styleTag5: 'Chibi',
+    scrollHint: 'Scroll down',
+    progressLabel: 'First-screen load progress',
+    showcase: {
+      kicker: 'SHOWCASE',
+      title: 'Artists you can commission right now',
+      note: 'Hand-picked and hand-ordered by the admin, and it rotates. No account needed to browse — decide when something catches your eye.',
+      loading: 'Loading showcase',
+      // Empty and offline states are deliberately different: different copy, different way out.
+      empty: 'No showcase picks yet',
+      emptyDesc: 'The admin has not picked any showcase entries yet. You can browse the full artist list and choose by yourself.',
+      emptyCta: 'Browse all artists',
+      loadFailed: "The showcase didn't load",
+      loadFailedDesc: 'Usually a temporary network or server problem — try once more in a moment. The sections below are unaffected.',
+      viewAll: 'View all artists →',
+      /** Replaces the price slot when the artist is not open */
+      full: 'Fully booked',
+      break: 'On a break',
+      hidden: 'On a break',
+      /** Shown in the price slot when status=open (real prices live on the artist page) */
+      priceOnPage: 'Prices on profile'
+    },
+    why: {
+      kicker: 'WHY INKGLEAN',
+      title: 'Artists type less. Clients wait less.',
+      artistHead: 'For artists',
+      clientHead: 'For clients',
+      // For artists — all four are shipped features (evidence in PortalCapabilityColumns.vue header)
+      artistScheduleTitle: 'Queue board',
+      artistScheduleDesc: 'Drag to reorder your queue after taking an order — see what is on your plate at a glance.',
+      artistFlowTitle: 'Full order lifecycle',
+      artistFlowDesc: 'Pending → confirmed → in progress → revising → done → delivered. Clients can check every step themselves.',
+      artistMoneyTitle: 'Payments on record',
+      artistMoneyDesc: 'Deposits, balances and refunds all leave a trail; income fits on one page.',
+      // Describes the artist's own public page only — homepage showcase curation is admin-only and not shipped yet
+      artistShowcaseTitle: 'A public page',
+      artistShowcaseDesc: 'Your works and prices sit on your own page, so visitors see the whole picture without asking.',
+      // For clients
+      clientOrderTitle: 'Self-service ordering',
+      clientOrderDesc: 'Pick a style, size and usage, describe what you want, submit.',
+      clientTrackTitle: 'Track by link',
+      clientTrackDesc: 'No account needed — keep one link and check progress and queue position any time.',
+      clientDownloadTitle: 'One-time download',
+      clientDownloadDesc: 'Finished files download once by token, then lock automatically against re-sharing.',
+      clientGuestbookTitle: 'Guestbook',
+      clientGuestbookDesc: 'Leave a message on an artist page; it appears once approved.'
+    },
+    oss: {
+      title: 'Open source, self-hosted, your data on your own machine.',
+      desc: 'Install, upgrade and configuration docs all live on GitHub — this page keeps one entry point that always points at the latest docs.',
+      license: 'AGPL-3.0-only',
+      stack: 'Fastify 5 · SQLite · Vue 3',
+      cta: 'GitHub repository →',
+      versionHint: 'Version comes from the latest release; shows — when unavailable',
+      versionLoading: 'Reading version number'
+    }
+  },
   landing: {
     title: 'Inkglean', subtitle: 'Find your favorite artist and start commissioning',
     heroLead: 'Pick an artist whose style fits, check the prices, order, and follow the progress — all without leaving this page.',
@@ -859,6 +944,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     valueFlowDesc: 'Briefs, revisions and deliveries live in one timeline, so nothing has to be dug out of chat logs.',
     browseArtists: 'Browse the artists',
     directoryTitle: 'Artist directory',
+    viewAllArtists: 'View all artists →',
     artistCount: '{total} artists · {open} taking commissions',
     loadingArtists: 'Loading artists',
     errorDesc: 'The artist list could not be loaded — usually a temporary network or server problem. Please try again in a moment.',
@@ -869,6 +955,111 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     noBio: 'This artist has not written a bio yet',
     noArtists: 'No artists have joined yet', loadFailed: 'Failed to load artist list',
   },
+  // B2 (2026-11-29): copy for the portal token walkthrough page (dev-only route /portal-preview).
+  // Screenshot evidence only (light/dark x zh/en); the real portal hero copy is owned by t-mwzxgz1a.
+  portalPreview: {
+    pageTitle: 'Portal theme walkthrough',
+    paperEyebrow: 'I am an artist',
+    paperTitle: 'Orders, ledgers and schedules — in one console.',
+    paperLead: 'Clients order and track by themselves; you just draw, and get paid.',
+    paperFoot: 'Open source · self-hosted · v1.2.0',
+    nightEyebrow: 'I want to commission',
+    nightTitle: 'Find an artist who is taking work.',
+    nightLead: 'Browse work, pick a tier, send the brief, then track it by link. No back-and-forth typing, no friend requests.',
+    hubTitle: 'Artists you can book right now',
+    tileMark: 'A',
+  },
+  // B5: all-artists directory (/artists)
+  artists: {
+    breadcrumbLabel: 'Breadcrumb',
+    crumbHome: 'Home',
+    crumbCurrent: 'All artists',
+    title: 'All artists',
+    lead: 'No style categories — just the status each artist set for themselves: taking commissions, fully booked, or on a break. Judge the rest by their portfolio and bio.',
+    searchLabel: 'Search artists',
+    searchPlaceholder: 'Search by artist name or bio keyword…',
+    searchClear: 'Clear search',
+    filterLabel: 'Filter by status',
+    filterAll: 'All',
+    loading: 'Loading the artist list',
+    loadFailed: 'Failed to load the artist list',
+    loadFailedDesc: 'This is usually a temporary network or server problem. Please try again in a moment.',
+    emptyTitle: 'No artists have joined yet',
+    emptyDesc: 'Once the first artist publishes their page, their status and bio will show up here.',
+    emptyFilteredTitle: 'No artists match those filters',
+    emptyFilteredDesc: 'Try a shorter keyword, or drop the status filter — you can still read the bio of artists on a break or fully booked.',
+    clearFilters: 'Clear search and filters',
+    resultTotal: '{n} artists',
+    resultFor: '{n} results for "{q}"',
+    peek: 'Preview',
+    goHome: 'Visit page',
+    peekEyebrow: 'Preview · {status}',
+    peekClose: 'Close preview',
+    peekCloseMask: 'Close preview',
+    peekWorks: 'Works',
+    peekNoWorks: 'This artist has not published any artwork yet.',
+    peekMoreOnPage: 'Prices, commission guidelines and the full portfolio are on the artist page.',
+    peekContinue: 'Keep browsing',
+    backToList: 'All artists',
+  },
+  // B6 artist landing page /for-artists (new route). Every key here is new.
+  // ⚠ The hero lead is NOT here: it is the REQ-044:27 tier-1 approved copy, referenced
+  //   via landing.artistBannerText (same single key as LandingArtistBanner.vue) — never a second copy.
+  forArtists: {
+    navLabel: 'Artist introduction page navigation',
+    navHome: 'Home',
+    navArtists: 'All artists',
+    navLogin: 'Sign in',
+    brandName: '拾绘',
+    brandSub: 'INKGLEAN',
+    backHome: '← Back to home',
+
+    heroEyebrow: 'FOR ARTISTS',
+    heroTitleLine1: 'You just draw,',
+    heroTitleLine2: 'we handle the rest — including getting paid.',
+    heroLeadDetail: 'Inkglean is an open-source, self-hostable commission platform: clients order on their own, check the progress themselves and download the finished piece themselves — so you stop retyping "still open?", "where is it?" and "send it again" in chat.',
+    ctaLogin: 'Sign in / Sign up',
+    ctaHow: 'See how it works',
+
+    stepsEyebrow: 'HOW · THREE STEPS',
+    stepsTitle: 'From signing up to your first payment',
+    step1Title: 'Set up your page',
+    step1Desc: 'Avatar, portfolio, price tiers and commission notes. Once it is filled in, the page is live — no review queue.',
+    step2Title: 'Take orders',
+    step2Desc: 'Clients pick a tier on your page, describe the job and submit. The order lands in your queue board.',
+    step3Title: 'Deliver and get paid',
+    step3Desc: 'Move the order through your workflow; clients check the same status themselves. Deposit and balance are tracked on one page.',
+
+    whyEyebrow: 'WHY · WHAT IT REPLACES',
+    whyTitle: 'What you do now works — there is a calmer way',
+    whyOldTitle: 'How it works now',
+    whyOld1: 'Orders in QQ / WeChat, briefs scattered across dozens of chats',
+    whyOld2: 'A spreadsheet for money; balances quietly forgotten',
+    whyOld3: 'Schedule in a memo — change it once and tell everyone',
+    whyOld4: '“Still open? / Where is it? / Send it again” every single day',
+    whyOld5: 'New machine or a reinstall, and the records are gone',
+    whyNewTitle: 'With Inkglean',
+    whyNew1: 'Orders come through your public page, briefs land in the order itself',
+    whyNew2: 'Deposit and balance on one page; unpaid amounts are flagged',
+    whyNew3: 'Drag to reorder the queue; clients see the same status you do',
+    whyNew4: 'Clients track by link on their own — you type nothing',
+    whyNew5: 'SQLite on your own machine; a backup is one file copy',
+
+    lookEyebrow: 'LOOK · THE INTERFACE',
+    lookTitle: 'What you actually see',
+    shot1Title: 'Queue board',
+    shot1Desc: 'Drag to reorder the queue; see at a glance what is on your desk.',
+    shot2Title: 'Order detail',
+    shot2Desc: 'Workflow stages, revision history and payment status on one page.',
+    shot3Title: 'Page settings',
+    shot3Desc: 'Avatar, portfolio, prices and notes — saved and live immediately.',
+    shotHint: 'Screenshot pending — to be replaced with the real UI',
+
+    endTitle: 'Start when you are ready',
+    endText: 'Open source, so you can self-host it — or use this instance. If you are not sure yet, go look at what other artists\' pages look like.',
+    ctaSeeArtists: 'Browse other artists',
+    endNote: 'The sign-in button stays at the top of this page, whenever you need it.'
+  },
   // v0.34 task A: standalone 404 page
   notFound: {
     message: "The page you're looking for doesn't exist or has been moved.",
@@ -878,6 +1069,15 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   // U28(b): router guard prompt (signed-in non-admin visiting the admin console)
   router: {
     insufficientPermission: "You don't have permission to access the admin console"
+  },
+  // P0-1 (2026-11-29): copy for the dynamic-chunk load-failure panel (utils/loadErrorFallback.ts;
+  // the panel renders plain DOM without Vue, but its text still goes through the single i18n source)
+  loadError: {
+    title: 'This page did not finish loading',
+    desc: 'The network may be unstable, or the site was just updated. Tap the button below to reload once.',
+    offlineDesc: 'This device is offline. Reconnect, then tap the button below to reload.',
+    retry: 'Reload',
+    backHome: 'Back to home'
   },
   artistHome: {
     commission: 'Commission me', track: 'Track order',
@@ -1268,6 +1468,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // #4: slot overview revamp
     slotCombined: '{used}/{total} filled',
     slotUsedOnly: '{used} booked',
+    // B7: artist "quiet note" — collapse button; the sentence itself comes from the server
+    quietNoteDismiss: 'Got it',
   },
   queue: {
     title: 'Queue Board',
@@ -2216,6 +2418,27 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     artistFilterLabel: 'Filter artists',
     artistFilterDesc: 'Search by name, home ID, QQ, or bio; filter by status',
     artistActions: 'Artist actions',
+    // v88 homepage showcase card (editorial picks + manual drag ordering; card t-mwzxgd9c-6w0kr6)
+    showcase: {
+      title: 'Featured on the homepage',
+      desc: 'Editorial picks: checked artists appear in the homepage showcase. Drag to set the order; changes take effect as soon as you save. Artists who are self-hidden, taken down, banned, or not open yet stay off the homepage even when featured.',
+      counter: '{n} / {max}',
+      selectedTitle: 'Featured (drag to reorder)',
+      dragHint: 'Drag a row to move it',
+      empty: 'No artists featured yet',
+      candidatesTitle: 'Available artists ({n})',
+      noCandidates: 'No artists left to add',
+      remove: 'Remove',
+      hiddenTag: 'Hidden',
+      notReadyTag: 'Not open',
+      save: 'Save showcase',
+      reset: 'Revert',
+      saved: 'Matches the server',
+      unsaved: 'Unsaved changes',
+      savedToast: '{n} featured artists saved',
+      limitReached: 'The showcase holds at most {max} artists — remove some first',
+      stepUpRequired: 'Admin verification expired. Verify again, then save.'
+    },
     platformManageSubtitle: 'Configure social platforms recognized on artist pages',
     trackingSubtitle: 'Tracking events and artist-facing stats visibility',
     // Recycle bin (incident fix: orphaned files are recoverable)

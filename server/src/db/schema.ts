@@ -75,6 +75,10 @@ CREATE TABLE IF NOT EXISTS artists (
   agreed_at TEXT NULL,
   cross_border_agreed_at TEXT NULL,
   consent_locale TEXT NULL,
+  -- B7 画师「悄悄话」（v89）: 今天那句悄悄话是否已说过。
+  -- 只存日期（'YYYY-MM-DD'，固定 Asia/Shanghai 自然日），不存说过什么——文案按当天数据现算。
+  -- NULL = 从没说过（首次露出时走「你的主页已经出现在展示位里了」那一句）。
+  quiet_note_day TEXT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
@@ -642,6 +646,36 @@ CREATE TABLE IF NOT EXISTS activity_events (
   meta_json TEXT NOT NULL DEFAULT '{}',
   outcome TEXT NOT NULL DEFAULT 'ok' CHECK(outcome IN ('ok', 'fail'))
 );
+
+-- 门户展示位表（v88，编辑精选 + 管理员手工排序；2026-11-28 制作人拍板）
+-- 定位：artists.status 是画师自述态（open/full/break/hidden），**不是运营展示位**，不复用；
+--   顺序由管理员手工拖决定，故必须有独立 sort_order 列而非 artists 上的布尔位。
+-- 边界：编辑精选、**不做付费**——无钱包/账单/到期列（不建 expires_at / paid_*）。
+--   本表只是「愿意展示」的候选；真正能否出现在首页由读路径的三重过滤决定
+--   （readyIds ∪ !is_banned ∪ !isArtistHomeHidden，与 GET /api/artists 同口径）。
+-- 行数上限 12 由写路径强制（运营口径，版面桌面 3 列 / 手机 2 列），不写成 CHECK。
+-- FK ON DELETE CASCADE：画师物理删时展示位一并消失（软删不触发，靠读路径过滤）。
+-- 注：schema 是模板字符串，注释内一律不用反引号（会截断模板）。
+CREATE TABLE IF NOT EXISTS artist_showcase (
+  artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE,
+  sort_order INTEGER NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+-- 展示位曝光按天聚合表（v89，B7「画师悄悄话」）
+-- 只有五列：(画师, 日, 类型, 位置, 计数)——**没有 IP/UA/cookie/指纹/会话 id**，
+-- 计数按天累加，无法回溯到任何访客（用户拍板「埋点无感」的落地形态）。
+-- day 为 'YYYY-MM-DD' 文本，固定 Asia/Shanghai 自然日（服务端算好再写，不用 SQLite localtime）。
+-- 带 ON DELETE CASCADE：本表是纯计数缓存，画师物理删除后计数无保留价值（对比 activity_events 审计语义相反）。
+-- 保留期 90 天，接 db/gc-database-ttl.ts 统一 TTL。
+CREATE TABLE IF NOT EXISTS artist_exposure_daily (
+  artist_id INTEGER NOT NULL,
+  day TEXT NOT NULL,
+  kind TEXT NOT NULL CHECK(kind IN ('impression', 'peek', 'visit')),
+  surface TEXT NOT NULL CHECK(surface IN ('hub', 'list', 'peek')),
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (artist_id, day, kind, surface),
+  FOREIGN KEY (artist_id) REFERENCES artists(id) ON DELETE CASCADE
+);
 `
 
 /**
@@ -690,4 +724,13 @@ CREATE INDEX IF NOT EXISTS idx_order_previews_file ON order_previews(file_path);
 CREATE INDEX IF NOT EXISTS idx_activity_events_at ON activity_events(at DESC);
 CREATE INDEX IF NOT EXISTS idx_activity_events_action_at ON activity_events(action, at DESC);
 CREATE INDEX IF NOT EXISTS idx_activity_events_actor_at ON activity_events(actor_kind, actor_id, at DESC);
+-- v88：展示位排序位唯一索引（禁止并列——管理员手工拖出的次序必须是全序）。
+-- 索引只登记本段（F0101 归口口径）：initDatabase 每次启动在迁移之后 exec，老库升级与新装同径拿到；
+-- v88 迁移内也建一次同款 IF NOT EXISTS，照顾「只跑迁移、不跑本段」的历史库。
+CREATE UNIQUE INDEX IF NOT EXISTS artist_showcase_sort_order_uniq ON artist_showcase(sort_order);
+-- v89（B7 悄悄话）：两个查询面各一条索引——
+--   ① 悄悄话按「画师 + 某一天」求和（PRIMARY KEY 首列 artist_id 已覆盖，day 紧随其后，无需另建）；
+--   ② TTL 按 day 文本范围删 90 天前的行 → 需要以 day 打头的索引。
+-- 索引只登记本段（F0101 归口口径）：initDatabase 每次启动在迁移之后 exec，老库升级与新装同径拿到。
+CREATE INDEX IF NOT EXISTS idx_exposure_daily_day ON artist_exposure_daily(day);
 `

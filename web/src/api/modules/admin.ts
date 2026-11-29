@@ -3,7 +3,7 @@
 
 import { getJson, postJson, putJson, deleteJson } from './http'
 import type { AdminDeliveryLookupResult, AdminDeliveryReissueResult } from '../types'
-import type { PublicArtistDTO, ArtistStatus, Artwork, CommissionRule, AdminGuestbookMessage, SimpleSuccessResult, PlatformDTO, DeletePlatformResult, WorkflowStageDTO, WorkflowResult, SavePaymentResult, DeleteStageResult, DefaultWorkflowNode, GreetingTemplate, SpecialDay, SpecialDayListItem, SpecialDayInput, AddonTemplate, AdminAddonTemplate, AdminAddonTemplateInput, AdminAddonTemplateUpdate, DeleteAdminAddonTemplateResult, AdminOrdersResult, StatsMode, TrackingSummary, TrackingConfig, AdminArtistItem, DeleteArtistResult, DeletedArtistItem, RestoreArtistResult, SystemVersionResult, GlobalStats, TotpBindInitResult, TotpActionResult, TransferAdminResult, RecycleBinResult, EmptyRecycleBinResult, ArtistPricingOverviewItem, HealthResult, SavePaymentNode, GreetingInput, CreateArtistRequest, TransferAdminRequest, PlatformInput, AdminMessageFilters, GenerateInviteCodesRequest, GenerateInviteCodesResult, AdminInviteCodeQuery, AdminInviteCodesResult, InviteCodeUsesResult, RevokeInviteCodeResult, PlatformAnnouncement, SaveAnnouncementRequest } from '../types'
+import type { PublicArtistDTO, ArtistStatus, Artwork, CommissionRule, AdminGuestbookMessage, SimpleSuccessResult, PlatformDTO, DeletePlatformResult, WorkflowStageDTO, WorkflowResult, SavePaymentResult, DeleteStageResult, DefaultWorkflowNode, GreetingTemplate, SpecialDay, SpecialDayListItem, SpecialDayInput, AddonTemplate, AdminAddonTemplate, AdminAddonTemplateInput, AdminAddonTemplateUpdate, DeleteAdminAddonTemplateResult, AdminOrdersResult, StatsMode, TrackingSummary, TrackingConfig, AdminArtistItem, DeleteArtistResult, DeletedArtistItem, RestoreArtistResult, SystemVersionResult, GlobalStats, TotpBindInitResult, TotpActionResult, TransferAdminResult, RecycleBinResult, EmptyRecycleBinResult, ArtistPricingOverviewItem, HealthResult, SavePaymentNode, GreetingInput, CreateArtistRequest, TransferAdminRequest, PlatformInput, AdminMessageFilters, GenerateInviteCodesRequest, GenerateInviteCodesResult, AdminInviteCodeQuery, AdminInviteCodesResult, InviteCodeUsesResult, RevokeInviteCodeResult, PlatformAnnouncement, SaveAnnouncementRequest, ShowcaseAdminResult, SaveShowcaseResult } from '../types'
 // DTO 类型统一从 '../types'（barrel）按名取用；inline import('../types') 为原 import('./types') 的路径等价改写
 
 // ─── 管理员 ───
@@ -127,5 +127,9 @@ export const adminApi = {
   revokeInviteCode: (id: number): Promise<RevokeInviteCodeResult> => postJson(`/admin/invite-codes/${id}/revoke`),
   // REQ-043 I4: 平台公告编辑（内容消毒入库，step-up 由后端自动挂载）
   saveAnnouncement: (data: SaveAnnouncementRequest): Promise<PlatformAnnouncement> =>
-    putJson('/admin/announcement', data)
+    putJson('/admin/announcement', data),
+  // v88 门户展示位（编辑精选）：读编排面 + 整体覆盖写（后端 requireAdmin + step-up + 留痕）
+  getShowcase: (): Promise<ShowcaseAdminResult> => getJson('/admin/showcase'),
+  saveShowcase: (artistIds: number[]): Promise<SaveShowcaseResult> =>
+    putJson('/admin/showcase', { artistIds })
 }
