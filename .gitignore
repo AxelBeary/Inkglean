@@ -104,3 +104,13 @@ docker-compose.override.yml
 
 # DSH 跨会话运行时（本机插件产物，不入库）
 .cross-session/
+
+# 发版产物：根目录的安装包 zip / NSIS 产物等（2026-11-29 补，inkglean-installer-v1.2.0.zip 曾裸留根目录）
+# 口径：产物由 CI/本地打包生成、可再生，且体积 MB 级，不入库；Release 附件走 GitHub Release，不进 git。
+/*.zip
+/*.msi
+/*.exe
+/*.dmg
+/*.AppImage
+/*.deb
+/*.rpm
