@@ -5,13 +5,13 @@
 - **基线**：master `17a5d804`；迁移 **v89**（v87 法律 / v88 展示位 / v89 悄悄话）；实跑 server 2520 / web 1768 / desktop 699 / shared 68 / e2e 15
 - **门禁**：`accept.ps1` **二十一道全绿** @ 同上（含 Playwright E2E 15 passed，450s）；CI 七 job + CodeQL 全绿
 - **open PR = 0**；**open issue = 4**：#117 / #118 / #119 / #125（均已回帖订正）
-- **advisory = 2，均 `triage`**：正文已改好（无「均未修复/fork/Mistwhisker/私有路径」残留）、`patched = 1.2.0`、含修复清单；**`published` 不可逆，等发令**
+- **advisory = 2，已于 2026-11-29 发布**：`GHSA-vjr7-75pw-72mr`（08:50:58Z）/ `GHSA-6pf3-g4xq-854w`（08:51:05Z）；均 severity=high、`patched = 1.2.0`、公开页 HTTP 200、正文零敏感残留
 - **发版**：凭据 4 项已配齐；Release latest = **v1.2.0**（`2bd92124`）；U33 流水线仍从未跑过
 - **在途**：无——主页八卡 + Neon 视觉优化已全部合入（`e61bc4be`）
 - 🔴 **公网部署前必须先确认 `platform_config.admin_qq` 非空**（否则全站无人是管理员，静默 403）
 - **工作区**：19 个 worktree 已全部合入、可清（逐条命令见 `AGENTS/handoff-20261129/HANDOFF.md`）；根目录 `inkglean-v1.2.0` 安装包未跟踪
 
-**下一步**：① GHSA 两条转 `published`（等发令，唯一不可逆）② 清理 19 个已合入 worktree ③ 公网实际版本待确认（影响 advisory 转公开）④ 主页首屏新文案待过目 ⑤ F0179/F0314 二阶段等线上数据稳定
+**下一步**：① 清 20 个已合入 worktree + 7 个辅助目录（命令见 `AGENTS/handoff-20261129/CLEANUP.ps1`）② 公网实际版本待确认 ③ 主页首屏新文案待过目 ④ F0179/F0314 二阶段等线上数据稳定 ⑤ `AGENTS/` 956 MB 去留
 
 ## 2026-11-29 主页八卡合批 + 视觉优化 + 法律合规收口（6 个 PR 全合入，接手先读这条）
 
@@ -33,6 +33,8 @@
 - **E2E teardown**：Windows 上 SQLite 句柄延迟回收 → `rmSync` 拿 EPERM 使「Playwright E2E」整道误红（实为 15 passed）；加 `maxRetries` + 仅 EPERM/EACCES/EBUSY 降级 warn
 - **门禁**：`accept.ps1` **二十一道全绿** @ `17a5d804`（server 2520 / web 1768 / desktop 699 / shared 68 / E2E 15，450s）；`accept-baseline.json` 已回填
 - **合并权**：三次 `--admin` 绕过 `require_extra_approval_for_unattributed_changes`（CI 全绿 + 0 必需评审人仍被拦）
+- **GHSA 两条已发布**（2026-11-29，用户发令）：`GHSA-vjr7-75pw-72mr` 08:50:58Z / `GHSA-6pf3-g4xq-854w` 08:51:05Z；回读 state=published、公开页 HTTP 200、正文零敏感残留
+- **收尾**：`.gitignore` 追加根目录发版产物规则（`/*.zip` 等，实测不误伤子目录）；文档对齐（STATUS 看板置顶 / CONTEXT / 开发自参考 / 维护说明书 / 切换指南）；新增结论级证据摘要
 
 ## 2026-11-28 六路施工全部合入
 
