@@ -81,6 +81,25 @@ describe('加载态 = 骨架屏（替换整页转圈）', () => {
   })
 })
 
+describe('B5：目录区有「查看全部画师」入口', () => {
+  it('渲染指向 /artists 的链接（视觉稿 .wall-foot 的入口）', async () => {
+    getAll.mockResolvedValue(ARTISTS)
+    const wrapper = mountPage()
+    await flushPromises()
+    const link = wrapper.find('.directory-more')
+    expect(link.exists()).toBe(true)
+    expect(link.attributes('href')).toBe('/artists')
+    expect(link.text()).toBe(zhCN.landing.viewAllArtists)
+  })
+
+  it('en 下取英文词条', async () => {
+    getAll.mockResolvedValue(ARTISTS)
+    const wrapper = mountPage('en')
+    await flushPromises()
+    expect(wrapper.find('.directory-more').text()).toBe(en.landing.viewAllArtists)
+  })
+})
+
 describe('P0-1 失败态与空态必须可分', () => {
   it('请求失败：渲染独立失败区块（失败文案 + 重试按钮），且不出现「还没有画师入驻」', async () => {
     getAll.mockRejectedValue(new Error('boom'))

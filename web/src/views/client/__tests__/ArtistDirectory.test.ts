@@ -1,0 +1,339 @@
+// B5 全部画师页：URL 状态 / 预览历史契约 / 空态与失败态分开
+// 锁六条（对应用收清单 ②③⑤⑥）：
+//  ① ?q= 与 ?status= 是唯一事实源：页面按 URL 渲染，写 URL 走 replace（不堆历史）；
+//  ② URL 里的 status=hidden 之类非法值按「全部」处理，且 hidden 画师永不出现在列表；
+//  ③ 预览打开 = router.push({hash:'#peek=slug'})（push 而非 replace，否则返回键关不掉）；
+//     关闭 = router.back()（把自己压的那条退掉）；带 hash 冷启动 = 直接还原；
+//  ④ 空态（搜不到）给清除按钮，失败态给重试按钮，两者文案/图标/操作都不同；
+//  ⑤ 「前往主页」先 rememberLeave 再 push（画师主页据此决定是否显示「返回全部画师」）；
+//  ⑥ 从列表返回不重复请求：60s 内复用列表缓存。
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
+import { reactive } from 'vue'
+import zhCN from '../../../locales/zh-CN'
+import en from '../../../locales/en'
+
+// ─── 路由桩：reactive route + 记录 push/replace/back ───
+const routeState = vi.hoisted(() => ({
+  path: '/artists',
+  hash: '',
+  query: {} as Record<string, string>,
+  fullPath: '/artists'
+}))
+// push/replace 返回 Promise：生产代码按真实 router 的约定 .catch() 兜重复导航，mock 必须同形。
+// 参数用 string | Record<string, unknown> 声明——否则 vi.fn(() => …) 推断出零参元组，
+// mock.calls[0][0] 在类型层取不到（实测 TS2493）。
+type NavTarget = string | Record<string, unknown>
+const nav = vi.hoisted(() => ({
+  push: vi.fn<(t: NavTarget) => Promise<void>>(() => Promise.resolve()),
+  replace: vi.fn<(t: NavTarget) => Promise<void>>(() => Promise.resolve()),
+  back: vi.fn<() => Promise<void>>(() => Promise.resolve())
+}))
+vi.mock('vue-router', () => ({
+  useRoute: () => reactive(routeState),
+  useRouter: () => ({ push: nav.push, replace: nav.replace, back: nav.back }),
+  RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }
+}))
+
+const getAll = vi.fn()
+const getPublicGallery = vi.fn()
+vi.mock('../../../api/index', () => ({
+  artistPublicApi: {
+    getAll: (...a: unknown[]) => getAll(...a),
+    getPublicGallery: (...a: unknown[]) => getPublicGallery(...a)
+  }
+}))
+vi.mock('element-plus', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('element-plus')>()
+  return { ...actual, ElMessage: Object.assign(vi.fn(), { error: vi.fn(), success: vi.fn(), warning: vi.fn(), info: vi.fn() }) }
+})
+
+import ArtistDirectory from '../ArtistDirectory.vue'
+import { clearArtistListCache } from '../../../utils/artist-list-cache'
+import { lastList, consumeLeave } from '../../../utils/navMemory'
+
+function realI18n(locale: 'zh-CN' | 'en' = 'zh-CN') {
+  return createI18n({ legacy: false, locale, fallbackLocale: 'zh-CN', messages: { 'zh-CN': zhCN, en } })
+}
+
+const ARTISTS = [
+  { id: 1, name: '墨白', subdomain: 'mobai', avatar: null, bio: '厚涂冷色 古风', status: 'open', customLinks: [] },
+  { id: 2, name: '青栀', subdomain: 'qingzhi', avatar: 'a/2.png', bio: '水彩人物', status: 'full', customLinks: [] },
+  { id: 3, name: '栖迟', subdomain: 'qichi', avatar: null, bio: '赛璐璐立绘', status: 'break', customLinks: [] },
+  { id: 4, name: '隐形', subdomain: 'hidden1', avatar: null, bio: '不该出现', status: 'hidden', customLinks: [] }
+]
+
+function mountDir(locale: 'zh-CN' | 'en' = 'zh-CN') {
+  return mount(ArtistDirectory, {
+    global: {
+      plugins: [realI18n(locale)],
+      stubs: {
+        ClientFloatingActions: true,
+        // RouterLink 在应用里由 app.use(router) 全局注册；本测试把 vue-router 整个 mock 掉了，
+        // 不复用它导出的组件，直接给一个等价桩，避免 Vue 打「Failed to resolve component」
+        RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' }
+      }
+    }
+  })
+}
+
+function resetRoute(query: Record<string, string> = {}, hash = '') {
+  routeState.path = '/artists'
+  routeState.hash = hash
+  routeState.query = query
+  routeState.fullPath = '/artists' + (Object.keys(query).length ? '?' + new URLSearchParams(query).toString() : '') + hash
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  window.sessionStorage.clear()
+  window.history.replaceState(null, '', '/artists')
+  clearArtistListCache()
+  resetRoute()
+  getAll.mockResolvedValue(ARTISTS)
+  getPublicGallery.mockResolvedValue({ artworks: [], filterSizes: [] })
+})
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('列表渲染与 hidden 过滤', () => {
+  it('渲染全部可见画师，hidden 那位不出现（后端已滤，前端再兜一层）', async () => {
+    const w = mountDir()
+    await flushPromises()
+    expect(w.findAll('.dir-grid > li')).toHaveLength(3)
+    expect(w.text()).not.toContain('不该出现')
+  })
+
+  it('加载中显示骨架，不显示空态/失败态', async () => {
+    getAll.mockReturnValue(new Promise(() => { /* 永不 resolve */ }))
+    const w = mountDir()
+    expect(w.findAll('.dir-skeleton')).toHaveLength(6)
+    expect(w.find('.state-panel').exists()).toBe(false)
+  })
+})
+
+describe('?q= / ?status= 写进 URL，URL 也是唯一事实源', () => {
+  it('带 status=open 进来：只渲染接稿中的，chip 计数仍按全量算', async () => {
+    resetRoute({ status: 'open' })
+    const w = mountDir()
+    await flushPromises()
+    expect(w.findAll('.dir-grid > li')).toHaveLength(1)
+    expect(w.text()).toContain('墨白')
+    const chips = w.findAll('.tb-chip')
+    expect(chips[1].attributes('aria-pressed')).toBe('true')
+    // 计数是「该状态有多少位」，不是「筛完显示几位」
+    expect(chips[0].find('.tb-chip-n').text()).toBe('3')
+  })
+
+  it('带 q= 进来：按名字/bio/subdomain 匹配', async () => {
+    resetRoute({ q: '水彩' })
+    const w = mountDir()
+    await flushPromises()
+    expect(w.findAll('.dir-grid > li')).toHaveLength(1)
+    expect(w.text()).toContain('青栀')
+  })
+
+  it('切换 chip 走 router.replace（不堆历史），且不带空参数', async () => {
+    const w = mountDir()
+    await flushPromises()
+    await w.findAll('.tb-chip')[2].trigger('click')
+    expect(nav.replace).toHaveBeenCalledWith({ path: '/artists', query: { status: 'full' } })
+    expect(nav.push).not.toHaveBeenCalled()
+  })
+
+  it('搜索走到工具栏 apply → replace 带 q', async () => {
+    const w = mountDir()
+    await flushPromises()
+    w.findComponent({ name: 'ArtistDirectoryToolbar' }).vm.$emit('apply', '墨')
+    await flushPromises()
+    expect(nav.replace).toHaveBeenCalledWith({ path: '/artists', query: { q: '墨' } })
+  })
+
+  it('URL 里出现 status=hidden（手改链接）时按「全部」处理，hidden 仍不显示', async () => {
+    resetRoute({ status: 'hidden' })
+    const w = mountDir()
+    await flushPromises()
+    expect(w.findAll('.dir-grid > li')).toHaveLength(3)
+    expect(w.findAll('.tb-chip')[0].attributes('aria-pressed')).toBe('true')
+  })
+})
+
+describe('预览：push 一条历史，返回键关的是预览', () => {
+  it('点「预览」= router.push({hash:#peek=slug})（push 而非 replace）', async () => {
+    const w = mountDir()
+    await flushPromises()
+    await w.findAll('.card-actions button')[0].trigger('click')
+    await flushPromises()
+    expect(nav.push).toHaveBeenCalledTimes(1)
+    const arg = nav.push.mock.calls[0][0] as { hash?: string }
+    expect(arg.hash).toBe('#peek=mobai')
+    expect(w.find('.peek-panel').exists()).toBe(true)
+  })
+
+  it('点关闭 = router.back()（把自己压的那条退掉，而不是留在历史里）', async () => {
+    const w = mountDir()
+    await flushPromises()
+    await w.findAll('.card-actions button')[0].trigger('click')
+    await flushPromises()
+    await w.find('.peek-close').trigger('click')
+    expect(nav.back).toHaveBeenCalledTimes(1)
+    // 退掉后 hash 为空 → popstate/watch 把预览清掉
+    routeState.hash = ''
+    await flushPromises()
+  })
+
+  it('Esc 也能关（四条关闭路径之一）', async () => {
+    const w = mountDir()
+    await flushPromises()
+    await w.findAll('.card-actions button')[0].trigger('click')
+    await flushPromises()
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await flushPromises()
+    expect(nav.back).toHaveBeenCalled()
+  })
+
+  it('带 #peek= 冷启动（刷新/分享）直接还原预览', async () => {
+    resetRoute({}, '#peek=qingzhi')
+    const w = mountDir()
+    await flushPromises()
+    expect(w.find('.peek-panel').exists()).toBe(true)
+    expect(w.find('.peek-name').text()).toBe('青栀')
+  })
+
+  it('带 #peek= 冷启动后关闭：没有自己压的历史，走 replace 清 hash（不再多退一步）', async () => {
+    resetRoute({}, '#peek=qingzhi')
+    const w = mountDir()
+    await flushPromises()
+    await w.find('.peek-close').trigger('click')
+    await flushPromises()
+    expect(nav.back).not.toHaveBeenCalled()
+    expect(nav.replace).toHaveBeenCalled()
+  })
+
+  it('预览里「前往主页」先 rememberLeave 再 push（画师主页据此决定显示返回按钮）', async () => {
+    const w = mountDir()
+    await flushPromises()
+    await w.findAll('.card-actions button')[0].trigger('click')
+    await flushPromises()
+    await w.find('.peek-go').trigger('click')
+    expect(consumeLeave('mobai')).toBe(true)
+    expect(nav.push).toHaveBeenCalledWith('/artist/mobai')
+  })
+})
+
+describe('空态与失败态分开（P0-1 口径）', () => {
+  it('接口失败：失败面板 + 重试按钮，且不出现「没找到符合条件的画师」', async () => {
+    getAll.mockRejectedValue(new Error('boom'))
+    const w = mountDir()
+    await flushPromises()
+    const panel = w.find('.state-panel')
+    expect(panel.classes()).toContain('state-panel--error')
+    expect(panel.find('.state-title').text()).toBe(zhCN.artists.loadFailed)
+    expect(panel.find('.state-retry').exists()).toBe(true)
+    expect(w.text()).not.toContain(zhCN.artists.emptyFilteredTitle)
+  })
+
+  it('搜不到：空态面板 + 清除按钮，且不给重试（空不是错）', async () => {
+    resetRoute({ q: '查无此人' })
+    const w = mountDir()
+    await flushPromises()
+    const panel = w.find('.state-panel')
+    expect(panel.classes()).toContain('state-panel--empty')
+    expect(panel.find('.state-title').text()).toBe(zhCN.artists.emptyFilteredTitle)
+    expect(panel.find('.state-retry').exists()).toBe(false)
+    expect(w.find('.dir-clear-btn').exists()).toBe(true)
+  })
+
+  it('点「清除搜索与筛选」回到干净 URL', async () => {
+    resetRoute({ q: '查无此人', status: 'full' })
+    const w = mountDir()
+    await flushPromises()
+    await w.find('.dir-clear-btn').trigger('click')
+    expect(nav.replace).toHaveBeenCalledWith({ path: '/artists', query: {} })
+  })
+
+  it('一位画师都没有：空态文案是「还没有画师入驻」，不是「搜不到」', async () => {
+    getAll.mockResolvedValue([])
+    const w = mountDir()
+    await flushPromises()
+    expect(w.find('.state-title').text()).toBe(zhCN.artists.emptyTitle)
+    expect(w.find('.dir-clear-btn').exists()).toBe(false)
+  })
+
+  it('失败与空态的图标/操作三处都不同（同屏同形反模式）', async () => {
+    getAll.mockRejectedValue(new Error('boom'))
+    const fail = mountDir()
+    await flushPromises()
+    const failIcon = fail.find('.state-icon').html()
+
+    clearArtistListCache()
+    getAll.mockResolvedValue([])
+    const empty = mountDir()
+    await flushPromises()
+    const emptyIcon = empty.find('.state-icon').html()
+
+    expect(failIcon).not.toBe(emptyIcon)
+    expect(fail.find('.state-retry').exists()).toBe(true)
+    expect(empty.find('.state-retry').exists()).toBe(false)
+  })
+})
+
+describe('返回列表的地址记忆与不重复请求', () => {
+  it('挂载即把当前列表地址记进 navMemory（画师主页「返回」的兜底）', async () => {
+    resetRoute({ q: '墨', status: 'open' })
+    mountDir()
+    await flushPromises()
+    expect(lastList()).toBe('/artists?q=%E5%A2%A8&status=open')
+  })
+
+  it('60s 内返回列表复用缓存，不再打接口', async () => {
+    const first = mountDir()
+    await flushPromises()
+    expect(getAll).toHaveBeenCalledTimes(1)
+    first.unmount()
+
+    const second = mountDir()
+    await flushPromises()
+    expect(getAll).toHaveBeenCalledTimes(1)
+    expect(second.findAll('.dir-grid > li')).toHaveLength(3)
+  })
+
+  it('失败后重试强制绕过缓存', async () => {
+    getAll.mockRejectedValueOnce(new Error('boom'))
+    const w = mountDir()
+    await flushPromises()
+    expect(w.find('.state-retry').exists()).toBe(true)
+    getAll.mockResolvedValue(ARTISTS)
+    await w.find('.state-retry').trigger('click')
+    await flushPromises()
+    expect(getAll).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('从列表进画师页打标记', () => {
+  it('点卡片「前往主页」：rememberLeave + push 到 /artist/<subdomain>', async () => {
+    const w = mountDir()
+    await flushPromises()
+    await w.findAll('.card-actions button')[1].trigger('click')
+    // consumeLeave 读的就是本批 rememberLeave 写的那条
+    expect(rememberLeaveProbe()).toBe(true)
+    expect(nav.push).toHaveBeenCalledWith('/artist/mobai')
+  })
+
+  /** 取出即验：直接读 sessionStorage 里那条标记 */
+  function rememberLeaveProbe(): boolean {
+    return window.sessionStorage.getItem('ig:leave') === 'mobai'
+  }
+})
+
+describe('en 词条', () => {
+  it('失败态取英文词条', async () => {
+    getAll.mockRejectedValue(new Error('boom'))
+    const w = mountDir('en')
+    await flushPromises()
+    expect(w.find('.state-title').text()).toBe(en.artists.loadFailed)
+  })
+})

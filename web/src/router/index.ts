@@ -39,6 +39,10 @@ const routes: RouteRecordRaw[] = [
   // REQ-042: 合规静态页（隐私政策 / 服务条款，页脚可达）
   { path: '/privacy', name: 'PrivacyPolicy', component: () => import('../views/client/LegalDoc.vue'), meta: { titleKey: 'compliance.privacy.pageTitle' } },
   { path: '/terms', name: 'TermsOfService', component: () => import('../views/client/LegalDoc.vue'), meta: { titleKey: 'compliance.terms.pageTitle' } },
+  // B5：全部画师目录（/ → /artists → /artist/:subdomain，到此为止，不做第三级）。
+  // 搜索与状态筛选走 query（?q=&status=），预览走 hash（#peek=slug）——两者都由页面自己读写，
+  // 刷新/分享/浏览器后退都靠 URL 原样还原（这条是返回契约的基础，见 views/client/ArtistDirectory.vue）。
+  { path: '/artists', name: 'ArtistDirectory', component: () => import('../views/client/ArtistDirectory.vue'), meta: { titleKey: 'pageTitle.artists' } },
   { path: '/artist/:subdomain', name: 'ClientHome', component: () => import('../views/client/ArtistHome.vue'), meta: { titleKey: 'pageTitle.artistHome' } },
   { path: '/artist/:subdomain/order', name: 'ClientOrder', component: () => import('../views/client/OrderForm.vue'), meta: { titleKey: 'pageTitle.order' } },
   { path: '/artist/:subdomain/track', name: 'ClientTrack', component: () => import('../views/client/TrackOrder.vue'), meta: { titleKey: 'pageTitle.track' } },

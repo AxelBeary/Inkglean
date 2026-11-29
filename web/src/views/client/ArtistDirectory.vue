@@ -1,0 +1,508 @@
+<template>
+  <div class="portal-scope artists-page">
+    <ClientFloatingActions />
+
+    <header class="dir-head">
+      <nav class="dir-crumbs" :aria-label="$t('artists.breadcrumbLabel')">
+        <RouterLink to="/" class="dir-crumb-link">{{ $t('artists.crumbHome') }}</RouterLink>
+        <span class="dir-crumb-sep" aria-hidden="true">/</span>
+        <span class="dir-crumb-current" aria-current="page">{{ $t('artists.crumbCurrent') }}</span>
+      </nav>
+      <h1 class="dir-title">{{ $t('artists.title') }}</h1>
+      <!-- 已拍板：不分类。筛选维度只有画师自述状态，这句说明要明写，别让访客到处找分类入口 -->
+      <p class="dir-lead">{{ $t('artists.lead') }}</p>
+    </header>
+
+    <ArtistDirectoryToolbar
+      v-model="searchInput"
+      :chips="chips"
+      @apply="applySearch"
+      @clear="applySearch('')"
+      @select-status="setStatus"
+    />
+
+    <!-- 读屏进度播报（骨架本身 aria-hidden，语义靠这条） -->
+    <p class="sr-only" role="status">{{ loading ? $t('artists.loading') : '' }}</p>
+
+    <div v-if="loading" class="dir-grid">
+      <div v-for="i in SKELETON_COUNT" :key="i" class="dir-skeleton" aria-hidden="true">
+        <div class="sk-line sk-avatar"></div>
+        <div class="sk-line sk-name"></div>
+        <div class="sk-line sk-bio"></div>
+      </div>
+    </div>
+
+    <!-- 失败态：独立成块（危险色 + 警示图标 + 再试一次）。与下方空态的文案/图标/操作三处都不同 -->
+    <LandingStatePanel
+      v-else-if="loadError"
+      variant="error"
+      :title="$t('artists.loadFailed')"
+      :description="errorDetail || $t('artists.loadFailedDesc')"
+      @retry="reload"
+    />
+
+    <!-- 空态：搜不到给「清除搜索与筛选」，一位画师都没有给一句说明；二者都不给「重试」（空不是错） -->
+    <div v-else-if="filtered.length === 0" class="dir-empty">
+      <LandingStatePanel
+        variant="empty"
+        :title="hasFilter ? $t('artists.emptyFilteredTitle') : $t('artists.emptyTitle')"
+        :description="hasFilter ? $t('artists.emptyFilteredDesc') : $t('artists.emptyDesc')"
+      />
+      <button v-if="hasFilter" type="button" class="dir-clear-btn" @click="clearAll">
+        {{ $t('artists.clearFilters') }}
+      </button>
+    </div>
+
+    <template v-else>
+      <p class="dir-count" aria-live="polite">{{ countText }}</p>
+      <ul class="dir-grid">
+        <li v-for="a in filtered" :key="a.id">
+          <ArtistDirectoryCard :artist="a" @peek="openPeek" @go="goArtist" />
+        </li>
+      </ul>
+    </template>
+
+    <ArtistPeekPanel
+      v-if="peekArtist"
+      :artist="peekArtist"
+      :artworks="peekArtworks"
+      @close="closePeek"
+      @go="goArtist"
+    />
+  </div>
+</template>
+
+<script setup lang="ts">
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { artistPublicApi } from '../../api/index'
+import type { ArtistListItem } from '../../api/types'
+import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
+import LandingStatePanel from '../../components/client/LandingStatePanel.vue'
+import ArtistDirectoryToolbar from '../../components/client/ArtistDirectoryToolbar.vue'
+import ArtistDirectoryCard from '../../components/client/ArtistDirectoryCard.vue'
+import ArtistPeekPanel from '../../components/client/ArtistPeekPanel.vue'
+import type { DirectoryFilter, StatusChip } from '../../components/client/artist-directory.types'
+import { ARTIST_DIRECTORY_PATH, consumeListScroll, rememberLeave, rememberList, rememberListScroll } from '../../utils/navMemory'
+import { readArtistListCache, writeArtistListCache, clearArtistListCache } from '../../utils/artist-list-cache'
+
+const PEEK_PREFIX = '#peek='
+const SKELETON_COUNT = 6
+
+const { t } = useI18n()
+const route = useRoute()
+const router = useRouter()
+
+const artists = ref<ArtistListItem[]>([])
+const loading = ref(true)
+const loadError = ref(false)
+const errorDetail = ref('')
+
+/**
+ * 本页「自己的」列表地址快照（含 ?q=&status=）。
+ * 必须声明在下面的 immediate watcher 之前：那个 watcher 在 setup 期就会跑一次，
+ * 而它要读这个变量（VAR 提前访问会撞暂时性死区，实测表现为记住的地址全丢）。
+ * 也必须留快照而不是卸载时再算：卸载时 route 已切到画师页，再算出来的是别人的地址。
+ */
+let listKey = ''
+
+/** 输入框镜像：回车即写 URL；防抖与输入法 composition 由工具栏承担（300ms） */
+const searchInput = ref<string>(readQueryQ())
+
+/** 预览：单一事实源是 route.hash，组件状态只是它的投影（见 syncPeekFromHash） */
+const peekSlug = ref<string | null>(null)
+const peekArtworks = ref<Array<{ id: number; image_path: string }>>([])
+/** 当前 #peek 历史条目是否由本组件压入（决定关闭时 back 还是 replace） */
+let peekPushed = false
+
+/** 手改/旧链接里的 status=hidden 之类一律按「全部」——hidden 不进列表这条不能被 URL 绕过 */
+const status = computed<DirectoryFilter>(() => {
+  const v = typeof route.query.status === 'string' ? route.query.status : ''
+  return v === 'open' || v === 'full' || v === 'break' ? v : 'all'
+})
+
+const query = computed<string>(() => (typeof route.query.q === 'string' ? route.query.q : ''))
+
+/** hidden 不进列表（后端已滤；前端再兜一层，防接口口径将来被改） */
+const visible = computed(() => artists.value.filter((a) => a.status !== 'hidden'))
+
+const hasFilter = computed(() => !!query.value.trim() || status.value !== 'all')
+
+const filtered = computed<ArtistListItem[]>(() => {
+  const q = query.value.trim().toLowerCase()
+  const st = status.value
+  return visible.value.filter((a) => {
+    if (st !== 'all' && a.status !== st) return false
+    if (!q) return true
+    // 搜索口径（已拍板）：画师名 + bio 关键词（subdomain 可搜：分享链接里常带它）
+    return (
+      (a.name?.toLowerCase() ?? '').includes(q) ||
+      (a.bio?.toLowerCase() ?? '').includes(q) ||
+      (a.subdomain?.toLowerCase() ?? '').includes(q)
+    )
+  })
+})
+
+const counts = computed(() => {
+  const base = visible.value
+  return {
+    all: base.length,
+    open: base.filter((a) => a.status === 'open').length,
+    full: base.filter((a) => a.status === 'full').length,
+    break: base.filter((a) => a.status === 'break').length
+  }
+})
+
+/** chip 文案复用 common.status.*：与画师主页/后台同一套译名，不另起口径 */
+const chips = computed<StatusChip[]>(() => [
+  { id: 'all', label: t('artists.filterAll'), n: counts.value.all, active: status.value === 'all' },
+  { id: 'open', label: t('common.status.open'), n: counts.value.open, active: status.value === 'open' },
+  { id: 'full', label: t('common.status.full'), n: counts.value.full, active: status.value === 'full' },
+  { id: 'break', label: t('common.status.break'), n: counts.value.break, active: status.value === 'break' }
+])
+
+const countText = computed(() => {
+  const q = query.value.trim()
+  return q
+    ? t('artists.resultFor', { q, n: filtered.value.length })
+    : t('artists.resultTotal', { n: filtered.value.length })
+})
+
+const peekArtist = computed(() =>
+  peekSlug.value ? visible.value.find((a) => a.subdomain === peekSlug.value) ?? null : null
+)
+
+function readQueryQ(): string {
+  const raw = route.query.q
+  return typeof raw === 'string' ? raw : ''
+}
+
+/**
+ * 列表自身的地址（不带 hash）：navMemory 与滚动还原都以它为键。
+ * 注意：必须在「本页路由仍是列表」时求值并留存——组件卸载时 route 已切到目标页，
+ * 那一刻再求值会拿到 /artist/xxx，写进去的滚动位置就永远命中不了（实测踩到过）。
+ */
+function listUrl(): string {
+  const q = query.value.trim()
+  const st = status.value
+  const sp = new URLSearchParams()
+  if (q) sp.set('q', q)
+  if (st !== 'all') sp.set('status', st)
+  const s = sp.toString()
+  return s ? ARTIST_DIRECTORY_PATH + '?' + s : ARTIST_DIRECTORY_PATH
+}
+
+/** 刷新快照（只在仍处于本页时调用：mounted / query 变化） */
+function refreshListKey(): void {
+  listKey = listUrl()
+}
+
+/**
+ * 写 URL。搜索/筛选一律 replace：敲字与点 chip 不该在历史里堆一串条目，
+ * 「后退」要回到上一个页面，而不是重放每一次字符。
+ */
+function syncUrl(q: string, st: DirectoryFilter): void {
+  const next: Record<string, string> = {}
+  const trimmed = q.trim()
+  if (trimmed) next.q = trimmed
+  if (st !== 'all') next.status = st
+  void router
+    .replace({ path: ARTIST_DIRECTORY_PATH, query: next })
+    .catch(() => { /* 同址重复导航抛 NAVIGATION_DUPLICATED，忽略 */ })
+}
+
+function applySearch(q: string): void {
+  syncUrl(q, status.value)
+}
+
+function setStatus(next: DirectoryFilter): void {
+  syncUrl(searchInput.value, next)
+}
+
+function clearAll(): void {
+  searchInput.value = ''
+  syncUrl('', 'all')
+}
+
+// URL 变化（后退/前进/直接改地址）→ 输入框跟着还原；正在打字的人不打断
+watch(query, (q) => {
+  const active = document.activeElement as HTMLElement | null
+  if (active?.id === 'artist-directory-search') return
+  if (q !== searchInput.value) searchInput.value = q
+})
+
+// 列表地址记忆：URL 一变就记（画师主页的「返回」用它兜底）
+watch(
+  () => [route.path, route.query.q, route.query.status],
+  () => {
+    // 只在仍停在本页时刷新：切到画师页时路由已变，此时求值会把别人的地址记进列表槽
+    if (!route.path.startsWith(ARTIST_DIRECTORY_PATH)) return
+    refreshListKey()
+    rememberList(listKey)
+  },
+  { immediate: true }
+)
+
+// ─── 预览 ⇄ 历史记录 ───
+
+/** 安全解码：route.hash 在「地址栏冷启动」时已解码、在「对象式 push」时是原样的，
+ *  再 decode 一次遇到裸 '%' 会抛 URIError，所以按需且可失败地解。 */
+function safeDecodeHash(raw: string): string {
+  if (!raw) return ''
+  try {
+    return decodeURIComponent(raw)
+  } catch {
+    return raw
+  }
+}
+
+function syncPeekFromHash(): void {
+  // 以 route.hash 为事实源（不用 window.location.hash）：vue-router 解析过的值在两种
+  // 进入方式（路由跳转 / 冷启动带 hash）下都一致，且返回/前进都会触发 route.hash 的 watch。
+  const h = safeDecodeHash(route.hash || '')
+  if (h.startsWith(PEEK_PREFIX)) {
+    peekSlug.value = h.slice(PEEK_PREFIX.length) || null
+  } else {
+    // 回到没有 hash 的条目：预览关掉，peekPushed 也复位，
+    // 否则下一次「关闭」会误以为还有自己压的那条，多退一步
+    peekSlug.value = null
+    peekPushed = false
+  }
+}
+
+function openPeek(a: ArtistListItem): void {
+  peekSlug.value = a.subdomain
+  peekArtworks.value = []
+  peekPushed = true
+  /*
+   * 打开预览 = 压一条历史记录（手机按「返回」关预览，而不是离开页面）。
+   * 走 router.push({ hash }) 而不是裸 window.history.pushState，原因（实测 vue-router 4.6.5
+   * dist/vue-router.mjs:1414-1428）：裸 pushState 不会更新 router.currentRoute，
+   * 于是返回时 pop 到的目标地址与 currentRoute 完全相同 → 判 NAVIGATION_DUPLICATED，
+   * 而 pop + DUPLICATED 分支会再 go(-1) 一次，一次返回直接跳出列表页。
+   * 走路由则 currentRoute.hash 同步推进，返回即关预览。push（不是 replace）语义一致。
+   */
+  // 显式带齐 path/query/hash：只传 hash 依赖 resolve 继承当前 query，行为随小版本而变，写死更稳
+  void router
+    .push({ path: ARTIST_DIRECTORY_PATH, query: { ...route.query }, hash: PEEK_PREFIX + a.subdomain })
+    .catch(() => { /* 同址重复，忽略 */ })
+  void loadPeekArtworks(a.subdomain)
+}
+
+async function loadPeekArtworks(subdomain: string): Promise<void> {
+  try {
+    const gallery = await artistPublicApi.getPublicGallery(subdomain)
+    // 用户可能已切到别的画师或关掉预览：只回填仍然匹配的那次
+    if (peekSlug.value === subdomain) {
+      peekArtworks.value = (gallery.artworks || [])
+        .slice(0, 3)
+        .map((w) => ({ id: w.id, image_path: w.image_path }))
+    }
+  } catch {
+    // 画廊端点失败不影响预览本体（作品区自然为空）
+    peekArtworks.value = []
+  }
+}
+
+function closePeek(): void {
+  if (peekPushed) {
+    // 自己压的那条自己退掉：popstate 回来时 syncPeekFromHash 清状态
+    peekPushed = false
+    router.back()
+    return
+  }
+  // 直接带 #peek= 打开（刷新/分享进来）没有可退的历史：replace 掉 hash，
+  // 不能用 push——那会让「关闭」本身变成一条新历史，用户再按返回又会把预览打开
+  peekSlug.value = null
+  if ((route.hash || '').startsWith(PEEK_PREFIX)) {
+    void router
+      .replace({ path: ARTIST_DIRECTORY_PATH, query: { ...route.query } })
+      .catch(() => { /* 同址重复，忽略 */ })
+  }
+}
+
+function goArtist(subdomain: string): void {
+  if (typeof subdomain !== 'string' || !/^[a-z0-9]{2,20}$/i.test(subdomain)) return
+  rememberLeave(subdomain)
+  peekPushed = false
+  void router.push(`/artist/${subdomain}`)
+}
+
+// ─── 滚动位置：离开时记，回来时按列表 URL 命中后恢复 ───
+
+let lastScrollY = 0
+
+function onScroll(): void {
+  lastScrollY = window.scrollY || window.pageYOffset || 0
+}
+function rememberScroll(): void {
+  if (!listKey) return
+  rememberListScroll(listKey, lastScrollY)
+}
+function restoreScroll(): void {
+  const y = consumeListScroll(listKey)
+  if (y == null) return
+  // 等列表真正渲染出来再滚：文档还没高时 scrollTo 会被夹回 0
+  void nextTick(() => window.scrollTo({ top: y, behavior: 'auto' }))
+}
+
+// hash 变化（后退关预览 / 前进再开）→ 同步预览状态。
+// 不用 popstate 单一事件源：router.push({hash}) 与 router.back() 都可能不触发/只触发其中一个，
+// 而 route.hash 是路由层的事实源，两条路都会走到这里。
+watch(
+  () => route.hash,
+  () => syncPeekFromHash()
+)
+
+// ─── 数据 ───
+
+async function load(): Promise<void> {
+  loading.value = true
+  loadError.value = false
+  errorDetail.value = ''
+  try {
+    artists.value = await artistPublicApi.getAll()
+    writeArtistListCache(artists.value)
+  } catch (err) {
+    clearArtistListCache()
+    loadError.value = true
+    artists.value = []
+    const msg = err instanceof Error ? err.message : ''
+    errorDetail.value = msg
+    // toast 只是补充（会消失），状态表达由上面的失败面板承担
+    ElMessage.error(msg || t('artists.loadFailed'))
+  } finally {
+    loading.value = false
+  }
+}
+
+/** 失败后重试：强制绕过缓存 */
+function reload(): void {
+  clearArtistListCache()
+  void load()
+}
+
+onMounted(async () => {
+  refreshListKey()
+  window.addEventListener('scroll', onScroll, { passive: true })
+  window.addEventListener('pagehide', rememberScroll)
+  syncPeekFromHash()
+
+  // 从画师主页返回：60s 内的同一份列表直接复用，不重复请求
+  const cached = readArtistListCache()
+  if (cached) {
+    artists.value = cached
+    loading.value = false
+  } else {
+    await load()
+  }
+  restoreScroll()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('scroll', onScroll)
+  window.removeEventListener('pagehide', rememberScroll)
+  rememberScroll()
+})
+</script>
+
+<style scoped>
+.artists-page {
+  min-height: 100vh;
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 0 var(--sp-4) var(--sp-7);
+  background: var(--portal-bg);
+  color: var(--portal-text);
+}
+.dir-head { padding: var(--sp-6) 0 var(--sp-2); }
+.dir-crumbs {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  font-size: var(--fs-aux);
+  color: var(--portal-text-dim);
+}
+.dir-crumb-link {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  /* 触控目标 ≥44×44（实测「首页」两字只有 25px 宽，只给高度不达标） */
+  min-height: 44px;
+  min-width: 44px;
+  padding-right: var(--sp-2);
+  color: var(--portal-text-dim);
+  text-decoration: none;
+}
+.dir-crumb-link:hover { color: var(--portal-text); }
+.dir-crumb-sep { opacity: 0.6; }
+.dir-crumb-current { color: var(--portal-text); }
+.dir-title {
+  margin-top: var(--sp-2);
+  font-family: var(--font-display);
+  font-size: var(--fs-page-title);
+  line-height: 1.3;
+  color: var(--portal-text);
+}
+.dir-lead {
+  margin-top: var(--sp-2);
+  max-width: 46ch;
+  font-size: var(--fs-body);
+  line-height: 1.75;
+  color: var(--portal-text-dim);
+}
+.dir-count {
+  margin-top: var(--sp-4);
+  font-size: var(--fs-aux);
+  color: var(--portal-text-dim);
+}
+.dir-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  gap: var(--sp-4);
+  margin-top: var(--sp-4);
+  padding: 0;
+  list-style: none;
+}
+.dir-skeleton {
+  padding: var(--sp-4);
+  border: 1px solid var(--portal-line);
+  border-radius: var(--portal-r-card);
+  background: var(--portal-surface);
+}
+.sk-line { background: var(--bg-inset); border-radius: 6px; }
+.sk-avatar { width: 64px; height: 64px; border-radius: 50%; }
+.sk-name { width: 96px; height: 18px; margin-top: var(--sp-3); }
+.sk-bio { width: 100%; height: 34px; margin-top: var(--sp-3); }
+.dir-empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); margin-top: var(--sp-4); }
+.dir-clear-btn {
+  min-height: 44px;
+  padding: 0 var(--sp-6);
+  border: 0;
+  border-radius: var(--portal-r-pill);
+  background: var(--portal-text);
+  color: var(--portal-surface);
+  font-family: inherit;
+  font-size: var(--fs-body);
+  font-weight: 600;
+  cursor: pointer;
+}
+.dir-clear-btn:hover { background: var(--portal-seal); color: #fff; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+@media (max-width: 768px) {
+  .dir-head { padding-top: var(--sp-5); }
+  .dir-title { font-size: 22px; }
+}
+</style>
