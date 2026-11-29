@@ -140,16 +140,20 @@ describe('v88: artist_showcase 迁移回归', () => {
     expect((mem.prepare('SELECT COUNT(*) AS n FROM artist_showcase').get() as { n: number }).n).toBe(0)
   })
 
-  it('TC-SHOWCASE-06: 迁移链升序唯一，v88 是链尾（v87 号段为 PR #126 预留，本批不占）', () => {
+  it('TC-SHOWCASE-06: 迁移链升序唯一，v88 在链上且不是终态（v87=合规、v89=画师悄悄话）', () => {
     // 严格升序 + 唯一（生产约束：重复/乱序在模块加载期就抛错，这里正向断言一遍）
     for (let i = 1; i < MIGRATIONS.length; i++) {
       expect(MIGRATIONS[i].version).toBeGreaterThan(MIGRATIONS[i - 1].version)
     }
-    expect(MIGRATIONS[MIGRATIONS.length - 1].version).toBe(88)
-    expect(MIGRATIONS[MIGRATIONS.length - 1].name).toBe('artist_showcase')
-    // 本批**没有**占用 v87（那是 #126 的号段）
-    expect(ALL_VERSIONS).not.toContain(87)
+    // 合批口径（2026-11-29）：v87=#126 法律合规 / v88=本卡 / v89=B7 画师悄悄话。
+    // 本断言不再要求 v88 是链尾——否则每加一条迁移都要回来改这里；升序唯一性由上面那个
+    // 循环 + migrations/index.ts 的构建期断言双重保证，链尾具体号不是本卡验收对象。
     expect(ALL_VERSIONS).toContain(88)
+    const i88 = MIGRATIONS.findIndex(m => m.version === 88)
+    expect(i88).toBeGreaterThanOrEqual(0)
+    expect(MIGRATIONS[i88].name).toBe('artist_showcase')
+    expect(MIGRATIONS[i88 - 1].version).toBeLessThan(88)
+    if (i88 + 1 < MIGRATIONS.length) expect(MIGRATIONS[i88 + 1].version).toBeGreaterThan(88)
   })
 
   it('TC-SHOWCASE-07: 迁移若真抛错则该版本行不得写入（原子性，防半截账）', () => {
