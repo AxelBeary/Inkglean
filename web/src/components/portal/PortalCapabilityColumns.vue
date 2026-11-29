@@ -69,7 +69,7 @@ const COLUMNS = [
 
 <style scoped>
 .why {
-  padding: clamp(56px, 7vw, 96px) 0;
+  padding: clamp(48px, 5vw, 72px) 0;
   border-top: 1px solid var(--border-color);
 }
 .kicker {
@@ -84,15 +84,15 @@ const COLUMNS = [
   font-size: clamp(1.4rem, 2.5vw, 2.1rem);
   line-height: 1.32;
   font-weight: 600;
-  margin-top: 14px;
+  margin-top: 12px;
   max-width: 26ch;
   color: var(--text-primary);
 }
 .two-col {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
-  gap: clamp(28px, 5vw, 64px);
-  margin-top: 36px;
+  gap: clamp(24px, 4vw, 48px);
+  margin-top: 28px;
 }
 .col-h {
   font-size: 11px;
@@ -104,13 +104,13 @@ const COLUMNS = [
 .col-h--client { color: var(--color-primary); }
 .list {
   list-style: none;
-  margin-top: 18px;
+  margin-top: 16px;
   border-top: 1px solid var(--border-color);
 }
 .list li {
   display: flex;
-  gap: 14px;
-  padding: 14px 0;
+  gap: 12px;
+  padding: 12px 0;
   border-bottom: 1px solid var(--border-color);
 }
 .list li::before {
@@ -129,9 +129,9 @@ const COLUMNS = [
   color: var(--text-primary);
 }
 .list li p {
-  margin-top: 3px;
+  margin-top: 4px;
   font-size: 13px;
-  line-height: 1.72;
+  line-height: 1.58;
   color: var(--text-secondary);
 }
 @media (max-width: 820px) {

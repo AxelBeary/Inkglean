@@ -36,7 +36,11 @@
       @retry="$emit('retry')"
     />
 
-    <div v-else-if="items.length" class="wall">
+    <div
+      v-else-if="items.length"
+      class="wall"
+      :class="{ 'wall--few': items.length < 3, 'wall--single': items.length === 1 }"
+    >
       <PortalShowcaseTile
         v-for="(item, i) in items"
         :key="item.id"
@@ -104,7 +108,7 @@ const SKELETON_COUNT = 9
   font-size: clamp(1.4rem, 2.5vw, 2.1rem);
   line-height: 1.32;
   font-weight: 600;
-  margin-top: 14px;
+  margin-top: 12px;
   max-width: 26ch;
   color: var(--text-primary);
 }
@@ -119,12 +123,36 @@ const SKELETON_COUNT = 9
 .wall {
   columns: 3;
   column-gap: 16px;
-  margin-top: 34px;
+  margin-top: 32px;
+}
+
+/* 条数不足 3 条时居中排布，避免右侧空出 1/3 空白并失衡 */
+.wall--few {
+  columns: auto;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  max-width: 720px;
+  margin-left: auto;
+  margin-right: auto;
+}
+.wall--few :deep(.tile) {
+  margin: 0;
+}
+.wall--few :deep(.art--h1),
+.wall--few :deep(.art--h2),
+.wall--few :deep(.art--h3) {
+  aspect-ratio: 4 / 3;
+}
+.wall--single {
+  grid-template-columns: minmax(0, 400px);
+  justify-content: center;
 }
 
 /* 平板窄档：2 列 */
 @media (max-width: 860px) {
   .wall { columns: 2; column-gap: 12px; }
+  .wall--few { columns: auto; }
 }
 
 /* 手机：columns 在 2 列会留竖向空洞 → 改等高网格 */
@@ -133,22 +161,28 @@ const SKELETON_COUNT = 9
     columns: auto;
     display: grid;
     grid-template-columns: 1fr 1fr;
-    gap: 10px;
+    gap: 12px;
+  }
+  .wall--few {
+    max-width: none;
+  }
+  .wall--single {
+    grid-template-columns: 1fr;
   }
 }
 
 .wall-foot {
   display: flex;
   justify-content: center;
-  margin-top: 8px;
+  margin-top: 24px;
 }
 .btn-dark {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 46px;
-  padding: 0 22px;
+  padding: 0 24px;
   border-radius: var(--r-line);
   background: var(--text-primary);
   color: var(--pal-bg);
@@ -161,9 +195,9 @@ const SKELETON_COUNT = 9
 .btn-line {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 46px;
-  padding: 0 22px;
+  padding: 0 24px;
   border-radius: var(--r-line);
   border: 1px solid var(--border-color-strong);
   color: var(--text-primary);
@@ -177,7 +211,7 @@ const SKELETON_COUNT = 9
 /* 空态：不用 LandingStatePanel（那个面板的图标语义是「画框/警示」，
    这里要的是「暂时没有」+ 去 /artists 的出口，文案与出口都自成一块） */
 .showcase-empty {
-  margin-top: 34px;
+  margin-top: 32px;
   padding: 40px 24px;
   text-align: center;
   background: var(--bg-card);
@@ -221,7 +255,7 @@ const SKELETON_COUNT = 9
 @media (max-width: 520px) {
   .tile-skeleton {
     margin: 0;
-    border-radius: 8px;
+    border-radius: var(--r-card);
   }
   .tile-skeleton-art { aspect-ratio: 1 / 1; }
   .tile-skeleton--hide-sm { display: none; }

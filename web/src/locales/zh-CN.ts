@@ -855,19 +855,30 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     splitLabel: '首页分流：左边是画师入口，右边是约稿入口',
     brand: '拾绘', brandLatin: 'INKGLEAN', brandSeal: '拾',
     // 左 = 纸墨（画师向）
+    artistColophon: '纸墨 · 画师工坊',
     artistEyebrow: '我是画师',
     artistTitle: '把接单、记账、排期，收进一个后台。',
     artistLead: '客户自助下单、查进度；你只管画，以及收钱。',
     artistCtaPrimary: '进入画师端', artistCtaSecondary: '它是什么？',
-    artistFootLeft: '开源 · 自部署 · v1.2.0',
+    artistFootLeft: '开源 · 自部署 · 纸墨后台',
     license: 'AGPL-3.0',
-    // 右 = 现代（客户向）
-    clientKicker: 'COMMISSION · 约稿',
+    // 右 = 现代多元（客户向）
+    clientKicker: 'COMMISSION · 多元画风约稿',
     clientEyebrow: '我要约稿',
     clientTitle: '找到正在接稿的画师。',
     clientLead: '看作品、选档位、填需求，凭链接查进度。不用来回打字，也不用加好友。',
     clientCtaPrimary: '浏览全部画师', clientCtaSecondary: '先看看作品',
     clientFootPrefix: '此刻', clientFootSuffix: '位画师接稿中',
+    // 右侧现代多元氛围装饰（纯视觉展示，非筛选入口）
+    styleCard1: '厚涂 · 氛围',
+    styleCard2: '赛璐璐 · 立绘',
+    styleCard3: '水彩 · 人物',
+    styleCard4: '像素 · 场景',
+    styleTag1: '厚涂',
+    styleTag2: '赛璐璐',
+    styleTag3: '水彩',
+    styleTag4: '像素',
+    styleTag5: 'Q版',
     // 接缝提示与加载掩护
     scrollHint: '往下看',
     progressLabel: '首屏加载进度',

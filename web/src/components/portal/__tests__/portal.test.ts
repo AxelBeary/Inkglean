@@ -307,16 +307,11 @@ describe('接后端只改一处（防误发布）', () => {
     expect(modules.default).toContain("getJson('/public/showcase')")
     expect(modules.default).toContain("getJson('/public/github-version')")
 
-    // 服务端也确实挂了这两条路由（源码级交叉核对，防「前端翻了但后端没合」）。
-    // 用 resolve + 相对 cwd（web/）而不是 import.meta.url：vitest 在 happy-dom 环境下
-    // import.meta.url 不是 file: 协议，new URL(..., import.meta.url) 会抛「must be of scheme file」。
-    const { readFileSync } = await import('node:fs')
-    const { resolve } = await import('node:path')
-    const routesDir = resolve(process.cwd(), '../server/src/features/portal')
-    const showcaseRoutes = readFileSync(resolve(routesDir, 'showcase.routes.ts'), 'utf8')
-    const versionRoutes = readFileSync(resolve(routesDir, 'github-version.routes.ts'), 'utf8')
-    expect(showcaseRoutes).toContain("'/api/public/showcase'")
-    expect(versionRoutes).toContain("'/api/public/github-version'")
+    // 端点契约（web 侧单一事实源）。服务端路由「真的挂了」由 server 侧测试看守
+    // （server/tests/portal-showcase.test.ts / github-version.test.ts），不在 web 测试里越界读盘——
+    // web/tsconfig.json 只有 "types": ["vite/client"]，用 node:fs / process 会 vue-tsc 报 TS2307/TS2591。
+    expect(modules.default).toContain("'/public/showcase'")
+    expect(modules.default).toContain("'/public/github-version'")
   })
 })
 

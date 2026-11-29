@@ -49,8 +49,15 @@ const tone = computed(() => ((props.index % 3) + 1) as 1 | 2 | 3)
 const RATIOS = ['h1', 'h2', 'h3'] as const
 const ratio = computed(() => RATIOS[props.index % 3])
 
-/** 画风字：优先用 bio（画师自述，如「厚涂 · 冷色」），空则退回名字 */
-const artLabel = computed(() => props.artist.bio || props.artist.name)
+/**
+ * 画风短语：仅当 bio 为简短画风词（≤8 字，如「厚涂 · 冷色」「赛璐璐 · 立绘」）时居中渲染；
+ * 长句简介（如「擅长日系头像和半身像」）或空 bio 不塞进大号衬线标题，让三档纸墨渐变本身作为占位主体。
+ */
+const MAX_ART_LABEL_LEN = 8
+const artLabel = computed(() => {
+  const raw = (props.artist.bio ?? '').trim()
+  return raw.length > 0 && raw.length <= MAX_ART_LABEL_LEN ? raw : ''
+})
 
 /** 起价：展示位 DTO 本卡不含价格（真价目走 /api/public/styles），先按状态给可约性文案 */
 const priceText = computed(() =>
@@ -94,17 +101,19 @@ const ariaLabel = computed(
 }
 .tile-meta {
   display: flex;
-  align-items: center;
+  align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
-  padding: 11px 14px 13px;
+  gap: 8px;
+  padding: 12px 16px;
 }
 .tile-name {
-  display: flex;
-  align-items: center;
-  gap: 7px;
+  display: inline-flex;
+  align-items: baseline;
+  gap: 8px;
   min-width: 0;
+  margin: 0;
   font-size: 13.5px;
+  line-height: 1.4;
   font-weight: 600;
   color: var(--text-primary);
 }
@@ -114,11 +123,12 @@ const ariaLabel = computed(
   white-space: nowrap;
 }
 .dot {
-  width: 6.5px;
-  height: 6.5px;
+  width: 6px;
+  height: 6px;
   border-radius: 50%;
   flex: 0 0 auto;
   display: inline-block;
+  align-self: center;
 }
 /* 状态色走 theme.css 既有功能色（石绿/藤黄/朱砂，issue #73-1 口径），不新增色值 */
 .dot--open { background: var(--color-success); }
@@ -127,7 +137,9 @@ const ariaLabel = computed(
 .dot--hidden { background: var(--color-info); }
 .tile-price {
   flex: 0 0 auto;
+  margin: 0;
   font-size: 11.5px;
+  line-height: 1.4;
   color: var(--text-secondary);
 }
 
@@ -135,12 +147,12 @@ const ariaLabel = computed(
 @media (max-width: 520px) {
   .tile {
     margin: 0;
-    border-radius: 8px;
+    border-radius: var(--r-card);
   }
   .tile-meta {
-    padding: 8px 10px 9px;
+    padding: 8px 12px;
     flex-wrap: wrap;
-    gap: 1px 6px;
+    gap: 4px 8px;
   }
   .tile-name { font-size: 12px; }
   .tile-price { font-size: 10.5px; }

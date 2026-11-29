@@ -2,65 +2,67 @@
   <div class="portal-scope artists-page">
     <ClientFloatingActions />
 
-    <header class="dir-head">
-      <nav class="dir-crumbs" :aria-label="$t('artists.breadcrumbLabel')">
-        <RouterLink to="/" class="dir-crumb-link">{{ $t('artists.crumbHome') }}</RouterLink>
-        <span class="dir-crumb-sep" aria-hidden="true">/</span>
-        <span class="dir-crumb-current" aria-current="page">{{ $t('artists.crumbCurrent') }}</span>
-      </nav>
-      <h1 class="dir-title">{{ $t('artists.title') }}</h1>
-      <!-- 已拍板：不分类。筛选维度只有画师自述状态，这句说明要明写，别让访客到处找分类入口 -->
-      <p class="dir-lead">{{ $t('artists.lead') }}</p>
-    </header>
+    <div class="artists-inner">
+      <header class="dir-head">
+        <nav class="dir-crumbs" :aria-label="$t('artists.breadcrumbLabel')">
+          <RouterLink to="/" class="dir-crumb-link">{{ $t('artists.crumbHome') }}</RouterLink>
+          <span class="dir-crumb-sep" aria-hidden="true">/</span>
+          <span class="dir-crumb-current" aria-current="page">{{ $t('artists.crumbCurrent') }}</span>
+        </nav>
+        <h1 class="dir-title">{{ $t('artists.title') }}</h1>
+        <!-- 已拍板：不分类。筛选维度只有画师自述状态，这句说明要明写，别让访客到处找分类入口 -->
+        <p class="dir-lead">{{ $t('artists.lead') }}</p>
+      </header>
 
-    <ArtistDirectoryToolbar
-      v-model="searchInput"
-      :chips="chips"
-      @apply="applySearch"
-      @clear="applySearch('')"
-      @select-status="setStatus"
-    />
-
-    <!-- 读屏进度播报（骨架本身 aria-hidden，语义靠这条） -->
-    <p class="sr-only" role="status">{{ loading ? $t('artists.loading') : '' }}</p>
-
-    <div v-if="loading" class="dir-grid">
-      <div v-for="i in SKELETON_COUNT" :key="i" class="dir-skeleton" aria-hidden="true">
-        <div class="sk-line sk-avatar"></div>
-        <div class="sk-line sk-name"></div>
-        <div class="sk-line sk-bio"></div>
-      </div>
-    </div>
-
-    <!-- 失败态：独立成块（危险色 + 警示图标 + 再试一次）。与下方空态的文案/图标/操作三处都不同 -->
-    <LandingStatePanel
-      v-else-if="loadError"
-      variant="error"
-      :title="$t('artists.loadFailed')"
-      :description="errorDetail || $t('artists.loadFailedDesc')"
-      @retry="reload"
-    />
-
-    <!-- 空态：搜不到给「清除搜索与筛选」，一位画师都没有给一句说明；二者都不给「重试」（空不是错） -->
-    <div v-else-if="filtered.length === 0" class="dir-empty">
-      <LandingStatePanel
-        variant="empty"
-        :title="hasFilter ? $t('artists.emptyFilteredTitle') : $t('artists.emptyTitle')"
-        :description="hasFilter ? $t('artists.emptyFilteredDesc') : $t('artists.emptyDesc')"
+      <ArtistDirectoryToolbar
+        v-model="searchInput"
+        :chips="chips"
+        @apply="applySearch"
+        @clear="applySearch('')"
+        @select-status="setStatus"
       />
-      <button v-if="hasFilter" type="button" class="dir-clear-btn" @click="clearAll">
-        {{ $t('artists.clearFilters') }}
-      </button>
-    </div>
 
-    <template v-else>
-      <p class="dir-count" aria-live="polite">{{ countText }}</p>
-      <ul class="dir-grid">
-        <li v-for="a in filtered" :key="a.id">
-          <ArtistDirectoryCard :artist="a" @peek="openPeek" @go="goArtist" />
-        </li>
-      </ul>
-    </template>
+      <!-- 读屏进度播报（骨架本身 aria-hidden，语义靠这条） -->
+      <p class="sr-only" role="status">{{ loading ? $t('artists.loading') : '' }}</p>
+
+      <div v-if="loading" class="dir-grid">
+        <div v-for="i in SKELETON_COUNT" :key="i" class="dir-skeleton" aria-hidden="true">
+          <div class="sk-line sk-avatar"></div>
+          <div class="sk-line sk-name"></div>
+          <div class="sk-line sk-bio"></div>
+        </div>
+      </div>
+
+      <!-- 失败态：独立成块（危险色 + 警示图标 + 再试一次）。与下方空态的文案/图标/操作三处都不同 -->
+      <LandingStatePanel
+        v-else-if="loadError"
+        variant="error"
+        :title="$t('artists.loadFailed')"
+        :description="errorDetail || $t('artists.loadFailedDesc')"
+        @retry="reload"
+      />
+
+      <!-- 空态：搜不到给「清除搜索与筛选」，一位画师都没有给一句说明；二者都不给「重试」（空不是错） -->
+      <div v-else-if="filtered.length === 0" class="dir-empty">
+        <LandingStatePanel
+          variant="empty"
+          :title="hasFilter ? $t('artists.emptyFilteredTitle') : $t('artists.emptyTitle')"
+          :description="hasFilter ? $t('artists.emptyFilteredDesc') : $t('artists.emptyDesc')"
+        />
+        <button v-if="hasFilter" type="button" class="dir-clear-btn" @click="clearAll">
+          {{ $t('artists.clearFilters') }}
+        </button>
+      </div>
+
+      <template v-else>
+        <p class="dir-count" aria-live="polite">{{ countText }}</p>
+        <ul class="dir-grid">
+          <li v-for="a in filtered" :key="a.id">
+            <ArtistDirectoryCard :artist="a" @peek="openPeek" @go="goArtist" />
+          </li>
+        </ul>
+      </template>
+    </div>
 
     <ArtistPeekPanel
       v-if="peekArtist"
@@ -411,11 +413,14 @@ onUnmounted(() => {
 <style scoped>
 .artists-page {
   min-height: 100vh;
+  background: var(--portal-bg);
+  color: var(--portal-text);
+}
+.artists-inner {
   max-width: 1000px;
   margin: 0 auto;
   padding: 0 var(--sp-4) var(--sp-7);
-  background: var(--portal-bg);
-  color: var(--portal-text);
+  box-sizing: border-box;
 }
 .dir-head { padding: var(--sp-6) 0 var(--sp-2); }
 .dir-crumbs {
@@ -472,7 +477,7 @@ onUnmounted(() => {
   border-radius: var(--portal-r-card);
   background: var(--portal-surface);
 }
-.sk-line { background: var(--bg-inset); border-radius: 6px; }
+.sk-line { background: var(--bg-inset); border-radius: var(--portal-r-ctl); }
 .sk-avatar { width: 64px; height: 64px; border-radius: 50%; }
 .sk-name { width: 96px; height: 18px; margin-top: var(--sp-3); }
 .sk-bio { width: 100%; height: 34px; margin-top: var(--sp-3); }

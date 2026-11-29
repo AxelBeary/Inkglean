@@ -199,7 +199,7 @@ const SHOTS = [
   border-bottom: 1px solid var(--portal-line);
 }
 .fa-head-in {
-  max-width: var(--portal-wrap);
+  max-width: var(--portal-narrow);
   margin: 0 auto;
   padding: 0 24px;
   height: var(--portal-head-h);
@@ -207,6 +207,7 @@ const SHOTS = [
   align-items: center;
   justify-content: space-between;
   gap: 16px;
+  box-sizing: border-box;
 }
 .fa-brand {
   font-family: var(--font-display);
@@ -256,8 +257,14 @@ const SHOTS = [
   color: var(--portal-paper);
 }
 
-/* ─── 主体 ─── */
-.fa-main { flex: 1; }
+/* ─── 主体：统一收窄到 --portal-narrow（1000px 居中），与主页 / 目录页一致 ─── */
+.fa-main {
+  flex: 1;
+  max-width: var(--portal-narrow);
+  width: 100%;
+  margin: 0 auto;
+  box-sizing: border-box;
+}
 .fa-narrow {
   max-width: var(--portal-narrow);
   margin: 0 auto;

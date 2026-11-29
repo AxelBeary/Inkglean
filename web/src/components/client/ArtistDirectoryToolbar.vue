@@ -167,7 +167,7 @@ onUnmounted(() => {
   min-width: 24px;
   height: 24px;
   border: 1px solid var(--portal-line);
-  border-radius: 4px;
+  border-radius: var(--portal-r-ctl);
   font-size: 11px;
   color: var(--portal-text-dim);
   pointer-events: none;
@@ -185,12 +185,28 @@ onUnmounted(() => {
   cursor: pointer;
 }
 .tb-clear:hover { color: var(--portal-text); }
-/* 375 宽实测：搜索框独占一行，chip 自动换行，不横向挤压 */
+/* 375 宽实测：搜索框独占一行，chip 自动换行，不横向挤压；桌面 ≥860px 与视觉稿收敛为单行 */
 .tb-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+@media (min-width: 860px) {
+  .toolbar {
+    display: flex;
+    align-items: center;
+    gap: var(--sp-3);
+  }
+  .tb-search {
+    flex: 1 1 260px;
+    min-width: 220px;
+  }
+  .tb-chips {
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    margin-top: 0;
+  }
+}
 .tb-chip {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   min-height: 44px;
   padding: 0 var(--sp-4);
   border: 1px solid var(--portal-line);

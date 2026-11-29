@@ -5,7 +5,7 @@
        三档渐变 + 画风字，色值全部走既有 token（palettes.css / theme.css），
        不新增全局变量、不动 theme.css。 -->
   <div class="art" :class="['art--' + tone, 'art--' + ratio]">
-    <span class="art-label">{{ label }}</span>
+    <span v-if="label" class="art-label">{{ label }}</span>
   </div>
 </template>
 
@@ -51,19 +51,19 @@ withDefaults(
 .art-label {
   font-family: var(--font-display);
   color: color-mix(in srgb, var(--pal-text) 42%, transparent);
-  letter-spacing: 0.2em;
+  letter-spacing: 0.14em;
   white-space: nowrap;
   max-width: 100%;
-  padding: 0 8px;
+  padding: 0 12px;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .art--h1 { aspect-ratio: 3 / 4; }
 .art--h2 { aspect-ratio: 4 / 3; }
 .art--h3 { aspect-ratio: 1 / 1; }
-.art--h1 .art-label { font-size: 56px; }
-.art--h2 .art-label { font-size: 44px; }
-.art--h3 .art-label { font-size: 48px; }
+.art--h1 .art-label { font-size: clamp(28px, 3vw, 44px); }
+.art--h2 .art-label { font-size: clamp(24px, 2.6vw, 36px); }
+.art--h3 .art-label { font-size: clamp(26px, 2.8vw, 40px); }
 html.dark .art-label { color: color-mix(in srgb, var(--pal-text) 34%, transparent); }
 
 /* 手机：一律方幅 + 小字号（视觉稿实测：两列时 56px 画风字会溢出格子） */

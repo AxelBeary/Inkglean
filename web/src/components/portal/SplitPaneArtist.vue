@@ -1,7 +1,8 @@
 <template>
-  <!-- 左面板 · 纸墨「我是画师」（设计稿 home.html:12-32）。
-       品牌行 / 正文（垂直居中）/ 页脚三行；所有可点目标 ≥44px（卡片硬指标）。 -->
+  <!-- 左面板 · 沉静纸墨工坊（Layer 0 锚定 Logo/朱砂印/页脚/按钮；中间展示字轻呼吸微动效） -->
   <div class="pane-artist">
+    <span class="paper-colophon" aria-hidden="true">{{ $t('portal.artistColophon') }}</span>
+
     <div class="brand-row">
       <span class="brand">{{ $t('portal.brand') }}<em>{{ $t('portal.brandLatin') }}</em></span>
       <span class="seal" aria-hidden="true">{{ $t('portal.brandSeal') }}</span>
@@ -9,15 +10,16 @@
 
     <div class="copy">
       <p class="eyebrow">{{ $t('portal.artistEyebrow') }}</p>
-      <h1 class="display">{{ $t('portal.artistTitle') }}</h1>
+      <h1 class="display">
+        <span v-for="(line, i) in titleLines" :key="i" class="title-line">{{ line }}</span>
+      </h1>
       <p class="lead">{{ $t('portal.artistLead') }}</p>
 
       <div class="cta-row">
         <a class="btn btn-ink" href="/for-artists" @click.prevent="$emit('enter')">
           {{ $t('portal.artistCtaPrimary') }}<span aria-hidden="true">→</span>
         </a>
-        <!-- 卡面已拍板：「它是什么？」**也进 /for-artists**（先介绍再登录），不是同页锚点。
-             两个按钮目的地相同、措辞不同——这是产品决定，不是重复。 -->
+        <!-- 卡面已拍板：「它是什么？」也进 /for-artists（先介绍再登录），非同页锚点 -->
         <a class="btn btn-ghost" href="/for-artists" @click.prevent="$emit('enter')">
           {{ $t('portal.artistCtaSecondary') }}
         </a>
@@ -32,21 +34,66 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from 'vue'
+import { useI18n } from 'vue-i18n'
+
 defineEmits<{ (e: 'enter'): void }>()
+
+const { t } = useI18n()
+
+/**
+ * 中文在「排期，」后显式成块断行，避免「排/期」拆字；
+ * 英文无全角逗号时保持一整行自然 balance，且 h1.text() 与词条原串逐字一致。
+ */
+const titleLines = computed(() => {
+  const text = t('portal.artistTitle')
+  const idx = text.indexOf('，')
+  if (idx > 0 && idx < text.length - 1) {
+    return [text.slice(0, idx + 1), text.slice(idx + 1)]
+  }
+  return [text]
+})
 </script>
 
 <style scoped>
 .pane-artist {
+  position: relative;
   display: grid;
   grid-template-rows: auto 1fr auto;
-  /* 撑满父级网格行（.pane-inner 的 1fr 行）：height:100% 在 grid 行里等于 auto，会被压成内容高，
-     桌面首屏于是堆在顶部、页脚也跟着上浮。min-height:100% 才是「至少撑满这一行」 */
   min-height: 100%;
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
   color: var(--pt-ink);
 }
+
+/* 左侧线装竖排落款（Layer 0 锚定） */
+.paper-colophon {
+  position: absolute;
+  left: -36px;
+  top: 50%;
+  transform: translateY(-50%);
+  writing-mode: vertical-rl;
+  font-family: var(--font-display);
+  font-size: 11px;
+  letter-spacing: 0.42em;
+  color: color-mix(in srgb, var(--pt-ink) 38%, transparent);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  pointer-events: none;
+  user-select: none;
+}
+.paper-colophon::before,
+.paper-colophon::after {
+  content: '';
+  display: block;
+  width: 1px;
+  height: 36px;
+  background: var(--pt-line);
+}
+
+/* Layer 0：品牌行与双线朱砂印稳固不位移 */
 .brand-row {
   display: flex;
   align-items: center;
@@ -58,60 +105,82 @@ defineEmits<{ (e: 'enter'): void }>()
   font-family: var(--font-display);
   font-size: 15px;
   letter-spacing: 0.3em;
-  color: var(--pt-ink-soft);
+  color: var(--pt-ink);
 }
 .brand em {
   font-style: normal;
   font-size: 10.5px;
-  letter-spacing: 0.26em;
-  opacity: 0.62;
+  letter-spacing: 0.24em;
+  color: var(--pt-ink-soft);
   margin-left: 8px;
 }
 .seal {
-  width: 42px;
-  height: 42px;
+  width: 40px;
+  height: 40px;
   flex: 0 0 auto;
   display: grid;
   place-items: center;
   border: 1.5px solid var(--pt-seal);
-  border-radius: 3px;
+  border-radius: var(--r-line);
   color: var(--pt-seal);
   font-family: var(--font-display);
   font-size: 19px;
-  opacity: 0.82;
-  transform: rotate(-4deg);
+  font-weight: 600;
+  transform: rotate(-3.5deg);
+  background: color-mix(in srgb, var(--pt-seal) 5%, transparent);
+  box-shadow:
+    inset 0 0 0 2px var(--pt-paper),
+    inset 0 0 0 3px color-mix(in srgb, var(--pt-seal) 40%, transparent);
+  transition: background-color 0.28s ease;
 }
+
 .copy {
   max-width: 100%;
   align-self: center;
 }
+
 .eyebrow {
   margin: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
   color: var(--pt-seal);
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 13.5px;
   letter-spacing: 0.3em;
   font-weight: 500;
 }
+.eyebrow::before {
+  content: '';
+  width: 20px;
+  height: 1px;
+  background: var(--pt-seal);
+  opacity: 0.72;
+  transition: width 0.36s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
 .display {
   text-wrap: balance;
   font-family: var(--font-display);
   font-size: clamp(1.6rem, 2.35vw, 2.5rem);
-  line-height: 1.26;
+  line-height: 1.28;
   font-weight: 600;
   letter-spacing: 0.01em;
-  margin-top: 14px;
+  margin-top: 16px;
   color: var(--pt-ink);
+}
+.title-line {
+  display: block;
 }
 .lead {
   margin-top: 16px;
   font-size: clamp(13.5px, 1.02vw, 15px);
-  line-height: 1.78;
+  line-height: 1.8;
   text-wrap: pretty;
   color: var(--pt-ink-soft);
 }
 .cta-row {
-  margin-top: clamp(22px, 2.4vw, 30px);
+  margin-top: clamp(24px, 2.4vw, 32px);
   display: flex;
   flex-wrap: wrap;
   gap: 12px;
@@ -120,18 +189,25 @@ defineEmits<{ (e: 'enter'): void }>()
 .btn {
   display: inline-flex;
   align-items: center;
-  gap: 10px;
-  /* 44px 是下限，48px 是设计稿手感：取 48，矮视口再压回 44 */
+  gap: 8px;
   min-height: 48px;
   padding: 0 24px;
-  border-radius: 999px;
+  border-radius: var(--r-pill);
   font-family: inherit;
   font-size: 15px;
   font-weight: 600;
   text-decoration: none;
   cursor: pointer;
-  transition: background-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
-    color 0.22s cubic-bezier(0.22, 1, 0.36, 1), box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    background-color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    color 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.12s ease;
+}
+.btn:active {
+  transform: scale(0.97);
 }
 .btn span {
   transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
@@ -144,7 +220,7 @@ defineEmits<{ (e: 'enter'): void }>()
 .btn-ghost {
   background: transparent;
   color: var(--pt-ink);
-  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--pt-ink) 24%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--pt-ink) 26%, transparent);
 }
 .btn:focus-visible {
   outline: 2px solid var(--pt-seal);
@@ -160,25 +236,54 @@ defineEmits<{ (e: 'enter'): void }>()
 .tiny {
   font-size: 11.5px;
   letter-spacing: 0.06em;
-  opacity: 0.62;
+  opacity: 0.72;
   color: var(--pt-ink-soft);
 }
 
-/* 悬停反馈只在鼠标设备：触屏不该有粘住的 hover 态 */
 @media (hover: hover) {
   .btn-ink:hover {
     background: var(--pt-seal);
   }
   .btn-ghost:hover {
-    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--pt-ink) 62%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in oklab, var(--pt-ink) 64%, transparent);
   }
   .btn:hover span {
     transform: translateX(3px);
   }
 }
 
-/* 竖屏（上下分屏）：页脚让位给右侧的接稿数，这侧只留品牌与正文 */
+/* 手机一次性入场编排（Logo 不动；纸墨展示字沉稳落位 + 朱砂印轻落） */
+@keyframes artist-paper-settle {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 7px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+@keyframes artist-seal-stamp {
+  from {
+    opacity: 0;
+    transform: rotate(-3.5deg) scale(1.08);
+  }
+  to {
+    opacity: 1;
+    transform: rotate(-3.5deg) scale(1);
+  }
+}
+
+@media (max-width: 1180px) {
+  .paper-colophon {
+    display: none;
+  }
+}
+
 @media (max-width: 820px) and (orientation: portrait) and (min-height: 501px) {
+  .paper-colophon {
+    display: none;
+  }
   .brand em {
     display: none;
   }
@@ -193,17 +298,17 @@ defineEmits<{ (e: 'enter'): void }>()
   }
   .display {
     font-size: clamp(1.4rem, 6.4vw, 1.85rem);
-    margin-top: 10px;
+    margin-top: 8px;
     line-height: 1.28;
   }
   .lead {
-    margin-top: 10px;
+    margin-top: 8px;
     font-size: 13px;
     line-height: 1.65;
   }
   .cta-row {
-    margin-top: 14px;
-    gap: 10px;
+    margin-top: 12px;
+    gap: 8px;
   }
   .btn {
     min-height: 44px;
@@ -215,8 +320,8 @@ defineEmits<{ (e: 'enter'): void }>()
   }
 }
 
-/* 横屏手机 / 矮视口：左右分屏，纵向必须挤得下两个按钮 */
 @media (max-width: 820px) and (orientation: landscape), (max-height: 500px) {
+  .paper-colophon,
   .pane-foot {
     display: none;
   }
@@ -230,7 +335,7 @@ defineEmits<{ (e: 'enter'): void }>()
     line-height: 1.55;
   }
   .cta-row {
-    margin-top: 10px;
+    margin-top: 8px;
     gap: 8px;
   }
   .btn {
@@ -239,10 +344,19 @@ defineEmits<{ (e: 'enter'): void }>()
     font-size: 13px;
   }
 }
+
 @media (prefers-reduced-motion: reduce) {
   .btn,
-  .btn span {
+  .btn span,
+  .copy,
+  .eyebrow,
+  .display,
+  .lead {
     transition-duration: 0.01ms;
+    animation: none;
+  }
+  .seal {
+    animation: none;
   }
 }
 </style>

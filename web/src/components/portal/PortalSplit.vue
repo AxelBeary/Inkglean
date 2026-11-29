@@ -1,40 +1,61 @@
 <template>
   <!-- ═══════════════════════════════════════════════════════════════
-       门户首屏 · 左右折痕分屏（B3）
-       左 = 纸墨「我是画师」，右 = 现代「我要约稿」；接缝靠 clip-path 裁，位移只改 --seam，
-       不动 width / flex-grow（改宽度会整页重排，60fps 必掉——设计稿实测过）。
-
-       键盘：容器可聚焦，← → 移动接缝，Enter 进入聚焦侧（focus-visible 环）。
-       悬停：CSS 驱动且只在 hover:hover 设备（见 style 末尾），触屏不会粘住。
-       记忆：只改接缝默认偏移，**绝不跳过选择页**——回头客照样看见完整两侧。
+       门户首屏 · 方案 A 纸墨工坊 × 现代多元画廊（三层动效分层）
+       Layer 0（绝对锚定，0px 位移）：Logo / 朱砂印 / 徽章 / 页脚 / 往下看 / 按钮
+       Layer 1（纯 GPU translate3d / opacity）：倾斜宣纸面 / 四色流光 / 4 张画风切片
+       Layer 2（展示字微呼吸 + 手机分气质入场与按压反馈）
        ═══════════════════════════════════════════════════════════════ -->
   <section
     ref="rootEl"
     class="portal-split"
+    :class="{ 'is-mobile-enter': mobileEnter }"
     :data-mem="memorized ?? undefined"
     :data-active="activeSide ?? undefined"
     :data-hover="hovered ?? undefined"
+    :data-cta="ctaFocus ?? undefined"
     role="group"
     :aria-label="$t('portal.splitLabel')"
     tabindex="0"
     @keydown="onKeydown"
+    @mouseleave="onStageLeave"
   >
-    <div
-      class="pane pane-left"
-      @click="onPaneClick('artist', $event)"
-      @mouseenter="onPaneEnter('artist')"
-      @mouseleave="onPaneLeave"
-    >
-      <div class="pane-inner"><slot name="artist" /></div>
+    <!-- Layer 1A：右侧现代多元底幕（永远铺满底层，零裁剪重绘） -->
+    <div class="bg-modern" aria-hidden="true">
+      <div class="bg-modern__aurora"></div>
+      <div class="bg-modern__grid"></div>
     </div>
 
-    <div
-      class="pane pane-right"
-      @click="onPaneClick('client', $event)"
-      @mouseenter="onPaneEnter('client')"
-      @mouseleave="onPaneLeave"
-    >
-      <div class="pane-inner"><slot name="client" /></div>
+    <!-- Layer 1B：右侧 4 张多元画风切片卡（纯视觉氛围装饰，按悬停错峰收放） -->
+    <PortalStyleDeck />
+
+    <!-- Layer 1C：左侧倾斜宣纸面（纯 GPU translate3d 平移，零 clip-path 重绘） -->
+    <div class="bg-paper" aria-hidden="true">
+      <div class="bg-paper__warmth"></div>
+    </div>
+
+    <!-- 两侧固定 50/50 交互热区与内容层（热区不随接缝移动，彻底杜绝中缝抽搐） -->
+    <div class="pane-layer">
+      <div
+        class="pane pane-left"
+        @click="onPaneClick('artist', $event)"
+        @mouseenter="onPaneEnter('artist')"
+        @mouseleave="onPaneLeave"
+        @pointerover="onPointerOver('artist', $event)"
+        @pointerout="onPointerOut($event)"
+      >
+        <div class="pane-inner"><slot name="artist" /></div>
+      </div>
+
+      <div
+        class="pane pane-right"
+        @click="onPaneClick('client', $event)"
+        @mouseenter="onPaneEnter('client')"
+        @mouseleave="onPaneLeave"
+        @pointerover="onPointerOver('client', $event)"
+        @pointerout="onPointerOut($event)"
+      >
+        <div class="pane-inner"><slot name="client" /></div>
+      </div>
     </div>
 
     <PortalSeamHint />
@@ -47,23 +68,17 @@ import { onMounted, ref } from 'vue'
 import { safeGetItem, safeSetItem } from '../../utils/storage'
 import PortalSeamHint from './PortalSeamHint.vue'
 import PortalProgress from './PortalProgress.vue'
+import PortalStyleDeck from './PortalStyleDeck.vue'
 import { PORTAL_MEMORY_KEY, type PortalSide } from './types'
-
-/* 记忆只改接缝默认偏移：回头客照样看见完整的两个面板、两套文案、两个按钮
-   （制作人：「这可是我们的掩护」）。读写一律走 safe 封装——隐私模式/存储禁用时
-   safeGetItem 返回 null → 降级 50/50，不抛错。KEY 定义在 ./types。 */
 
 const emit = defineEmits<{ (e: 'enter', side: PortalSide): void }>()
 
 const rootEl = ref<HTMLElement | null>(null)
 const memorized = ref<PortalSide | null>(null)
 const activeSide = ref<PortalSide | null>(null)
-/**
- * 悬停聚焦侧。**只在鼠标设备生效**：媒体查询 (hover: hover) 为假时（触屏）整条路径关掉，
- * 手指点过去不会留下一个粘住的接缝位置。JS 判定而非纯 CSS，是因为纯 CSS 要动父元素
- * 的 --seam 只能靠 :has()，而那会给我们平白加一条运行时依赖。
- */
 const hovered = ref<PortalSide | null>(null)
+const ctaFocus = ref<PortalSide | null>(null)
+const mobileEnter = ref(false)
 let canHover = false
 
 function readMemory(): PortalSide | null {
@@ -74,6 +89,11 @@ function readMemory(): PortalSide | null {
 onMounted(() => {
   memorized.value = readMemory()
   canHover = window.matchMedia?.('(hover: hover)').matches ?? false
+  const isPortraitMobile =
+    window.innerWidth <= 820 && window.innerHeight > window.innerWidth && window.innerHeight >= 501
+  if (isPortraitMobile) {
+    mobileEnter.value = true
+  }
 })
 
 function onPaneEnter(side: PortalSide): void {
@@ -83,6 +103,30 @@ function onPaneEnter(side: PortalSide): void {
 
 function onPaneLeave(): void {
   hovered.value = null
+  ctaFocus.value = null
+}
+
+function onStageLeave(): void {
+  hovered.value = null
+  ctaFocus.value = null
+}
+
+function onPointerOver(side: PortalSide, event: PointerEvent): void {
+  if (!canHover) return
+  const target = event.target as HTMLElement | null
+  if (target?.closest('.btn-ink, .btn-glow')) {
+    ctaFocus.value = side
+  }
+}
+
+function onPointerOut(event: PointerEvent): void {
+  const target = event.target as HTMLElement | null
+  if (target?.closest('.btn-ink, .btn-glow')) {
+    const related = event.relatedTarget as HTMLElement | null
+    if (!related?.closest('.btn-ink, .btn-glow')) {
+      ctaFocus.value = null
+    }
+  }
 }
 
 function remember(side: PortalSide): void {
@@ -91,15 +135,10 @@ function remember(side: PortalSide): void {
 }
 
 function enter(side: PortalSide): void {
-  // 先写记忆再跳转：目标是整页路由，跳走就没有「之后」了
   remember(side)
   emit('enter', side)
 }
 
-/**
- * 面板空白处点击 = 进入该侧。
- * 面板里的按钮/链接是真交互元素，点它们时交还浏览器默认行为（否则双触发）。
- */
 function onPaneClick(side: PortalSide, event: MouseEvent): void {
   const target = event.target as HTMLElement | null
   if (target?.closest('a, button, input, select, textarea')) return
@@ -107,7 +146,6 @@ function onPaneClick(side: PortalSide, event: MouseEvent): void {
 }
 
 function onKeydown(event: KeyboardEvent): void {
-  // 焦点在内部按钮/链接上时交还浏览器：Enter 必须激活那个按钮，不是替用户选边
   if (event.target !== rootEl.value) return
   if (event.key === 'ArrowLeft') {
     activeSide.value = 'artist'
@@ -125,9 +163,6 @@ function onKeydown(event: KeyboardEvent): void {
 defineExpose({ enter, memorized, activeSide, hovered })
 </script>
 
-<!-- 非 scoped：@property 必须全局注册，否则 transition 拿不到 percentage 语法，接缝退化成跳变。
-     ⚠ 与 B2 的关系：B2 的 portal-tokens.css 同样注册 --seam（同名同语法，幂等）；
-     合流时留任一处即可，组件侧零改动。B3 不自建 portal-tokens.css，避免与 B2 抢同一个新文件。 -->
 <style>
 @property --seam {
   syntax: '<percentage>';
@@ -137,189 +172,367 @@ defineExpose({ enter, memorized, activeSide, hovered })
 </style>
 
 <style scoped>
-/* ─────────────────────────────────────────────────────────────
-   B2 接缝（本批临时落地）：设计稿 styles.css:23-72 的 token，逐个走
-   var(外部名, 本地兜底)。
-   变量名与 B2 的 portal-tokens.css 一致（--paper/--ink/--night/--on-night/--seal/…，
-   作用域 html[data-portal]）。B2 一落地，外部值自动胜出、这段兜底自然失效，
-   **组件侧不需要回来改任何一行**。核实过 B2 的实际命名（hp-b2 worktree 的
-   portal-tokens.css 用的就是 --paper / --ink / --night / --night2 / --on-night …）。
-   ───────────────────────────────────────────────────────────── */
 .portal-split {
-  /* 纸侧（亮） */
-  --pt-paper: var(--paper, #faf8f5);
-  --pt-paper2: var(--paper2, #f3efe9);
-  --pt-ink: var(--ink, #2b2622);
-  --pt-ink-soft: var(--ink-soft, #6b6258);
-  --pt-line: var(--line, #e7ded2);
+  /* 纸侧（亮：暖宣纸工坊） */
+  --pt-paper: var(--paper, #faf6ee);
+  --pt-paper2: var(--paper2, #f1e9db);
+  --pt-ink: var(--ink, #26211d);
+  --pt-ink-soft: var(--ink-soft, #675d52);
+  --pt-line: var(--line, #e4d8c5);
   --pt-seal: var(--seal, #bc3a2b);
-  --pt-seal-soft: var(--seal-soft, rgba(188, 58, 43, 0.06));
-  /* 墨侧：恒暗，不随主题反转（这是设计主张，不是疏漏） */
-  --pt-night: var(--night, #1b1915);
-  --pt-night2: var(--night2, #100f0d);
+  --pt-seal-soft: var(--seal-soft, rgba(188, 58, 43, 0.08));
+  /* 墨侧（恒暗：深邃现代多元画廊） */
+  --pt-night: #131621;
+  --pt-night2: #0a0c13;
   --pt-jade: var(--jade, #356b69);
-  --pt-jade-lite: var(--jade-lite, #54b3a8);
-  --pt-on-night: var(--on-night, #f5f2ec);
-  --pt-on-night-dim: var(--on-night-dim, #a9a29a);
+  --pt-jade-lite: #5fd1c4;
+  --pt-on-night: var(--on-night, #f6f4ef);
+  --pt-on-night-dim: #b4b9c8;
   --pt-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  /* 接缝斜切量：设计稿 --skew:3.2% */
   --pt-skew: 3.2%;
+  --pt-dur: 0.54s; /* 复位略缓，进入干脆 0.42s */
 
-  /* 接缝四个目标位（默认宽度档）。中宽档与悬停/键盘共用这四个变量，
-     所以「哪一档生效」只在一处定义，不会出现悬停压过记忆又压过中宽断点的打架 */
+  /* 接缝目标位（横屏/矮视口沿用 --seam；桌面宽屏走纯 GPU --pt-shift） */
   --pt-seam-mem-artist: 56%;
   --pt-seam-mem-client: 44%;
   --pt-seam-focus-artist: 62%;
   --pt-seam-focus-client: 38%;
+  --pt-shift: 0vw;
 
   position: relative;
   min-height: 100svh;
   overflow: hidden;
-  background: var(--pt-night);
-  /* 位移的唯一入口：只改 --seam，不碰布局尺寸 */
+  isolation: isolate;
+  background: var(--pt-night2);
   --seam: 50%;
-  transition: --seam 0.62s var(--pt-ease);
+  transition: --seam 0.42s var(--pt-ease);
 }
-/* 记忆：只把默认位置偏一点 */
+
 .portal-split[data-mem='artist'] {
   --seam: var(--pt-seam-mem-artist);
+  --pt-shift: 5vw;
 }
 .portal-split[data-mem='client'] {
   --seam: var(--pt-seam-mem-client);
+  --pt-shift: -5vw;
 }
-/* 键盘聚焦侧 */
 .portal-split[data-active='artist'] {
   --seam: var(--pt-seam-focus-artist);
+  --pt-shift: 10vw;
+  --pt-dur: 0.42s;
 }
 .portal-split[data-active='client'] {
   --seam: var(--pt-seam-focus-client);
+  --pt-shift: -10vw;
+  --pt-dur: 0.42s;
 }
-/* 悬停聚焦侧。排在记忆与键盘之后 → 谁最近被交互谁赢。
-   双保险：JS 侧 canHover 为假时根本不写这个属性；CSS 侧再包一层 (hover: hover)，
-   于是「悬停仅鼠标设备生效」在脚本禁用/异常时同样成立。 */
 @media (hover: hover) {
   .portal-split[data-hover='artist'] {
     --seam: var(--pt-seam-focus-artist);
+    --pt-shift: 10vw;
+    --pt-dur: 0.42s;
   }
   .portal-split[data-hover='client'] {
     --seam: var(--pt-seam-focus-client);
+    --pt-shift: -10vw;
+    --pt-dur: 0.42s;
   }
 }
-/* 键盘聚焦环：容器本身可聚焦，必须看得见（WCAG 2.4.7）。
-   用朱砂而不是玉青：玉青 #54b3a8 在浅纸面 #faf8f5 上只有 2.1:1，低于非文本 3:1 的建议值；
-   朱砂实测 亮 5.24:1 / 暗 5.97:1（B6 无障碍批给的可复用结论）。 */
 .portal-split:focus-visible {
   outline: 3px solid var(--pt-seal);
   outline-offset: -3px;
 }
 
-/* ─── 两侧面板：铺满视口，靠 clip-path 裁 ─── */
-.pane {
+/* ─── Layer 1A：现代多元底幕（深靛夜廊 + 四色流光弥散 + 细腻点阵） ─── */
+.bg-modern {
   position: absolute;
   inset: 0;
-  display: flex;
-  overflow: hidden;
-  cursor: pointer;
-}
-.pane-left {
-  z-index: 2;
-  clip-path: polygon(0 0, var(--seam) 0, calc(var(--seam) - var(--pt-skew)) 100%, 0 100%);
-  background: var(--pt-paper);
-}
-.pane-right {
   z-index: 1;
-  justify-content: flex-end;
+  overflow: hidden;
+  pointer-events: none;
+  background: linear-gradient(155deg, var(--pt-night) 0%, var(--pt-night2) 100%);
+}
+.bg-modern__aurora {
+  position: absolute;
+  inset: -10%;
   background:
-    radial-gradient(130% 95% at 78% 6%, rgba(84, 179, 168, 0.17), transparent 62%),
-    radial-gradient(90% 70% at 96% 92%, rgba(84, 179, 168, 0.1), transparent 70%),
-    linear-gradient(168deg, var(--pt-night) 0%, var(--pt-night2) 100%);
+    radial-gradient(48% 46% at 84% 16%, rgba(95, 209, 196, 0.28), transparent 64%),
+    radial-gradient(46% 52% at 62% 38%, rgba(125, 110, 224, 0.26), transparent 66%),
+    radial-gradient(44% 48% at 92% 76%, rgba(228, 125, 107, 0.22), transparent 64%),
+    radial-gradient(42% 44% at 66% 88%, rgba(76, 130, 184, 0.22), transparent 68%);
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 0.86;
+  will-change: transform, opacity;
+  transition: transform 0.56s var(--pt-ease), opacity 0.42s var(--pt-ease);
 }
-/* 纸：静态 SVG 噪点（⛔ 不做粒子动画）。混色与强度随主题换，见 html.dark */
-.pane-left::before {
+.portal-split[data-hover='client'] .bg-modern__aurora,
+.portal-split[data-active='client'] .bg-modern__aurora {
+  transform: translate3d(-1.4vw, -0.6vh, 0) scale(1.06);
+  opacity: 1;
+}
+.portal-split[data-hover='artist'] .bg-modern__aurora,
+.portal-split[data-active='artist'] .bg-modern__aurora {
+  transform: translate3d(1.2vw, 0, 0) scale(0.97);
+  opacity: 0.52;
+}
+.portal-split[data-cta='client'] .bg-modern__aurora {
+  transform: translate3d(-1.8vw, -0.8vh, 0) scale(1.09);
+  opacity: 1;
+}
+.bg-modern__grid {
+  position: absolute;
+  inset: 0;
+  opacity: 0.4;
+  background-image: radial-gradient(rgba(255, 255, 255, 0.16) 1px, transparent 1px);
+  background-size: 28px 28px;
+  mask-image: radial-gradient(85% 80% at 80% 42%, #000 18%, transparent 78%);
+  -webkit-mask-image: radial-gradient(85% 80% at 80% 42%, #000 18%, transparent 78%);
+}
+
+/* ─── Layer 1B：右侧 4 张多元画风切片卡悬停收放（本体样式在 PortalStyleDeck.vue） ─── */
+.portal-split[data-hover='artist'] :deep(.sc-1),
+.portal-split[data-active='artist'] :deep(.sc-1) { opacity: 0.36; transform: translate3d(10px, 4px, 0) rotate(6deg) scale(0.96); }
+.portal-split[data-hover='artist'] :deep(.sc-2),
+.portal-split[data-active='artist'] :deep(.sc-2) { opacity: 0.28; transform: translate3d(12px, 4px, 0) rotate(-7deg) scale(0.95); }
+.portal-split[data-hover='artist'] :deep(.sc-3),
+.portal-split[data-active='artist'] :deep(.sc-3) { opacity: 0.34; transform: translate3d(10px, -4px, 0) rotate(-5deg) scale(0.96); }
+.portal-split[data-hover='artist'] :deep(.sc-4),
+.portal-split[data-active='artist'] :deep(.sc-4) { opacity: 0.26; transform: translate3d(12px, -4px, 0) rotate(5deg) scale(0.95); }
+
+.portal-split[data-hover='client'] :deep(.sc-1),
+.portal-split[data-active='client'] :deep(.sc-1) { opacity: 1; border-color: rgba(255, 255, 255, 0.28); transform: translate3d(-10px, -4px, 0) rotate(3deg) scale(1.03); }
+.portal-split[data-hover='client'] :deep(.sc-2),
+.portal-split[data-active='client'] :deep(.sc-2) { opacity: 0.94; border-color: rgba(255, 255, 255, 0.26); transform: translate3d(-16px, -4px, 0) rotate(-3deg) scale(1.04); }
+.portal-split[data-hover='client'] :deep(.sc-3),
+.portal-split[data-active='client'] :deep(.sc-3) { opacity: 1; border-color: rgba(255, 255, 255, 0.28); transform: translate3d(-12px, 6px, 0) rotate(-2deg) scale(1.03); }
+.portal-split[data-hover='client'] :deep(.sc-4),
+.portal-split[data-active='client'] :deep(.sc-4) { opacity: 0.92; border-color: rgba(255, 255, 255, 0.24); transform: translate3d(-18px, 5px, 0) rotate(2deg) scale(1.04); }
+
+/* ─── Layer 1C：左侧倾斜宣纸面（纯 GPU translate3d 平移） ─── */
+.bg-paper {
+  position: absolute;
+  top: -4vh;
+  bottom: -4vh;
+  left: -24vw;
+  width: 74vw;
+  z-index: 3;
+  background:
+    radial-gradient(65% 48% at 42% 94%, var(--pt-seal-soft), transparent 72%),
+    radial-gradient(50% 42% at 88% 12%, rgba(38, 33, 29, 0.045), transparent 68%),
+    linear-gradient(160deg, var(--pt-paper) 0%, var(--pt-paper2) 100%);
+  transform-origin: 100% 50%;
+  transform: translate3d(var(--pt-shift), 0, 0) skewX(-3deg);
+  will-change: transform;
+  transition: transform var(--pt-dur) var(--pt-ease);
+  box-shadow:
+    1px 0 0 rgba(255, 255, 255, 0.22),
+    18px 0 48px -12px rgba(0, 0, 0, 0.42);
+  pointer-events: none;
+  overflow: hidden;
+}
+.bg-paper::before {
   content: '';
   position: absolute;
   inset: 0;
-  pointer-events: none;
-  opacity: 0.3;
-  mix-blend-mode: multiply;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.30'/%3E%3C/svg%3E");
+  opacity: 0.48;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='p'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='220' height='220' filter='url(%23p)' opacity='0.14'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
 }
-.pane-left::after {
+.bg-paper::after {
   content: '';
   position: absolute;
   inset: 0;
-  pointer-events: none;
-  background: radial-gradient(70% 50% at 8% 100%, var(--pt-seal-soft), transparent 70%);
+  background:
+    repeating-linear-gradient(
+      0deg,
+      transparent 0px,
+      transparent 19px,
+      rgba(90, 76, 60, 0.028) 19px,
+      rgba(90, 76, 60, 0.028) 20px
+    ),
+    radial-gradient(62% 32% at 68% 96%, rgba(43, 38, 34, 0.06), transparent 72%);
 }
-/* 墨：细网格 + 顶部光晕 */
-.pane-right::before {
-  content: '';
+.bg-paper__warmth {
   position: absolute;
   inset: 0;
-  pointer-events: none;
-  opacity: 0.55;
-  background-image:
-    linear-gradient(to right, rgba(255, 255, 255, 0.055) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(255, 255, 255, 0.055) 1px, transparent 1px);
-  background-size: 68px 68px;
-  mask-image: radial-gradient(120% 90% at 78% 18%, #000 28%, transparent 76%);
-  -webkit-mask-image: radial-gradient(120% 90% at 78% 18%, #000 28%, transparent 76%);
+  background: radial-gradient(58% 48% at 46% 82%, rgba(188, 58, 43, 0.09), transparent 70%);
+  opacity: 0;
+  transition: opacity 0.42s var(--pt-ease);
 }
-/* 暗色：纸侧换暖褐、墨侧换冷青——靠色温区分两栏，不靠明度；
-   再加一道 1px 发丝光把接缝重新切出来（暗色里两栏明度天然接近，靠明度会糊成一片） */
+.portal-split[data-hover='artist'] .bg-paper__warmth,
+.portal-split[data-active='artist'] .bg-paper__warmth {
+  opacity: 0.65;
+}
+.portal-split[data-cta='artist'] .bg-paper__warmth {
+  opacity: 1;
+}
+
+/* ─── Layer 2：中央展示字轻呼吸微动效（由父级统一驱动，零 :global 误伤，Logo/徽章/页脚/按钮保持 0px） ─── */
+.portal-split :deep(.pane-artist .copy),
+.portal-split :deep(.pane-client .copy) {
+  transition: opacity 0.36s var(--pt-ease);
+}
+.portal-split[data-hover='artist'] :deep(.pane-client .copy),
+.portal-split[data-active='artist'] :deep(.pane-client .copy) {
+  opacity: 0.62;
+}
+.portal-split[data-hover='client'] :deep(.pane-artist .copy),
+.portal-split[data-active='client'] :deep(.pane-artist .copy) {
+  opacity: 0.64;
+}
+
+.portal-split :deep(.pane-artist .eyebrow),
+.portal-split :deep(.pane-artist .display),
+.portal-split :deep(.pane-artist .lead),
+.portal-split :deep(.pane-client .eyebrow),
+.portal-split :deep(.pane-client .modern),
+.portal-split :deep(.pane-client .lead),
+.portal-split :deep(.pane-client .modern-tags) {
+  will-change: transform;
+  transition: transform 0.44s var(--pt-ease), opacity 0.36s var(--pt-ease);
+}
+
+.portal-split[data-hover='artist'] :deep(.pane-artist .eyebrow),
+.portal-split[data-active='artist'] :deep(.pane-artist .eyebrow) {
+  transform: translate3d(8px, 0, 0);
+  transition-delay: 0ms;
+}
+.portal-split[data-hover='artist'] :deep(.pane-artist .eyebrow::before),
+.portal-split[data-active='artist'] :deep(.pane-artist .eyebrow::before) {
+  width: 32px;
+}
+.portal-split[data-hover='artist'] :deep(.pane-artist .display),
+.portal-split[data-active='artist'] :deep(.pane-artist .display) {
+  transform: translate3d(6px, 0, 0);
+  transition-delay: 25ms;
+}
+.portal-split[data-hover='artist'] :deep(.pane-artist .lead),
+.portal-split[data-active='artist'] :deep(.pane-artist .lead) {
+  transform: translate3d(4px, 0, 0);
+  transition-delay: 45ms;
+}
+.portal-split[data-hover='artist'] :deep(.pane-client .eyebrow),
+.portal-split[data-active='artist'] :deep(.pane-client .eyebrow) {
+  transform: translate3d(6px, 0, 0);
+  transition-delay: 0ms;
+}
+.portal-split[data-hover='artist'] :deep(.pane-client .modern),
+.portal-split[data-active='artist'] :deep(.pane-client .modern) {
+  transform: translate3d(6px, 0, 0);
+  transition-delay: 20ms;
+}
+.portal-split[data-hover='artist'] :deep(.pane-client .lead),
+.portal-split[data-active='artist'] :deep(.pane-client .lead) {
+  transform: translate3d(4px, 0, 0);
+  transition-delay: 35ms;
+}
+.portal-split[data-hover='artist'] :deep(.pane-client .modern-tags),
+.portal-split[data-active='artist'] :deep(.pane-client .modern-tags) {
+  transform: translate3d(4px, 0, 0);
+  transition-delay: 45ms;
+}
+
+.portal-split[data-hover='client'] :deep(.pane-client .eyebrow),
+.portal-split[data-active='client'] :deep(.pane-client .eyebrow) {
+  transform: translate3d(-8px, 0, 0);
+  transition-delay: 0ms;
+}
+.portal-split[data-hover='client'] :deep(.pane-client .modern),
+.portal-split[data-active='client'] :deep(.pane-client .modern) {
+  transform: translate3d(-6px, 0, 0);
+  transition-delay: 20ms;
+}
+.portal-split[data-hover='client'] :deep(.pane-client .lead),
+.portal-split[data-active='client'] :deep(.pane-client .lead) {
+  transform: translate3d(-4px, 0, 0);
+  transition-delay: 40ms;
+}
+.portal-split[data-hover='client'] :deep(.pane-client .modern-tags),
+.portal-split[data-active='client'] :deep(.pane-client .modern-tags) {
+  transform: translate3d(-3px, 0, 0);
+  transition-delay: 55ms;
+}
+.portal-split[data-hover='client'] :deep(.pane-artist .eyebrow),
+.portal-split[data-active='client'] :deep(.pane-artist .eyebrow) {
+  transform: translate3d(-6px, 0, 0);
+  transition-delay: 0ms;
+}
+.portal-split[data-hover='client'] :deep(.pane-artist .display),
+.portal-split[data-active='client'] :deep(.pane-artist .display) {
+  transform: translate3d(-6px, 0, 0);
+  transition-delay: 20ms;
+}
+.portal-split[data-hover='client'] :deep(.pane-artist .lead),
+.portal-split[data-active='client'] :deep(.pane-artist .lead) {
+  transform: translate3d(-4px, 0, 0);
+  transition-delay: 35ms;
+}
+
+/* 按钮聚焦微呼应（按钮本身 0px 位移） */
+.portal-split[data-cta='artist'] :deep(.pane-artist .seal) {
+  background: color-mix(in srgb, var(--pt-seal) 13%, transparent);
+}
+.portal-split[data-cta='client'] :deep(.pane-client .m-tag) {
+  border-color: rgba(255, 255, 255, 0.26);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* 暗色：纸侧暖褐古宣，墨侧冷靛彩廊 */
 html.dark .portal-split {
-  --pt-paper: var(--paper, #221d16);
-  --pt-paper2: var(--paper2, #2b241b);
-  --pt-ink: var(--ink, #ece4d6);
-  --pt-ink-soft: var(--ink-soft, #a89c88);
-  --pt-line: var(--line, #423829);
+  --pt-paper: var(--paper, #241e17);
+  --pt-paper2: var(--paper2, #1b1611);
+  --pt-ink: var(--ink, #efe6d8);
+  --pt-ink-soft: var(--ink-soft, #afa28d);
+  --pt-line: var(--line, #3e3427);
   --pt-seal: var(--seal, #e07b6b);
-  --pt-seal-soft: var(--seal-soft, rgba(224, 123, 107, 0.12));
-  --pt-night: var(--night, #232a38);
-  --pt-night2: var(--night2, #141822);
+  --pt-seal-soft: var(--seal-soft, rgba(224, 123, 107, 0.13));
+  --pt-night: #151b2b;
+  --pt-night2: #0a0e18;
   --pt-on-night: var(--on-night, #f2efe9);
   --pt-on-night-dim: var(--on-night-dim, #b0aca3);
 }
-html.dark .pane-left::before {
-  mix-blend-mode: soft-light;
-  opacity: 0.55;
-}
-html.dark .pane-left {
-  box-shadow: 1px 0 0 rgba(255, 255, 255, 0.1);
-}
-html.dark .pane-right::before {
-  opacity: 0.8;
-}
-html.dark .pane-right {
-  background:
-    radial-gradient(130% 95% at 78% 6%, rgba(84, 179, 168, 0.2), transparent 62%),
-    radial-gradient(90% 70% at 96% 92%, rgba(84, 179, 168, 0.13), transparent 70%),
-    linear-gradient(168deg, var(--pt-night) 0%, var(--pt-night2) 100%);
+html.dark .bg-paper {
+  box-shadow:
+    1px 0 0 rgba(255, 255, 255, 0.14),
+    18px 0 48px -12px rgba(0, 0, 0, 0.65);
 }
 
-/* 三行结构：品牌 / 正文（垂直居中）/ 页脚。
-   ⚠ 关键（设计稿踩过 4 次的坑）：.pane 铺满视口靠 clip-path 裁，内容若按 100% 宽排版，
-   右端会被接缝切掉。所以内容列宽锁定为「本侧最窄可见宽度」（接缝最大行程 62% → 对侧 38%）。
-   接缝移动时文字零重排，宽度变化只发生在被裁掉、看不见的那一侧。 */
+/* ─── 固定 50/50 热区与内容列（热区稳固不漂移） ─── */
+.pane-layer {
+  position: relative;
+  z-index: 4;
+  min-height: 100svh;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+}
+.pane {
+  position: relative;
+  display: flex;
+  min-height: 100svh;
+  overflow: hidden;
+  cursor: pointer;
+}
+.pane-right {
+  justify-content: flex-end;
+}
 .pane-inner {
   position: relative;
   z-index: 3;
-  width: 38vw;
+  width: 39vw;
   min-width: 300px;
-  /*
-     一行 1fr：里面放的是**整块面板组件**（SplitPane*），三行结构（品牌 / 正文 / 页脚）
-     由面板自己排。这里若写 auto 1fr auto，单子元素会掉进第一行 auto 上，
-     整块被压成内容高 → 桌面首屏堆在顶部、页脚跟着上浮（实测踩过）。
-  */
+  max-width: 560px;
   display: grid;
   grid-template-rows: 1fr;
   padding: clamp(24px, 3vw, 48px);
+}
+.pane-left .pane-inner {
+  padding-left: clamp(40px, 4.2vw, 64px);
 }
 .pane-right .pane-inner {
   margin-left: auto;
 }
 
-/* 中等宽度（平板竖屏～小笔记本）：接缝行程收窄、内容列放宽，否则 38vw 太窄读不成句 */
+/* 中等宽度（平板竖屏～小笔记本）：收起外缘画风切片卡避免挤文案 */
 @media (min-width: 821px) and (max-width: 1180px) {
   .portal-split {
     --pt-seam-mem-artist: 54%;
@@ -327,65 +540,150 @@ html.dark .pane-right {
     --pt-seam-focus-artist: 58%;
     --pt-seam-focus-client: 42%;
   }
+  .portal-split[data-hover='artist'],
+  .portal-split[data-active='artist'] {
+    --pt-shift: 6vw;
+  }
+  .portal-split[data-hover='client'],
+  .portal-split[data-active='client'] {
+    --pt-shift: -6vw;
+  }
+  .style-deck {
+    display: none;
+  }
   .pane-inner {
     width: 42vw;
     min-width: 0;
   }
+  .pane-left .pane-inner {
+    padding-left: clamp(24px, 3vw, 40px);
+  }
 }
 
-/* ─────────── 手机竖屏：上下 52/48（不是 50/50：纸墨是品牌第一印象，略占优） ───────────
-   min-height:501px 把「矮视口」排除在外，矮视口自然落回上面的左右分屏
-   （= 卡面「max-height:500px 切回左右」），避免两套规则打架。
-   这里是**精确** 52/48：height 定死 + minmax(0,fr)，不让内容把比例顶歪。
-   比例是否真站得住由实拍实测兜底（375×667 两个按钮都要在屏内）。 */
+/* ─────────── 手机竖屏：上下 52/48（纸墨在上、现代多元在下） ─────────── */
 @media (max-width: 820px) and (orientation: portrait) and (min-height: 501px) {
+  .bg-paper,
+  .bg-modern,
+  .style-deck {
+    display: none;
+  }
   .portal-split {
-    display: grid;
+    display: block;
+    height: 100svh;
+    min-height: 0;
+    transition: none;
+  }
+  .pane-layer {
     grid-template-rows: minmax(0, 52fr) minmax(0, 48fr);
     grid-template-columns: 1fr;
     height: 100svh;
     min-height: 0;
-    transition: none; /* 上下分屏没有可移动的接缝 */
   }
   .pane {
     position: relative;
     inset: auto;
-    /* 竖屏没有接缝裁剪，内容恢复满宽——38vw 的锁宽只适用于左右分屏，
-       否则手机上文字只占 38% 宽 */
+    min-height: 0;
     clip-path: none;
+    transition: filter 0.16s ease;
   }
   .pane-left {
     grid-row: 1;
     z-index: 2;
     box-shadow: none;
+    border-bottom: 1px solid var(--pt-line);
+    background:
+      radial-gradient(70% 50% at 10% 100%, var(--pt-seal-soft), transparent 70%),
+      linear-gradient(160deg, var(--pt-paper) 0%, var(--pt-paper2) 100%);
   }
   .pane-right {
     grid-row: 2;
     z-index: 1;
     justify-content: flex-start;
+    background:
+      radial-gradient(68% 60% at 88% 18%, rgba(95, 209, 196, 0.24), transparent 65%),
+      radial-gradient(60% 60% at 22% 86%, rgba(125, 110, 224, 0.24), transparent 65%),
+      radial-gradient(50% 50% at 86% 84%, rgba(228, 125, 107, 0.18), transparent 65%),
+      linear-gradient(160deg, var(--pt-night) 0%, var(--pt-night2) 100%);
   }
-  .pane-inner {
+  .pane-left:active {
+    filter: brightness(0.98);
+  }
+  .pane-right:active {
+    filter: brightness(1.09);
+  }
+  :deep(.portal-seam-hair) {
+    display: none;
+  }
+  .pane-inner,
+  .pane-left .pane-inner {
     width: 100%;
     min-width: 0;
+    max-width: none;
     margin-left: 0;
-    /*
-       底部留 48px：竖屏的「往下看」提示压在 .portal-split 底边（bottom:8px，高约 27px），
-       不留位就会盖住客户面板最下面那枚按钮（实测 375x667 / en 相交 8px、320x568 相交 15px）。
-       内容在 1fr 行里垂直居中，加底边距等于把整块往上挪半个留白，按钮只会离提示更远。
-    */
     padding: 16px 20px 48px;
   }
+  .portal-split.is-mobile-enter :deep(.pane-artist .eyebrow) {
+    animation: portal-paper-settle 0.36s var(--pt-ease) 0.02s both;
+  }
+  .portal-split.is-mobile-enter :deep(.pane-artist .display) {
+    animation: portal-paper-settle 0.42s var(--pt-ease) 0.07s both;
+  }
+  .portal-split.is-mobile-enter :deep(.pane-artist .lead) {
+    animation: portal-paper-settle 0.4s var(--pt-ease) 0.13s both;
+  }
+  .portal-split.is-mobile-enter :deep(.pane-artist .seal) {
+    animation: portal-seal-stamp 0.36s var(--pt-ease) 0.12s both;
+  }
+  .portal-split.is-mobile-enter :deep(.pane-client .eyebrow) {
+    animation: portal-modern-rise 0.36s var(--pt-ease) 0.1s both;
+  }
+  .portal-split.is-mobile-enter :deep(.pane-client .modern) {
+    animation: portal-modern-rise 0.44s var(--pt-ease) 0.15s both;
+  }
+  .portal-split.is-mobile-enter :deep(.pane-client .lead) {
+    animation: portal-modern-rise 0.42s var(--pt-ease) 0.21s both;
+  }
+  .portal-split.is-mobile-enter :deep(.pane-client .m-tag) {
+    animation: portal-tag-pop 0.32s var(--pt-ease) both;
+  }
+  .portal-split.is-mobile-enter :deep(.pane-client .m-tag:nth-child(1)) { animation-delay: 0.24s; }
+  .portal-split.is-mobile-enter :deep(.pane-client .m-tag:nth-child(2)) { animation-delay: 0.28s; }
+  .portal-split.is-mobile-enter :deep(.pane-client .m-tag:nth-child(3)) { animation-delay: 0.32s; }
+  .portal-split.is-mobile-enter :deep(.pane-client .m-tag:nth-child(4)) { animation-delay: 0.36s; }
+  .portal-split.is-mobile-enter :deep(.pane-client .m-tag:nth-child(5)) { animation-delay: 0.4s; }
 }
 
-/* ─────────── 横屏 与 矮视口（max-height:500px）显式回到左右分屏 ───────────
-   左右分屏本来就是默认布局；这两条写在这里是**把契约写明并锁住**：
-   ① 矮视口即使 orientation:portrait 也不进上下分屏（上面那条已经用 min-height:501px 排除，
-      这里再显式声明一次，任何人调 501 这个阈值都不会把矮视口拖回上下分屏）；
-   ② 横屏同理，且顺手收掉接缝缓动之外的一切多余纵向留白。 */
+@keyframes portal-paper-settle {
+  from { opacity: 0; transform: translate3d(0, 7px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes portal-seal-stamp {
+  from { opacity: 0; transform: rotate(-3.5deg) scale(1.08); }
+  to { opacity: 1; transform: rotate(-3.5deg) scale(1); }
+}
+@keyframes portal-modern-rise {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+@keyframes portal-tag-pop {
+  from { opacity: 0; transform: translate3d(0, 6px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+/* ─────────── 横屏 与 矮视口（max-height:500px）显式回到左右分屏 ─────────── */
 @media (max-width: 820px) and (orientation: landscape), (max-height: 500px) {
+  .bg-paper,
+  .bg-modern,
+  .style-deck {
+    display: none;
+  }
   .portal-split {
     display: block;
     height: auto;
+    min-height: 100svh;
+  }
+  .pane-layer {
+    display: block;
     min-height: 100svh;
   }
   .pane {
@@ -393,19 +691,37 @@ html.dark .pane-right {
     inset: 0;
   }
   .pane-left {
+    z-index: 2;
+    background: var(--pt-paper);
     clip-path: polygon(0 0, var(--seam) 0, calc(var(--seam) - var(--pt-skew)) 100%, 0 100%);
   }
-  .pane-inner {
+  .pane-right {
+    z-index: 1;
+    background: linear-gradient(155deg, var(--pt-night) 0%, var(--pt-night2) 100%);
+  }
+  .pane-inner,
+  .pane-left .pane-inner {
     width: auto;
     min-width: 0;
     padding: 12px 16px;
   }
 }
 
-/* 动效偏好降级：接缝位移归零（用户要求减少动效时不做 0.62s 缓动） */
 @media (prefers-reduced-motion: reduce) {
-  .portal-split {
+  .portal-split,
+  .bg-paper,
+  .bg-modern__aurora,
+  .style-card,
+  .portal-split :deep(.copy),
+  .portal-split :deep(.eyebrow),
+  .portal-split :deep(.display),
+  .portal-split :deep(.modern),
+  .portal-split :deep(.lead),
+  .portal-split :deep(.modern-tags),
+  .portal-split :deep(.m-tag),
+  .portal-split :deep(.seal) {
     transition-duration: 0.01ms;
+    animation: none;
   }
 }
 </style>
