@@ -882,6 +882,15 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   router: {
     insufficientPermission: '你没有访问管理后台的权限'
   },
+  // P0-1（2026-11-29）：动态 chunk 加载失败的兜底面板文案（utils/loadErrorFallback.ts 用；
+  // 面板是纯 DOM 渲染、不走 Vue，但文案必须走 i18n 单源，不许硬编码在 TS 字符串里）
+  loadError: {
+    title: '页面没有加载完',
+    desc: '可能是网络不稳，或者网站刚更新过。点下面按钮重新加载一次即可。',
+    offlineDesc: '当前设备处于离线状态。恢复网络后点下面按钮重新加载。',
+    retry: '重新加载',
+    backHome: '回平台首页'
+  },
   artistHome: {
     commission: '我要约稿', track: '查询进度',
     menuLabel: '菜单',

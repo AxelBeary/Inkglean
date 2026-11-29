@@ -17,6 +17,7 @@ import router from './router/index'
 import i18n from './i18n/index'
 import { createGlobalErrorDedup } from './utils/globalErrorDedup'
 import { redactUrlBreadcrumb } from './utils/sentryBreadcrumbs'
+import { installGlobalLoadErrorHandler } from './utils/loadErrorFallback'
 
 const app = createApp(App)
 
@@ -62,5 +63,16 @@ app.use(i18n)
 // v0.20: EP 按需引入 — el-* 组件由 unplugin-vue-components 自动注册（见 vite.config.js）
 // v-loading 是指令不是组件，需手动全局注册
 app.directive('loading', ElLoading.directive)
+
+/**
+ * P0-1（2026-11-29）：非路由来源的 chunk 加载失败兜底。
+ * 路由来源的那条在 router/index.ts 的 router.onError；这里补 window 级三条：
+ * vite:preloadError / error / unhandledrejection（判别在 utils/loadErrorFallback.isChunkLoadError）。
+ *
+ * 放在 mount 之前装：mount 之后才装会漏掉「首屏渲染期间就失败」的那一类
+ * （例如 ArtistHome 的 defineAsyncComponent 在挂载过程中抛错）。
+ * 安装本身零请求、零渲染，不拖慢首屏。
+ */
+installGlobalLoadErrorHandler()
 
 app.mount('#app')

@@ -879,6 +879,15 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   router: {
     insufficientPermission: "You don't have permission to access the admin console"
   },
+  // P0-1 (2026-11-29): copy for the dynamic-chunk load-failure panel (utils/loadErrorFallback.ts;
+  // the panel renders plain DOM without Vue, but its text still goes through the single i18n source)
+  loadError: {
+    title: 'This page did not finish loading',
+    desc: 'The network may be unstable, or the site was just updated. Tap the button below to reload once.',
+    offlineDesc: 'This device is offline. Reconnect, then tap the button below to reload.',
+    retry: 'Reload',
+    backHome: 'Back to home'
+  },
   artistHome: {
     commission: 'Commission me', track: 'Track order',
     menuLabel: 'Menu',
