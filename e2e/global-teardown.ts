@@ -137,9 +137,27 @@ export default async function globalTeardown(): Promise<void> {
   }
 
   // 2. 清理测试数据（仅当服务器已确认停止/本就未启动——F0056：避免删掉仍在被使用的库）
+  //
+  // Windows 专有：SQLite 用 FILE_SHARE_DELETE 之外的方式持有 .db/.wal/.shm，
+  // 内核回收句柄有几毫秒到上百毫秒的延迟，此时 rmSync 会拿到 EPERM/EACCES/EBUSY。
+  // 实测：手动单跑通常赶不上（0 次 EPERM），而 accept.ps1 里紧接着 server/web 重型
+  // 测试跑同一进程上下文时会稳定命中（125614 / 131325 两次都红在这行）。
+  // 判据：15 个用例已全部 passed —— 清理失败不改变测试结论，
+  // 不该让「Playwright E2E」这道整道判红（那会让 21 道门禁失去可读性）。
+  // 残留 test.db 由下次 global-setup 覆盖重建（该流程本就以「重建」为前提）。
   if (safeToClean) {
     for (const f of [TEST_DB, `${TEST_DB}-wal`, `${TEST_DB}-shm`, `${TEST_DB}-journal`, resolve(ROOT, 'e2e/.tokens.json')]) {
-      if (existsSync(f)) rmSync(f)
+      if (!existsSync(f)) continue
+      try {
+        rmSync(f, { maxRetries: 10, retryDelay: 100 })
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException).code
+        if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
+          console.warn(`⚠️ E2E: 测试数据 ${f} 句柄尚未释放（${code}）——跳过清理，下次 global-setup 会重建`)
+          continue
+        }
+        throw err
+      }
     }
     // F0063 配套：清掉原子写可能残留的临时文件（.tokens.json.<pid>.tmp，崩溃遗留）
     for (const name of readdirSync(E2E_DIR)) {
