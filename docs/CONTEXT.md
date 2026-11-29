@@ -60,6 +60,11 @@
 | 功能开关 | feature toggles | 管理员级开关两层：留言开关（画师级，默认开）与统计开关（stats_enabled 平台级，默认关，未开时画师后台隐藏统计导航） |
 | 封禁 / 移除 | ban / delete | 封禁=冻结（is_banned，登录拒绝+公开页隐身，随时可解封）；移除=软删（deleted_at，从在册列表消失，可在「已移除画师」清单恢复） |
 | 更新检查 | system update | 管理端系统自检页只读面板：当前版本 vs GitHub 最新 commit + 更新命令复制（方案 A，只读不代执行） |
+| 展示位 | showcase | 首页「编辑精选」区：管理员手工编排 + 手工排序，上限 12 条（v88）；**编辑精选、不做付费**，无钱包/账单/到期列。读路径三重过滤（开业就绪 ∪ 未封禁 ∪ 未自助隐藏） |
+| 画师悄悄话 | quiet note | 画师后台看到的自身展示位效果（曝光/预览/访问），来自按天聚合计数（v89）；**不含任何访客标识** |
+| 曝光计数 | exposure | `artist_exposure_daily` 按 (画师, 日, 类型, 位置) 累加；类型 impression/peek/visit，位置 hub/list/peek；90 天 TTL（v89） |
+| 双主题 | paper / ink portal theme | 门户页两套视觉：左「纸墨工坊」（暖宣纸）、右「现代多元画廊」（冷靛）；token 在 `web/src/styles/portal-tokens.css`，作用域 `.portal-scope, html[data-portal]` |
+| 统计同意 | stats consent | 客户端匿名统计开关（`huiyue_stats_consent`），**默认关**、用户显式开启才写 `allow`；曝光上报受同一开关约束 |
 | 动态口令 | TOTP | RFC 6238 登录认证（REQ-027 起取代旧登录码），开发模式 AUTH_DEV_MODE=true 时绑定接口返回密钥明文 |
 
 ## 技术栈速查
@@ -71,7 +76,7 @@
 | 类型系统 | TypeScript strict（全仓） | 2026-08-19 一次性收尾：后端/前端/测试/脚本/配置全 TS，allowJs 已关；测试与脚本分别经 tsconfig.tests.json / tsconfig.scripts.json / e2e/tsconfig.json 纳入类型门禁；禁 any/@ts-ignore，类型缺口用局部 interface + as 断言 |
 | 前端 | Vue 3 + Element Plus + Pinia | SPA；api 层 161 DTO；全量 .ts + vue script lang="ts"，vue-tsc 进 lint/CI |
 | 前端 i18n | vue-i18n@11 | zh-CN + en 双键，check-i18n 门禁 |
-| 数据库 | SQLite（better-sqlite3 单连接，同步 API），迁移当前 **v86**（各版本明细与条数以 `server/src/db/migrations/index.ts` 末尾为准） | 单进程单连接同步模型——不支持多实例共享同一 DB；DDL 双轨（完整 schema + 迁移链）由一致性测试锁定 |
+| 数据库 | SQLite（better-sqlite3 单连接，同步 API），迁移当前 **v89**（v87 法律合规 / v88 门户展示位 / v89 画师悄悄话；各版本明细与条数以 `server/src/db/migrations/index.ts` 末尾为准） | 单进程单连接同步模型——不支持多实例共享同一 DB；DDL 双轨（完整 schema + 迁移链）由一致性测试锁定 |
 | 部署 | Docker Compose + Caddy（自动 HTTPS） | entrypoint 带 DB 损坏自愈（自动恢复最新备份）；生产弱会话密钥拒绝启动（815 拍板 #12） |
 | 备份 | DB 三档分层（每日 7 份 / 部署前 2 份 / 每周 4 份，815 拍板 #10）+ uploads tar 备份（2 份轮转）+ restore-db/rollback 恢复脚本（支持 -Tier 选档） | OPS.md「备份与恢复」章节 |
 | 测试 | Vitest（后端/前端用例数易随批次变动，**以 `docs/comms/STATUS.md` 最新条目的基线为准，不在此写死**）+ Playwright E2E（条数同以上述基线为准，接入 CI；global-setup 含管理员 step-up） | |
