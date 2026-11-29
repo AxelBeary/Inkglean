@@ -61,9 +61,13 @@ withDefaults(
 .art--h1 { aspect-ratio: 3 / 4; }
 .art--h2 { aspect-ratio: 4 / 3; }
 .art--h3 { aspect-ratio: 1 / 1; }
-.art--h1 .art-label { font-size: clamp(28px, 3vw, 44px); }
-.art--h2 .art-label { font-size: clamp(24px, 2.6vw, 36px); }
-.art--h3 .art-label { font-size: clamp(26px, 2.8vw, 40px); }
+/* 字号跟**格子**走而不是跟视口走：三列瀑布流里第 3 列比前两列窄（.wall 是 columns 布局），
+   用 vw 会让同一行三张卡的字号一样大，窄列的「赛璐璐 · 立绘」就被省略号截掉。
+   cqw 需要容器查询上下文，故 .art 上加 container-type: inline-size。 */
+.art { container-type: inline-size; }
+.art--h1 .art-label { font-size: clamp(22px, 12cqw, 44px); }
+.art--h2 .art-label { font-size: clamp(20px, 10cqw, 36px); }
+.art--h3 .art-label { font-size: clamp(20px, 11cqw, 40px); }
 html.dark .art-label { color: color-mix(in srgb, var(--pal-text) 34%, transparent); }
 
 /* 手机：一律方幅 + 小字号（视觉稿实测：两列时 56px 画风字会溢出格子） */
