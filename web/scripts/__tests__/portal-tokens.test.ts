@@ -17,7 +17,12 @@ const CSS_PATH = join(process.cwd(), 'src/styles/portal-tokens.css')
 if (!existsSync(CSS_PATH)) {
   throw new Error('portal-tokens.css 不存在，测试路径口径已漂移：' + CSS_PATH)
 }
-const portalCss = readFileSync(CSS_PATH, 'utf8')
+// 统一换行再断言：本文件用 NL(LF) 拼多行片段做 contains 断言，而 .gitattributes 只有
+// `* text=auto`（没有 *.css 规则）→ Windows checkout 得到 CRLF、Linux/CI 得到 LF。
+// 不归一化的话，同一份提交会在 Linux CI 绿、在 Windows 本地红（实测：master 上
+// accept.ps1 的 web vitest 因此整道判红，而 CI 七 job 全绿）。
+// 归一化只影响本测试的读入视图，不改磁盘文件、不放松任何断言。
+const portalCss = readFileSync(CSS_PATH, 'utf8').replace(/\r\n/g, '\n')
 
 const NL = String.fromCharCode(10)
 const CR = String.fromCharCode(13)
