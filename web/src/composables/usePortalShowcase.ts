@@ -1,9 +1,9 @@
 // 门户下滑区数据层 · 展示位 + GitHub 版本号
 //
 // ⚠️ **接后端只改这一个文件。**
-// B1（t-mwzxgd9c-6w0kr6）的 GET /api/public/showcase 与 GET /api/public/github-version
-// 落地后：把 USE_MOCK 改成 false（或整个删掉 mock 分支）即可，调用方零改动。
-// 端点 URL / 方法已由 api/modules/portal.ts 按卡面写定。
+// B1 的 GET /api/public/showcase 与 GET /api/public/github-version 已于 2026-11-29 合入 master，
+// USE_MOCK 已翻 false（一号在八卡合批时执行，理由见下方常量注释）。
+// 端点 URL / 方法由 api/modules/portal.ts 按卡面写定。
 //
 // 失败语义（决定空态与「—」的呈现）：
 //   · 展示位失败 → error = true，列表保持空 → 组件渲染**断网态**（与「暂时还没有展示位」文案不同、出口不同）
@@ -16,10 +16,19 @@ import type { ShowcaseItem, ShowcaseResult, GithubVersionResult } from '../api/t
 
 /**
  * 后端端点是否已就绪。
- * B1 落地前 = true（走本地 mock，形状与卡面一致）；
- * B1 落地后改 false，portalApi 的两个真实端点即生效。
+ *
+ * 🔴 **必须保持 false 才能上线。**
+ * B4 开发时 B1 的端点还没合入，故当时置 true 走本地 mock（形状与卡面一致，便于先把版面做出来）。
+ * 2026-11-29 八卡合批时 B1 已合入，一号把闸翻到 false。
+ *
+ * 为什么这条必须写死在这里而不是靠「记得改」：
+ *   开着 true 上线 = 首页展示位渲染 9 位**不存在的画师**（砚池/墨白/栖栀/拾七/芥子/白鹤/照野…），
+ *   点进去全是 404。而所有单测都会照常全绿——它们测的正是 mock 数据。
+ *   实测现场证据：合批后真机跑起来显示「此刻 7 位画师接稿中」，而库里只有 2 位（1 open + 1 full）。
+ *
+ * 仅供本地演示：临时改 true 时请勿提交（已进合批清单）。
  */
-const USE_MOCK = true
+const USE_MOCK = false
 
 /**
  * mock 展示位：形状照卡面「② 公开接口」，9 条（桌面 3 列 ×3 行）。

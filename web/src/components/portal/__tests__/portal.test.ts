@@ -289,16 +289,34 @@ describe('⑥ LandingArtistBanner 定稿话术一字不动，且位置在下滑�
 })
 
 describe('接后端只改一处（防误发布）', () => {
-  it('USE_MOCK 关闭前，两个真实端点必须已在 api/modules/portal.ts 里写好', async () => {
-    // 本卡发布时 USE_MOCK 必须为 true（B1 后端未落地）。
-    // 若有人为了跑截图改成 false 后忘了改回，页面会对不存在的端点发请求 →
-    // 线上表现为「作品墙永远断网态」，而单测全绿。这条用例把那个失手钉住。
+  it('🔴 USE_MOCK 必须为 false：开着上线会让首页展示 9 位不存在的画师', async () => {
+    // 【本用例的前提在 2026-11-29 合批时反转了，故断言方向一并反转】
+    //
+    // B4 开发时：B1 后端未落地，USE_MOCK 必须为 true，否则作品墙永远断网态。原断言钉的是这个方向。
+    // 合批后：B1 已合入 master，端点真实存在。此时 USE_MOCK 若仍为 true，
+    //        首页会渲染 MOCK_SHOWCASE 里 9 位**不存在的画师**（砚池/墨白/青栀/拾七/芥子/白鹤/照野…），
+    //        点进去全是 404 —— 而所有单测照常全绿，因为它们测的正是 mock 数据。
+    //
+    // 这不是假设：合批后真机跑起来首页显示「此刻 7 位画师接稿中」，而库里只有 2 位（1 open + 1 full）。
+    // 本用例现在钉的是「不许把闸开回去」。
     const src = await import('../../../composables/usePortalShowcase.ts?raw')
-    expect(src.default).toContain('const USE_MOCK = true')
-    // 端点契约已经写定，翻转开关即可用（不是「等以后再说」）
+    expect(src.default).toContain('const USE_MOCK = false')
+
+    // 两个真实端点必须真实存在（否则翻 false 就是真的断网态）
     const modules = await import('../../../api/modules/portal.ts?raw')
     expect(modules.default).toContain("getJson('/public/showcase')")
     expect(modules.default).toContain("getJson('/public/github-version')")
+
+    // 服务端也确实挂了这两条路由（源码级交叉核对，防「前端翻了但后端没合」）。
+    // 用 resolve + 相对 cwd（web/）而不是 import.meta.url：vitest 在 happy-dom 环境下
+    // import.meta.url 不是 file: 协议，new URL(..., import.meta.url) 会抛「must be of scheme file」。
+    const { readFileSync } = await import('node:fs')
+    const { resolve } = await import('node:path')
+    const routesDir = resolve(process.cwd(), '../server/src/features/portal')
+    const showcaseRoutes = readFileSync(resolve(routesDir, 'showcase.routes.ts'), 'utf8')
+    const versionRoutes = readFileSync(resolve(routesDir, 'github-version.routes.ts'), 'utf8')
+    expect(showcaseRoutes).toContain("'/api/public/showcase'")
+    expect(versionRoutes).toContain("'/api/public/github-version'")
   })
 })
 
