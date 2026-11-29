@@ -7,6 +7,11 @@
        批二消费：prefs.scheduleStyle → 排期四款式；prefs.greetStyle → 问候卡四款式。
        系统控制优先（拍板纪律）：820-L 留言总闸、announcement 无数据不渲染——用户自定义压不过。 -->
   <div class="dashboard">
+    <!-- B7：画师「悄悄话」——仪表盘顶部一行斜体小字，一天最多一句。
+         没内容时组件内部渲染空（v-if），**这里不留空行、不占位**；
+         1.2s 后淡入、可点「知道了」收起（口径见组件头注释）。 -->
+    <QuietNote :slug="store.subdomain" />
+
     <!-- 偏好未就绪前不首渲：否则先按默认布局（含 bars 卷轴）渲染一轮，
          偏好到达后再卸载换款——用户可见闪动，且排期数据白拉两次 -->
     <div v-if="prefsReady" class="dash-grid">
@@ -88,6 +93,8 @@ import GuestbookReviewCard from '../../components/artist/dashboard/GuestbookRevi
 import OnboardingCard from '../../components/artist/dashboard/OnboardingCard.vue'
 // 自定义首页批一：公告独立板块（自 GreetingNote 公告行拆出）
 import DashboardAnnouncementCard from '../../components/artist/dashboard/DashboardAnnouncementCard.vue'
+// B7：画师「悄悄话」（一天一句，不打扰）
+import QuietNote from '../../components/artist/dashboard/QuietNote.vue'
 // 自定义首页批二：可选板块（收入趋势图/本月收入概览/截稿倒计时）
 import IncomeTrendMiniCard from '../../components/artist/dashboard/IncomeTrendMiniCard.vue'
 import IncomeMonthCard from '../../components/artist/dashboard/IncomeMonthCard.vue'

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="admin-page">
     <!-- 页头 -->
     <div class="admin-page-head">
@@ -184,6 +184,7 @@
         </el-table-column>
       </el-table>
     </el-card>
+    <ShowcaseManageCard />
 
     <!-- 添加画师弹窗 -->
     <el-dialog v-model="dialogVisible" :title="$t('admin.addTitle')" width="420px">
@@ -352,6 +353,7 @@ import InviteCodesDialog from '../../components/admin/artist-manage/InviteCodesD
 import RecycleBinDialog from '../../components/admin/artist-manage/RecycleBinDialog.vue'
 import DeletedArtistsDialog from '../../components/admin/artist-manage/DeletedArtistsDialog.vue'
 import TotpBindDialog from '../../components/admin/artist-manage/TotpBindDialog.vue'
+import ShowcaseManageCard from '../../components/admin/showcase/ShowcaseManageCard.vue' // v88 展示位（逻辑全在组件内；本页贴 800 硬线不许回填）
 
 const { t } = useI18n()
 const artists = ref<AdminArtistItem[]>([])

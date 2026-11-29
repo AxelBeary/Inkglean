@@ -28,6 +28,133 @@
     html[data-artist-theme='ink'] { color-scheme: dark; }
     html.dark { color-scheme: dark; }
   </style>
+  <!-- 首屏静态壳（P0-2，2026-11-29）。改前实测：Slow 3G 下首次可见文字 23 541 ms，因为 #app
+       是空 div、且无 noscript。本块必须内联且只写字面值——此刻样式表尚未下载，var() 会全部落空。
+       上面的内联脚本一个字符未动，故 server/src/app.ts 的 script-src sha256 白名单无需更新。 -->
+  <style>
+    html {
+      background-color: #f5f5f5;
+      --boot-bg: #f5f5f5;
+      --boot-card: #ffffff;
+      --boot-line: #f0f0f0;
+      --boot-border: #e4e7ed;
+      --boot-text: #303133;
+      --boot-dim: #5f6369;
+      --boot-accent: #356B69;
+    }
+    html.dark {
+      background-color: #141414;
+      --boot-bg: #141414; --boot-card: #1d1e1f; --boot-line: #0d0d0d;
+      --boot-border: #414243; --boot-text: #e5eaf3; --boot-dim: #a3a6ad; --boot-accent: #8FBDBA;
+    }
+    /* 画师后台作用域（data-artist-theme 由上面的内联脚本回填） */
+    html[data-artist-theme='paper'] {
+      background-color: #F0E6CF;
+      --boot-bg: #F0E6CF; --boot-card: #FFFDF7; --boot-line: #F5EFDF;
+      --boot-border: #E2D6BC; --boot-text: #262520; --boot-dim: #5A564B; --boot-accent: #356B69;
+    }
+    html[data-artist-theme='ink'] {
+      background-color: #171611;
+      --boot-bg: #171611; --boot-card: #22201A; --boot-line: #1D1C15;
+      --boot-border: #2F2D24; --boot-text: #ECE8DC; --boot-dim: #B8B3A4; --boot-accent: #8FB2D1;
+    }
+    /* body 默认 8px 外边距会露出白边，提前归零（theme.css 的 * 规则同值） */
+    html, body { margin: 0; padding: 0; }
+    .boot-shell {
+      box-sizing: border-box;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 32px 16px;
+      /* 用系统字体栈：品牌字体（LXGW WenKai）此刻还没下载，写它只会闪字 */
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+      color: var(--boot-text);
+      text-align: center;
+    }
+    .boot-brand { font-size: 21px; font-weight: 600; letter-spacing: .04em; }
+    .boot-status { font-size: 13px; color: var(--boot-dim); }
+    /* 网格与 LandingPage.vue:201 一致，卡片尺寸对齐 LandingArtistSkeleton（真卡 248.2px），
+       避免静态壳 → Vue 骨架屏之间再跳一次 */
+    .boot-grid {
+      box-sizing: border-box;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+      gap: 20px;
+      width: 100%;
+      max-width: 1000px;
+      margin-top: 16px;
+    }
+    .boot-card {
+      box-sizing: border-box;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 20px;
+      border: 1px solid var(--boot-border);
+      border-radius: 12px;
+      background: var(--boot-card);
+    }
+    .boot-block { position: relative; overflow: hidden; background: var(--boot-line); border-radius: 4px; }
+    .boot-avatar { width: 80px; height: 80px; margin-bottom: 16px; border-radius: 50%; }
+    .boot-name { width: 96px; height: 25.2px; }
+    .boot-tag { width: 64px; height: 25px; margin-top: 8px; border-radius: 999px; }
+    .boot-bio { width: 100%; margin-top: 20px; display: flex; flex-direction: column; gap: 8px; }
+    .boot-line { height: 16px; }
+    .boot-line--short { width: 60%; margin: 0 auto; }
+    /* 微光：与 LandingArtistSkeleton 的 landing-shimmer 同节奏 */
+    .boot-block::after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(110deg, transparent 30%, rgba(127,127,127,.14) 50%, transparent 70%);
+      transform: translateX(-100%);
+      animation: boot-shimmer 1.4s ease-in-out infinite;
+    }
+    @keyframes boot-shimmer { from { transform: translateX(-100%); } to { transform: translateX(100%); } }
+    /* 只关装饰性动画；10s 故障出口的揭示时刻不受影响（theme.css:208-214 同样只压 duration） */
+    @media (prefers-reduced-motion: reduce) { .boot-block::after { animation: none; } }
+    /* 10s 后才浮出的「刷新重试」：正常网速下静态壳几百毫秒就被 Vue 清掉，永不可见；
+       入口包彻底下不来时（main.ts 从未运行，P0-1 的面板也没机会挂），这是唯一不用 JS 的出口。 */
+    .boot-slow {
+      margin: 4px 0 0;
+      font-size: 12.5px;
+      color: var(--boot-dim);
+      opacity: 0;
+      visibility: hidden;
+      animation: boot-slow-reveal 1ms linear 10s forwards;
+    }
+    @keyframes boot-slow-reveal { to { opacity: 1; visibility: visible; } }
+    .boot-slow a { display: inline-flex; align-items: center; min-height: 24px; color: inherit; text-decoration: underline; }
+    /* 双语排版：品牌主语言中文（b4-12 裁决），英文作次要行；两层都换行，不挤在同一行 */
+    .boot-slow [lang='en'] { display: block; margin-top: 2px; opacity: .78; }
+    /* 无 JS 兜底卡片：脚本被禁用时由 head 里的 noscript 打开 */
+    .boot-noscript { display: none; }
+    .boot-noscript-card {
+      box-sizing: border-box;
+      max-width: 560px;
+      margin: 15vh auto 0;
+      padding: 20px 24px;
+      border: 1px solid var(--boot-border);
+      border-left: 4px solid var(--boot-accent);
+      border-radius: 12px;
+      background: var(--boot-card);
+      color: var(--boot-text);
+      font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei', 'Segoe UI', sans-serif;
+    }
+    .boot-noscript-title { margin: 0; font-size: 16px; font-weight: 600; }
+    .boot-noscript-desc { margin: 8px 0 0; font-size: 14px; line-height: 1.7; color: var(--boot-dim); }
+  </style>
+  <!-- 禁用脚本时藏掉「正在加载」的静态壳（否则一直停在加载态误导人）、露出 noscript 卡片。
+       浏览器在启用脚本时不渲染 noscript，对正常访客零影响。 -->
+  <noscript>
+    <style>
+      .boot-shell { display: none; }
+      .boot-noscript { display: block; }
+    </style>
+  </noscript>
   <script>
     (function () {
       try {
@@ -55,7 +182,57 @@
   </script>
 </head>
 <body>
-  <div id="app"></div>
+  <!-- P0-2 静态首屏壳：纯 HTML/CSS。移除由 Vue 自己做——@vue/runtime-dom 的 app.mount 会先执行
+       container.textContent = ''（runtime-dom.esm-bundler.js:2014），这里不用写一行移除代码。 -->
+  <div id="app">
+    <div class="boot-shell">
+      <p class="boot-brand">拾绘 Inkglean</p>
+      <p class="boot-status">正在加载&#8230;</p>
+      <div class="boot-grid" aria-hidden="true">
+        <div class="boot-card">
+          <span class="boot-block boot-avatar"></span>
+          <span class="boot-block boot-name"></span>
+          <span class="boot-block boot-tag"></span>
+          <span class="boot-bio">
+            <span class="boot-block boot-line"></span>
+            <span class="boot-block boot-line boot-line--short"></span>
+          </span>
+        </div>
+        <div class="boot-card">
+          <span class="boot-block boot-avatar"></span>
+          <span class="boot-block boot-name"></span>
+          <span class="boot-block boot-tag"></span>
+          <span class="boot-bio">
+            <span class="boot-block boot-line"></span>
+            <span class="boot-block boot-line boot-line--short"></span>
+          </span>
+        </div>
+        <div class="boot-card">
+          <span class="boot-block boot-avatar"></span>
+          <span class="boot-block boot-name"></span>
+          <span class="boot-block boot-tag"></span>
+          <span class="boot-bio">
+            <span class="boot-block boot-line"></span>
+            <span class="boot-block boot-line boot-line--short"></span>
+          </span>
+        </div>
+      </div>
+      <p class="boot-slow">
+        <span>加载时间偏长？<a href="">刷新重试</a></span>
+        <span lang="en">Taking too long? <a href="">Reload</a></span>
+      </p>
+    </div>
+  </div>
+  <!-- 无 JS 兜底（P0-2）：改前无 noscript，禁用 JS 时 body.innerText 长度 0、整页纯白。 -->
+  <noscript>
+    <div class="boot-noscript" role="alert">
+      <div class="boot-noscript-card">
+        <p class="boot-noscript-title">这个网站需要启用 JavaScript</p>
+        <p class="boot-noscript-desc">请在浏览器设置里允许本站运行 JavaScript，然后刷新本页。</p>
+        <p class="boot-noscript-desc" lang="en">This site needs JavaScript. Please enable it for this site, then reload the page.</p>
+      </div>
+    </div>
+  </noscript>
   <script type="module" src="/src/main.ts"></script>
 </body>
 </html>
