@@ -315,6 +315,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     track: '查询进度',
     delivery: '下载作品',
     login: '画师登录',
+    forArtists: '画师介绍',
     healthCheck: '系统自检',
     notFound: '页面不存在'
   },
@@ -886,7 +887,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     nightTitle: '找到正在接稿的画师。',
     nightLead: '看作品、选档位、填需求，凭链接查进度。不用来回打字，也不用加好友。',
     hubTitle: '现在就能约到的画师',
-    tileMark: '作'
+    tileMark: '作',
+  },
   // B5：全部画师页（/artists）。文案口径与落地页目录区一致（landing.directoryTitle 等不在此重复）
   artists: {
     breadcrumbLabel: '面包屑',
@@ -919,6 +921,72 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     peekMoreOnPage: '价目、约稿须知与完整作品都在主页上。',
     peekContinue: '继续逛',
     backToList: '返回全部画师',
+  },
+  // B6 画师介绍页 /for-artists（新路由）。本组全部是**新增**词条。
+  // ⚠ 首屏那段「把 QQ 接单…」不在此处——它是 REQ-044:27 A 项第一层定稿话术，
+  //   本页直接引用 landing.artistBannerText（与 LandingArtistBanner.vue 同一条词条），
+  //   不得复制第二份：两处各存一份必然漂移，而那条一个字都改不得（REQ-044:37）。
+  forArtists: {
+    navLabel: '画师介绍页导航',
+    navHome: '主页',
+    navArtists: '全部画师',
+    navLogin: '登录',
+    brandName: '拾绘',
+    brandSub: 'INKGLEAN',
+    backHome: '← 返回主页',
+
+    heroEyebrow: 'FOR ARTISTS · 画师',
+    // 标题拆成两行两条键：视觉稿第一版把「我们」两个字拆到两行，靠手写断行才修好
+    heroTitleLine1: '你只管画，',
+    heroTitleLine2: '剩下的交给我们，以及收钱。',
+    // 视觉稿 for-artists.html:93 的解释性正文（「它是什么」），逐字照抄冻结稿。
+    // 与定稿话术分两条 key 的原因：定稿那条（landing.artistBannerText）改一个标点都要重新拍板，
+    // 这段是视觉稿里的说明段落，改它不必牵动定稿——但也别顺手把两条合并成一句。
+    heroLeadDetail: '拾绘是一个开源、可自部署的画师约稿平台。客户自己下单、自己查进度、自己下载完稿——你不用再在聊天框里重复回答“还接吗”“到哪了”“麻烦再发一次”。',
+    ctaLogin: '登录 / 注册',
+    ctaHow: '看看怎么用',
+
+    stepsEyebrow: 'HOW · 三步',
+    stepsTitle: '从注册到收到第一笔钱',
+    step1Title: '填好主页',
+    step1Desc: '上传头像、作品、价目档位和约稿须知。填完即可对外，无需审核等待。',
+    step2Title: '等单进来',
+    step2Desc: '客户在你主页选档位、填需求、提交。订单自动落进排期看板。',
+    step3Title: '交付收款',
+    step3Desc: '按流程推进，每个节点客户自己查得到。定金尾款同页记账。',
+
+    whyEyebrow: 'WHY · 换掉什么',
+    whyTitle: '现在这样，也够用；但有更省事的方式',
+    whyOldTitle: '现在的做法',
+    whyOld1: 'QQ / 微信接单，需求散在几十个聊天里',
+    whyOld2: 'Excel 记账，尾款经常忘了催',
+    whyOld3: '备忘录排期，改一次要通知所有人',
+    whyOld4: '“还接吗 / 到哪了 / 再发一次”每天重复回答',
+    whyOld5: '换设备、重装系统，记录全丢',
+    whyNewTitle: '用拾绘之后',
+    whyNew1: '公开主页接单，需求直接结构化落到订单里',
+    whyNew2: '定金尾款同页记账，未收款自动标出',
+    whyNew3: '拖拽排期，客户看到的是同一份状态',
+    whyNew4: '客户凭链接自助查单，你一个字都不用打',
+    whyNew5: '数据在自己机器上的 SQLite，备份就是拷一个文件',
+
+    lookEyebrow: 'LOOK · 界面',
+    lookTitle: '你实际会看到的',
+    shot1Title: '排期看板',
+    shot1Desc: '拖拽调整队列顺序，一眼看清手上的活。',
+    shot2Title: '订单详情',
+    shot2Desc: '流程节点、修改记录、收款状态同页。',
+    shot3Title: '主页设置',
+    shot3Desc: '头像、作品、价目、须知，改完即生效。',
+    // 占位提示必须写明「待补」，否则占位块会被当成「设计就是这样」
+    shotHint: '截图待补，后续替换为真实界面',
+
+    endTitle: '准备好了就开始',
+    endText: '开源软件，可以自己部署，也可以用现成的。不确定的话，先去看看别人的主页长什么样。',
+    ctaSeeArtists: '看看别人的主页',
+    // 视觉稿原句是「画师登录入口永远在主页左下角」——主页首屏改版（B3）尚未合入，
+    // 该位置的入口还不存在，按 REQ-044 拍板记录第 2 条「未发布能力不得写成现在时」改为本页事实
+    endNote: '本页顶部一直有登录按钮，随时可以回来。'
   },
   // v0.34 任务A：独立 404 页
   notFound: {

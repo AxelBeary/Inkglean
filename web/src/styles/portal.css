@@ -1,0 +1,56 @@
+/* ============================================
+   画师介绍页 /for-artists —— 纸墨面 token（新文件，不改 theme.css 任何既有值）
+   --------------------------------------------
+   1) 本文件只新增 --portal-* 一组别名，取值全部派生自既有 token：
+      --pal-*（palettes.css 的 paper 默认档，html.dark 自动换值）
+      --color-danger（朱砂，theme.css:45 亮 / :97 暗）
+      --color-primary（玉青，theme.css:38 + 五色覆写 :121-132）
+      => 不引入任何新色值常量，亮暗两套自动成立。
+   2) B2（主题 token 卡）落地 data-portal 作用域后，本组 :root 默认值退为兜底；
+      命名保持不变即可无缝切换，届时只需本文件改成 html[data-portal] 作用域。
+   3) 页面专属类前缀统一 .fa-（for-artists），避免与 portal/ 目录（B3）撞名。
+   ============================================ */
+
+:root {
+  /* 容器宽度（照视觉稿：页头 1160 / 正文窄栏 1000） */
+  --portal-wrap: 1160px;
+  --portal-narrow: 1000px;
+  /* 吸顶页头高度：锚点落点必须让开它（否则「看看怎么用」跳到 #steps 会被页头吃掉标题） */
+  --portal-head-h: 56px;
+
+  /* 纸墨面语义色（全部指向既有 token） */
+  --portal-paper: var(--pal-bg);
+  --portal-paper2: var(--pal-bg-alt);
+  --portal-surface: var(--pal-surface);
+  --portal-ink: var(--pal-text);
+  --portal-ink-soft: var(--pal-text-dim);
+  --portal-line: var(--pal-border);
+  --portal-seal: var(--color-danger);
+  --portal-jade: var(--color-primary);
+}
+
+/* 圆角阶梯：--r-* 此前只在 html[data-artist-theme]（画师后台作用域）与
+   LandingPage 的 .landing 作用域内定义，客户端其它路由取不到 —— 实测（Playwright：
+   getComputedStyle(document.documentElement).getPropertyValue('--r-card') 为空）
+   本页 var(--r-card)/var(--r-pill) 全部退化成 0px，整页变成方角。
+   处置与 LandingPage.vue:143-149 同一口径：**不在 :root 定义**（那是全站 token 改动，
+   风险面大），只在本页作用域内声明，子组件经继承取值，measure.mjs 认 var(--r-*) 为受管角。
+   三档与客户端既有视觉一致：容器 12px（同 NotFound 卡片）、细条 4px、胶囊 999px。 */
+.fa-page {
+  --r-card: 12px;
+  --r-pill: 999px;
+}
+
+/* 键盘焦点环：客户端页此前只有后台作用域有点名清单（artist-tokens.css:534-537），
+   本页自研可点元素补一条；只用 :focus-visible，鼠标用户看不见。 */
+.fa-page a:focus-visible,
+.fa-page button:focus-visible {
+  outline: 2px solid var(--portal-seal);
+  outline-offset: 2px;
+}
+
+/* 窄屏中文字距：字距是按汉字标题排的（.2em~.34em），英文单词会被逐字母拉开
+   （同 theme.css:216-232 的 issue #72 口径，那条清单里没有本页的类名）。 */
+html[lang='en'] .fa-eyebrow {
+  letter-spacing: 0.12em;
+}
