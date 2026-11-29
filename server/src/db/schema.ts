@@ -660,6 +660,7 @@ CREATE TABLE IF NOT EXISTS artist_showcase (
   artist_id INTEGER PRIMARY KEY REFERENCES artists(id) ON DELETE CASCADE,
   sort_order INTEGER NOT NULL,
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 -- 展示位曝光按天聚合表（v89，B7「画师悄悄话」）
 -- 只有五列：(画师, 日, 类型, 位置, 计数)——**没有 IP/UA/cookie/指纹/会话 id**，
 -- 计数按天累加，无法回溯到任何访客（用户拍板「埋点无感」的落地形态）。

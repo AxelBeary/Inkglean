@@ -42,7 +42,7 @@ export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindow
     activityAdmin: ACTIVITY_ADMIN_TTL_DAYS,
     activityAuth: ACTIVITY_AUTH_TTL_DAYS,
     activityOther: ACTIVITY_OTHER_TTL_DAYS,
-    orderText: ORDER_TEXT_TTL_DAYS
+    orderText: ORDER_TEXT_TTL_DAYS,
     exposure: EXPOSURE_TTL_DAYS
   } = windows
 
