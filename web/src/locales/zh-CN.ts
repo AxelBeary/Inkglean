@@ -309,11 +309,13 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   },
   pageTitle: {
     home: '画师约稿平台',
+    artists: '全部画师',
     artistHome: '画师主页',
     order: '我要约稿',
     track: '查询进度',
     delivery: '下载作品',
     login: '画师登录',
+    forArtists: '画师介绍',
     healthCheck: '系统自检',
     notFound: '页面不存在'
   },
@@ -847,6 +849,93 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     copied: '接稿页链接已复制',
     noSubdomain: '未设置主页标识，去设置'
   },
+  // B3（2026-11-29）：门户首屏分屏。文案照视觉稿 design/preview/home.html（设计已冻结），
+  // 中英成对。品牌名「拾绘 / INKGLEAN」与「拾」印章是 WHITELIST 同口径的展示字，不翻译。
+  portal: {
+    splitLabel: '首页分流：左边是画师入口，右边是约稿入口',
+    brand: '拾绘', brandLatin: 'INKGLEAN', brandSeal: '拾',
+    // 左 = 纸墨（画师向）
+    artistColophon: '纸墨 · 画师工坊',
+    artistEyebrow: '我是画师',
+    artistTitle: '把接单、记账、排期，收进一个后台。',
+    artistLead: '客户自助下单、查进度；你只管画，以及收钱。',
+    artistCtaPrimary: '进入画师端', artistCtaSecondary: '它是什么？',
+    artistFootLeft: '开源 · 自部署 · 纸墨后台',
+    license: 'AGPL-3.0',
+    // 右 = 现代多元（客户向）
+    clientKicker: 'COMMISSION · 多元画风约稿',
+    clientEyebrow: '我要约稿',
+    clientTitle: '找到正在接稿的画师。',
+    clientLead: '看作品、选档位、填需求，凭链接查进度。不用来回打字，也不用加好友。',
+    clientCtaPrimary: '浏览全部画师', clientCtaSecondary: '先看看作品',
+    clientFootPrefix: '此刻', clientFootSuffix: '位画师接稿中',
+    // 右侧现代多元氛围装饰（纯视觉展示，非筛选入口）
+    styleCard1: '厚涂 · 氛围',
+    styleCard2: '赛璐璐 · 立绘',
+    styleCard3: '水彩 · 人物',
+    styleCard4: '像素 · 场景',
+    styleTag1: '厚涂',
+    styleTag2: '赛璐璐',
+    styleTag3: '水彩',
+    styleTag4: '像素',
+    styleTag5: 'Q版',
+    // 接缝提示与加载掩护
+    scrollHint: '往下看',
+    progressLabel: '首屏加载进度',
+    showcase: {
+      kicker: 'SHOWCASE · 展示位',
+      title: '现在就能约到的画师',
+      note: '顺序由管理员手工编排，随时会换。没选身份也能直接翻，看到喜欢的再决定。',
+      loading: '正在加载展示位',
+      // 空态与断网态必须分开：文案、出口都不同，不许同一个面板换个字
+      empty: '暂时还没有展示位',
+      emptyDesc: '管理员还没有挑选展示位。可以先看全部画师，按自己的喜好挑。',
+      emptyCta: '去看全部画师',
+      loadFailed: '展示位没能加载出来',
+      loadFailedDesc: '通常是网络或服务端临时故障，稍后再试一次即可。下面的能力介绍与开源信息不受影响。',
+      viewAll: '查看全部画师 →',
+      /** 状态非 open 时替代起价的位置 */
+      full: '已排满',
+      break: '休息中',
+      hidden: '休息中',
+      /** status=open 时的位置文案（真价目走画师主页，展示位 DTO 不含价格） */
+      priceOnPage: '价目见主页'
+    },
+    why: {
+      kicker: 'WHY · 为什么是拾绘',
+      title: '画师少打字，客户少等消息。',
+      artistHead: '对画师',
+      clientHead: '对客户',
+      // 对画师 4 条（全部已上线，证据见 PortalCapabilityColumns.vue 顶部注释）
+      artistScheduleTitle: '排期看板',
+      artistScheduleDesc: '接单后拖拽管理队列，一眼看清手上的活。',
+      artistFlowTitle: '订单全流程',
+      artistFlowDesc: '待确认 → 已确认 → 制作中 → 修改中 → 已完成 → 已交付，每一步客户都能自己查。',
+      artistMoneyTitle: '收款记账',
+      artistMoneyDesc: '定金、尾款、退款都有迹可循，收入一页看完。',
+      // ⚠ 只描述画师主页的公开作品与价目；首页运营展示位是管理员精选（未上线，不得写成现在时）
+      artistShowcaseTitle: '公开展示位',
+      artistShowcaseDesc: '作品与价目都摆在你自己的主页上，来访的人不用问就能看全。',
+      // 对客户 4 条
+      clientOrderTitle: '自助下单',
+      clientOrderDesc: '选档位、画风、尺寸，填需求直接提交。',
+      clientTrackTitle: '凭链接查单',
+      clientTrackDesc: '不用注册账号，存一条链接就能随时看进度和排队位置。',
+      clientDownloadTitle: '一次性下载',
+      clientDownloadDesc: '完稿凭令牌完整下载一次后自动锁定，防转发盗用。',
+      clientGuestbookTitle: '留言板',
+      clientGuestbookDesc: '在画师主页留言，审核后展示。'
+    },
+    oss: {
+      title: '开源、自部署，数据在你自己机器上。',
+      desc: '安装、升级、配置的完整说明都在 GitHub 上维护——这里只留一个入口，永远指向最新文档。',
+      license: 'AGPL-3.0-only',
+      stack: 'Fastify 5 · SQLite · Vue 3',
+      cta: 'GitHub 仓库 →',
+      versionHint: '版本号取自最新发行版；取不到时显示 —',
+      versionLoading: '正在读取版本号'
+    }
+  },
   landing: {
     title: '拾绘 Inkglean', subtitle: '找到你喜欢的画师，开始约稿',
     // A 批（2026-11-28）：首屏价值说明。客户向定位句为本批新写文案，待制作人过目；
@@ -860,6 +949,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     valueFlowDesc: '需求、修改、交付都在同一条流水里，不必再翻聊天记录找回上下文。',
     browseArtists: '看看有哪些画师',
     directoryTitle: '画师目录',
+    viewAllArtists: '查看全部画师 →',
     artistCount: '共 {total} 位画师 · {open} 位可约稿',
     loadingArtists: '正在加载画师列表',
     errorDesc: '页面没能拿到画师列表，通常是网络或服务端临时故障，稍后再试一次即可。',
@@ -872,6 +962,119 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     noBio: '这位画师还没有写简介',
     noArtists: '还没有画师入驻', loadFailed: '加载画师列表失败',
   },
+  // B2（2026-11-29）：门户 token 层走查页文案（dev-only 路由 /portal-preview）。
+  // 只服务于亮暗 × 中英四组合截图取证，不进线上门户；正式首屏文案由 t-mwzxgz1a 定。
+  portalPreview: {
+    pageTitle: '门户主题走查',
+    paperEyebrow: '我是画师',
+    paperTitle: '把接单、记账、排期，收进一个后台。',
+    paperLead: '客户自助下单、查进度；你只管画，以及收钱。',
+    paperFoot: '开源 · 自部署 · v1.2.0',
+    nightEyebrow: '我要约稿',
+    nightTitle: '找到正在接稿的画师。',
+    nightLead: '看作品、选档位、填需求，凭链接查进度。不用来回打字，也不用加好友。',
+    hubTitle: '现在就能约到的画师',
+    tileMark: '作',
+  },
+  // B5：全部画师页（/artists）。文案口径与落地页目录区一致（landing.directoryTitle 等不在此重复）
+  artists: {
+    breadcrumbLabel: '面包屑',
+    crumbHome: '首页',
+    crumbCurrent: '全部画师',
+    title: '全部画师',
+    lead: '不按画风分类，只看画师自己标的状态：接稿中、已排满、休息中。剩下的看作品和简介。',
+    searchLabel: '搜索画师',
+    searchPlaceholder: '搜索画师名或简介关键词…',
+    searchClear: '清除搜索',
+    filterLabel: '按状态筛选',
+    filterAll: '全部',
+    loading: '正在加载画师列表',
+    loadFailed: '加载画师列表失败',
+    loadFailedDesc: '多半是网络或服务端临时故障，稍后再试一次即可。',
+    emptyTitle: '还没有画师入驻',
+    emptyDesc: '等第一位画师开通主页，这里就能看到他的状态与简介。',
+    emptyFilteredTitle: '没找到符合条件的画师',
+    emptyFilteredDesc: '换个更短的关键词，或者去掉状态筛选——休息中、已排满的画师也可以先看看简介。',
+    clearFilters: '清除搜索与筛选',
+    resultTotal: '共 {n} 位画师',
+    resultFor: '「{q}」找到 {n} 位',
+    peek: '预览',
+    goHome: '前往主页',
+    peekEyebrow: '预览 · {status}',
+    peekClose: '关闭预览',
+    peekCloseMask: '关闭预览',
+    peekWorks: '作品',
+    peekNoWorks: '这位画师还没有公开展示作品。',
+    peekMoreOnPage: '价目、约稿须知与完整作品都在主页上。',
+    peekContinue: '继续逛',
+    backToList: '返回全部画师',
+  },
+  // B6 画师介绍页 /for-artists（新路由）。本组全部是**新增**词条。
+  // ⚠ 首屏那段「把 QQ 接单…」不在此处——它是 REQ-044:27 A 项第一层定稿话术，
+  //   本页直接引用 landing.artistBannerText（与 LandingArtistBanner.vue 同一条词条），
+  //   不得复制第二份：两处各存一份必然漂移，而那条一个字都改不得（REQ-044:37）。
+  forArtists: {
+    navLabel: '画师介绍页导航',
+    navHome: '主页',
+    navArtists: '全部画师',
+    navLogin: '登录',
+    brandName: '拾绘',
+    brandSub: 'INKGLEAN',
+    backHome: '← 返回主页',
+
+    heroEyebrow: 'FOR ARTISTS · 画师',
+    // 标题拆成两行两条键：视觉稿第一版把「我们」两个字拆到两行，靠手写断行才修好
+    heroTitleLine1: '你只管画，',
+    heroTitleLine2: '剩下的交给我们，以及收钱。',
+    // 视觉稿 for-artists.html:93 的解释性正文（「它是什么」），逐字照抄冻结稿。
+    // 与定稿话术分两条 key 的原因：定稿那条（landing.artistBannerText）改一个标点都要重新拍板，
+    // 这段是视觉稿里的说明段落，改它不必牵动定稿——但也别顺手把两条合并成一句。
+    heroLeadDetail: '拾绘是一个开源、可自部署的画师约稿平台。客户自己下单、自己查进度、自己下载完稿——你不用再在聊天框里重复回答“还接吗”“到哪了”“麻烦再发一次”。',
+    ctaLogin: '登录 / 注册',
+    ctaHow: '看看怎么用',
+
+    stepsEyebrow: 'HOW · 三步',
+    stepsTitle: '从注册到收到第一笔钱',
+    step1Title: '填好主页',
+    step1Desc: '上传头像、作品、价目档位和约稿须知。填完即可对外，无需审核等待。',
+    step2Title: '等单进来',
+    step2Desc: '客户在你主页选档位、填需求、提交。订单自动落进排期看板。',
+    step3Title: '交付收款',
+    step3Desc: '按流程推进，每个节点客户自己查得到。定金尾款同页记账。',
+
+    whyEyebrow: 'WHY · 换掉什么',
+    whyTitle: '现在这样，也够用；但有更省事的方式',
+    whyOldTitle: '现在的做法',
+    whyOld1: 'QQ / 微信接单，需求散在几十个聊天里',
+    whyOld2: 'Excel 记账，尾款经常忘了催',
+    whyOld3: '备忘录排期，改一次要通知所有人',
+    whyOld4: '“还接吗 / 到哪了 / 再发一次”每天重复回答',
+    whyOld5: '换设备、重装系统，记录全丢',
+    whyNewTitle: '用拾绘之后',
+    whyNew1: '公开主页接单，需求直接结构化落到订单里',
+    whyNew2: '定金尾款同页记账，未收款自动标出',
+    whyNew3: '拖拽排期，客户看到的是同一份状态',
+    whyNew4: '客户凭链接自助查单，你一个字都不用打',
+    whyNew5: '数据在自己机器上的 SQLite，备份就是拷一个文件',
+
+    lookEyebrow: 'LOOK · 界面',
+    lookTitle: '你实际会看到的',
+    shot1Title: '排期看板',
+    shot1Desc: '拖拽调整队列顺序，一眼看清手上的活。',
+    shot2Title: '订单详情',
+    shot2Desc: '流程节点、修改记录、收款状态同页。',
+    shot3Title: '主页设置',
+    shot3Desc: '头像、作品、价目、须知，改完即生效。',
+    // 占位提示必须写明「待补」，否则占位块会被当成「设计就是这样」
+    shotHint: '截图待补，后续替换为真实界面',
+
+    endTitle: '准备好了就开始',
+    endText: '开源软件，可以自己部署，也可以用现成的。不确定的话，先去看看别人的主页长什么样。',
+    ctaSeeArtists: '看看别人的主页',
+    // 视觉稿原句是「画师登录入口永远在主页左下角」——主页首屏改版（B3）尚未合入，
+    // 该位置的入口还不存在，按 REQ-044 拍板记录第 2 条「未发布能力不得写成现在时」改为本页事实
+    endNote: '本页顶部一直有登录按钮，随时可以回来。'
+  },
   // v0.34 任务A：独立 404 页
   notFound: {
     message: '你访问的页面不存在或已被移动。',
@@ -881,6 +1084,15 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   // U28(b)：路由守卫提示（已登录非管理员访问管理后台）
   router: {
     insufficientPermission: '你没有访问管理后台的权限'
+  },
+  // P0-1（2026-11-29）：动态 chunk 加载失败的兜底面板文案（utils/loadErrorFallback.ts 用；
+  // 面板是纯 DOM 渲染、不走 Vue，但文案必须走 i18n 单源，不许硬编码在 TS 字符串里）
+  loadError: {
+    title: '页面没有加载完',
+    desc: '可能是网络不稳，或者网站刚更新过。点下面按钮重新加载一次即可。',
+    offlineDesc: '当前设备处于离线状态。恢复网络后点下面按钮重新加载。',
+    retry: '重新加载',
+    backHome: '回平台首页'
   },
   artistHome: {
     commission: '我要约稿', track: '查询进度',
@@ -1271,6 +1483,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // #4: 名额概览改版
     slotCombined: '已接 {used}/{total}',
     slotUsedOnly: '已接 {used} 单',
+    // B7：画师「悄悄话」——一行斜体小字右侧的收起按钮（正文句子由后端按当天数据现算）
+    quietNoteDismiss: '知道了',
   },
   queue: {
     title: '排期看板',
@@ -2217,6 +2431,27 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     artistFilterLabel: '筛选画师',
     artistFilterDesc: '按昵称、主页标识、QQ 或简介搜索，可按状态过滤',
     artistActions: '画师操作',
+    // v88 门户展示位卡片（编辑精选 + 管理员手工拖排序；卡 t-mwzxgd9c-6w0kr6）
+    showcase: {
+      title: '展示在主页',
+      desc: '编辑精选：勾选的画师会出现在首页展示位。次序由你拖动决定，保存后立即生效。被用户自助隐身、被平台下架、被封禁或尚未开张的画师，即使勾上也不会出现在首页。',
+      counter: '{n} / {max} 位',
+      selectedTitle: '已选（可拖动排序）',
+      dragHint: '按住行拖动即可换位',
+      empty: '还没有选任何画师',
+      candidatesTitle: '可选画师（{n}）',
+      noCandidates: '没有可添加的画师',
+      remove: '移出',
+      hiddenTag: '已隐身',
+      notReadyTag: '未开张',
+      save: '保存展示位',
+      reset: '还原',
+      saved: '与服务端一致',
+      unsaved: '有未保存的改动',
+      savedToast: '已保存 {n} 位展示画师',
+      limitReached: '展示位最多 {max} 位，请先移出若干位',
+      stepUpRequired: '管理员验证已过期，请重新验证后再保存'
+    },
     platformManageSubtitle: '配置客户主页可识别的社交平台',
     trackingSubtitle: '埋点事件统计与画师门面可见开关',
     // 回收站（事故修复：孤儿文件可恢复）

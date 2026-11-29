@@ -11,12 +11,15 @@
     <div class="artist-avatar">
       <!-- U3: 原生 img + loading="lazy"（el-avatar 不透传 attrs 到 img，改用等价圆形头像）；
            名字就在下方正文里，头像是装饰，故 alt 留空 -->
+      <!-- P0-4: 以前只兜「字段为 null」，不兜「文件取不到」——/uploads/** 全 404 时实测 3/3 破图、
+           首字母不出现。现在 @error 复用同一个 v-else 分支的字母圆，DOM 结构与样式零新增。 -->
       <img
-        v-if="artist.avatar"
+        v-if="artist.avatar && !avatarFailed"
         :src="`/uploads/${artist.avatar}`"
         alt=""
         loading="lazy"
         class="artist-avatar-img"
+        @error="onAvatarError"
       />
       <span v-else class="artist-avatar-fallback" aria-hidden="true">{{ initial }}</span>
     </div>
@@ -31,15 +34,23 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ArtistListItem } from '../../api/types'
 import { ARTIST_STATUS_TYPE } from '../../constants/order'
+import { useImageFallback } from '../../composables/useImageFallback'
 
 const props = defineProps<{ artist: ArtistListItem }>()
 defineEmits<{ (e: 'enter'): void }>()
 
 const { t } = useI18n()
+
+/**
+ * P0-4：头像文件取不到时回落到首字母圆（与 avatar === null 共用同一个 v-else 分支）。
+ * 卡片按 artist.id 做 key 复用实例，换画师时必须复位，否则新头像会被上一张的失败态挡住。
+ */
+const { failed: avatarFailed, onImgError: onAvatarError, reset: resetAvatar } = useImageFallback()
+watch(() => [props.artist.id, props.artist.avatar], resetAvatar)
 
 const statusType = computed(() => ARTIST_STATUS_TYPE[props.artist.status] || 'info')
 const initial = computed(() => props.artist.name?.charAt(0) ?? '')

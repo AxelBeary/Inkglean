@@ -1,0 +1,319 @@
+/* ============================================
+   门户（根域名门户）双主题 token 层 · 亮/暗两套
+   任务卡 t-mwzxgnvm-o3sbix（B2）｜ 2026-11-29
+
+   ── 隔离策略（与 artist-tokens.css 同一套办法）──────────────────────────
+   所有变量只在两个门户作用域上声明（.portal-scope 与 html[data-portal]）。html[data-portal] 由路由守卫按
+   route.meta.portal 挂载/摘除（web/src/router/index.ts）；.portal-scope 由 B5 的门户根节点挂。
+   后台（data-artist-theme）、公开画师页（--pal-*）运行时拿不到本文件的任何值。
+   ⛔ 不修改 theme.css / palettes.css / templates.css / artist-tokens.css 任何既有值。
+   ✅ 状态色与印章色一律 var() 引用 theme.css 既有变量（亮/暗变体自动跟随），不新造色值。
+
+   ⚠️ 为什么亮色值不落在 :root（与任务卡写法的唯一有意偏差）
+   theme.css 的 --text-* / --bg-* 是 :root 全站同源。本文件若把
+   --paper / --paper2 / --ink / --ink2 / --line 也落 :root，会顶掉别处
+   以 var(--paper, #F0E6CF) 这类「带 fallback」写法吃到的兜底色：
+   实测 SetupWizard.vue:385-388 的 --setup-bg/--setup-card/--setup-line/--setup-ink
+   全是这种形态，落 :root 会把安装向导从米黄宣纸改成纸白（视觉回归，且不在本卡授权范围）。
+   故两套值一律 scope 在 html[data-portal]，取值不变（色值与设计稿逐字一致）。
+
+   ── 暗色四件事（本卡核心，缺一条就翻车）──────────────────────────────
+   (a) 纸噪点     : --grain-blend multiply → soft-light（否则整片发脏）
+   (b) 两栏区分   : 靠色温不靠明度——纸侧暖褐 #221d16 / 墨侧冷青 #232a38，
+                    再加 1px rgba(255,255,255,.10) 发丝光把接缝重新切出来
+   (c) 作品占位   : 三档米黄 → 三档暖灰 #373026 / #453c2f / #544839
+   (d) 状态点     : var(--color-success/warning/info) → theme.css:97-100 的暗色提亮变体
+
+   ── 季节皮肤 ──────────────────────────────────────────────────────────
+   文件末尾留 html[data-season="…"] 覆盖位，只留接口与写法，不填任何具体节日。
+
+   ── 两个作用域并存（与 B5「全部画师页」合流，2026-11-29）──────────────
+   .portal-scope        B5 的门户页根节点类（ArtistDirectory 等 15 个关键字的消费方）
+   html[data-portal]    本卡的路由级作用域（usePortalScope 挂载，dev 走查页在用）
+   两者选择器并列，同一套值；暗色分别为 html.dark .portal-scope / html.dark[data-portal]。
+   合流约定：日后只改这份文件，B5 的组件一行不用动。
+
+   同时向外提供 15 个 --portal-* 消费键（映射到本文件 token，不新增色值）与
+   --r-card / --r-pill 两个旧名别名（LandingStatePanel.vue:42/:64 直接读）。
+   ⚠ 别名不得删：删了空态面板圆角变直角，B5 的 76 例单测不会红。   ============================================ */
+
+/* 接缝位移：只改 <percentage> 自定义属性，浏览器按合成层重绘 clip-path。
+   @property 是位移能被 transition 插值的前提（未注册的自定义属性是离散值，不插值）。
+   inherits:true —— 首屏把 --seam 设在 .portal-seam 容器上，两个 pane 继承同一个值。 */
+@property --seam {
+  syntax: '<percentage>';
+  inherits: true;
+  initial-value: 50%;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   ① 亮色（默认）：门户作用域整套
+   ══════════════════════════════════════════════════════════════════════ */
+.portal-scope,
+html[data-portal] {
+  color-scheme: light;
+
+  /* ── 纸（左栏）· 亮 ── */
+  --paper: #faf8f5;
+  --paper2: #f3efe9;
+  --ink: #2b2622;
+  --ink-soft: #6b6258;
+  --line: #e7ded2;
+  --seal: var(--color-danger);                                  /* 朱砂：theme.css:45 */
+  --seal-soft: color-mix(in srgb, var(--seal) 6%, transparent); /* 亮 6% ≈ rgba(188,58,43,.06) */
+
+  /* ── 纸噪点：亮色用黑颜料 + multiply ── */
+  --grain-color: #000;
+  --grain-opacity: .30;
+  --grain-blend: multiply;
+  --grain-tile: 160px;
+
+  /* ── 墨（右栏）· 恒暗，不随主题反转（设计主张，不是疏漏）── */
+  --night: #1b1915;
+  --night2: #100f0d;
+  --on-night: #f5f2ec;
+  --on-night-dim: #a9a29a;
+  --jade: #356B69;
+  --jade-lite: #54b3a8;
+
+  /* ── 下滑区（作品墙/双栏/开源条）── */
+  --hub-bg: var(--paper);
+  --hub-card: #ffffff;
+  --hub-line: var(--line);
+  --hub-art1: #efe7db;                                    /* 作品占位档 1（亮：米黄）*/
+  --hub-art2: #e2d7c6;                                    /* 档 2 */
+  --hub-art3: #d8cbb7;                                    /* 档 3 */
+  --hub-art-ink: rgba(43, 38, 34, .42);
+
+  /* ── 状态色：直接引用 theme.css 既有亮/暗变体，不新造色值 ──
+     原型里叫 rest，我们这里叫 break（server/src/db/schema.ts:15 的枚举是
+     open/full/break/hidden）——变量名同步用 --st-break，不留 rest 这个名字。 */
+  --st-open: var(--color-success);   /* theme.css:47 亮 / :99 暗 */
+  --st-full: var(--color-warning);   /* theme.css:46 亮 / :98 暗 */
+  --st-break: var(--color-info);     /* theme.css:48 亮 / :100 暗 */
+  --st-hidden: var(--text-muted);    /* theme.css:30 亮 / :91 暗 */
+
+  /* ── 接缝几何/时长（不随明暗变化，暗色块原值重述，见那里注释）── */
+  --seam: 50%;
+  --seam-skew: 3.2%;
+  --seam-dur: .62s;
+  --seam-ease: var(--ease-out, cubic-bezier(.22, 1, .36, 1));
+  --seam-hair: transparent;          /* 亮：两栏明度天然拉开，不需要发丝光 */
+
+  /* ══ B5 消费键（15 个）：门户目录/预览抽屉那批组件只认 --portal-* ══
+     它们是「语义名 → 本文件 token」的映射，全部 var() 引用、不新增色值；
+     亮暗切换由上面两个块换值自动带走，B5 的组件一行不用改。
+     键与用量的实测出处：hp-b5 侧 grep --portal-* 得 15 个在用、3 个 -soft 用量 0
+     （已按 B5 自报口径不收录，删了不影响任何消费方）。 */
+  --portal-bg: var(--paper);
+  --portal-surface: var(--hub-card);
+  --portal-text: var(--ink);
+  --portal-text-dim: var(--ink-soft);
+  --portal-line: var(--line);
+  --portal-line-strong: var(--border-color-strong);   /* theme.css:35 亮 / :95 暗 */
+  --portal-seal: var(--seal);
+  --portal-st-open: var(--st-open);
+  --portal-st-full: var(--st-full);
+  --portal-st-break: var(--st-break);
+  --portal-r-card: 12px;
+  --portal-r-ctl: 8px;
+  --portal-r-pill: 999px;
+  --portal-shadow-card: var(--shadow-card);           /* theme.css:52 亮 / :103 暗 */
+  --portal-shadow-pop: var(--shadow-pop);             /* theme.css:54 亮 / :105 暗 */
+
+  /* ⚠ 旧名兼容（B5 补的两条，**不得删**）：公共件 LandingStatePanel.vue:42/:64 直接读
+     --r-card / --r-pill。删掉这两行 = 空态/失败态面板圆角变直角，而 B5 那 76 例单测
+     一个字都不会红 —— 测不出来的公共件视觉退化，只能靠这行注释拦人。 */
+  --r-card: var(--portal-r-card);
+  --r-pill: var(--portal-r-pill);
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   ② 暗色：整块换值（一整套，与亮色块逐项对应）
+   ══════════════════════════════════════════════════════════════════════ */
+html.dark .portal-scope,
+html.dark[data-portal] {
+  color-scheme: dark;
+
+  /* ── (b) 纸 → 暗调宣纸：暖褐，刻意比墨侧「暖且哑」 ── */
+  --paper: #221d16;
+  --paper2: #2b241b;
+  --ink: #ece4d6;
+  --ink-soft: #a89c88;
+  --line: #423829;
+  --seal: var(--color-danger);                                  /* theme.css:97 已提亮为 #E07B6B */
+  --seal-soft: color-mix(in srgb, var(--seal) 12%, transparent);
+
+  /* ── (a) 纸噪点：必须换 soft-light + 白颜料，否则整片发脏 ── */
+  --grain-color: #fff;
+  --grain-opacity: .38;
+  --grain-blend: soft-light;
+  --grain-tile: 160px;
+
+  /* ── (b) 墨侧：冷青黑，刻意比纸侧「冷且亮」——暗色下靠色温区分两屏，不靠明度 ── */
+  --night: #232a38;
+  --night2: #141822;
+  --on-night: #f2efe9;
+  --on-night-dim: #b0aca3;
+  --jade: #356B69;
+  --jade-lite: #54b3a8;
+
+  /* ── 下滑区 ── */
+  --hub-bg: var(--paper);
+  --hub-card: #2c261e;
+  --hub-line: #423829;
+  /* ── (c) 作品占位：三档暖灰（只用明度会全糊成一坨，暖灰保住档位差）── */
+  --hub-art1: #373026;
+  --hub-art2: #453c2f;
+  --hub-art3: #544839;
+  --hub-art-ink: rgba(236, 228, 214, .34);
+
+  /* ── (d) 状态色：值仍是同一句 var()，由 theme.css 的 html.dark 块自动取到
+        #6FBF93 / #D9B36A / #a3a6ad / #6c6e72。此处原样重述是**有意重复**：
+        让暗色块自成完整清单，新增 token 时只写一半会被
+        web/src/constants/__tests__/artistStatus.test.ts 的「两套给全」断言拦下。 */
+  --st-open: var(--color-success);
+  --st-full: var(--color-warning);
+  --st-break: var(--color-info);
+  --st-hidden: var(--text-muted);
+
+  /* ── 接缝：几何/时长不随明暗变化，重述同上（保「两套给全」可机械校验）── */
+  --seam: 50%;
+  --seam-skew: 3.2%;
+  --seam-dur: .62s;
+  --seam-ease: var(--ease-out, cubic-bezier(.22, 1, .36, 1));
+  /* ── (b) 发丝光：暗色下两屏明度接近，靠这一道 1px 把接缝重新「切」出来 ── */
+  --seam-hair: rgba(255, 255, 255, .10);
+  /* ══ B5 消费键在暗色下的同句重述（与亮色块逐字对齐，由
+     web/scripts/__tests__/portal-tokens.test.ts 的「两套给全」断言抵住）。
+     值依旧全是 var()：暗色下 --paper/--ink/--line/--hub-card 已经换过值，
+     --border-color-strong/--shadow-* 由 theme.css 的 html.dark 块自带，所以这里不出现任何新色值。 */
+  --portal-bg: var(--paper);
+  --portal-surface: var(--hub-card);
+  --portal-text: var(--ink);
+  --portal-text-dim: var(--ink-soft);
+  --portal-line: var(--line);
+  --portal-line-strong: var(--border-color-strong);
+  --portal-seal: var(--seal);
+  --portal-st-open: var(--st-open);
+  --portal-st-full: var(--st-full);
+  --portal-st-break: var(--st-break);
+  --portal-r-card: 12px;
+  --portal-r-ctl: 8px;
+  --portal-r-pill: 999px;
+  --portal-shadow-card: var(--shadow-card);
+  --portal-shadow-pop: var(--shadow-pop);
+  --r-card: var(--portal-r-card);
+  --r-pill: var(--portal-r-pill);
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   ③ 基座件（可选消费）：接缝 + 纸噪点 + 发丝光
+   t-mwzxgz1a（门户首屏）可直接用这三个类，也可以只取变量自己排。
+   ⛔ 位移只改 --seam（clip-path 的百分比），**不碰 flex-grow / width**：
+      改宽度会触发整页重排，实测掉帧；clip-path 是绘制期裁剪，内容列宽度恒定。
+   ══════════════════════════════════════════════════════════════════════ */
+
+/* 接缝容器：--seam 在这里被写，位移只跑这一条 transition */
+.portal-seam {
+  --seam: 50%;
+  transition: --seam var(--seam-dur) var(--seam-ease);
+}
+/* 记忆位（上一轮选了哪侧，接缝默认偏移；不跳过分屏） */
+.portal-seam[data-memory="artist"] { --seam: 56%; }
+.portal-seam[data-memory="client"] { --seam: 44%; }
+
+/* 纸侧：铺满、按 --seam 斜切。内容列宽度由消费方定死，不随 --seam 变 */
+.portal-pane-paper {
+  position: absolute;
+  inset: 0;
+  background: var(--paper);
+  clip-path: polygon(
+    0 0,
+    var(--seam) 0,
+    calc(var(--seam) - var(--seam-skew)) 100%,
+    0 100%
+  );
+}
+
+/* ── 发丝光：沿 --seam 裁出 1px 宽的斜带，靠这条带子当线 ──
+   ⛔ 不能用 box-shadow: 1px 0 0 var(--seam-hair)：clip-path 会把元素的整个渲染结果
+   （含 box-shadow / outline）一起裁掉，外侧阴影画不出来。
+   ⛔ 也不能用「同形裁剪层 + translateX(1px)」：那是把**整个纸的形状**右移 1px，
+   结果是给整块纸蒙一层 10% 白，而不是一条线。2026-11-29 A/B 像素差分实测抓出：
+   隐藏该层后差异覆盖 421 列，本该只有 1px。
+   ✅ 正解：polygon 直接给出「沿接缝、宽 1px」的四边形，随 --seam 一起动，零布局影响。
+   亮色 --seam-hair 是 transparent → 这条带子零可见、零开销。 */
+.portal-seam-hair {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background: var(--seam-hair);
+  clip-path: polygon(
+    var(--seam) 0,
+    calc(var(--seam) + 1px) 0,
+    calc(var(--seam) + 1px - var(--seam-skew)) 100%,
+    calc(var(--seam) - var(--seam-skew)) 100%
+  );
+}
+
+/* 纸噪点：噪点只提供 alpha（mask），颜色走 --grain-color，混合模式走 --grain-blend
+   —— 这样「换 soft-light」是换一个 token 值，不是换一整套背景图。 */
+.portal-pane-paper::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  opacity: var(--grain-opacity);
+  mix-blend-mode: var(--grain-blend);
+  background-color: var(--grain-color);
+  -webkit-mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.30'/%3E%3C/svg%3E");
+  mask-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='3'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)' opacity='0.30'/%3E%3C/svg%3E");
+  -webkit-mask-repeat: repeat;
+  mask-repeat: repeat;
+  -webkit-mask-size: var(--grain-tile) var(--grain-tile);
+  mask-size: var(--grain-tile) var(--grain-tile);
+}
+/* 墨侧：底色不裁剪（永远铺满），只做背景，纸侧叠在上面 */
+.portal-pane-night {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  background:
+    radial-gradient(130% 95% at 78% 6%, rgba(84, 179, 168, .17), transparent 62%),
+    radial-gradient(90% 70% at 96% 92%, rgba(84, 179, 168, .10), transparent 70%),
+    linear-gradient(168deg, var(--night) 0%, var(--night2) 100%);
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   ④ 减少动效：接缝位移时长归零（不是 0.01ms——clip-path 百分比插值没有
+   「几乎看不见」的中间态，直接关掉更诚实）
+   ══════════════════════════════════════════════════════════════════════ */
+@media (prefers-reduced-motion: reduce) {
+  html[data-portal],
+  html.dark[data-portal] {
+    --seam-dur: 0s;
+  }
+  /* 系统偏好与后台「减少动效」开关同口径：两者任一成立都归零 */
+}
+html[data-portal][data-reduce-motion] {
+  --seam-dur: 0s;
+}
+
+/* ══════════════════════════════════════════════════════════════════════
+   ⑤ 季节皮肤（只留接口，不填任何具体节日）
+   ──────────────────────────────────────────────────────────────────────
+   怎么加（下一批皮肤卡照抄这一段）：
+   1) 由门户布局在节令期间给 <html> 挂 data-season="<皮肤 key>"（与 data-portal 并存）；
+   2) 在下面的 @layer 占位处新建一条 html[data-season='<key>'][data-portal] 规则，
+      **只覆盖本文件已声明的 token**（色值/噪点/占位档），不要新增未登记的 token；
+   3) 亮暗必须成对给：再来一条 html.dark[data-season='<key>'][data-portal]；
+      只给亮色会让暗色回落到默认皮肤（本轮三份原型的暗色全空，就是栽在这）。
+   4) 禁止在皮肤块里改 --seam-* 几何（接缝是结构不是节日）。
+
+   形状示例（⛔ 注释态，不要取消注释就上线）：
+   html[data-season='spring'][data-portal]        { --seal: …; --hub-art1: …; }
+   html.dark[data-season='spring'][data-portal]   { --seal: …; --hub-art1: …; }
+   =================================══════════════════════════════════════════════════════════════ */
