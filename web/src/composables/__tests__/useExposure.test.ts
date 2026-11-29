@@ -59,6 +59,10 @@ beforeEach(() => {
   sentBodies.length = 0
   vi.stubGlobal('IntersectionObserver', FakeIO)
   window.sessionStorage.clear()
+  // PR #126 合入后 statsConsent 存在且**默认 deny**（匿名统计默认关，用户点了页脚开关才 allow）。
+  // 本套件的「发送」用例测的是曝光链路本身，故先显式置 allow；
+  // 「默认 deny → 一条都不发」这条隐私契约见 TC-EXW-17。
+  window.localStorage.setItem('huiyue_stats_consent', 'allow')
   setDnt(null)
   setGpc(undefined)
   Object.defineProperty(window.navigator, 'sendBeacon', {
@@ -79,6 +83,7 @@ afterEach(() => {
   vi.useRealTimers()
   vi.unstubAllGlobals()
   window.sessionStorage.clear()
+  window.localStorage.removeItem('huiyue_stats_consent')
 })
 
 describe('useExposure：隐私开关（硬口径 ④）', () => {
@@ -181,6 +186,19 @@ describe('useExposure：IO 阈值 + 停留（硬口径 ①）', () => {
 
   it('TC-EXW-07c: 记过之后即使模板 ref 再次回调，也不再记第二次', async () => {
     vi.useFakeTimers()
+    // 断言口径修正（合批后）：改用「累计发出的事件数」而不是队列快照。
+    // 原因：合批把 statsConsent 从异步 glob 探测改成静态 import 后，1.5s 兜底 flush 在
+    // fake timers 下真的会跑了。旧断言 advance 2000ms 之后读 __peekQueue() 期望 1，
+    // 但那 1500ms 时队列已被 flush 抽干 → 读到的必然是 0，与「有没有记第二次」无关。
+    // 本用例要钉的是「记第二次」这件事，故数发出去了几条，而不是队列里剩几条。
+    const sent: string[] = []
+    Object.defineProperty(window.navigator, 'sendBeacon', {
+      value: (_url: string, data: Blob) => {
+        void data.text().then((t) => sent.push(t))
+        return true
+      },
+      configurable: true
+    })
     const mod = await loadModule()
     const attach = mod.useImpression(() => 'alice', 'impression', 'hub')
     const el = document.createElement('article')
@@ -188,10 +206,16 @@ describe('useExposure：IO 阈值 + 停留（硬口径 ①）', () => {
     FakeIO.instances[0].intersect(el)
     vi.advanceTimersByTime(800)
     expect(mod.__peekQueue()).toHaveLength(1)
+
     const ioCount = FakeIO.instances.length
     attach(el)
-    vi.advanceTimersByTime(2000)
-    expect(mod.__peekQueue()).toHaveLength(1)
+    vi.advanceTimersByTime(2000) // 足够让「万一真的记了第二次」也发出去
+    await vi.runAllTicks()
+
+    // 只发过一批，且那一批里只有 1 条 —— 没有第二次
+    expect(sent).toHaveLength(1)
+    expect((JSON.parse(sent[0]) as { events: unknown[] }).events).toHaveLength(1)
+    // 也没有为同一元素再建观察者
     expect(FakeIO.instances).toHaveLength(ioCount)
   })
 

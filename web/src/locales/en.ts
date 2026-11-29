@@ -869,6 +869,59 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     clientFootPrefix: 'Right now', clientFootSuffix: 'artists are taking commissions',
     scrollHint: 'Scroll down',
     progressLabel: 'First-screen load progress',
+    showcase: {
+      kicker: 'SHOWCASE',
+      title: 'Artists you can commission right now',
+      note: 'Hand-picked and hand-ordered by the admin, and it rotates. No account needed to browse — decide when something catches your eye.',
+      loading: 'Loading showcase',
+      // Empty and offline states are deliberately different: different copy, different way out.
+      empty: 'No showcase picks yet',
+      emptyDesc: 'The admin has not picked any showcase entries yet. You can browse the full artist list and choose by yourself.',
+      emptyCta: 'Browse all artists',
+      loadFailed: "The showcase didn't load",
+      loadFailedDesc: 'Usually a temporary network or server problem — try once more in a moment. The sections below are unaffected.',
+      viewAll: 'View all artists →',
+      /** Replaces the price slot when the artist is not open */
+      full: 'Fully booked',
+      break: 'On a break',
+      hidden: 'On a break',
+      /** Shown in the price slot when status=open (real prices live on the artist page) */
+      priceOnPage: 'Prices on profile'
+    },
+    why: {
+      kicker: 'WHY INKGLEAN',
+      title: 'Artists type less. Clients wait less.',
+      artistHead: 'For artists',
+      clientHead: 'For clients',
+      // For artists — all four are shipped features (evidence in PortalCapabilityColumns.vue header)
+      artistScheduleTitle: 'Queue board',
+      artistScheduleDesc: 'Drag to reorder your queue after taking an order — see what is on your plate at a glance.',
+      artistFlowTitle: 'Full order lifecycle',
+      artistFlowDesc: 'Pending → confirmed → in progress → revising → done → delivered. Clients can check every step themselves.',
+      artistMoneyTitle: 'Payments on record',
+      artistMoneyDesc: 'Deposits, balances and refunds all leave a trail; income fits on one page.',
+      // Describes the artist's own public page only — homepage showcase curation is admin-only and not shipped yet
+      artistShowcaseTitle: 'A public page',
+      artistShowcaseDesc: 'Your works and prices sit on your own page, so visitors see the whole picture without asking.',
+      // For clients
+      clientOrderTitle: 'Self-service ordering',
+      clientOrderDesc: 'Pick a style, size and usage, describe what you want, submit.',
+      clientTrackTitle: 'Track by link',
+      clientTrackDesc: 'No account needed — keep one link and check progress and queue position any time.',
+      clientDownloadTitle: 'One-time download',
+      clientDownloadDesc: 'Finished files download once by token, then lock automatically against re-sharing.',
+      clientGuestbookTitle: 'Guestbook',
+      clientGuestbookDesc: 'Leave a message on an artist page; it appears once approved.'
+    },
+    oss: {
+      title: 'Open source, self-hosted, your data on your own machine.',
+      desc: 'Install, upgrade and configuration docs all live on GitHub — this page keeps one entry point that always points at the latest docs.',
+      license: 'AGPL-3.0-only',
+      stack: 'Fastify 5 · SQLite · Vue 3',
+      cta: 'GitHub repository →',
+      versionHint: 'Version comes from the latest release; shows — when unavailable',
+      versionLoading: 'Reading version number'
+    }
   },
   landing: {
     title: 'Inkglean', subtitle: 'Find your favorite artist and start commissioning',

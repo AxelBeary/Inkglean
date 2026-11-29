@@ -871,6 +871,59 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // 接缝提示与加载掩护
     scrollHint: '往下看',
     progressLabel: '首屏加载进度',
+    showcase: {
+      kicker: 'SHOWCASE · 展示位',
+      title: '现在就能约到的画师',
+      note: '顺序由管理员手工编排，随时会换。没选身份也能直接翻，看到喜欢的再决定。',
+      loading: '正在加载展示位',
+      // 空态与断网态必须分开：文案、出口都不同，不许同一个面板换个字
+      empty: '暂时还没有展示位',
+      emptyDesc: '管理员还没有挑选展示位。可以先看全部画师，按自己的喜好挑。',
+      emptyCta: '去看全部画师',
+      loadFailed: '展示位没能加载出来',
+      loadFailedDesc: '通常是网络或服务端临时故障，稍后再试一次即可。下面的能力介绍与开源信息不受影响。',
+      viewAll: '查看全部画师 →',
+      /** 状态非 open 时替代起价的位置 */
+      full: '已排满',
+      break: '休息中',
+      hidden: '休息中',
+      /** status=open 时的位置文案（真价目走画师主页，展示位 DTO 不含价格） */
+      priceOnPage: '价目见主页'
+    },
+    why: {
+      kicker: 'WHY · 为什么是拾绘',
+      title: '画师少打字，客户少等消息。',
+      artistHead: '对画师',
+      clientHead: '对客户',
+      // 对画师 4 条（全部已上线，证据见 PortalCapabilityColumns.vue 顶部注释）
+      artistScheduleTitle: '排期看板',
+      artistScheduleDesc: '接单后拖拽管理队列，一眼看清手上的活。',
+      artistFlowTitle: '订单全流程',
+      artistFlowDesc: '待确认 → 已确认 → 制作中 → 修改中 → 已完成 → 已交付，每一步客户都能自己查。',
+      artistMoneyTitle: '收款记账',
+      artistMoneyDesc: '定金、尾款、退款都有迹可循，收入一页看完。',
+      // ⚠ 只描述画师主页的公开作品与价目；首页运营展示位是管理员精选（未上线，不得写成现在时）
+      artistShowcaseTitle: '公开展示位',
+      artistShowcaseDesc: '作品与价目都摆在你自己的主页上，来访的人不用问就能看全。',
+      // 对客户 4 条
+      clientOrderTitle: '自助下单',
+      clientOrderDesc: '选档位、画风、尺寸，填需求直接提交。',
+      clientTrackTitle: '凭链接查单',
+      clientTrackDesc: '不用注册账号，存一条链接就能随时看进度和排队位置。',
+      clientDownloadTitle: '一次性下载',
+      clientDownloadDesc: '完稿凭令牌完整下载一次后自动锁定，防转发盗用。',
+      clientGuestbookTitle: '留言板',
+      clientGuestbookDesc: '在画师主页留言，审核后展示。'
+    },
+    oss: {
+      title: '开源、自部署，数据在你自己机器上。',
+      desc: '安装、升级、配置的完整说明都在 GitHub 上维护——这里只留一个入口，永远指向最新文档。',
+      license: 'AGPL-3.0-only',
+      stack: 'Fastify 5 · SQLite · Vue 3',
+      cta: 'GitHub 仓库 →',
+      versionHint: '版本号取自最新发行版；取不到时显示 —',
+      versionLoading: '正在读取版本号'
+    }
   },
   landing: {
     title: '拾绘 Inkglean', subtitle: '找到你喜欢的画师，开始约稿',

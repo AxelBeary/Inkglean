@@ -12,16 +12,17 @@
  *
  * 与 PR #126（法律合规）的衔接：
  *  - PR #126 新增 `web/src/utils/statsConsent.ts`，把匿名统计改成**默认关**（用户点了页脚开关才写 allow）。
- *  - 曝光上报同样属于匿名统计，**必须受同一个开关约束**。本模块通过动态读取该模块的
- *    `isStatsAllowed()` 实现：开关不在（本分支尚未合入 #126）→ 视为允许（保持既有
- *    「尊重 DNT/GPC 即可」的现行口径）；开关在且为 deny → 完全不采集。
- *  - 不硬 import：本分支上 statsConsent.ts 不存在，硬 import 会让构建直接失败。
- *    用 `import.meta.glob` 探测文件是否存在，存在才动态 import，两边都能编过。
- *    **PR #126 合入后无需改任何代码，开关自动生效。**
+ *  - 曝光上报同样属于匿名统计，**必须受同一个开关约束**：读 isStatsAllowed()，deny 就一条都不发。
+ *  - 合批后改为**静态 import**：B7 开发时 #126 尚未合入，故当时用 import.meta.glob 探测文件是否存在；
+ *    #126 合入 master 后该文件恒存在，探测层变成死复杂度。更要紧的是探测会引入一次真实
+ *    await import()，在 vitest fake timers 下时序不可控（动态 import 需要宏任务，fake timers 直接卡住），
+ *    令 5 个「发送」用例全红。静态 import 同步生效：判定即时、可测、少一层异步。
  *
  * 端点：POST /api/portal/exposure（server/src/features/exposure/exposure.routes.ts）
  * 与 /api/events 分开的原因见 server 侧注释：那条链路强制 anon token，与本卡隐私口径冲突。
  */
+
+import { isStatsAllowed } from '../utils/statsConsent'
 
 /** 曝光类型（与服务端 EXPOSURE_KINDS 一一对应） */
 export type ExposureKind = 'impression' | 'peek' | 'visit'
@@ -71,40 +72,22 @@ export function isOptedOut(): boolean {
 }
 
 /**
- * 统计同意（PR #126 的 statsConsent）是否允许。
- *
- * 本分支（未合 #126）没有 statsConsent.ts → 返回 true（现行口径：只受 DNT/GPC 约束）。
- * #126 合入后文件存在 → 走它的 isStatsAllowed()（默认关，用户开了才允许）。
- *
- * 用 import.meta.glob 探测而不是 try/catch 动态 import：后者在 Vite 下会被静态分析成
- * 硬依赖，文件不存在时构建期就报错（探测失效）。
+ * 统计同意（PR #126 的 statsConsent）：默认 deny，只有用户显式开过才 allow。
  */
-type StatsConsentModule = { isStatsAllowed?: () => boolean }
-const consentModules = import.meta.glob<StatsConsentModule>('../utils/statsConsent.ts')
-let consentChecked = false
-let consentAllowed = true
-
-async function refreshConsent(): Promise<void> {
-  const loader = consentModules['../utils/statsConsent.ts']
-  if (!loader) { consentAllowed = true; consentChecked = true; return }
+function statsAllowed(): boolean {
   try {
-    const mod = await loader()
-    consentAllowed = typeof mod.isStatsAllowed === 'function' ? mod.isStatsAllowed() : true
+    return isStatsAllowed()
   } catch {
-    // 同意模块加载失败按「不允许」处理——隐私方向从严，宁可不采集
-    consentAllowed = false
+    // 读开关本身出错按「不允许」处理——隐私方向从严，宁可不采集
+    return false
   }
-  consentChecked = true
 }
 
 /** 同步可读的「现在能不能采集」（供调用方在挂 IO 前做一次性判断） */
 export function canCollect(): boolean {
   if (isOptedOut()) return false
   if (typeof window === 'undefined' || typeof document === 'undefined') return false
-  // 同意模块尚未探测完时保守放行（探测是异步的，首屏即挂 IO 时不阻塞）；
-  // 真正发送前的 flush 会 await 到探测结果，故最多是「观测了一次但不发送」——
-  // 曝光计数少一次的代价远小于隐私泄露，而标注了 deny 的用户一次都不会发。
-  return consentChecked ? consentAllowed : true
+  return statsAllowed()
 }
 
 /**
@@ -145,9 +128,8 @@ function wire(): void {
 export async function flush(): Promise<void> {
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
   if (queue.length === 0) return
-  await refreshConsent()
   // 隐私判定放在发送前（而不是入队前）：DNT/GPC/同意开关任一为假 → 直接清空，一条都不发
-  if (isOptedOut() || !consentAllowed) { queue.length = 0; return }
+  if (isOptedOut() || !statsAllowed()) { queue.length = 0; return }
 
   const events = queue.splice(0, MAX_BATCH)
   const body = JSON.stringify({ events })
@@ -199,8 +181,6 @@ export function __resetExposureForTest(): void {
   queue.length = 0
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
   wired = false
-  consentChecked = false
-  consentAllowed = true
 }
 
 /** 仅供测试：读当前队列快照 */
