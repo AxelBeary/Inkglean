@@ -869,6 +869,20 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     noBio: 'This artist has not written a bio yet',
     noArtists: 'No artists have joined yet', loadFailed: 'Failed to load artist list',
   },
+  // B2 (2026-11-29): copy for the portal token walkthrough page (dev-only route /portal-preview).
+  // Screenshot evidence only (light/dark x zh/en); the real portal hero copy is owned by t-mwzxgz1a.
+  portalPreview: {
+    pageTitle: 'Portal theme walkthrough',
+    paperEyebrow: 'I am an artist',
+    paperTitle: 'Orders, ledgers and schedules — in one console.',
+    paperLead: 'Clients order and track by themselves; you just draw, and get paid.',
+    paperFoot: 'Open source · self-hosted · v1.2.0',
+    nightEyebrow: 'I want to commission',
+    nightTitle: 'Find an artist who is taking work.',
+    nightLead: 'Browse work, pick a tier, send the brief, then track it by link. No back-and-forth typing, no friend requests.',
+    hubTitle: 'Artists you can book right now',
+    tileMark: 'A'
+  },
   // v0.34 task A: standalone 404 page
   notFound: {
     message: "The page you're looking for doesn't exist or has been moved.",

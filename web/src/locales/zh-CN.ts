@@ -872,6 +872,20 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     noBio: '这位画师还没有写简介',
     noArtists: '还没有画师入驻', loadFailed: '加载画师列表失败',
   },
+  // B2（2026-11-29）：门户 token 层走查页文案（dev-only 路由 /portal-preview）。
+  // 只服务于亮暗 × 中英四组合截图取证，不进线上门户；正式首屏文案由 t-mwzxgz1a 定。
+  portalPreview: {
+    pageTitle: '门户主题走查',
+    paperEyebrow: '我是画师',
+    paperTitle: '把接单、记账、排期，收进一个后台。',
+    paperLead: '客户自助下单、查进度；你只管画，以及收钱。',
+    paperFoot: '开源 · 自部署 · v1.2.0',
+    nightEyebrow: '我要约稿',
+    nightTitle: '找到正在接稿的画师。',
+    nightLead: '看作品、选档位、填需求，凭链接查进度。不用来回打字，也不用加好友。',
+    hubTitle: '现在就能约到的画师',
+    tileMark: '作'
+  },
   // v0.34 任务A：独立 404 页
   notFound: {
     message: '你访问的页面不存在或已被移动。',
