@@ -1,10 +1,10 @@
 # 全局状态（一号维护，其他角色只读）
 
-## 看板（2026-12-02 刷新：master `9193645d`，已推 origin）
+## 看板（2026-12-02 刷新：master `7feac5d1`，已推 origin）
 
-- **基线**：master `b2149539`（含 `9193645d` 依赖合入）；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15
+- **基线**：master `7feac5d1`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（desktop/shared/e2e 为本批之前的值，未重跑）
 - **门禁**：本批**未跑** `accept.ps1`（只跑四端里受影响的 server + web 全套；收口见 12-02 条）；CI 七 job + CodeQL 全绿 @ `9193645d`
-- **open PR = 0**；**open issue = 4**：#117 / #118 / #119 / #125（12-02 均已回帖；#125 代码已修，#118 纪律已落档）
+- **open PR = 0**；**open issue = 2**：#117（生产库核对待维护者执行）/ #119（维持「暂不修复」裁决，已回帖复验）；#118 已落档并关闭、#125 已修并关闭
 - **advisory = 2，2026-11-29 已发布**：`GHSA-vjr7-75pw-72mr` / `GHSA-6pf3-g4xq-854w`；均 high、`patched = 1.2.0`
 - **发版**：Release latest = **v1.2.0**（`2bd92124`）；U33 流水线仍从未跑过
 - **在途**：无——12-02 批（CI 日历假红 + #125 定时器泄漏 + 3 个 dependabot）已全部合入
