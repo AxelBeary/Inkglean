@@ -13,7 +13,7 @@ import { initDatabase } from '../src/db/init.js'
 import { AGREEMENT_VERSION } from '../src/shared/legal-versions.js'
 import { createHash, randomBytes } from 'crypto'
 import { rmSync, rmdirSync } from 'fs'
-import { afterAll } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, vi } from 'vitest'
 import type { Artist, Order } from '../src/types/entities.js'
 
 /**
@@ -62,6 +62,33 @@ afterAll(() => {
 })
 
 export { db }
+
+/**
+ * 固定「当前时刻」跑用例组的工具（时间依赖类测试的防假红装置）。
+ *
+ * 背景（CI 实测 2026-12-01）：一批收入/仪表盘用例把数据写在「当月 15/16 日」或「本月第 10 日」，
+ * 而服务层窗口上界是**今天的本地零点**（incomeWindowEndUtc = 次日零点 exclusive；
+ * getRevenue('month') 也用 now 算当月区间）。于是每到月初（今天 < 数据日），
+ * 这些「未来日期」流水一律被窗口挡掉 → 断言全空 → 与代码无关的日历假红。
+ * 本地在月中跑永远绿，CI 在每月 1~2 日跑必红。
+ *
+ * 用法（不改业务代码，也不改断言强弱，只把「现在」钉死在月中）：
+ *   describeWithFixedNow('2026-03-20T12:00:00', '收入统计', () => { ... })
+ * 固定时刻取「月中 20 日」，用例数据里的 10/15/16 日都落在过去，窗口判定不再随日历漂移。
+ */
+export function describeWithFixedNow(at: string | Date, name: string, fn: () => void): void {
+  const fixed = typeof at === 'string' ? new Date(at) : at
+  describe('[' + fixed.toISOString() + '] ' + name, () => {
+    beforeEach(() => {
+      // toFake 只接管 Date：better-sqlite3 与 Fastify 的定时器不参与，避免卡住协程
+      vi.useFakeTimers({ now: fixed.getTime(), toFake: ['Date'] })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+    fn()
+  })
+}
 
 /**
  * 清空所有表（保留结构），按外键依赖顺序删除
