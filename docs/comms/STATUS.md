@@ -1,17 +1,35 @@
 # 全局状态（一号维护，其他角色只读）
 
-## 看板（2026-11-29 刷新：master `17a5d804`，已推 origin）
+## 看板（2026-12-02 刷新：master `9193645d`，已推 origin）
 
-- **基线**：master `17a5d804`；迁移 **v89**（v87 法律 / v88 展示位 / v89 悄悄话）；实跑 server 2520 / web 1768 / desktop 699 / shared 68 / e2e 15
-- **门禁**：`accept.ps1` **二十一道全绿** @ 同上（含 Playwright E2E 15 passed，450s）；CI 七 job + CodeQL 全绿
-- **open PR = 0**；**open issue = 4**：#117 / #118 / #119 / #125（均已回帖订正）
-- **advisory = 2，已于 2026-11-29 发布**：`GHSA-vjr7-75pw-72mr`（08:50:58Z）/ `GHSA-6pf3-g4xq-854w`（08:51:05Z）；均 severity=high、`patched = 1.2.0`、公开页 HTTP 200、正文零敏感残留
-- **发版**：凭据 4 项已配齐；Release latest = **v1.2.0**（`2bd92124`）；U33 流水线仍从未跑过
-- **在途**：无——主页八卡 + Neon 视觉优化已全部合入（`e61bc4be`）
+- **基线**：master `b2149539`（含 `9193645d` 依赖合入）；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15
+- **门禁**：本批**未跑** `accept.ps1`（只跑四端里受影响的 server + web 全套；收口见 12-02 条）；CI 七 job + CodeQL 全绿 @ `9193645d`
+- **open PR = 0**；**open issue = 4**：#117 / #118 / #119 / #125（12-02 均已回帖；#125 代码已修，#118 纪律已落档）
+- **advisory = 2，2026-11-29 已发布**：`GHSA-vjr7-75pw-72mr` / `GHSA-6pf3-g4xq-854w`；均 high、`patched = 1.2.0`
+- **发版**：Release latest = **v1.2.0**（`2bd92124`）；U33 流水线仍从未跑过
+- **在途**：无——12-02 批（CI 日历假红 + #125 定时器泄漏 + 3 个 dependabot）已全部合入
 - 🔴 **公网部署前必须先确认 `platform_config.admin_qq` 非空**（否则全站无人是管理员，静默 403）
-- **工作区**：19 个 worktree 已全部合入、可清（逐条命令见 `AGENTS/handoff-20261129/HANDOFF.md`）；根目录 `inkglean-v1.2.0` 安装包未跟踪
+- **工作区**：只剩主仓；`AGENTS/temp` 有本批临时件（已 gitignore）
 
-**下一步**：① 清 20 个已合入 worktree + 7 个辅助目录（命令见 `AGENTS/handoff-20261129/CLEANUP.ps1`）② 公网实际版本待确认 ③ 主页首屏新文案待过目 ④ F0179/F0314 二阶段等线上数据稳定 ⑤ `AGENTS/` 956 MB 去留
+**下一步**：① 公网实际版本待确认 ② 主页首屏新文案待过目 ③ F0179/F0314 二阶段等线上数据稳定 ④ `AGENTS/` 体积去留 ⑤ 发版 U33 首跑
+
+## 2026-12-02 CI 日历假红 + #125 定时器泄漏 + 3 个 dependabot（4 PR 全合入）
+
+- **入口**：CI `server` job 在 12-01 23:22Z（北京 12-02 07:22）**必红**，重跑仍红；本机 13:39 复现同样 3 例
+- **根因一（日历假红）**：用例把数据写在「本月 10 / 当月 15~16 日」，服务层窗口上界是**今天的本地零点**（`incomeWindowEndUtc` = 次日零点 exclusive；`getRevenue('month')` 用 `now`）。每月 1~2 日跑，未来日期流水全被挡掉 → 断言空 → 与代码无关
+- **修法一**：`server/tests/setup.ts` 加 `describeWithFixedNow(at, name, fn)`，只 `vi.useFakeTimers({ toFake: ['Date'] })` 钉住月中 20 日；业务代码与断言强弱一字未改
+  - 变异证据：把固定时刻改到「月初 12-01 00:30」→ dashboard `TC-DASH-05` + income-extra `TC-IX-01/03` **如期变红**，证明用例确实依赖日历、且现写法消掉了该依赖
+  - `tools-income-monthly` 实测月初也绿（同秒数据落窗口内），**未**套包装——不为假问题改测试
+- **根因二（#125 定时器泄漏）**：草稿落盘是 `setTimeout(saveDraft, 500)`，只在 `onUnmounted` 清；测试里绝大多数用例不 unmount → 旧实例 500ms 后把空表单写回同一个 sessionStorage 键，撞上「草稿必须为 null」断言
+  - **修法**：`createForm()` 登记 wrapper，`afterEach` 逐个 unmount 再 `sessionStorage.clear()`；新增 `TC-125-01`（等 600ms 断言草稿键为 null）
+  - **变异**：把 afterEach 卸载改成不卸载 → `TC-125-01` 变红（1 failed / 83 passed），还原即绿
+- **门禁实跑**：server `typecheck + lint + test` → **225 files / 2520 tests 全绿**、eslint 0 error；web `lint(typecheck) + 1769 tests + check:i18n + build` 全绿（用例数 1768→**1769**，即 TC-125-01）
+- **dependabot**（CI 全绿后 rebase 再扫一遍）：#131 desktop vue/ts-eslint → `eee708da`；#132 四目录 10 项 → `d36211c2`；#133 cookie 0.18.2→0.18.3（Rust）→ `9193645d`
+- **issue 处置**：
+  - #118 **已落档**：`AGENTS.md` 新增「质量类修复的回归口径」三条（迁移走 `initDatabase` 真实入口 / UI 接线要有组件级用例 / 新回归须做变异检查），不新增自动门禁
+  - #125 代码修复 + 回帖（含变异表）；#117 / #119 复核回帖（维持「#119 暂不修复」裁决，`crash-residue-guard.ts` 路径级 8 例实跑绿）
+- **部署侧收下**：11-29 维护者未提交的两处修复（Dockerfile `NODE_OPTIONS` 2048 / `update.sh` 版本标记后置）原样提交，未改一字
+- **仍未做**：`accept.ps1` 二十一道本批未跑（只跑了受影响的四端中的 server + web；E2E/desktop/shared 无改动但**未实测**）——记在待办，不写成「门禁全绿」
 
 ## 2026-11-29 主页八卡合批 + 视觉优化 + 法律合规收口（6 个 PR 全合入，接手先读这条）
 
