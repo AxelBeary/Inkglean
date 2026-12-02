@@ -1,6 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { it, expect, beforeEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, type SeededOrder } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, describeWithFixedNow, type ArtistRow, type SeededOrder } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { buildApp } from '../src/app.js'
 
@@ -9,7 +9,9 @@ import { buildApp } from '../src/app.js'
 // GET /api/artist/tools/income-by-style / GET /api/artist/tools/top-clients
 // ============================================
 
-describe('income-by-style / top-clients 收入分布聚合端点', () => {
+// 日期敏感组：收款写在 localNoon(0)（当月 15/16 日），窗口上界是今天的本地零点。
+// 固定到月中 20 日，避免每月 1~2 日在 CI 上必红（2026-12-01 实测：TC-IX-01/03 全空）。
+describeWithFixedNow('2026-03-20T12:00:00', 'income-by-style / top-clients 收入分布聚合端点', () => {
   let app: FastifyInstance, artist: ArtistRow, token: string
 
   beforeEach(async () => {

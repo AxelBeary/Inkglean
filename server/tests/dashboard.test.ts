@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist, seedOrder, type ArtistRow } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, describeWithFixedNow, type ArtistRow } from './setup.js'
 import { buildApp } from '../src/app.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { toSqliteDate } from '../src/utils/date.js'
@@ -23,7 +23,9 @@ function addNote(orderId: number, content: string, createdAt: string): void {
     .run(orderId, content, 'artist', createdAt)
 }
 
-describe('收入统计 (getRevenue)', () => {
+// 日期敏感组：数据写在「本月 10 日 / 上月 15 日」，窗口上界是今天的本地零点。
+// 固定到月中 20 日，月初在 CI 上跑不再出现「未来日期全被挡掉」的日历假红（2026-12-01 实测）。
+describeWithFixedNow('2026-03-20T12:00:00', '收入统计 (getRevenue)', () => {
   let artist: ArtistRow
 
   beforeEach(() => {

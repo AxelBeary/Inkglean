@@ -150,6 +150,17 @@ const MOCK_STYLE_CALC_RESULT = {
 }
 
 // ─── 工具函数 ───
+
+/**
+ * 用例期间挂载过的组件实例（issue #125）。
+ * 背景：useOrderForm 内任一表单/选择变化都会 setTimeout(saveDraft, 500)，
+ * 只在 onUnmounted 里 clearDraftTimers。此前绝大多数用例不 unmount，
+ * 500ms 后这些「旧实例」把空表单 + 11/111 + 默认增项写回同一个 sessionStorage 键
+ * （orderForm_draft_alice），落在后续「草稿必须为 null」的断言上 → CI 偶发假红。
+ * 现在 createForm 统一登记、afterEach 统一 unmount（触发 clearDraftTimers）。
+ */
+const mountedWrappers: Array<{ unmount: () => void }> = []
+
 interface SetupMocksOpts {
   profile?: unknown
   pricing?: unknown
@@ -240,6 +251,7 @@ async function createForm(opts: CreateFormOpts = {}) {
     },
     template: '<div />'
   })
+  mountedWrappers.push(wrapper)
   await flushPromises()
   return { wrapper, formRef, of: composable }
 }
@@ -263,6 +275,11 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers()
+  // issue #125：逐个卸载，触发 onUnmounted → clearDraftTimers，别让旧实例的 500ms
+  // 草稿落盘定时器跨用例存活、把别的实例的草稿写回同一个 sessionStorage 键。
+  // 先 unmount（会跑 flushDraft，故必须早于 clear），再清键。
+  while (mountedWrappers.length > 0) mountedWrappers.pop()!.unmount()
+  sessionStorage.clear()
 })
 
 // ─── 数据加载 ───
@@ -1324,5 +1341,17 @@ describe('参考图上传', () => {
     // 服务端 URL 已覆写进同一条目
     expect(of.refFileList.value[0].url).toBe('/uploads/references/a.png')
     revokeSpy.mockRestore()
+  })
+})
+// ─── issue #125：用例间清场 ───
+describe('issue #125 用例间清场', () => {
+  it('TC-125-01: 前序用例不留 500ms 草稿落盘定时器（否则跨用例写回同一个草稿键）', async () => {
+    // 本用例故意什么都不做，只等一个「草稿防抖周期 + 余量」。
+    // 若前面任何一个用例的实例没被卸载，它的 setTimeout(saveDraft, 500) 会在这 600ms 内触发，
+    // 把那个实例的空表单 + 11/111 + 默认增项写回 orderForm_draft_alice —— 正是 CI 失败载荷的形状。
+    // 断言必须为 null：这里没有任何本用例自己产生的草稿内容。
+    sessionStorage.clear()
+    await new Promise(r => setTimeout(r, 600))
+    expect(sessionStorage.getItem('orderForm_draft_alice')).toBeNull()
   })
 })
