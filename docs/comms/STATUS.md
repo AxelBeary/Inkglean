@@ -27,7 +27,8 @@
   - **变异**：把 afterEach 卸载改成不卸载 → `TC-125-01` 变红（1 failed / 83 passed），还原即绿
 - **门禁实跑**：server `typecheck + lint + test` → **225 files / 2520 tests 全绿**、eslint 0 error；web `lint(typecheck) + 1769 tests + check:i18n + build` 全绿（用例数 1768→**1769**，即 TC-125-01）
 - **收口门禁**：`accept.ps1` **二十一道全绿** @ `95a1de46`（419s；server 2520 / web 1769 / desktop 699 / shared 68 / E2E 15），报告 `AGENTS/workspace/temp/accept-master-20261202-140917.md`
-- **dependabot**（CI 全绿后 rebase 再扫一遍）：#131 desktop vue/ts-eslint → `eee708da`；#132 四目录 10 项 → `d36211c2`；#133 cookie 0.18.2→0.18.3（Rust）→ `9193645d`；#135 server cross-spawn → `d426260c`；#136 desktop cross-spawn → `1bef7167`
+- **dependabot**（CI 全绿后 rebase 再扫一遍）：#135 → `d426260c`、#136 → `1bef7167`
+  - #131 desktop vue/ts-eslint → `eee708da`；#132 四目录 10 项 → `d36211c2`；#133 cookie 0.18.2→0.18.3（Rust）→ `9193645d`
 - **安全告警清零（#137 → `dcc2069b`）**：清掉 5 条 open 告警
   - cross-spawn 7.0.6（**critical**，Windows 下 spawn .bat 命令注入；web/shared/desktop 三处）→ 7.1.2
   - ws 8.21.x（high，自动 pong 无上限 DoS）→ 8.23.1；glob 13.0.6（medium）→ 14.0.7
