@@ -2,9 +2,9 @@
 
 ## 看板（2026-12-02 刷新）
 
-- **HEAD 与推送**：`dcc2069b`（已推 origin）
-- **基线**：master `dcc2069b`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15
-- **门禁**：`accept.ps1` **二十一道全绿** @ `dcc2069b`（421s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-150712.md`
+- **HEAD 与推送**：`9d337118`（已推 origin）
+- **基线**：master `9d337118`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15
+- **门禁**：`accept.ps1` **二十一道全绿** @ `1c4c71e2`（413s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-151521.md`（首跑时 status-line 门禁因一条 222 字长行标红，已拆短、本行即修复后状态）
 - **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
 - **open PR = 0**；**open issue = 2**：#117（生产库核对待维护者执行）/ #119（维持「暂不修复」裁决，已回帖复验）；#118 已落档并关闭、#125 已修并关闭
 - **advisory = 2，2026-11-29 已发布**：`GHSA-vjr7-75pw-72mr` / `GHSA-6pf3-g4xq-854w`；均 high、`patched = 1.2.0`
