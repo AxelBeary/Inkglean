@@ -5,6 +5,12 @@
 # ─── Stage 1: 构建前端 ───
 FROM node:22-slim AS frontend-build
 WORKDIR /app/web
+# 构建期 V8 堆上限：node 按物理内存推算上限，1.7GB 机器只给到 ~880MB；本轮 vite 构建
+# （2934 模块）在 843MB 处撞上限 OOM（exit 134），真实需要量未测到，2048 留余量。
+# 2048 需要宿主机有 swap 兜底，否则会从「V8 OOM 134」变成「内核 OOM kill 137」；
+# 大内存机器可 docker build --build-arg NODE_OPTIONS=--max-old-space-size=4096 覆盖。
+ARG NODE_OPTIONS=--max-old-space-size=2048
+ENV NODE_OPTIONS=$NODE_OPTIONS
 # 825 修复：web 依赖 @inkglean/shared 走 file:../shared 直导源码——
 # npm ci 需 shared/package.json 可读才能解 file: 依赖；构建前再把全量源码补齐（哑组件无构建产物，宿主直接吃 TS 源码）
 COPY web/package.json web/package-lock.json* ./

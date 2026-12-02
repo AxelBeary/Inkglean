@@ -121,13 +121,16 @@ else
   ok "代码已更新：$OLD_HEAD → $NEW_HEAD"
 fi
 
-# ── 3) 写版本标记（管理后台「系统更新」面板据此显示当前版本） ──
-mkdir -p data
-printf '{"commit":"%s","deployedAt":"%s"}' "$NEW_FULL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > data/version.json
-
-# ── 4) 重建容器 ──
+# ── 3) 重建容器 ──
 echo "  重建容器中（视网速约 1~3 分钟）…"
 docker compose up -d --build || fail "容器重建失败，请查看上方报错"
+
+# ── 4) 写版本标记（构建成功之后才写） ──
+# 顺序纪律：先构建成功、再落标记。反过来的话一旦构建失败（如前端构建 OOM），
+# 后台「系统更新」面板会显示新 commit 而线上跑的还是旧镜像——面板与现实不符，易被误判成已更新。
+# 版本服务 getCurrentVersion() 每次请求现读该文件，故写在容器起来之后依然立即生效。
+mkdir -p data
+printf '{"commit":"%s","deployedAt":"%s"}' "$NEW_FULL" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > data/version.json
 
 # ── 5) 等待 healthy（最多 150 秒） ──
 STATUS="missing"
