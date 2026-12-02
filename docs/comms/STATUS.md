@@ -1,9 +1,10 @@
 # 全局状态（一号维护，其他角色只读）
 
-## 看板（2026-12-02 刷新：master `7feac5d1`，已推 origin）
+## 看板（2026-12-02 刷新）
 
-- **基线**：master `7feac5d1`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（desktop/shared/e2e 为本批之前的值，未重跑）
-- **门禁**：本批**未跑** `accept.ps1`（只跑四端里受影响的 server + web 全套；收口见 12-02 条）；CI 七 job + CodeQL 全绿 @ `9193645d`
+- **HEAD 与推送**：`95a1de46`（已推 origin）
+- **基线**：master `95a1de46`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（desktop/shared/e2e 为本批之前的值，未重跑）
+- **门禁**：`accept.ps1` **二十一道全绿** @ `95a1de46`（419s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-140917.md`
 - **open PR = 0**；**open issue = 2**：#117（生产库核对待维护者执行）/ #119（维持「暂不修复」裁决，已回帖复验）；#118 已落档并关闭、#125 已修并关闭
 - **advisory = 2，2026-11-29 已发布**：`GHSA-vjr7-75pw-72mr` / `GHSA-6pf3-g4xq-854w`；均 high、`patched = 1.2.0`
 - **发版**：Release latest = **v1.2.0**（`2bd92124`）；U33 流水线仍从未跑过
@@ -24,12 +25,13 @@
   - **修法**：`createForm()` 登记 wrapper，`afterEach` 逐个 unmount 再 `sessionStorage.clear()`；新增 `TC-125-01`（等 600ms 断言草稿键为 null）
   - **变异**：把 afterEach 卸载改成不卸载 → `TC-125-01` 变红（1 failed / 83 passed），还原即绿
 - **门禁实跑**：server `typecheck + lint + test` → **225 files / 2520 tests 全绿**、eslint 0 error；web `lint(typecheck) + 1769 tests + check:i18n + build` 全绿（用例数 1768→**1769**，即 TC-125-01）
+- **收口门禁**：`accept.ps1` **二十一道全绿** @ `95a1de46`（419s；server 2520 / web 1769 / desktop 699 / shared 68 / E2E 15），报告 `AGENTS/workspace/temp/accept-master-20261202-140917.md`
 - **dependabot**（CI 全绿后 rebase 再扫一遍）：#131 desktop vue/ts-eslint → `eee708da`；#132 四目录 10 项 → `d36211c2`；#133 cookie 0.18.2→0.18.3（Rust）→ `9193645d`
 - **issue 处置**：
   - #118 **已落档**：`AGENTS.md` 新增「质量类修复的回归口径」三条（迁移走 `initDatabase` 真实入口 / UI 接线要有组件级用例 / 新回归须做变异检查），不新增自动门禁
   - #125 代码修复 + 回帖（含变异表）；#117 / #119 复核回帖（维持「#119 暂不修复」裁决，`crash-residue-guard.ts` 路径级 8 例实跑绿）
 - **部署侧收下**：11-29 维护者未提交的两处修复（Dockerfile `NODE_OPTIONS` 2048 / `update.sh` 版本标记后置）原样提交，未改一字
-- **仍未做**：`accept.ps1` 二十一道本批未跑（只跑了受影响的四端中的 server + web；E2E/desktop/shared 无改动但**未实测**）——记在待办，不写成「门禁全绿」
+- **未做**：发版 U33 首跑、公网实际版本确认（与 11-29 待办同）
 
 ## 2026-11-29 主页八卡合批 + 视觉优化 + 法律合规收口（6 个 PR 全合入，接手先读这条）
 
