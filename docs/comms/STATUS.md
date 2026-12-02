@@ -2,19 +2,20 @@
 
 ## 看板（2026-12-02 刷新）
 
-- **HEAD 与推送**：`95a1de46`（已推 origin）
-- **基线**：master `95a1de46`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（desktop/shared/e2e 为本批之前的值，未重跑）
-- **门禁**：`accept.ps1` **二十一道全绿** @ `95a1de46`（419s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-140917.md`
+- **HEAD 与推送**：`dcc2069b`（已推 origin）
+- **基线**：master `dcc2069b`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15
+- **门禁**：`accept.ps1` **二十一道全绿** @ `dcc2069b`（421s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-150712.md`
+- **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
 - **open PR = 0**；**open issue = 2**：#117（生产库核对待维护者执行）/ #119（维持「暂不修复」裁决，已回帖复验）；#118 已落档并关闭、#125 已修并关闭
 - **advisory = 2，2026-11-29 已发布**：`GHSA-vjr7-75pw-72mr` / `GHSA-6pf3-g4xq-854w`；均 high、`patched = 1.2.0`
 - **发版**：Release latest = **v1.2.0**（`2bd92124`）；U33 流水线仍从未跑过
-- **在途**：无——12-02 批（CI 日历假红 + #125 定时器泄漏 + 3 个 dependabot）已全部合入
+- **在途**：无——12-02 批（CI 日历假红 / #125 定时器泄漏 / 3 个 dependabot / 5 条安全告警清零）已全部合入
 - 🔴 **公网部署前必须先确认 `platform_config.admin_qq` 非空**（否则全站无人是管理员，静默 403）
 - **工作区**：只剩主仓；`AGENTS/temp` 有本批临时件（已 gitignore）
 
 **下一步**：① 公网实际版本待确认 ② 主页首屏新文案待过目 ③ F0179/F0314 二阶段等线上数据稳定 ④ `AGENTS/` 体积去留 ⑤ 发版 U33 首跑
 
-## 2026-12-02 CI 日历假红 + #125 定时器泄漏 + 3 个 dependabot（4 PR 全合入）
+## 2026-12-02 CI 日历假红 + #125 定时器泄漏 + 依赖告警清零（7 PR 全合入）
 
 - **入口**：CI `server` job 在 12-01 23:22Z（北京 12-02 07:22）**必红**，重跑仍红；本机 13:39 复现同样 3 例
 - **根因一（日历假红）**：用例把数据写在「本月 10 / 当月 15~16 日」，服务层窗口上界是**今天的本地零点**（`incomeWindowEndUtc` = 次日零点 exclusive；`getRevenue('month')` 用 `now`）。每月 1~2 日跑，未来日期流水全被挡掉 → 断言空 → 与代码无关
@@ -26,7 +27,13 @@
   - **变异**：把 afterEach 卸载改成不卸载 → `TC-125-01` 变红（1 failed / 83 passed），还原即绿
 - **门禁实跑**：server `typecheck + lint + test` → **225 files / 2520 tests 全绿**、eslint 0 error；web `lint(typecheck) + 1769 tests + check:i18n + build` 全绿（用例数 1768→**1769**，即 TC-125-01）
 - **收口门禁**：`accept.ps1` **二十一道全绿** @ `95a1de46`（419s；server 2520 / web 1769 / desktop 699 / shared 68 / E2E 15），报告 `AGENTS/workspace/temp/accept-master-20261202-140917.md`
-- **dependabot**（CI 全绿后 rebase 再扫一遍）：#131 desktop vue/ts-eslint → `eee708da`；#132 四目录 10 项 → `d36211c2`；#133 cookie 0.18.2→0.18.3（Rust）→ `9193645d`
+- **dependabot**（CI 全绿后 rebase 再扫一遍）：#131 desktop vue/ts-eslint → `eee708da`；#132 四目录 10 项 → `d36211c2`；#133 cookie 0.18.2→0.18.3（Rust）→ `9193645d`；#135 server cross-spawn → `d426260c`；#136 desktop cross-spawn → `1bef7167`
+- **安全告警清零（#137 → `dcc2069b`）**：清掉 5 条 open 告警
+  - cross-spawn 7.0.6（**critical**，Windows 下 spawn .bat 命令注入；web/shared/desktop 三处）→ 7.1.2
+  - ws 8.21.x（high，自动 pong 无上限 DoS）→ 8.23.1；glob 13.0.6（medium）→ 14.0.7
+  - glob 走 dependabot 升不动（js-beautify 声明 `^13.0.6`，修复版只在 14.x，update run 直接失败）；改在 shared/web 的 `overrides` 里补 `glob."."="^14.0.6`
+  - 依据：js-beautify 只在 **CLI** 里 `require('glob')`，@vue/test-utils 用其内联实现，运行期不经过 glob
+  - 复核：四端 `npm audit` 均 **0 vulnerabilities**；GitHub 侧 open 告警 **0**（合入后实测）
 - **issue 处置**：
   - #118 **已落档**：`AGENTS.md` 新增「质量类修复的回归口径」三条（迁移走 `initDatabase` 真实入口 / UI 接线要有组件级用例 / 新回归须做变异检查），不新增自动门禁
   - #125 代码修复 + 回帖（含变异表）；#117 / #119 复核回帖（维持「#119 暂不修复」裁决，`crash-residue-guard.ts` 路径级 8 例实跑绿）
