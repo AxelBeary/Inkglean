@@ -49,7 +49,7 @@ do_status() {
     r=$(sed -n 's/^REPO="\(.*\)"$/\1/p' "$TARGET" | head -1)
     printf '  ✓ 已安装：%s\n' "$TARGET"
     printf '    指向仓库：%s\n' "${r:-<解析不出>}"
-    if [ -n "$r" ] && [ -x "$r/scripts/menu.sh" ]; then
+    if [ -n "$r" ] && [ -f "$r/scripts/menu.sh" ]; then
       printf '    状态：可用\n'
     else
       printf '    状态：失效（仓库已移动？请重装）\n'
@@ -78,9 +78,24 @@ do_uninstall() {
 
 do_install() {
   [ "$(id -u)" = "0" ] || { echo "需要 root：请用 sudo bash scripts/install-shortcut.sh" >&2; exit 1; }
-  if [ ! -x "$ROOT/scripts/menu.sh" ]; then
-    echo "找不到可执行的 $ROOT/scripts/menu.sh" >&2; exit 1
+  # 用 -f 而不是 -x：菜单是通过 `bash menu.sh` 调起的，不需要执行位。
+  # 实测踩过（2026-12-03 生产）：仓库里所有 .sh 的 git 权限位都是 644，
+  # 全新 clone 出来的 menu.sh 没有 x 位 → 这里判 -x 直接失败，用户看到「找不到可执行的」。
+  # 同时尽力补一次 x 位（git 已改成 755，但老 clone / ZIP 包解出来的可能还是 644）。
+  if [ ! -f "$ROOT/scripts/menu.sh" ]; then
+    # 分两种原因给不同指引（原先笼统报「找不到可执行的」，实际多是代码太旧）
+    echo "找不到 $ROOT/scripts/menu.sh" >&2
+    echo "" >&2
+    echo "  当前仓库根：$ROOT（git 版本：$(git -C "$ROOT" rev-parse --short HEAD 2>/dev/null || echo "非 git 仓库")）" >&2
+    echo "" >&2
+    echo "  最常见原因：本地代码太旧。运维菜单是 2026-12-03 才加的，先更新再装：" >&2
+    echo "      bash scripts/update.sh        # 拉最新代码并重建" >&2
+    echo "      sudo bash scripts/install-shortcut.sh" >&2
+    echo "" >&2
+    echo "  若确认代码已最新仍报这条，请检查仓库是否完整（scripts/ 目录被误删？）" >&2
+    exit 1
   fi
+  [ -x "$ROOT/scripts/menu.sh" ] || chmod +x "$ROOT/scripts/menu.sh" 2>/dev/null || true
   if [ -f "$TARGET" ] && ! grep -q "$MARKER" "$TARGET" 2>/dev/null; then
     echo "冲突：$TARGET 已存在且不是本脚本生成的" >&2
     echo "  换一个名字：sudo bash scripts/install-shortcut.sh inkglean" >&2
@@ -104,7 +119,8 @@ do_install() {
 # 仓库搬家后此文件失效，重装即可：cd <repo> && sudo bash scripts/install-shortcut.sh
 set -uo pipefail
 REPO="__REPO_PLACEHOLDER__"
-if [ ! -x "$REPO/scripts/menu.sh" ]; then
+# 用 -f 判断：通过 `bash menu.sh` 调用，不依赖执行位（生产上踩过 644 权限位的坑）
+if [ ! -f "$REPO/scripts/menu.sh" ]; then
   echo "快捷方式失效：找不到 $REPO/scripts/menu.sh" >&2
   echo "  仓库可能被移动或删除。请在仓库内重新执行：sudo bash scripts/install-shortcut.sh" >&2
   exit 1
