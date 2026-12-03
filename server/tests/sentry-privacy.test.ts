@@ -12,6 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import type { ErrorEvent as SentryEvent } from '@sentry/node'
 import { sentryBeforeSend } from '../src/app.js'
+import { shouldEnableSentry } from '../src/shared/sentry-privacy.js'
 
 const ORDER_TOKEN = 'ord_9f3c2e7b1a4d6f80' // 模拟 x-order-token（一次性客户令牌）
 
@@ -183,5 +184,34 @@ describe('Sentry beforeSend 脱敏 (M-5 / XVB-2)', () => {
     expect(out.message).toBe('no-request event')
     expect(out.request).toBeUndefined()
     expect(out.exception).toBeUndefined()
+  })
+})
+
+describe('Sentry 启用环境门禁（2026-12-04：测试噪声不得流入生产项目）', () => {
+  // 实案：测试用例 TC-B7-AT-04 用 SQLite 触发器模拟删除失败并断言 500，
+  // 而测试进程经 db/connection.ts 的 dotenv 读到了仓库 .env 里真实的 SENTRY_DSN_BACKEND，
+  // 于是这条「测试夹具」被当成线上错误上报，触发告警邮件。
+  // 修法：从「排除 development」的黑名单改为「仅 production」的白名单，抽成纯函数便于钉死。
+
+  it('TC-SENTRY-09: NODE_ENV=test 必须不启用（本次实案的直接回归）', () => {
+    expect(shouldEnableSentry('test')).toBe(false)
+  })
+
+  it('TC-SENTRY-10: NODE_ENV=production 启用（防误伤真实环境）', () => {
+    expect(shouldEnableSentry('production')).toBe(true)
+  })
+
+  it('TC-SENTRY-11: 未设置 NODE_ENV 时沿用历史行为（视作 production）', () => {
+    expect(shouldEnableSentry(undefined)).toBe(true)
+  })
+
+  it('TC-SENTRY-12: development 保持不启用（既有行为不回归）', () => {
+    expect(shouldEnableSentry('development')).toBe(false)
+  })
+
+  it('TC-SENTRY-13: 白名单之外的环境一律不启用（防将来新增环境名静默泄漏）', () => {
+    for (const env of ['staging', 'ci', 'e2e', 'prod', 'Production']) {
+      expect(shouldEnableSentry(env)).toBe(false)
+    }
   })
 })

@@ -24,7 +24,7 @@ import type { AppError } from './shared/errors.js'
 import { isSetupMode } from './features/setup/setup.service.js'  // REQ-038: 开箱设置守卫
 import { getAdminQq } from './shared/middleware/auth.js'  // P1 修复批：启动自检——管理员判定真值告警
 import { buildOgMeta, injectOgMeta } from './features/og/og-meta.service.js'  // REQ-043 I1: OG 分享卡片
-import { requestLogUrl, sentryBeforeSend } from './shared/sentry-privacy.js'
+import { requestLogUrl, sentryBeforeSend, shouldEnableSentry } from './shared/sentry-privacy.js'
 // M-5 拆分后保持既有测试/调用方 import 路径不变（sentry-privacy.test.ts 从 app.js 导入）
 export { sentryBeforeSend } from './shared/sentry-privacy.js'
 
@@ -458,7 +458,9 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
 
   // ─── Sentry 错误监控（S-AC3: DSN 空/不设 = 完全禁用，零网络请求）───
   const sentryDsn = process.env.SENTRY_DSN_BACKEND
-  if (sentryDsn && process.env.NODE_ENV !== 'development') {
+  // 环境门禁走纯函数（见 sentry-privacy.ts 注释）：测试进程会经 dotenv 读到真实 DSN，
+  // 而用例里有故意触发 500 的场景——不拦就会把测试噪声报成线上错误。
+  if (sentryDsn && shouldEnableSentry(process.env.NODE_ENV)) {
     let release = 'unknown'
     try {
       // 同 WEB_DIST 的坑：源码跑是 server/src/app.ts（../package.json → server/package.json），
