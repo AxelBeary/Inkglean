@@ -2,11 +2,11 @@
 
 ## 看板（2026-12-02 刷新）
 
-- **HEAD 与推送**：收口提交 `341ba28a`（已推 origin；门禁即在该提交上实跑）
+- **HEAD 与推送**：`16986d8c`（已推 origin；门禁在 `341ba28a` 上实跑，之后仅文档提交）
 - **基线**：master `341ba28a`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15
 - **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-152345.md`
 - **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
-- **open PR = 0**；**open issue = 2**：#117（生产库核对待维护者执行）/ #119（维持「暂不修复」裁决，已回帖复验）；#118 已落档并关闭、#125 已修并关闭
+- **open PR = 0**；**open issue = 0**（12-03：#117 生产库已实查零受害画师、#119 数据丢失链已被入口守卫堵死，均附证据关闭）
 - **advisory = 2，2026-11-29 已发布**：`GHSA-vjr7-75pw-72mr` / `GHSA-6pf3-g4xq-854w`；均 high、`patched = 1.2.0`
 - **发版**：Release latest = **v1.2.0**（`2bd92124`）；U33 流水线仍从未跑过
 - **在途**：无——12-02 批（CI 日历假红 / #125 定时器泄漏 / 3 个 dependabot / 5 条安全告警清零）已全部合入
