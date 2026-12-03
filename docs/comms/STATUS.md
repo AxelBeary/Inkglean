@@ -1,15 +1,15 @@
 # 全局状态（一号维护，其他角色只读）
 
-## 看板（2026-12-02 刷新）
+## 看板（2026-12-03 刷新）
 
-- **HEAD 与推送**：`16986d8c`（已推 origin；门禁在 `341ba28a` 上实跑，之后仅文档提交）
+- **HEAD 与推送**：`1327ad36`（已推 origin；门禁在 `341ba28a` 上实跑，之后仅文档提交，CI 全绿）
 - **基线**：master `341ba28a`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15
 - **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-152345.md`
 - **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
 - **open PR = 0**；**open issue = 0**（12-03：#117 生产库已实查零受害画师、#119 数据丢失链已被入口守卫堵死，均附证据关闭）
 - **advisory = 2，2026-11-29 已发布**：`GHSA-vjr7-75pw-72mr` / `GHSA-6pf3-g4xq-854w`；均 high、`patched = 1.2.0`
 - **发版**：Release latest = **v1.2.0**（`2bd92124`）；U33 流水线仍从未跑过
-- **在途**：无——12-02 批（CI 日历假红 / #125 定时器泄漏 / 3 个 dependabot / 5 条安全告警清零）已全部合入
+- **在途**：无——12-02 批（CI 日历假红 / #125 / dependabot / 5 条安全告警清零）+ 12-03 两条 issue 关闭已全部收口
 - 🔴 **公网部署前必须先确认 `platform_config.admin_qq` 非空**（否则全站无人是管理员，静默 403）
 - **工作区**：只剩主仓；`AGENTS/temp` 有本批临时件（已 gitignore）
 
