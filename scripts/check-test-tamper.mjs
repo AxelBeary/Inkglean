@@ -48,6 +48,73 @@ function git(...gitArgs) {
   return execFileSync('git', gitArgs, { encoding: 'utf8' }).trim()
 }
 
+function failHard(msg) {
+  console.error(`[test-tamper] ❌ ${msg}`)
+  console.error('  拒绝在判定链路失效时放行——宁可报错，也不静默通过。')
+  process.exit(2)
+}
+
+// ────────────────────────────────────────────────────────────────
+// 判定核心（纯函数，无 I/O）：diff 文本 → 计数。提出来只为能被自检与单测。
+// ────────────────────────────────────────────────────────────────
+const isCommentLine = s => /^\s*(\/\/|\*|\/\*)/.test(s)
+const CASE_RE = /^\s*(it|test)(\.(each|for|skip|only|todo|fails|concurrent|sequential))?\s*\(/
+const ASSERT_RE = /\bexpect\s*\(/
+
+/** 互斥归类：一行同时含 it( 与 expect(（单行用例）时只算「用例」，避免重复计数与样例重复 */
+function classifyLines(lines) {
+  const cases = []
+  const asserts = []
+  for (const s of lines) {
+    if (isCommentLine(s)) continue
+    if (CASE_RE.test(s)) cases.push(s)
+    else if (ASSERT_RE.test(s)) asserts.push(s)
+  }
+  return { cases, asserts }
+}
+
+/** git diff 文本 → { removed, added }；文件头 ---/+++ 不算增删 */
+function classifyDiff(diffText) {
+  const removedLines = []
+  const addedLines = []
+  for (const line of diffText.split('\n')) {
+    if (line.startsWith('---') || line.startsWith('+++')) continue
+    if (line.startsWith('-')) removedLines.push(line.slice(1))
+    else if (line.startsWith('+')) addedLines.push(line.slice(1))
+  }
+  return { removed: classifyLines(removedLines), added: classifyLines(addedLines) }
+}
+
+// ────────────────────────────────────────────────────────────────
+// 常驻自检：每次运行先验证判定器本身没被改坏，再让它去判别人。
+// 为什么必须有：本仓已有先例——旧看板正则「格式演进后恒不匹配、监测静默失效」，
+// 闸门天天绿着却什么也没检查。判定器一旦变哑，这里立刻红，而不是等它放行屎山。
+// ────────────────────────────────────────────────────────────────
+const SELF_TESTS = [
+  { name: '纯新增用例', diff: "+it('t', () => { expect(1).toBe(1) })", want: { addedCases: 1, addedAsserts: 0, removedCases: 0, removedAsserts: 0 } },
+  { name: '改软断言（改写 = 删旧 + 增新）', diff: '-expect(x).toBe(1)\n+expect(x).toBe(999)', want: { addedCases: 0, addedAsserts: 1, removedCases: 0, removedAsserts: 1 } },
+  { name: '删除整个用例', diff: "-it('t', () => {})", want: { addedCases: 0, addedAsserts: 0, removedCases: 1, removedAsserts: 0 } },
+  { name: '单行用例不重复计数', diff: "-it('t', () => { expect(1).toBe(1) })", want: { addedCases: 0, addedAsserts: 0, removedCases: 1, removedAsserts: 0 } },
+  { name: '注释行不算用例/断言', diff: '-// 这里曾经有个 it( 与 expect(', want: { addedCases: 0, addedAsserts: 0, removedCases: 0, removedAsserts: 0 } },
+  { name: '文件头 ---/+++ 不算增删', diff: '--- a/x.test.ts\n+++ b/x.test.ts', want: { addedCases: 0, addedAsserts: 0, removedCases: 0, removedAsserts: 0 } }
+]
+
+function runSelfTest() {
+  for (const c of SELF_TESTS) {
+    const { removed, added } = classifyDiff(c.diff)
+    const got = {
+      addedCases: added.cases.length,
+      addedAsserts: added.asserts.length,
+      removedCases: removed.cases.length,
+      removedAsserts: removed.asserts.length
+    }
+    for (const k of Object.keys(c.want)) {
+      if (got[k] !== c.want[k]) failHard(`自检失败「${c.name}」：${k} 期望 ${c.want[k]}，实得 ${got[k]}`)
+    }
+  }
+}
+runSelfTest()
+
 let resolvedBase
 try {
   resolvedBase = git('rev-parse', '--verify', '--quiet', `${base}^{commit}`)
@@ -75,6 +142,14 @@ const isSrcRoot = p =>
 
 const testFiles = changed.filter(isTestFile)
 const bizFiles = changed.filter(p => isSrcRoot(p) && !isTestFile(p))
+
+// 防盗闸：变更明显落在源码/测试目录里，却一个都没被分类器识别 → 分类规则已失效。
+// 不这里拦，后面就会一路走到「无业务文件 → 放行」，等于闸门自己关了。
+const CLASSIFIED_ROOTS = ['server/src/', 'server/tests/', 'web/src/', 'desktop/src/', 'shared/src/', 'e2e/tests/']
+const suspicious = changed.filter(p => CLASSIFIED_ROOTS.some(r => p.startsWith(r)))
+if (suspicious.length > 0 && testFiles.length === 0 && bizFiles.length === 0) {
+  failHard(`分类器异常：${suspicious.length} 个变更落在源码/测试目录下，却一个都没被识别（分类规则失效）`)
+}
 
 console.log(`[test-tamper] 基线 ${base}（${resolvedBase.slice(0, 7)}）→ HEAD，共 ${changed.length} 个变更文件`)
 
@@ -114,31 +189,13 @@ const diffText = execFileSync(
   { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
 )
 
-const isCommentLine = s => /^\s*(\/\/|\*|\/\*)/.test(s)
-const CASE_RE = /^\s*(it|test)(\.(each|for|skip|only|todo|fails|concurrent|sequential))?\s*\(/
-const ASSERT_RE = /\bexpect\s*\(/
-
-const removedLines = []
-const addedLines = []
-for (const line of diffText.split('\n')) {
-  if (line.startsWith('---') || line.startsWith('+++')) continue
-  if (line.startsWith('-')) removedLines.push(line.slice(1))
-  else if (line.startsWith('+')) addedLines.push(line.slice(1))
+// 防盗闸：git 说这些测试文件变了，却给不出任何 diff 内容 → 路径过滤或 git 行为异常。
+// 此时若照旧往下走，删除计数必为 0，闸门就「自动放行」了——正是本仓历史上那类静默失效。
+if (diffText.trim() === '') {
+  failHard('行级判定异常：git 报告测试文件有变更，但 diff 为空（路径过滤或 git 行为异常）')
 }
 
-/** 互斥归类：一行同时含 it( 与 expect(（单行用例）时只算「用例」，避免重复计数与样例重复展示 */
-const classify = (lines) => {
-  const cases = []
-  const asserts = []
-  for (const s of lines) {
-    if (isCommentLine(s)) continue
-    if (CASE_RE.test(s)) cases.push(s)
-    else if (ASSERT_RE.test(s)) asserts.push(s)
-  }
-  return { cases, asserts }
-}
-const removed = classify(removedLines)
-const added = classify(addedLines)
+const { removed, added } = classifyDiff(diffText)
 const { cases: removedCases, asserts: removedAsserts } = removed
 const { cases: addedCases, asserts: addedAsserts } = added
 

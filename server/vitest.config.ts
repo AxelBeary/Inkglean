@@ -11,9 +11,12 @@ export default defineConfig({
     // TS 收尾迁移完成（2026-08-19）：测试全量 .test.ts，与 tsconfig.tests.json strict 检查对齐
     include: ['tests/**/*.test.ts'],
     testTimeout: 10000,
-    // 测试文件串行执行（fileParallelism:false）；上传目录仍按 worker 号再分一层，
-    // 这样即使将来放开并行、或 vitest 改变 worker 复用策略，各 worker 也不会共享同一清理目录。
-    fileParallelism: false,
+    // 并行执行（2026-12-04 由串行改为并行）：文件级并行，单文件内仍串行。
+    // 依据：本机 28 核实测，全量连跑三次均 225 文件 / 2524 用例全过，串行 339~386s -> 并行 54~55s（约 6~7 倍）。
+    // 为什么安全：DB_PATH=:memory: 每 worker 独立库；UPLOAD_DIR 由 vitest-worker-setup.ts 按 worker 号分目录；
+    //   全仓仅两处 app.listen 均用 port:0 临时端口，不存在固定端口争用。
+    // 回滚：单次 `npx vitest run --no-file-parallelism`，或把本行改回 false。
+    fileParallelism: true,
     setupFiles: ['./tests/vitest-worker-setup.ts'],
     env: {
       UPLOAD_DIR_ROOT: testUploadRoot,
