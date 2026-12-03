@@ -9,7 +9,7 @@ import fastifyCors from '@fastify/cors'
 import fastifyCookie from '@fastify/cookie'
 import * as Sentry from '@sentry/node'
 import crypto from 'crypto'
-import { resolve, join, relative, sep } from 'path'
+import { resolve, join, relative, sep, dirname } from 'path'
 import { existsSync, readdirSync, statSync, renameSync, rmdirSync, createReadStream, ReadStream, mkdirSync, readFileSync, rmSync } from 'fs'
 import { initDatabase } from './db/init.js'
 import db from './db/connection.js'
@@ -623,7 +623,20 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   if (sentryDsn && process.env.NODE_ENV !== 'development') {
     let release = 'unknown'
     try {
-      const pkg = JSON.parse(readFileSync(resolve(import.meta.dirname, '../package.json'), 'utf8'))
+      // 同 WEB_DIST 的坑：源码跑是 server/src/app.ts（../package.json → server/package.json），
+      // 预编译后是 server/dist/src/app.js，../package.json 会指到 server/dist/package.json（不存在）。
+      // 这里向上找第一个有 name 字段的 package.json。
+      let pkgDir = import.meta.dirname
+      let pkgPath = ''
+      for (let i = 0; i < 5; i++) {
+        const candidate = join(pkgDir, 'package.json')
+        if (existsSync(candidate)) { pkgPath = candidate; break }
+        const parent = dirname(pkgDir)
+        if (parent === pkgDir) break
+        pkgDir = parent
+      }
+      if (!pkgPath) throw new Error('找不到 package.json')
+      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
       release = pkg.version || release
     } catch (err) { app.log.warn({ err }, '读取 package.json 版本号失败（不影响启动）') }
     Sentry.init({
@@ -712,7 +725,24 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   })
 
   // ─── 前端 SPA 静态文件 + fallback（手动路由，不依赖 @fastify/static wildcard）───
-  const WEB_DIST = resolve(process.env.WEB_DIST || join(import.meta.dirname, '../../web/dist'))
+  // 2026-12-03 回归修复：源码跑是 <repo>/server/src/app.ts（../../web/dist → <repo>/web/dist），
+  // 但预编译后入口变成 <repo>/server/dist/src/app.js，多了一层 dist —— 同一个 ../../ 会解析到
+  // <repo>/server/web/dist（不存在），导致线上根路径 404 而后端 /api/health 正常。
+  // 修法：从「本文件所在目录」逐级向上找第一个含 index.html 的 web/dist，不再写死层数。
+  // 这样 tsx 直跑 / dist 预编译 / Docker（/app/web/dist）三种布局都能命中。
+  const findWebDist = (): string => {
+    let dir = import.meta.dirname
+    for (let i = 0; i < 5; i++) {
+      const candidate = join(dir, 'web', 'dist')
+      if (existsSync(join(candidate, 'index.html'))) return candidate
+      const parent = dirname(dir)
+      if (parent === dir) break
+      dir = parent
+    }
+    // 全都找不到时返回旧口径，保持 hasWebDist 判定为 false 的既有行为（不静默换路径）
+    return join(import.meta.dirname, '../../web/dist')
+  }
+  const WEB_DIST = resolve(process.env.WEB_DIST || findWebDist())
   const hasWebDist = existsSync(WEB_DIST)
 
   if (hasWebDist) {
