@@ -38,16 +38,13 @@ COPY server/package.json server/package-lock.json* ./
 # 这里要装 devDeps（typescript），所以不能 --omit=dev
 RUN npm ci --no-audit --no-fund
 COPY server/ ./
-# 只编译不类型检查：类型检查已由 CI / accept.ps1 的 npm run typecheck 覆盖（tsc --noEmit），
-# 构建期再跑一遍是重复劳动。--noCheck 正是为此存在（TS 5.6+）。
-# 能直接跑的原因：源里 729 个相对 import 全部带 .js 后缀、tsconfig 用 bundler 解析，
-# 产物的 import 路径与源码一一对应，node 原生可执行（已实测：起服 + 迁移链全跑通）。
-RUN npx tsc --outDir build --rootDir src --noEmit false --declaration false --noCheck
-# 运行时脚本（entrypoint 里的 DB 自愈探测）单独编到 build/scripts。
-# 必须显式 -p tsconfig.scripts.json：否则 tsc 会读默认 tsconfig 的 include（src/**），
-# 与 --rootDir scripts 冲突报 TS6059。
-RUN npx tsc -p tsconfig.scripts.json --outDir build/scripts --rootDir scripts \
-      --noEmit false --declaration false --noCheck
+# 一次编译整个 server（src + scripts），输出 build/src 与 build/scripts 同级。
+# 为什么必须同级：scripts/*.ts 里有 `import ... from '../src/shared/backup-paths.js'` 这类
+# 跨目录引用。若把 src 编到 build/、scripts 编到 build/scripts/，相对路径就变成
+# build/src/...（找不到）——实测报 ERR_MODULE_NOT_FOUND，backup-db / totp-rebind / demo-data
+# 三个脚本全废。rootDir=. 保持源码树的相对层级，问题消失。
+# --noCheck：类型检查已由 CI / accept.ps1 的 npm run typecheck 覆盖，构建期再跑是重复劳动。
+RUN npx tsc -p tsconfig.build.json --outDir build
 
 # ─── Stage 3: 生产运行 ───
 FROM node:22-slim
