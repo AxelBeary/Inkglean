@@ -19,11 +19,20 @@ name: Docker Image
 # workflow 直接 startup_failure（连 job 都不创建，日志也拿不到）。
 # 与其为一条发布流水线放宽仓库的 action 白名单，不如用原生 docker 命令跑完。
 
+# ⚠️ 触发纪律（2026-12-03，用户明确要求：不得滥用 GitHub runner）：
+#   **不在每次 push master 时构建**。一条 700MB 镜像的完整构建约 4~5 分钟，
+#   而 master 一天可能推十几次——那是纯浪费公共算力，也是唯一可能招致滥用投诉的地方。
+#   改为：只在**发版 tag**（v*）或手动 dispatch 时构建。日常改代码不需要新镜像——
+#   服务器要么跑旧镜像（等下次发版），要么本机构建（有 swap 兜底）。
 on:
   push:
-    branches: [master]
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      reason:
+        description: '为什么要构建（写一句，留在 run 名字里便于审计）'
+        required: false
+        default: 'manual'
 
 permissions:
   contents: read
@@ -53,9 +62,16 @@ jobs:
           # CI runner 内存充裕，堆上限给足，构建更快；服务器的 896 是「本机构建」时的保守值
           BUILD_NODE_HEAP: '4096'
         run: |
-          docker build \
+          # 用 GitHub Actions 自带的 cache 存 layer（自由额度内的 10GB 上限，只影响 speed 不影响计费小时数）。
+          # 这里刻意**不开** type=gha,mode=max：那会把每个中间层都存一遍，吃满缓存配额且收益很低。
+          docker buildx create --use --driver docker-container --name ci-builder >/dev/null
+          docker buildx build \
+            --builder ci-builder \
             --build-arg NODE_OPTIONS=--max-old-space-size="${BUILD_NODE_HEAP}" \
             --build-arg VITE_SENTRY_DSN="${{ secrets.VITE_SENTRY_DSN }}" \
+            --cache-from type=gha \
+            --cache-to type=gha,mode=min \
+            --load \
             -t "$IMAGE:sha-${GITHUB_SHA::7}" \
             -t "$IMAGE:latest" \
             .
