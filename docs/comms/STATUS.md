@@ -2,8 +2,8 @@
 
 ## 看板（2026-12-03 刷新）
 
-- **HEAD 与推送**：`fd047214`（已推 origin）
-- **基线**：master `fd047214`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
+- **HEAD 与推送**：`1cbbdb1f`（已推 origin）
+- **基线**：master `1cbbdb1f`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
 - **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-152345.md`
 - **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
 - **open PR = 0**；**open issue = 0**（12-03：#117 生产库已实查零受害画师、#119 数据丢失链已被入口守卫堵死，均附证据关闭）
@@ -14,6 +14,28 @@
 - **工作区**：只剩主仓；`AGENTS/temp` 有本批临时件（已 gitignore）
 
 **下一步**：① **服务器切预构建镜像再重建**（1.6GB 本机构建实测必 OOM，swap 已开也不够）② 公网实际版本待确认 ③ 主页首屏新文案待过目 ④ F0179/F0314 二阶段等线上数据稳定 ⑤ 发版 U33 首跑
+
+## 2026-12-03（四）服务器运维菜单 + 全局快捷命令 ink
+
+- **起因**：用户想要 3x-ui / kejilion 那种「进菜单就能干活」的运维脚本，且要能用短命令进入
+- **`scripts/menu.sh`（新）**：10 项菜单 + 6 个非交互子命令（status/doctor/backup/backups/verify/logs）
+  - 不重新发明操作：菜单项全部转调已有脚本（update.sh / server-backup.sh / server-swap.sh / restore-db.ts）
+  - 安全：菜单要 root；仅「恢复数据库」为破坏性操作，必须逐字输入 `yes`；无参数且非交互时拒绝执行
+- **`scripts/install-shortcut.sh`（新）**：装全局命令 `ink`（可改名 / --status / --uninstall）
+  - 只写 `/usr/local/bin/<名字>` 一个文件，不碰 `.bashrc`、不改 PATH
+  - 用**包装脚本**而非软链：菜单需知道仓库根；实测软链时 BASH_SOURCE 解析到 /usr/local/bin，代码版本变成 `?`
+- **同批修掉一个真实隐患**：`server-backup.sh` 产出 `bak-daily-<YYYYmmdd-HHMMSS>`，而 `restore-db.ts` 正则只认 `bak-<ISO 时间戳>` → **用备份脚本做的备份，恢复时找不到**。已统一命名 + 兼容清理历史遗留
+- **WSL 实测抓出 9 个 bug**（Windows 侧一个都测不出来）：
+  - 状态栏把 docker 报错当数据吞入（`迁移 vThe command 'docker' could not be found...`），根因只判 PATH 且两处判据不一致 → 收为单一 `has_docker()`
+  - `better-sqlite3` 链式调用静默返回空 → 状态栏显示 `迁移 v` 后空一格
+  - `tput sgr0` 在 xterm-256color 下泄漏 `ESC(B`，行尾残留可见 `(B`
+  - install-shortcut：heredoc 未加引号导致变量提前展开 + **mv 失败仍打印「已安装」的假成功**
+  - install-shortcut：注释里写 `$MARKER` 字面量 → 匹配不上 → 把自己认成别人的文件而拒绝覆盖（自伤）
+  - 精简发行版无 `/usr/local/bin` → 加 mkdir -p
+  - 无 docker 时菜单直接拒绝启动 → 改为照常进菜单、由动作各自拦截
+  - 卸载缺防误删 → 增加标记校验（别人的同名文件拒绝删）
+  - 仓库搬家后静默跑错目录 → 改为明确报「快捷方式失效」
+- **验证**：Windows（真实 docker）+ WSL（无 docker / 有 TTY / docker 桩）三态实测；5 个脚本 `bash -n` 全过
 
 ## 2026-12-03（三）运行时优化：预编译 JS 去掉 npx tsx（anon 187.8 → ~94 MB，进程 50 → 11）
 
