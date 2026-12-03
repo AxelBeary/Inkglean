@@ -2,8 +2,8 @@
 
 ## 看板（2026-12-03 刷新）
 
-- **HEAD 与推送**：`5b0fe7a8`（已推 origin）
-- **基线**：master `5b0fe7a8`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
+- **HEAD 与推送**：`71a3718f`（已推 origin）
+- **基线**：master `71a3718f`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
 - **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-152345.md`
 - **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
 - **open PR = 0**；**open issue = 0**（12-03：#117 生产库已实查零受害画师、#119 数据丢失链已被入口守卫堵死，均附证据关闭）
@@ -14,6 +14,21 @@
 - **工作区**：只剩主仓；`AGENTS/temp` 有本批临时件（已 gitignore）
 
 **下一步**：① **服务器切预构建镜像再重建**（1.6GB 本机构建实测必 OOM，swap 已开也不够）② 公网实际版本待确认 ③ 主页首屏新文案待过目 ④ F0179/F0314 二阶段等线上数据稳定 ⑤ 发版 U33 首跑
+
+## 2026-12-03（六）🚨 线上根路径 404 急修：预编译后 WEB_DIST 解析错一层
+
+- **现象**：`GET /` → 404 `{"error":"Not found"}`，`GET /api/health` → 200。后端活着但静态文件没挂上，**站点完全打不开**
+- **根因（我 12-03 预编译批引入的回归）**：`app.ts` 用 `resolve(import.meta.dirname, '../../web/dist')`
+  - 源码跑 `server/src/app.ts` → `../../` → `<repo>/web/dist` ✓
+  - 预编译 `server/dist/src/app.js` → `../../` → `<repo>/server/web/dist` ✗（不存在）→ `hasWebDist=false` → 静态路由整段不注册
+  - 镜像内实测：文件在 `/app/web/dist/index.html`，代码解析到 `/app/server/web/dist`
+- **为什么没早发现**：单测走源码布局、E2E 也源码起服，只有「预编译产物 + 容器布局」这条路才暴露
+- **修法**：改为「从本文件目录逐级向上找含 `web/dist/index.html` 的目录」（最多 5 层），三种布局都命中；全找不到时回退旧口径保持 fail 语义
+  - 顺手修同类隐患：Sentry release 读 `../package.json` 同样会指错 → 改为向上找
+  - 审计全部 `import.meta.dirname`（3 处，都在 app.ts），无其它同类问题
+- **验证**：重建镜像实跑 —— `/` 200 + `<!DOCTYPE html>`、`/login` 200 + HTML、`/assets/main-*.css` 200、`/api/health` ok；typecheck 全过
+- **已发布**：`ghcr.io/axelbeary/inkglean:latest` 更新（run 47101869509），拉取后实测根路径 200
+- ⚠️ **待服务器执行 `bash scripts/update.sh` 才会生效**（线上仍在跑修复前镜像：行为特征 404 + health 200 完全吻合）
 
 ## 2026-12-03（五）安装/升级脚本与新镜像结构对齐（5 处脱节，2 条会直接失败）
 
