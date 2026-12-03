@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// check-test-tamper.mjs — 测试同改标红闸门（v1，2026-08-19）
+// check-test-tamper.mjs — 测试同改标红闸门（v2，2026-12-04：改为按测试 diff 判定）
 //
 // 目的：防「测试凑绿」——业务代码与测试文件在同一次改动里一起变时，
 //       强制验收人给出裁决理由（--ack-reason），不允许默默通过。
@@ -8,13 +8,24 @@
 //       accept.ps1 的基线「用例数只增不减」防的是整条删测试；
 //       本闸门补的是另一半：**改**测试——用例数不减，断言却被改软。
 //
-// 判定口径（git diff --name-only <base>...HEAD）：
-//   - 测试文件：server/tests/**、e2e/tests/**、desktop/src/** 与 web 下 *.test.* / *.spec.*、
-//     shared/src/__tests__/**
-//   - 业务文件：server/src/** 与 web/src/** 中的非测试文件；
-//     desktop/src/**、shared/src/**（含 __tests__ 之外的源码）
-//   - 两者同时出现 = 标红，须 --ack-reason 显式裁决
-//   - 只改测试不动业务：不阻塞，黄色提醒人工复核（防测试被单独改软）
+// 判定口径（v2 起两段式）：
+//
+//   第一段 · 文件级（git diff --name-only <base>...HEAD）：
+//     - 测试文件：server/tests/**、e2e/tests/**、desktop/src/** 与 web 下 *.test.* / *.spec.*、
+//       shared/src/__tests__/**
+//     - 业务文件：server/src/** 与 web/src/** 中的非测试文件；
+//       desktop/src/**、shared/src/**（含 __tests__ 之外的源码）
+//     - 两者同时出现 → 进入第二段；否则放行
+//
+//   第二段 · 行级（git diff -U0 <base>...HEAD -- <测试文件>），只看**被删除的行**：
+//     - 删掉用例声明 (it( / test( 及其 .each/.skip/... 变体)  → 用例被删 → 须裁决
+//     - 删掉断言 expect(                                      → 断言被删或改写 → 须裁决
+//     - 一个都没删（纯新增行）                                → 自动放行并报数
+//   理由：v1 只要「业务+测试同改」就标红，导致**纯新增用例也拦**，实际会把 ack 训练成
+//   无脑复制，真正改软断言时同样能蒙混。v2 把判据落在「删了什么」上，比 v1 更严也更省事。
+//   注意：改写断言 = 删旧行 + 增新行，必然命中「删了 expect(」，仍会标红。
+//
+//   只改测试不动业务：不阻塞，黄色提醒人工复核（防测试被单独改软）
 //
 // 用法：
 //   node scripts/check-test-tamper.mjs                      # 默认 base=master
@@ -87,8 +98,8 @@ if (testFiles.length === 0) {
   process.exit(0)
 }
 
-// 业务 + 测试同改 = 标红区
-console.log(`[test-tamper] 🔴 业务代码（${bizFiles.length} 个）与测试（${testFiles.length} 个）同时变更：`)
+// 业务 + 测试同改 → 进入行级判定（v2）
+console.log(`[test-tamper] 🔵 业务代码（${bizFiles.length} 个）与测试（${testFiles.length} 个）同时变更，进入行级判定：`)
 console.log('  业务：')
 for (const f of bizFiles.slice(0, 30)) console.log(`    - ${f}`)
 if (bizFiles.length > 30) console.log(`    …（另 ${bizFiles.length - 30} 个）`)
@@ -96,8 +107,60 @@ console.log('  测试：')
 for (const f of testFiles.slice(0, 30)) console.log(`    - ${f}`)
 if (testFiles.length > 30) console.log(`    …（另 ${testFiles.length - 30} 个）`)
 
+// ── 行级判定：只统计测试文件 diff 里被**删除**的行（改写 = 删旧 + 增新，同样命中）──
+const diffText = execFileSync(
+  'git',
+  ['diff', '--unified=0', `${resolvedBase}...HEAD`, '--', ...testFiles],
+  { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }
+)
+
+const isCommentLine = s => /^\s*(\/\/|\*|\/\*)/.test(s)
+const CASE_RE = /^\s*(it|test)(\.(each|for|skip|only|todo|fails|concurrent|sequential))?\s*\(/
+const ASSERT_RE = /\bexpect\s*\(/
+
+const removedLines = []
+const addedLines = []
+for (const line of diffText.split('\n')) {
+  if (line.startsWith('---') || line.startsWith('+++')) continue
+  if (line.startsWith('-')) removedLines.push(line.slice(1))
+  else if (line.startsWith('+')) addedLines.push(line.slice(1))
+}
+
+/** 互斥归类：一行同时含 it( 与 expect(（单行用例）时只算「用例」，避免重复计数与样例重复展示 */
+const classify = (lines) => {
+  const cases = []
+  const asserts = []
+  for (const s of lines) {
+    if (isCommentLine(s)) continue
+    if (CASE_RE.test(s)) cases.push(s)
+    else if (ASSERT_RE.test(s)) asserts.push(s)
+  }
+  return { cases, asserts }
+}
+const removed = classify(removedLines)
+const added = classify(addedLines)
+const { cases: removedCases, asserts: removedAsserts } = removed
+const { cases: addedCases, asserts: addedAsserts } = added
+
+console.log(`[test-tamper] 行级实测：新增用例 ${addedCases.length} / 新增断言 ${addedAsserts.length}；` +
+  `删除用例 ${removedCases.length} / 删除断言 ${removedAsserts.length}`)
+
+const hasRemoval = removedCases.length > 0 || removedAsserts.length > 0
+
+if (!hasRemoval) {
+  console.log('[test-tamper] ✅ 测试侧为纯新增（未删除任何用例声明或断言），与业务变更同改无需裁决')
+  if (ackReason) console.log(`[test-tamper]    （本次附带的裁决理由仅记录）：${ackReason}`)
+  process.exit(0)
+}
+
+// 有删除 → 需要裁决
+const samples = [...removedCases, ...removedAsserts].slice(0, 8)
+console.log('[test-tamper] 被删除的行（最多展示 8 条）：')
+for (const s of samples) console.log('    ' + s.trim().slice(0, 140))
+
 if (!ackReason) {
-  console.error('[test-tamper] ❌ 未给出裁决理由，闸门失败。')
+  console.error('[test-tamper] ❌ 测试文件里有用例/断言被删除或改写，未给出裁决理由，闸门失败。')
+  console.error(`  须裁决：删除用例 ${removedCases.length} 条、删除断言 ${removedAsserts.length} 条`)
   console.error('  复核要点：测试是跟随【有意的行为变更】更新，还是在迎合新行为把断言改软？')
   console.error('  确认为前者后重跑并带理由：--ack-reason "<理由，须落入验收报告>"')
   process.exit(1)
