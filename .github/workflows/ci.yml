@@ -1,10 +1,25 @@
 name: CI
 
+# ⚠️ runner 用量纪律（2026-12-03，用户明确要求：不得滥用 GitHub runner）：
+# 纯文档/中间产物改动不触发。实测本仓 12-01~12-03 三天用了 ~460 分钟 runner，其中相当一部分
+# 是「只改 docs/comms/STATUS.md」这类提交 —— 那类提交不可能让 server/web/desktop 测试变红。
+# paths-ignore 只在 push 与 PR 都命中时跳过；真实代码改动仍然照跑全量门禁。
+# 注意：不做「只跑改动那一端」的路径过滤——跨端改动（shared/）会漏测，风险不对等。
 on:
   push:
     branches: [master, main]
+    paths-ignore:
+      - 'docs/**'
+      - 'AGENTS/**'
+      - 'desktop/docs/**'
+      - '**/*.md'
   pull_request:
     branches: [master, main]
+    paths-ignore:
+      - 'docs/**'
+      - 'AGENTS/**'
+      - 'desktop/docs/**'
+      - '**/*.md'
 
 concurrency:
   group: ci-${{ github.ref }}
