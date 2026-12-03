@@ -80,7 +80,12 @@ services:
 
   # Caddy 反向代理（自动 HTTPS + 泛解析）
   caddy:
-    image: caddy:2-alpine
+    # 密码学基线批（2026-12-03）：由浮动的 `2-alpine` 锁到次版本 `2.11-alpine`。
+    # 为什么锁：TLS 的混合后量子密钥交换（X25519MLKEM768，Caddy 2.10+ 默认启用）取决于 Caddy 版本，
+    #   浮动 tag 会让「线上到底跑哪一版」取决于上次 pull 的时间——事后不可审计、不可复现。
+    # 为什么锁次版本而非精确补丁：2.11.x 内的补丁与安全修复仍能拉到；跨次版本升级改为显式决策（改这一行）。
+    # 取证：服务器执行 `docker exec commission-caddy caddy version` 应显示 2.11.x。
+    image: caddy:2.11-alpine
     container_name: commission-caddy
     restart: unless-stopped
     # P2-运维：日志轮转（10MB x 3 文件）
