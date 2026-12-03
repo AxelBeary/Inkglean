@@ -154,13 +154,26 @@ if [ "$USE_PULL" = yes ]; then
 else
   MEM_MB=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
   SWAP_MB=$(awk '/SwapTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
-  if [ "${MEM_MB:-0}" -lt 2560 ] && [ "${SWAP_MB:-0}" -lt 512 ]; then
-    warn "本机内存 ${MEM_MB}MB / swap ${SWAP_MB}MB：前端构建峰值约 1.1~1.25GB，很可能被内核 OOM 杀掉"
-    warn "  建议先执行：sudo bash scripts/server-swap.sh 2048（一次性，之后重跑本脚本）"
-    warn "  或改用预构建镜像：在 .env 里加一行 INKGLEAN_IMAGE=ghcr.io/<你的用户名>/inkglean:latest"
-    sleep 5
+  echo "  本机内存 ${MEM_MB}MB / swap ${SWAP_MB}MB"
+  if [ "${MEM_MB:-0}" -lt 2560 ]; then
+    warn "内存不足 2.5GB 时本机构建风险很高，建议改用预构建镜像（.env 加 INKGLEAN_IMAGE=...）"
+    sleep 3
   fi
-  docker compose up -d --build || fail "容器重建失败，请查看上方报错（若为 killed / exit 137，就是内存不够，见上面的提示）"
+
+  # ⚠️ 构建前先停旧容器（2026-12-03 实测，收益最直接的一招）：
+  #   构建期间旧 web 容器仍在跑，实测常驻 cgroup 258MB（另有 caddy 56MB）。
+  #   前端 vite 构建的进程树峰值 1261MB —— 三者叠加在 1.6GB 的机器上必然 OOM，
+  #   而且构建失败后旧容器还活着，所以「先停后建」并不会让站点多停一会儿：
+  #   反正重建成功前它跑的是旧代码，停了只是提前进入不可用窗口。
+  #   `docker compose stop web` 只停 web，不动 caddy（caddy 会返回 502 而不是让 TLS 也重来）。
+  echo "  构建前先停 web 容器，腾出内存（实测可省 ~260MB）…"
+  docker compose stop web >/dev/null 2>&1 || true
+
+  if ! docker compose up -d --build; then
+    warn "构建失败。旧容器已被停止——正在把它拉回来，避免站点长时间不可用…"
+    docker compose up -d --no-build >/dev/null 2>&1 || warn "旧容器也没起来，请手动 docker compose up -d --no-build"
+    fail "容器重建失败（若报 killed / exit 137 就是内存不够：改用预构建镜像，或 sudo bash scripts/server-swap.sh 4096）"
+  fi
 fi
 
 # ── 4) 写版本标记（构建成功之后才写） ──
