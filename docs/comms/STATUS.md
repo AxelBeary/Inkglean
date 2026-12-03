@@ -2,10 +2,10 @@
 
 ## 看板（2026-12-03 深夜刷新）
 
-- **HEAD 与推送**：`8376b105`（已推 origin；工作区干净）
+- **HEAD 与推送**：origin/master = `916de2de`（与本地同点）；其上另有密码学基线批**本地提交、未推 origin**
 - **线上**：✅ **已恢复**（shihui.lustbuffwerewolfspeedtest.cfd，root/login/artists/legal/health 全 200；20:23 实测）
-- **基线**：master `8376b105`；迁移 **v89**；server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
-- **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s）；12-03 批之后仅跑过 server typecheck+2520 测试，**未重跑全量门禁**
+- **基线**：master `916de2de`；迁移 **v89**；server **2524** / web 1769 / desktop 699 / shared 68 / e2e 15
+- **门禁**：`accept.ps1` 二十一道全绿 @ `341ba28a`（409s）；密码学基线批跑了 server typecheck + lint(0 错) + **225 文件/2524 用例全过**，**未重跑 accept.ps1 全量**
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
 - **发版**：Release latest = **v1.2.0**；U33 流水线仍从未跑过
 - **镜像**：`ghcr.io/axelbeary/inkglean:latest`（644MB，预编译版，17 分钟前构建）
@@ -14,11 +14,24 @@
 
 **下一步**：① 装快捷命令 `sudo bash scripts/install-shortcut.sh`（之后 `sudo ink`）② 公网版本确认 ③ 主页首屏文案待过目 ④ F0179/F0314 二阶段 ⑤ 发版 U33 首跑
 
-> 📦 **待归档**：正文现有 **7 条**（体例要求留最新 5 条）。第 6~7 条（「小内存服务器重建 OOM」「12-02 CI 日历假红」）应搬进 `docs/comms/archive-2026120x/`。
+> 📦 **待归档**：正文现有 **8 条**（体例要求留最新 5 条）。第 6~8 条应搬进 `docs/comms/archive-2026120x/`（含此前标注的「小内存服务器重建 OOM」「12-02 CI 日历假红」）。
 > 按 AGENTS.md 纪律，**文本搬动属高风险迁移、须单独一批做**（字符总量前后差 + 逐条比对校验零丢失），不要与代码施工混批。
 > 交接详情见 `docs/comms/handoff-20261203/HANDOFF-20261203.md`。
 
 **下一步**：① **服务器切预构建镜像再重建**（1.6GB 本机构建实测必 OOM，swap 已开也不够）② 公网实际版本待确认 ③ 主页首屏新文案待过目 ④ F0179/F0314 二阶段等线上数据稳定 ⑤ 发版 U33 首跑
+
+## 2026-12-03（七）🔐 密码学基线批：WebAuthn 算法白名单显式化 + Caddy 锁版本
+
+- **起因**：用户问 NSA **PP-26-4956**（2026-12-02）与 Anthropic 格密码论文之后「本仓加密是否要升级」。评估结论：**不需要紧急换算法**，但有两处「能提前做且无障碍」的加固
+- **改动①（实质安全）**：`server/src/features/auth/webauthn.ts` 两侧钉死 `SUPPORTED_ALGORITHM_IDS = [-8,-7,-257]`
+  - 查实（读库 v13.3.3 源码 + 实跑）：下发侧默认**本就只有 3 项、不含 SHA-1**；但**验证侧默认是全表 11 项，含 COSE `-65535`(SHA-1)**
+  - 且 alg 校验早于签名校验 → 伪造注册响应可自带 `alg=-65535` 通过。现两侧统一收紧；存量凭据不受影响（历史只可能用这 3 种）
+- **改动②（可审计）**：`docker-compose.yml` 的 `caddy:2-alpine` → `caddy:2.11-alpine`（Docker Hub tag 已实测存在）
+  - 理由：TLS 混合后量子密钥交换能力取决于版本，浮动 tag 让「线上跑哪版」取决于上次 pull 时间，事后不可审计
+- **新增文档**：`docs/安全-密码学清单与升级预案.md`（10 项资产清单 + 桌面端更新签名应急预案 + 按触发条件的升级路线图）
+- **验证**：server typecheck ✓ / lint **0 错误**（3 条既有警告与本批无关）/ **225 文件 2524 用例全过**（基线 2520，+4）
+  - 变异检查：撤掉验证侧白名单 → **TC-ALG-03 变红、对照组 TC-ALG-04 仍绿**（证明被拒的是算法本身而非构造错误）
+- **未做**：未跑 `accept.ps1` 二十二道全量；**未动线上**（需服务器 `bash scripts/update.sh` + caddy pull 才生效）
 
 ## 2026-12-03（六）🚨 线上根路径 404 急修：预编译后 WEB_DIST 解析错一层
 
