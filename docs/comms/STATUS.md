@@ -2,9 +2,9 @@
 
 ## 看板（2026-12-03 深夜刷新）
 
-- **HEAD 与推送**：`dfb1bf4d`（密码学基线批 + app.ts 拆件 + 门禁智能化 + Sentry 修复，**本地提交、未推 origin**）
+- **HEAD 与推送**：`a079639c`（密码学基线批 + app.ts 拆件 + 门禁智能化 + Sentry 修复，**本地提交、未推 origin**）
 - **线上**：✅ **已恢复**（shihui.lustbuffwerewolfspeedtest.cfd，root/login/artists/legal/health 全 200；20:23 实测）
-- **基线**：master `dfb1bf4d`；迁移 **v89**；server **2529** / web 1769 / desktop 699 / shared 68 / e2e 15
+- **基线**：master `a079639c`；迁移 **v89**；server **2530** / web 1769 / desktop 699 / shared 68 / e2e 15
 - **门禁**：`accept.ps1` **二十二道全绿** @ `af8057fb`（**134s**，原 438s）；server vitest 386s → **37s**（并行化）
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
 - **发版**：Release latest = **v1.2.0**；U33 流水线仍从未跑过
@@ -22,13 +22,19 @@
 
 ## 2026-12-04（九）📡 Sentry 实案 NODE-M：测试噪声被上报成线上错误（已修）
 
-- **现象**：Sentry 收到 `SqliteError: B7_SIMULATED_DELETE_FAILURE`（environment=test、release=1.2.0、`DELETE /api/admin/addon-templates/:id`），按「未处理错误」发出告警邮件
+- **现象**：Sentry 连收两条同源告警，均 environment=test、release=1.2.0
+  - **NODE-M** `SqliteError: B7_SIMULATED_DELETE_FAILURE`（`DELETE /api/admin/addon-templates/:id`）
+  - **NODE-N** `Error: boom raw internal detail`（`catch-all-unify.test.ts:18`）
+- **共同点**：都是**测试夹具故意抛的异常**（前者断言 500，后者是 catch-all 统一处理用例），被当成线上未处理错误
 - **定性**：异常本身是**测试故意造的**——`TC-B7-AT-04` 用 SQLite 触发器模拟删除失败并断言 500（`admin-addon-templates.test.ts:304-313`），属设计内行为；问题在它不该进生产项目
 - **根因**：`db/connection.ts:10` 的 dotenv 在测试进程里加载了仓库真实 `.env`（`SENTRY_DSN_BACKEND` 非空），而 `app.ts` 启用条件原是黑名单 `NODE_ENV !== 'development'`——**test 照常 init 并用生产 DSN**
 - **修法**：环境判定改白名单纯函数 `shouldEnableSentry(nodeEnv)`（住 `sentry-privacy.ts`），仅 production 启用；未设 NODE_ENV 沿用历史（视作 production）；其余环境一律不 init（未 init 时 `captureException` 即 no-op）
-- **回归**：`TC-SENTRY-09~13` 五条口径（含未设 env 的历史行为、白名单外环境）；变异检查——把 `test` 放回白名单 → TC-SENTRY-09 变红
-- **验证**：typecheck ✓ / lint 0 错误 / **225 文件 2529 用例全过**（42.7s）
-- **基线**：`accept-baseline.json` server 2520 → **2529**（本批 +4 TC-ALG、+5 TC-SENTRY）
+- **回归**：`TC-SENTRY-09~13` 五条纯函数口径 + `TC-SENTRY-14` **接线级**（buildApp 后 `Sentry.getClient()` 仍为 undefined）
+  - 纯函数测试证明不了 app.ts 真的调用它；接线用例补上这个盲区
+  - 变异检查①：把 `test` 放回白名单 → TC-SENTRY-09 变红
+  - 变异检查②：仅把 app.ts 改回旧黑名单、纯函数不动 → **09 仍绿、14 变红**（证明接线用例的独立价值）
+- **验证**：typecheck ✓ / lint 0 错误 / **225 文件 2530 用例全过**（43.2s）
+- **基线**：`accept-baseline.json` server 2520 → **2530**（本批 +4 TC-ALG、+6 TC-SENTRY）
 - **待办**：Sentry 上 NODE-M 可标 resolved/ignore；将来若确需上报测试夹具，应由 `beforeSend` 按显式标记过滤，而不是靠 DSN 存在与否
 
 ## 2026-12-04（八）🧠 门禁智能化：test-tamper 改行级判定 + 看板误报修复
