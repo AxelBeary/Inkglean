@@ -80,6 +80,25 @@ const EVENT_KEPT_KEYS: ReadonlyArray<keyof Sentry.ErrorEvent> = [
  *   处理令牌的函数一出错，令牌就随 local 变量出网。
  * 故本函数按白名单重建 event 的每个载荷段（口径：只留定位必需字段，凭据形状的文本先脱敏）。
  */
+// ─── 启用环境门禁（2026-12-04） ───
+
+/**
+ * Sentry 只在真实服务端运行环境启用（白名单，不是「排除 development」）。
+ *
+ * 为什么必须白名单：测试进程经 db/connection.ts 的 dotenv 会读到仓库 .env 里**真实的**
+ * SENTRY_DSN_BACKEND；而用例里有大量「故意触发 500」的场景（如 TC-B7-AT-04 用 SQLite
+ * 触发器模拟删除失败并断言 500）。黑名单口径下，这类噪声会真的上报到生产 Sentry 项目，
+ * 产生告警邮件并消耗配额——2026-12-04 实案：一条 B7_SIMULATED_DELETE_FAILURE 告警
+ * 把「测试夹具」误呈现为「线上错误」。
+ *
+ * 未设置 NODE_ENV 时沿用历史行为（视作 production）。
+ */
+export const SENTRY_ENABLED_ENVS: readonly string[] = ['production']
+
+export function shouldEnableSentry(nodeEnv: string | undefined): boolean {
+  return SENTRY_ENABLED_ENVS.includes(nodeEnv || 'production')
+}
+
 export function sentryBeforeSend(event: Sentry.ErrorEvent): Sentry.ErrorEvent {
   // ① 顶层白名单：不在表内的键（含 SDK 未来新增字段）直接删除
   const topLevel = event as unknown as Record<string, unknown>
