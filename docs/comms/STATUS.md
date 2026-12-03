@@ -2,10 +2,10 @@
 
 ## 看板（2026-12-03 深夜刷新）
 
-- **HEAD 与推送**：`748234d5`（密码学基线批 + app.ts 拆件 + 门禁智能化，**本地提交、未推 origin**）
+- **HEAD 与推送**：`af8057fb`（密码学基线批 + app.ts 拆件 + 门禁智能化，**本地提交、未推 origin**）
 - **线上**：✅ **已恢复**（shihui.lustbuffwerewolfspeedtest.cfd，root/login/artists/legal/health 全 200；20:23 实测）
-- **基线**：master `748234d5`；迁移 **v89**；server **2524** / web 1769 / desktop 699 / shared 68 / e2e 15
-- **门禁**：`accept.ps1` **二十二道全绿** @ `748234d5`（438s）；本批门禁改造已端到端生效：test-tamper 不带 ack 自动放行、看板滞后降级 ℹ️
+- **基线**：master `af8057fb`；迁移 **v89**；server **2524** / web 1769 / desktop 699 / shared 68 / e2e 15
+- **门禁**：`accept.ps1` **二十二道全绿** @ `af8057fb`（**134s**，原 438s）；server vitest 386s → **37s**（并行化）
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
 - **发版**：Release latest = **v1.2.0**；U33 流水线仍从未跑过
 - **镜像**：`ghcr.io/axelbeary/inkglean:latest`（644MB，预编译版，17 分钟前构建）
@@ -31,12 +31,20 @@
   - 旧逻辑：声明哈希 ≠ HEAD 恒报 ⚠️；但**写哈希的收口提交本身改变 HEAD**，刷新又制造同样滞后 → 每次必响，只能被忽略
   - 新判据：声明 SHA 是 HEAD 祖先、且差额提交只改了 `STATUS.md` → ℹ️ 不计警告；跨了业务提交仍未刷新 → 仍 ⚠️
   - 验证：三场景实测（差一条只改 STATUS=True / 跨业务提交=False / 非祖先=False）+ PS 语法解析通过
-- **未做（待拍板）**：server vitest 提速。机器 28 核/68GB 但 `fileParallelism:false`；`vitest-worker-setup.ts` 已注明「这层隔离是为并行化后仍成立而保留的」。**须先小规模实测**再决定是否全量开
+- **改造③（防静默失效）**：判定器纯函数化 + **常驻自检 6 条内联 fixture** + 两道防盗闸
+  - 动机：本仓有先例（旧看板正则「恒不匹配、监测静默失效」）。新判定器若变哑，删除计数恒 0 → 自动放行 → 闸门自关
+  - 防盗闸：① git 报测试文件变了但 diff 为空；② 变更落在源码目录却一个都没被分类器识别。两者都 **exit 2**（宁可报错不放行）
+  - **变异测试**证明非摆设：弄坏 `CASE_RE` → 自检红并 exit 2；令 testFiles/bizFiles 恒空 → 分类器盗闸 exit 2
+- **改造④（已拍板·并行化）**：`server/vitest.config.ts` `fileParallelism: false → true`
+  - 采用「改配置」而非「在 accept.ps1 加 `--fileParallelism`」：后者会让门禁与开发者本地跑的东西分叉，属另一种技术债
+  - 实测：全量连跑三次均 225 文件 / 2524 用例全过；串行 339~386s → 并行 35~55s
+  - 安全性：`:memory:` 每 worker 独立库、上传目录按 worker 号分、全仓仅两处 `listen` 且均为 `port:0`
+  - 回滚：`npx vitest run --no-file-parallelism` 或改回一行
 - **不动项**：二十二道门禁的判定强度、基线口径、`--ack-reason` 裁决通道、038 脏工作区前置检查——均未改动
-- **端到端验证（改造后首跑，未带 `-TestTamperAck`）**：`accept.ps1` **二十二道全绿**（438s @ `748234d5`）
-  - test-tamper 实测日志：「新增用例 4 / 新增断言 4；删除用例 0 / 删除断言 0 → 纯新增，无需裁决」← 旧版这里必然拦下
-  - 看板滞后实测：从每次 ⚠️ 变为「ℹ️ 差额提交只改了 STATUS.md 自身，属体例固有」
-  - 注：server vitest 本轮 339s（比上轮 386s 少，属机器负载波动，非优化所致）
+- **端到端验证（并行化后首跑，未带 `-TestTamperAck`）**：`accept.ps1` **二十二道全绿（134s @ `af8057fb`）**
+  - server vitest 339~386s → **37s**；整条门禁 438s → **134s**
+  - test-tamper 仍自动放行（纯新增）；**看板滞后本轮仍报 ⚠️ 而非 ℹ️**——因为差额含脚本/配置提交，确属真滞后，说明判据没被放松
+  - 首次全绿 438s 那次：test-tamper 日志「新增用例 4 / 新增断言 4；删除 0 / 0 → 纯新增，无需裁决」← 旧版这里必然拦下
 
 ## 2026-12-03/04（七）🔐 密码学基线批 + 🧱 app.ts 拆件（两笔提交同一批收口）
 
