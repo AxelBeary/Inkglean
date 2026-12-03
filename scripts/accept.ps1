@@ -107,9 +107,27 @@ if (Test-Path $statusPath) {
     Write-Host $msg -ForegroundColor Red
     $preCheckNotes += $msg
   } elseif (-not $head.StartsWith($dashboardHead)) {
-    $msg = "⚠️ STATUS 看板滞后：声明 HEAD ``$dashboardHead`` ≠ 实际 HEAD ``$head``——下次收口请刷新顶部看板"
-    Write-Host $msg -ForegroundColor Red
-    $preCheckNotes += $msg
+    # v2（2026-12-04）区分「体例固有滞后」与「真滞后」。
+    # 背景：把哈希写进看板的那个收口提交本身就会改变 HEAD，于是看板声明的哈希**必然**比最新提交晚一条。
+    # 旧逻辑对此恒报 ⚠️「下次收口请刷新」——而刷新本身又会制造同样的滞后，属结构性误报。
+    # 判据：声明 SHA 是 HEAD 的祖先，且二者之间的提交**只动了 docs/comms/STATUS.md**，降级为 ℹ️；
+    # 跨了业务提交仍未刷新，才是真的滞后，保持 ⚠️。
+    $lagIsInherent = $false
+    git merge-base --is-ancestor $dashboardHead $head 2>$null
+    if ($LASTEXITCODE -eq 0) {
+      $lagFiles = @(git diff --name-only "$dashboardHead..$head")
+      $nonStatusFiles = @($lagFiles | Where-Object { $_ -ne 'docs/comms/STATUS.md' })
+      if ($lagFiles.Count -gt 0 -and $nonStatusFiles.Count -eq 0) { $lagIsInherent = $true }
+    }
+    if ($lagIsInherent) {
+      $msg = "ℹ️ STATUS 看板滞后 1 条（声明 ``$dashboardHead``，HEAD ``$head``）——差额提交只改了 STATUS.md 自身，属体例固有，不计警告"
+      Write-Host $msg -ForegroundColor DarkGray
+      $preCheckNotes += $msg
+    } else {
+      $msg = "⚠️ STATUS 看板滞后：声明 HEAD ``$dashboardHead`` ≠ 实际 HEAD ``$head``——下次收口请刷新顶部看板"
+      Write-Host $msg -ForegroundColor Red
+      $preCheckNotes += $msg
+    }
   } else {
     Write-Host "✅ STATUS 看板 HEAD 与实际一致（$head）" -ForegroundColor Green
   }
