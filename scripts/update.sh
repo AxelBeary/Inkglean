@@ -122,8 +122,46 @@ else
 fi
 
 # ── 3) 重建容器 ──
-echo "  重建容器中（视网速约 1~3 分钟）…"
-docker compose up -d --build || fail "容器重建失败，请查看上方报错"
+# 两条路线，由 .env 的 INKGLEAN_IMAGE 决定（2026-12-03 小内存机批）：
+#   A. 未设置（默认，行为与旧版完全一致）：在本机 docker build。
+#      内存实测：前端 vite 构建峰值 RSS 1.1~1.25GB（堆上限 896MB 时峰值 1124MB）。
+#      1.6GB 的机器单跑这个构建就会把内核逼到 OOM —— **必须先开 swap**：
+#          sudo bash scripts/server-swap.sh
+#   B. 设置了（推荐小内存机）：docker pull 预构建镜像，不在本机构建，几乎不吃内存。
+#      镜像由 .github/workflows/docker-publish.yml 在 CI 上构建并推到 GHCR。
+#      GHCR 上的包默认是私有，服务器要先 docker login ghcr.io -u <你的 GitHub 用户名>
+#      （密码用 Personal Access Token，勾 read:packages）。
+# 取值优先级：环境变量 > .env 文件。ENV_FILE 可用 INKGLEAN_ENV_FILE 覆盖（便于测试）。
+ENV_FILE="${INKGLEAN_ENV_FILE:-.env}"
+IMG_FROM_ENV=""
+if [ -f "$ENV_FILE" ]; then
+  # 解析：取最后一个 INKGLEAN_IMAGE= 行 → 去 \r → 去首尾引号 → 去首尾空白（sed 而非 tr，避免引号被当成范围的坑）
+  IMG_FROM_ENV=$(sed -n 's/^INKGLEAN_IMAGE=//p' "$ENV_FILE" 2>/dev/null | tail -1 | tr -d '\r' | sed 's/^["'"'"']//; s/["'"'"']$//' | sed 's/^[[:space:]]*//; s/[[:space:]]*$//')
+fi
+IMG="${INKGLEAN_IMAGE:-${IMG_FROM_ENV:-}}"
+USE_PULL=no
+BUILD_MODE="本机构建"
+if [ -n "$IMG" ]; then
+  USE_PULL=yes
+  BUILD_MODE="拉取预构建镜像（$IMG）"
+fi
+echo "  重建容器中（$BUILD_MODE，视网速约 1~3 分钟）…"
+if [ "$USE_PULL" = yes ]; then
+  docker compose pull web || fail "拉取镜像失败。GHCR 私有包需先 docker login ghcr.io -u <GitHub 用户名>（PAT 勾 read:packages）；镜像还没发布过时先等 CI 的 Docker Image 工作流跑完"
+  # --no-build 是刻意的：这条路上绝不允许回退成本机构建（那正是要躲开的那次 OOM）。
+  # 镜像没拉到就直接报错停住，而不是悄悄 build 一遍把服务器再打死一次。
+  docker compose up -d --no-build || fail "容器重建失败（已禁用本机构建）。检查 docker compose logs web"
+else
+  MEM_MB=$(awk '/MemTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
+  SWAP_MB=$(awk '/SwapTotal/ {printf "%d", $2/1024}' /proc/meminfo 2>/dev/null || echo 0)
+  if [ "${MEM_MB:-0}" -lt 2560 ] && [ "${SWAP_MB:-0}" -lt 512 ]; then
+    warn "本机内存 ${MEM_MB}MB / swap ${SWAP_MB}MB：前端构建峰值约 1.1~1.25GB，很可能被内核 OOM 杀掉"
+    warn "  建议先执行：sudo bash scripts/server-swap.sh 2048（一次性，之后重跑本脚本）"
+    warn "  或改用预构建镜像：在 .env 里加一行 INKGLEAN_IMAGE=ghcr.io/<你的用户名>/inkglean:latest"
+    sleep 5
+  fi
+  docker compose up -d --build || fail "容器重建失败，请查看上方报错（若为 killed / exit 137，就是内存不够，见上面的提示）"
+fi
 
 # ── 4) 写版本标记（构建成功之后才写） ──
 # 顺序纪律：先构建成功、再落标记。反过来的话一旦构建失败（如前端构建 OOM），

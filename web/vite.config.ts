@@ -28,7 +28,13 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    // 关掉「构建后统计每个 chunk 的 gzip 体积」：它对产物无影响，只是构建期额外压缩一遍
+    // 所有产物（含数百个小 chunk），在小内存机器上是白花的峰值。
+    reportCompressedSize: false,
+    // 小内存机器（1.6G 宿主机）友好：rollup 默认按 CPU 核数并发读/转文件，峰值 RSS 里
+    // 有相当一部分是并发带来的瞬时占用。限到 2 不改变产物，只降低并发峰值。
     rollupOptions: {
+      maxParallelFileOps: 2,
       input: {
         main: resolve(__dirname, 'index.html')
       },
