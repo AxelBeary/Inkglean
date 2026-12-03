@@ -2,8 +2,8 @@
 
 ## 看板（2026-12-03 刷新）
 
-- **HEAD 与推送**：`1cbbdb1f`（已推 origin）
-- **基线**：master `1cbbdb1f`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
+- **HEAD 与推送**：`5b0fe7a8`（已推 origin）
+- **基线**：master `5b0fe7a8`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
 - **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-152345.md`
 - **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
 - **open PR = 0**；**open issue = 0**（12-03：#117 生产库已实查零受害画师、#119 数据丢失链已被入口守卫堵死，均附证据关闭）
@@ -14,6 +14,21 @@
 - **工作区**：只剩主仓；`AGENTS/temp` 有本批临时件（已 gitignore）
 
 **下一步**：① **服务器切预构建镜像再重建**（1.6GB 本机构建实测必 OOM，swap 已开也不够）② 公网实际版本待确认 ③ 主页首屏新文案待过目 ④ F0179/F0314 二阶段等线上数据稳定 ⑤ 发版 U33 首跑
+
+## 2026-12-03（五）安装/升级脚本与新镜像结构对齐（5 处脱节，2 条会直接失败）
+
+- **起因**：用户问「安装脚本、升级脚本有要优化的吗」。逐条实测排查，不是泛泛 review
+- **会失败的 2 类（都有实测证据）**：
+  - `menu.sh` 容器内备份校验调 `scripts/verify-backup.mjs`，新镜像**没有 `/app/server/scripts/`** → 改内联 `node -e` 探针，实测 `VERIFY_OK`
+  - 文档 5 条容器内命令全废（`npm --prefix /app/server run backup` / `backup:uploads` / `db:seed` / `totp:rebind`）→ 统一改 `node dist/scripts/*.js`，四个脚本逐个实测通过
+- **深层结构错误**：`scripts/*.ts` 里 `import '../src/xxx.js'` 跨目录引用；原两次编译导致 `dist/src/...` 找不到（`ERR_MODULE_NOT_FOUND`），**backup-db / totp-rebind / demo-data 三个脚本全废**
+  - 新增 `server/tsconfig.build.json`（`rootDir=.`），一次编译出 `dist/src` 与 `dist/scripts` 同级，相对路径天然成立
+- **会误导的回滚**：`update.sh` 回滚命令写死 `up -d --build`，预构建镜像模式下回滚会**再触发本机构建** → 1.6GB 机器上「想回滚」直接再 OOM。改为按 `USE_PULL` 分流
+- **静默失败**：`update.sh` 的 `DBVER` 用链式调用直接当表达式 → better-sqlite3 打开失败时静默返回空，显示 `v` 后空一格。改显式 `readonly` + `process.stdout.write`
+- **增强（非修复）**：`install.mjs` 的 Linux 原生安装改为额外产编译产物并优先使用（与 Docker 同款收益 50→11 进程、anon 187.8→~94MB）；Windows/Mac 仍 tsx 直跑源码，产物缺失自动回退
+- **明确不删 tsx**：仍在 `dependencies`（8 个 npm script 依赖），删了会废掉宿主机运维
+- **验证**：重建 `inkglean:v3` 与 GHCR 发布版均实跑 —— running / health ok / `DB_CHECK_OK` / `BACKUP_OK` / 11 进程；server typecheck + lint 0 错
+- **过程中自己的失误**：用绝对 `--outDir /tmp/...` 触发 tsc 在 src 旁落 26 个 `.js`，已全部清理并确认工作区干净（该事故也说明 `--outDir dist` 的写法不会污染，只有绝对路径会）
 
 ## 2026-12-03（四）服务器运维菜单 + 全局快捷命令 ink
 
