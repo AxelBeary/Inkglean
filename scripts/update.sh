@@ -162,11 +162,13 @@ else
 
   # ⚠️ 构建前先停旧容器（2026-12-03 实测，收益最直接的一招）：
   #   构建期间旧 web 容器仍在跑，实测常驻 cgroup 258MB（另有 caddy 56MB）。
-  #   前端 vite 构建的进程树峰值 1261MB —— 三者叠加在 1.6GB 的机器上必然 OOM，
-  #   而且构建失败后旧容器还活着，所以「先停后建」并不会让站点多停一会儿：
+  #   前端 vite 构建的进程树峰值 1261MB —— 三者叠加在 1.6GB 的机器上必然 OOM。
+  #   同机两组对照实测：停掉后整机 anon 从 1818 降到 1613（省 205MB），cgroup current 省 502MB。
+  #   （初测曾报 547MB，那次混进了两个无关的游离测试容器，已勘误。）
+  #   构建失败后旧容器还活着，所以「先停后建」不会让站点多停一会儿：
   #   反正重建成功前它跑的是旧代码，停了只是提前进入不可用窗口。
   #   `docker compose stop web` 只停 web，不动 caddy（caddy 会返回 502 而不是让 TLS 也重来）。
-  echo "  构建前先停 web 容器，腾出内存（实测可省 ~260MB）…"
+  echo "  构建前先停 web 容器，腾出内存（实测省 205MB anon / 502MB current）…"
   docker compose stop web >/dev/null 2>&1 || true
 
   if ! docker compose up -d --build; then
