@@ -2,8 +2,8 @@
 
 ## 看板（2026-12-03 刷新）
 
-- **HEAD 与推送**：`932740ea`（已推 origin；CI 七 job + E2E + CodeQL 全绿）
-- **基线**：master `932740ea`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
+- **HEAD 与推送**：`fd047214`（已推 origin）
+- **基线**：master `fd047214`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
 - **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-152345.md`
 - **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
 - **open PR = 0**；**open issue = 0**（12-03：#117 生产库已实查零受害画师、#119 数据丢失链已被入口守卫堵死，均附证据关闭）
@@ -14,6 +14,22 @@
 - **工作区**：只剩主仓；`AGENTS/temp` 有本批临时件（已 gitignore）
 
 **下一步**：① **服务器切预构建镜像再重建**（1.6GB 本机构建实测必 OOM，swap 已开也不够）② 公网实际版本待确认 ③ 主页首屏新文案待过目 ④ F0179/F0314 二阶段等线上数据稳定 ⑤ 发版 U33 首跑
+
+## 2026-12-03（三）运行时优化：预编译 JS 去掉 npx tsx（anon 187.8 → ~94 MB，进程 50 → 11）
+
+- **起因**：用户问「怎么优化减少 docker 消耗」。上一批只解决「构建不 OOM」，这次是运行时持续开销
+- **实测（同代码同参数，cgroup `memory.stat` 的 anon 为规划口径）**：
+  - anon 187.8 → **92~96 MB**（约 −49%）；进程数 **50 → 11**；镜像 712 → **644 MB**
+  - 省下的全是启动包装：`npm exec` 进程 81MB + tsx loader 57MB
+  - ⚠️ 口径坑：`memory.current` 含可回收 page cache（实测两容器 anon 相同而 file 差 2.6 vs 57.7MB），**看 anon**
+- **改法**：Dockerfile 加 `server-build` 阶段（`tsc --noCheck` 预编译 src 与 scripts），运行时 `node dist/index.js`
+  - 前提实测成立：729 个相对 import 全带 `.js` 后缀，产物 node 可直跑；起服 + 迁移链 v1..v89 + `/api/health` 均通过
+  - tsx 保留为 devDependency（开发态照旧），生产 `--omit=dev` 天然不带
+- **同批修掉一个自己引入的回归**：新增的 server-build 与 frontend-build 被 buildkit 并行调度，
+  no-cache 日志里 `#19 vite build` 与 `#22 npm ci` 时间线重叠——正是上一批修掉的 OOM 形态。加标记文件依赖边强制串行，串行后确认无重叠
+- **验证**：server 225 files / 2520 tests + typecheck 全绿；`docker build --no-cache` 通过；新镜像起服 health ok
+- **镜像已发布**：`ghcr.io/axelbeary/inkglean:latest` 已更新为预编译版（run 47072112640，手动 dispatch 一次）
+- **未验证**：真实 1.6GB 服务器未测（无访问权）；CI 侧构建内存未复测
 
 ## 2026-12-03（续）实测收口：1.6GB 本机构建**不可行**，四条路 + runner 用量收敛
 
