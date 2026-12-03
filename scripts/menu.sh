@@ -194,7 +194,12 @@ act_verify_backup() {
     node server/scripts/verify-backup.mjs "$latest"
   elif has_docker; then
     warn "宿主机没有 node，改用容器内 node 校验"
-    docker compose exec -T -w /app/server web node scripts/verify-backup.mjs "/app/$latest"
+    # ⚠️ 不能用 scripts/verify-backup.mjs：新镜像只带编译产物，没有 /app/server/scripts/（实测 2026-12-03）。
+    # 改成内联 node -e，与 server-backup.sh 同源，不依赖任何脚本文件存在。
+    local cpath="/app/$latest"
+    local probe
+    probe='const D=require("better-sqlite3");const db=new D(process.argv[1],{readonly:true});const a=db.pragma("integrity_check");const b=db.pragma("foreign_key_check");const ok=(a[0].integrity_check==="ok")&&Array.isArray(b)&&b.length===0;console.log(ok?"VERIFY_OK":"VERIFY_FAILED");process.exit(ok?0:1)'
+    docker compose exec -T -w /app/server web node -e "$probe" "$cpath"
   else
     bad "既没有 node 也没有可用 docker，无法校验"
     return 1

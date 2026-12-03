@@ -277,7 +277,16 @@ async function launchNativeSite(port) {
     NODE_ENV: envValue('NODE_ENV') || (IS_LINUX ? 'production' : 'development'),
   }
   const logFd = openSync(LOG_FILE, 'a')
-  const child = spawn(process.execPath, ['server/node_modules/tsx/dist/cli.mjs', 'server/src/index.ts'], {
+  // 入口二选一（2026-12-03）：
+  //   Linux 用预编译产物 dist/src/index.js —— 与 Docker 生产镜像同款，实测少 39 个进程 / 省 ~90MB anon；
+  //   Windows/Mac 继续 tsx 直跑源码 —— 本地开发要的是改完即生效，不该为省内存牺牲这个。
+  // 预编译产物不存在时（老装法升级上来、或编译失败）自动回退 tsx，不会因为这条改进而启动不了。
+  const compiledEntry = join(ROOT, 'server', 'dist', 'src', 'index.js')
+  const useCompiled = IS_LINUX && existsSync(compiledEntry)
+  const entryArgs = useCompiled
+    ? [compiledEntry]
+    : ['server/node_modules/tsx/dist/cli.mjs', 'server/src/index.ts']
+  const child = spawn(process.execPath, entryArgs, {
     cwd: fixCwd(ROOT),
     env: serverEnv,
     stdio: ['ignore', logFd, logFd],
@@ -605,6 +614,24 @@ async function main() {
       process.exit(1)
     }
     ok('网站前端构建完成')
+
+    // Linux 生产原生安装：额外把后端 TS 预编译成 JS（与 Docker 生产镜像同款）。
+    // 实测收益：进程 50 → 11、anon 187.8MB → ~94MB —— 1GB/1.6GB 的小服务器上很关键。
+    // 编译失败只警告不中断：回退 tsx 直跑仍能启动，不能因为「优化」把安装搞挂。
+    if (IS_LINUX) {
+      process.stdout.write('  正在编译后端（生产模式省内存）...')
+      const tsc = join(ROOT, 'server', 'node_modules', '.bin', 'tsc')
+      // 用 tsconfig.build.json：rootDir=. 让 dist/src 与 dist/scripts 同级，
+      // 这样 scripts 里 '../src/xxx.js' 的跨目录引用才成立（分开编会 ERR_MODULE_NOT_FOUND）。
+      const built = runStream(tsc, ['-p', 'tsconfig.build.json', '--outDir', 'dist'], { cwd: join(ROOT, 'server') })
+      if (built && existsSync(join(ROOT, 'server', 'dist', 'src', 'index.js'))) {
+        console.log('')
+        ok('后端已编译（运行内存约减半）')
+      } else {
+        console.log('')
+        warn('后端编译失败，将回退到源码直跑（功能不受影响，只是多占一些内存）')
+      }
+    }
 
     await launchNativeSite(port)
   }

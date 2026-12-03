@@ -24,4 +24,4 @@ if [ -n "$DB_PATH" ] && [ -f "$DB_PATH" ]; then
     echo "SELF-HEAL: 已从备份恢复，继续启动"
   fi
 fi
-exec node dist/index.js
+exec node dist/src/index.js
