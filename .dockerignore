@@ -17,3 +17,7 @@ docs
 workspace
 .workbuddy
 .qoder
+AGENTS
+*.tar.gz
+*.zip
+cdk*
