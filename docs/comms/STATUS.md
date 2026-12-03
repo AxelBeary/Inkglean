@@ -2,8 +2,8 @@
 
 ## 看板（2026-12-03 刷新）
 
-- **HEAD 与推送**：`a09fb95d`（已推 origin）
-- **基线**：master `a09fb95d`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
+- **HEAD 与推送**：`932740ea`（已推 origin；CI 七 job + E2E + CodeQL 全绿）
+- **基线**：master `932740ea`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
 - **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-152345.md`
 - **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
 - **open PR = 0**；**open issue = 0**（12-03：#117 生产库已实查零受害画师、#119 数据丢失链已被入口守卫堵死，均附证据关闭）
