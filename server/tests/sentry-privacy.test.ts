@@ -11,7 +11,8 @@
 // ============================================
 import { describe, it, expect } from 'vitest'
 import type { ErrorEvent as SentryEvent } from '@sentry/node'
-import { sentryBeforeSend } from '../src/app.js'
+import * as Sentry from '@sentry/node'
+import { sentryBeforeSend, buildApp } from '../src/app.js'
 import { shouldEnableSentry } from '../src/shared/sentry-privacy.js'
 
 const ORDER_TOKEN = 'ord_9f3c2e7b1a4d6f80' // 模拟 x-order-token（一次性客户令牌）
@@ -212,6 +213,27 @@ describe('Sentry 启用环境门禁（2026-12-04：测试噪声不得流入生�
   it('TC-SENTRY-13: 白名单之外的环境一律不启用（防将来新增环境名静默泄漏）', () => {
     for (const env of ['staging', 'ci', 'e2e', 'prod', 'Production']) {
       expect(shouldEnableSentry(env)).toBe(false)
+    }
+  })
+
+  // 接线级：上面几条只证明纯函数判断对，证明不了 app.ts 真的调用了它。
+  // 若有人删掉 app.ts 里那行 shouldEnableSentry(...)，纯函数测试仍全绿——本条才会红。
+  it('TC-SENTRY-14: NODE_ENV=test 且 DSN 非空时，buildApp 真的不会初始化 Sentry', async () => {
+    const savedDsn = process.env.SENTRY_DSN_BACKEND
+    const savedEnv = process.env.NODE_ENV
+    process.env.SENTRY_DSN_BACKEND = 'https://public@example.invalid/1'
+    process.env.NODE_ENV = 'test'
+    let app: Awaited<ReturnType<typeof buildApp>> | undefined
+    try {
+      app = await buildApp({ logger: false })
+      // Sentry 一旦 init 就会有 client；未 init 时 captureException 是 no-op，事件不可能外发
+      expect(Sentry.getClient()).toBeUndefined()
+    } finally {
+      if (app) await app.close()
+      if (savedDsn === undefined) delete process.env.SENTRY_DSN_BACKEND
+      else process.env.SENTRY_DSN_BACKEND = savedDsn
+      if (savedEnv === undefined) delete process.env.NODE_ENV
+      else process.env.NODE_ENV = savedEnv
     }
   })
 })
