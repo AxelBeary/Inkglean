@@ -408,9 +408,12 @@ case "${1:-}" in
   *)
     echo '用法：'
     echo '  sudo bash scripts/menu.sh            交互菜单'
+    echo '  sudo ink                             （装过快捷命令后等价）'
     echo '  bash scripts/menu.sh status          打印状态（非交互）'
     echo '  bash scripts/menu.sh doctor          自检（非交互）'
     echo '  bash scripts/menu.sh backup          立即备份（非交互）'
+    echo ''
+    echo '  想少打字？装个全局命令：sudo bash scripts/install-shortcut.sh'
     exit 2
     ;;
 esac
