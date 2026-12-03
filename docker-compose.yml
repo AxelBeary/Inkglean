@@ -20,12 +20,20 @@
 services:
   # Web 应用（前端 + 后端）
   web:
-    image: commission-web:latest
+    # 小内存机可选：走 CI 预构建镜像（设 .env 的 INKGLEAN_IMAGE 即生效，脚本 update.sh 会 pull 而不是 build）。
+    # 未设置时沿用本地构建的 commission-web:latest，行为与旧版一致。
+    image: ${INKGLEAN_IMAGE:-commission-web:latest}
     build:
       context: .
       dockerfile: Dockerfile
       args:
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        # 构建期 V8 堆上限（小内存机可调）。为什么要有这个旋钮：
+        #   前端 vite 构建是整次重建的内存大头，实测峰值 RSS ≈ 堆上限 + 约 230MB。
+        #   896MB 上限实测峰值 1124MB —— 1.6G 的机器再叠加容器与系统就逼近上限。
+        #   调低只会更早 OOM（768 实测 exit 134），调高只会更吃内存；
+        #   真正要开的是 swap（sudo bash scripts/server-swap.sh）与「别在这台机上构建」。
+        NODE_OPTIONS: --max-old-space-size=${BUILD_NODE_HEAP:-896}
     container_name: commission-web
     restart: unless-stopped
     # P2-运维：日志轮转（10MB x 3 文件），防磁盘被日志撑爆
