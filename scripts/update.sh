@@ -197,7 +197,13 @@ for _ in $(seq 1 30); do
 done
 if [ "$STATUS" != "healthy" ]; then
   docker compose logs --tail 30 web
-  fail "容器未恢复健康（当前：$STATUS）。上方为最近日志；回滚命令：git reset --hard $OLD_FULL && docker compose up -d --build"
+  # 回滚命令按构建模式给出：预构建镜像模式下绝不能回退成 --build，
+  # 否则在 1.6GB 的小内存机上「想回滚」会直接再 OOM 一次（2026-12-03 实测该机器本机构建必死）。
+  if [ "$USE_PULL" = yes ]; then
+    fail "容器未恢复健康（当前：$STATUS）。上方为最近日志；回滚命令：git reset --hard $OLD_FULL && docker compose pull web && docker compose up -d --no-build"
+  else
+    fail "容器未恢复健康（当前：$STATUS）。上方为最近日志；回滚命令：git reset --hard $OLD_FULL && docker compose up -d --build"
+  fi
 fi
 ok "容器已健康"
 
@@ -209,10 +215,19 @@ if echo "$HEALTH" | grep -q '"status":"ok"'; then
 else
   warn "健康检查响应异常：$HEALTH"
 fi
-DBVER=$(docker compose exec -T -w /app/server web node -e "console.log(require('better-sqlite3')('/app/data/commission.db').prepare('SELECT MAX(version) v FROM schema_migrations').get().v)" 2>/dev/null || echo "?")
+# 显式 readonly + process.stdout.write：链式调用直接当表达式时，better-sqlite3 打开失败
+# 会「不报错地返回空」，DBVER 显示成 v 后面空一格（2026-12-03 在 menu.sh 里踩过同款）。
+DBVER=$(docker compose exec -T -w /app/server web node -e \
+  "const D=require('better-sqlite3');const db=new D('/app/data/commission.db',{readonly:true});process.stdout.write(String(db.prepare('SELECT MAX(version) v FROM schema_migrations').get().v))" \
+  2>/dev/null | tr -d '\r\n')
+[ -z "$DBVER" ] && DBVER="?"
 
 echo ""
 echo "══ 更新完成 ══"
 echo "  版本：$OLD_HEAD → $NEW_HEAD ｜ 数据库迁移：v$DBVER"
 echo "  请打开网站确认一切正常。"
-echo "  如需回滚：git reset --hard $OLD_FULL && docker compose up -d --build"
+if [ "$USE_PULL" = yes ]; then
+  echo "  如需回滚：git reset --hard $OLD_FULL && docker compose pull web && docker compose up -d --no-build"
+else
+  echo "  如需回滚：git reset --hard $OLD_FULL && docker compose up -d --build"
+fi
