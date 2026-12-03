@@ -2,10 +2,10 @@
 
 ## 看板（2026-12-03 深夜刷新）
 
-- **HEAD 与推送**：origin/master = `916de2de`（与本地同点）；其上另有密码学基线批**本地提交、未推 origin**
+- **HEAD 与推送**：`3ed62349`（密码学基线批，**本地提交、未推 origin**）
 - **线上**：✅ **已恢复**（shihui.lustbuffwerewolfspeedtest.cfd，root/login/artists/legal/health 全 200；20:23 实测）
-- **基线**：master `916de2de`；迁移 **v89**；server **2524** / web 1769 / desktop 699 / shared 68 / e2e 15
-- **门禁**：`accept.ps1` 二十一道全绿 @ `341ba28a`（409s）；密码学基线批跑了 server typecheck + lint(0 错) + **225 文件/2524 用例全过**，**未重跑 accept.ps1 全量**
+- **基线**：master `3ed62349`；迁移 **v89**；server **2524** / web 1769 / desktop 699 / shared 68 / e2e 15
+- **门禁**：`accept.ps1` **22 道 21 绿 1 红**（513s @ `3ed62349`）；**唯一的红是既有问题**：`server/src/app.ts` 807 行 > 800 上限（自 `8376b105` 404 急修起红，非密码学批引入）
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
 - **发版**：Release latest = **v1.2.0**；U33 流水线仍从未跑过
 - **镜像**：`ghcr.io/axelbeary/inkglean:latest`（644MB，预编译版，17 分钟前构建）
@@ -31,7 +31,10 @@
 - **新增文档**：`docs/安全-密码学清单与升级预案.md`（10 项资产清单 + 桌面端更新签名应急预案 + 按触发条件的升级路线图）
 - **验证**：server typecheck ✓ / lint **0 错误**（3 条既有警告与本批无关）/ **225 文件 2524 用例全过**（基线 2520，+4）
   - 变异检查：撤掉验证侧白名单 → **TC-ALG-03 变红、对照组 TC-ALG-04 仍绿**（证明被拒的是算法本身而非构造错误）
-- **未做**：未跑 `accept.ps1` 二十二道全量；**未动线上**（需服务器 `bash scripts/update.sh` + caddy pull 才生效）
+- **门禁实测**：`accept.ps1` **22 道 21 绿 1 红**（513s）。红的是 `巨型文件防阀`：`server/src/app.ts` 807 行
+  - **与本批无关**：`app.ts` 从未被本批改动；行数在 `8376b105`（404 急修 `71a3718f`）时已由 777 → 807，属既有债
+  - 处置建议：另起一批拆分 `app.ts`（不可在本次静默豁免阈值）
+- **未做**：**未动线上**（需服务器 `bash scripts/update.sh` + caddy pull 才生效）
 
 ## 2026-12-03（六）🚨 线上根路径 404 急修：预编译后 WEB_DIST 解析错一层
 
