@@ -1,17 +1,22 @@
 # 全局状态（一号维护，其他角色只读）
 
-## 看板（2026-12-03 刷新）
+## 看板（2026-12-03 深夜刷新）
 
-- **HEAD 与推送**：`71a3718f`（已推 origin）
-- **基线**：master `71a3718f`；迁移 **v89**；实跑 server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
-- **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s，含 E2E 15）；报告 `AGENTS/workspace/temp/accept-master-20261202-152345.md`
-- **安全告警**：dependabot open = **0**（12-02 清掉 5 条：cross-spawn critical ×3 / ws high ×1 / glob medium ×2）
-- **open PR = 0**；**open issue = 0**（12-03：#117 生产库已实查零受害画师、#119 数据丢失链已被入口守卫堵死，均附证据关闭）
-- **advisory = 2，2026-11-29 已发布**：`GHSA-vjr7-75pw-72mr` / `GHSA-6pf3-g4xq-854w`；均 high、`patched = 1.2.0`
-- **发版**：Release latest = **v1.2.0**（`2bd92124`）；U33 流水线仍从未跑过
-- **在途**：无——12-03 小内存机批已收口（实测报告 + 四条路 + runner 用量收敛）；镜像已发布 `ghcr.io/axelbeary/inkglean:latest`
-- 🔴 **公网部署前必须先确认 `platform_config.admin_qq` 非空**（否则全站无人是管理员，静默 403）
-- **工作区**：只剩主仓；`AGENTS/temp` 有本批临时件（已 gitignore）
+- **HEAD 与推送**：`8376b105`（已推 origin；工作区干净）
+- **线上**：✅ **已恢复**（shihui.lustbuffwerewolfspeedtest.cfd，root/login/artists/legal/health 全 200；20:23 实测）
+- **基线**：master `8376b105`；迁移 **v89**；server 2520 / web 1769 / desktop 699 / shared 68 / e2e 15（12-03 批未动业务码）
+- **门禁**：`accept.ps1` **二十一道全绿** @ `341ba28a`（409s）；12-03 批之后仅跑过 server typecheck+2520 测试，**未重跑全量门禁**
+- **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
+- **发版**：Release latest = **v1.2.0**；U33 流水线仍从未跑过
+- **镜像**：`ghcr.io/axelbeary/inkglean:latest`（644MB，预编译版，17 分钟前构建）
+- **在途**：无。12-03 一整天的 38 个提交已全部收口
+- 🔴 **公网部署注意**：`platform_config.admin_qq` 必须非空（否则全站无人是管理员，静默 403）
+
+**下一步**：① 装快捷命令 `sudo bash scripts/install-shortcut.sh`（之后 `sudo ink`）② 公网版本确认 ③ 主页首屏文案待过目 ④ F0179/F0314 二阶段 ⑤ 发版 U33 首跑
+
+> 📦 **待归档**：正文现有 **7 条**（体例要求留最新 5 条）。第 6~7 条（「小内存服务器重建 OOM」「12-02 CI 日历假红」）应搬进 `docs/comms/archive-2026120x/`。
+> 按 AGENTS.md 纪律，**文本搬动属高风险迁移、须单独一批做**（字符总量前后差 + 逐条比对校验零丢失），不要与代码施工混批。
+> 交接详情见 `docs/comms/handoff-20261203/HANDOFF-20261203.md`。
 
 **下一步**：① **服务器切预构建镜像再重建**（1.6GB 本机构建实测必 OOM，swap 已开也不够）② 公网实际版本待确认 ③ 主页首屏新文案待过目 ④ F0179/F0314 二阶段等线上数据稳定 ⑤ 发版 U33 首跑
 
