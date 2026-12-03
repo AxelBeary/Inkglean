@@ -2,10 +2,10 @@
 
 ## 看板（2026-12-03 深夜刷新）
 
-- **HEAD 与推送**：`be145a27`（密码学基线批 + app.ts 拆件 + 门禁智能化，**本地提交、未推 origin**）
+- **HEAD 与推送**：`748234d5`（密码学基线批 + app.ts 拆件 + 门禁智能化，**本地提交、未推 origin**）
 - **线上**：✅ **已恢复**（shihui.lustbuffwerewolfspeedtest.cfd，root/login/artists/legal/health 全 200；20:23 实测）
-- **基线**：master `be145a27`；迁移 **v89**；server **2524** / web 1769 / desktop 699 / shared 68 / e2e 15
-- **门禁**：`accept.ps1` 二十二道全绿 @ `66e690f8`（494s）；**本批改了门禁脚本自身，须重跑方可沿用该结论**（结果见下方（八））
+- **基线**：master `748234d5`；迁移 **v89**；server **2524** / web 1769 / desktop 699 / shared 68 / e2e 15
+- **门禁**：`accept.ps1` **二十二道全绿** @ `748234d5`（438s）；本批门禁改造已端到端生效：test-tamper 不带 ack 自动放行、看板滞后降级 ℹ️
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
 - **发版**：Release latest = **v1.2.0**；U33 流水线仍从未跑过
 - **镜像**：`ghcr.io/axelbeary/inkglean:latest`（644MB，预编译版，17 分钟前构建）
@@ -33,7 +33,10 @@
   - 验证：三场景实测（差一条只改 STATUS=True / 跨业务提交=False / 非祖先=False）+ PS 语法解析通过
 - **未做（待拍板）**：server vitest 提速。机器 28 核/68GB 但 `fileParallelism:false`；`vitest-worker-setup.ts` 已注明「这层隔离是为并行化后仍成立而保留的」。**须先小规模实测**再决定是否全量开
 - **不动项**：二十二道门禁的判定强度、基线口径、`--ack-reason` 裁决通道、038 脏工作区前置检查——均未改动
-- **门禁**：本批改完后重跑结论见下条更新
+- **端到端验证（改造后首跑，未带 `-TestTamperAck`）**：`accept.ps1` **二十二道全绿**（438s @ `748234d5`）
+  - test-tamper 实测日志：「新增用例 4 / 新增断言 4；删除用例 0 / 删除断言 0 → 纯新增，无需裁决」← 旧版这里必然拦下
+  - 看板滞后实测：从每次 ⚠️ 变为「ℹ️ 差额提交只改了 STATUS.md 自身，属体例固有」
+  - 注：server vitest 本轮 339s（比上轮 386s 少，属机器负载波动，非优化所致）
 
 ## 2026-12-03/04（七）🔐 密码学基线批 + 🧱 app.ts 拆件（两笔提交同一批收口）
 
