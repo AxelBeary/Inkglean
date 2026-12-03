@@ -2,9 +2,9 @@
 
 ## 看板（2026-12-03 深夜刷新）
 
-- **HEAD 与推送**：`af8057fb`（密码学基线批 + app.ts 拆件 + 门禁智能化，**本地提交、未推 origin**）
+- **HEAD 与推送**：`dfb1bf4d`（密码学基线批 + app.ts 拆件 + 门禁智能化 + Sentry 修复，**本地提交、未推 origin**）
 - **线上**：✅ **已恢复**（shihui.lustbuffwerewolfspeedtest.cfd，root/login/artists/legal/health 全 200；20:23 实测）
-- **基线**：master `af8057fb`；迁移 **v89**；server **2524** / web 1769 / desktop 699 / shared 68 / e2e 15
+- **基线**：master `dfb1bf4d`；迁移 **v89**；server **2529** / web 1769 / desktop 699 / shared 68 / e2e 15
 - **门禁**：`accept.ps1` **二十二道全绿** @ `af8057fb`（**134s**，原 438s）；server vitest 386s → **37s**（并行化）
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
 - **发版**：Release latest = **v1.2.0**；U33 流水线仍从未跑过
@@ -14,11 +14,22 @@
 
 **下一步**：① 装快捷命令 `sudo bash scripts/install-shortcut.sh`（之后 `sudo ink`）② 公网版本确认 ③ 主页首屏文案待过目 ④ F0179/F0314 二阶段 ⑤ 发版 U33 首跑
 
-> 📦 **待归档**：正文现有 **9 条**（体例要求留最新 5 条）。第 6~9 条应搬进 `docs/comms/archive-2026120x/`（含此前标注的「小内存服务器重建 OOM」「12-02 CI 日历假红」）。
+> 📦 **待归档**：正文现有 **10 条**（体例要求留最新 5 条，**已超一倍**）。第 6~10 条应搬进 `docs/comms/archive-2026120x/`。此债已拖两批，建议下次开工**先单独做归档批**再施工。
 > 按 AGENTS.md 纪律，**文本搬动属高风险迁移、须单独一批做**（字符总量前后差 + 逐条比对校验零丢失），不要与代码施工混批。
 > 交接详情见 `docs/comms/handoff-20261203/HANDOFF-20261203.md`。
 
 **下一步**：① **服务器切预构建镜像再重建**（1.6GB 本机构建实测必 OOM，swap 已开也不够）② 公网实际版本待确认 ③ 主页首屏新文案待过目 ④ F0179/F0314 二阶段等线上数据稳定 ⑤ 发版 U33 首跑
+
+## 2026-12-04（九）📡 Sentry 实案 NODE-M：测试噪声被上报成线上错误（已修）
+
+- **现象**：Sentry 收到 `SqliteError: B7_SIMULATED_DELETE_FAILURE`（environment=test、release=1.2.0、`DELETE /api/admin/addon-templates/:id`），按「未处理错误」发出告警邮件
+- **定性**：异常本身是**测试故意造的**——`TC-B7-AT-04` 用 SQLite 触发器模拟删除失败并断言 500（`admin-addon-templates.test.ts:304-313`），属设计内行为；问题在它不该进生产项目
+- **根因**：`db/connection.ts:10` 的 dotenv 在测试进程里加载了仓库真实 `.env`（`SENTRY_DSN_BACKEND` 非空），而 `app.ts` 启用条件原是黑名单 `NODE_ENV !== 'development'`——**test 照常 init 并用生产 DSN**
+- **修法**：环境判定改白名单纯函数 `shouldEnableSentry(nodeEnv)`（住 `sentry-privacy.ts`），仅 production 启用；未设 NODE_ENV 沿用历史（视作 production）；其余环境一律不 init（未 init 时 `captureException` 即 no-op）
+- **回归**：`TC-SENTRY-09~13` 五条口径（含未设 env 的历史行为、白名单外环境）；变异检查——把 `test` 放回白名单 → TC-SENTRY-09 变红
+- **验证**：typecheck ✓ / lint 0 错误 / **225 文件 2529 用例全过**（42.7s）
+- **基线**：`accept-baseline.json` server 2520 → **2529**（本批 +4 TC-ALG、+5 TC-SENTRY）
+- **待办**：Sentry 上 NODE-M 可标 resolved/ignore；将来若确需上报测试夹具，应由 `beforeSend` 按显式标记过滤，而不是靠 DSN 存在与否
 
 ## 2026-12-04（八）🧠 门禁智能化：test-tamper 改行级判定 + 看板误报修复
 
