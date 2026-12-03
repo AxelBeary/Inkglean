@@ -5,11 +5,16 @@
 # ─── Stage 1: 构建前端 ───
 FROM node:22-slim AS frontend-build
 WORKDIR /app/web
-# 构建期 V8 堆上限：node 按物理内存推算上限，1.7GB 机器只给到 ~880MB；本轮 vite 构建
-# （2934 模块）在 843MB 处撞上限 OOM（exit 134），真实需要量未测到，2048 留余量。
-# 2048 需要宿主机有 swap 兜底，否则会从「V8 OOM 134」变成「内核 OOM kill 137」；
-# 大内存机器可 docker build --build-arg NODE_OPTIONS=--max-old-space-size=4096 覆盖。
-ARG NODE_OPTIONS=--max-old-space-size=2048
+# 构建期 V8 堆上限。实测（2026-12-03，本仓 master，vite 6.4 / rollup 4.62）：
+#   · 堆上限 768MB  → exit 134（V8 OOM），峰值 RSS 950MB
+#   · 堆上限 896MB  → 通过，峰值 RSS 1124MB
+#   · 堆上限 1024MB → 通过，峰值 RSS 1234MB
+# 默认取 896（实测能过的最小档，峰值 RSS 1124MB）。**堆上限只是「V8 允许用到多少」，不是实际用量**：
+# 真正峰值与上限同阶——1.6GB 的机器单跑这个构建就会把内核逼到 OOM。
+# 所以小内存服务器**必须**先开 swap（scripts/server-swap.sh），否则 buildkit 会报
+# 「failed to execute bake: signal: killed」或 node exit 134/137。
+# 大内存机器可用 docker build --build-arg NODE_OPTIONS=--max-old-space-size=4096 覆盖。
+ARG NODE_OPTIONS=--max-old-space-size=896
 ENV NODE_OPTIONS=$NODE_OPTIONS
 # 825 修复：web 依赖 @inkglean/shared 走 file:../shared 直导源码——
 # npm ci 需 shared/package.json 可读才能解 file: 依赖；构建前再把全量源码补齐（哑组件无构建产物，宿主直接吃 TS 源码）
@@ -27,6 +32,13 @@ RUN npm run build
 FROM node:22-slim
 WORKDIR /app
 
+# ⚠️ 小内存机顺序纪律（2026-12-03）：把前端产物**先**拷进来，再装后端依赖。
+# buildkit（日志里的 bake）会并行调度互不依赖的阶段与步骤，Stage 1 的 vite 构建
+# 与 Stage 2 的 npm ci 一旦重叠，两个 node 进程会同时抢内存——1.6GB 的机器上
+# 这就是「构建到一半被内核 kill」（failed to execute bake: signal: killed）。
+# 这一行 COPY 建立了「Stage 1 全部完成」的依赖边，代价只是把产物提前搬进来（本来也要搬）。
+COPY --from=frontend-build /app/web/dist ./web/dist
+
 # 后端依赖（仅 production）
 COPY server/package.json server/package-lock.json* ./server/
 RUN cd server && npm ci --omit=dev
@@ -38,9 +50,6 @@ RUN npm install -g npm@10.9.9
 
 # 后端源码
 COPY server/ ./server/
-
-# 前端构建产物
-COPY --from=frontend-build /app/web/dist ./web/dist
 
 # 启动脚本
 COPY entrypoint.sh /entrypoint.sh
