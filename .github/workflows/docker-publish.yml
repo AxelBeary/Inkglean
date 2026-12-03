@@ -33,15 +33,17 @@ concurrency:
   group: docker-image-${{ github.ref }}
   cancel-in-progress: true
 
-env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/inkglean
-
 jobs:
   publish:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
+
+      # 镜像名必须全小写（首跑实测：ghcr.io/AxelBeary/... → "repository name must be lowercase"）。
+      # 用 bash 的 ${VAR,,} 转小写再写进 GITHUB_ENV，后面所有步骤共享 $IMAGE。
+      - name: Resolve image name
+        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/inkglean" >> "$GITHUB_ENV"
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
