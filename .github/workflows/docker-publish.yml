@@ -6,10 +6,18 @@ name: Docker Image
 #   CI 在 ubuntu runner 上构建并推到 GHCR → 服务器只 pull（拉取几百 MB，不吃内存）。
 #
 # 用法（服务器侧，可选）：
+#   docker login ghcr.io -u <你的 GitHub 用户名>   # PAT 勾 read:packages
 #   echo "INKGLEAN_IMAGE=ghcr.io/axelbeary/inkglean:latest" >> .env
 #   bash scripts/update.sh          # 脚本检测到 INKGLEAN_IMAGE 即走 pull 而不是 --build
 #
 # 不配置 INKGLEAN_IMAGE 时行为完全不变（仍是本机构建），旧部署零影响。
+#
+# ⚠️ 为什么全用 shell 而不是 docker/*-action：
+# 本仓 Actions 策略是 allowed_actions=selected / github_owned_allowed=true /
+# verified_allowed=false / patterns_allowed=[]（2026-12-03 实测），
+# 即**只允许 GitHub 官方 action**。照抄 docker/setup-buildx-action 一类会让整个
+# workflow 直接 startup_failure（连 job 都不创建，日志也拿不到）。
+# 与其为一条发布流水线放宽仓库的 action 白名单，不如用原生 docker 命令跑完。
 
 on:
   push:
@@ -25,42 +33,45 @@ concurrency:
   group: docker-image-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  IMAGE: ghcr.io/${{ github.repository_owner }}/inkglean
+
 jobs:
   publish:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v6
 
-      - uses: docker/setup-buildx-action@v3
-
       - name: Log in to GHCR
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
 
-      - name: Docker metadata
-        id: meta
-        uses: docker/metadata-action@v5
-        with:
-          images: ghcr.io/${{ github.repository_owner }}/inkglean
-          tags: |
-            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/master' }}
-            type=ref,event=tag
-            type=sha,prefix=sha-,format=short
+      - name: Build
+        env:
+          # CI runner 内存充裕，堆上限给足，构建更快；服务器的 896 是「本机构建」时的保守值
+          BUILD_NODE_HEAP: '4096'
+        run: |
+          docker build \
+            --build-arg NODE_OPTIONS=--max-old-space-size="${BUILD_NODE_HEAP}" \
+            --build-arg VITE_SENTRY_DSN="${{ secrets.VITE_SENTRY_DSN }}" \
+            -t "$IMAGE:sha-${GITHUB_SHA::7}" \
+            -t "$IMAGE:latest" \
+            .
 
-      - name: Build and push
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          # CI runner 内存充裕，堆上限可以给足，构建更快；服务器的 896 是「本机构建」时的保守值
-          build-args: |
-            NODE_OPTIONS=--max-old-space-size=4096
-            VITE_SENTRY_DSN=${{ secrets.VITE_SENTRY_DSN }}
-          tags: ${{ steps.meta.outputs.tags }}
-          labels: ${{ steps.meta.outputs.labels }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+      - name: Push
+        run: |
+          docker push "$IMAGE:sha-${GITHUB_SHA::7}"
+          # 只有 master 才推进 latest；tag 触发的运行不动 latest，避免把预发布推成正式
+          if [ "${{ github.ref }}" = "refs/heads/master" ]; then
+            docker push "$IMAGE:latest"
+          else
+            echo "非 master 触发（${{ github.ref }}），只推 sha 标签，不覆盖 latest"
+          fi
+
+      - name: Summary
+        run: |
+          echo "### 已推送镜像" >> "$GITHUB_STEP_SUMMARY"
+          echo "- \`$IMAGE:sha-${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"
+          if [ "${{ github.ref }}" = "refs/heads/master" ]; then
+            echo "- \`$IMAGE:latest\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
