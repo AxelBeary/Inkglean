@@ -132,9 +132,17 @@ act_status() {
     printf '  Swap       %s0 MB（未开启）%s\n' "$C_YEL" "$C_OFF"
   fi
   sep
-  if [ "${STATUS_MEM:-0}" -lt 2560 ] && [ "${STATUS_SWAP:-0}" -lt 512 ]; then
-    warn "内存 ${STATUS_MEM}MB / swap ${STATUS_SWAP}MB：本机构建很可能被内核 OOM 杀掉"
-    info "建议：菜单 4（开 swap）或改用预构建镜像（菜单 3 里设 INKGLEAN_IMAGE）"
+  # 判据修正（2026-12-03 生产实测）：原来是「内存<2560 且 swap<512」才警告，
+  # 但用户的机器是 1727MB + 1023MB swap —— 不满足旧条件所以静默通过，
+  # 而实测 vite build 峰值 anon 1132MB、进程树 1261MB：1GB swap 挡不住，只会从「立刻崩」变成「卡很久再崩」。
+  # 新判据：只要「内存 < 2560」就提示，swap 只影响措辞（够大算缓解，不够就直说没用）。
+  if [ "${STATUS_MEM:-0}" -lt 2560 ]; then
+    if [ "${STATUS_SWAP:-0}" -ge 2048 ]; then
+      warn "内存 ${STATUS_MEM}MB：本机构建有 OOM 风险（swap ${STATUS_SWAP}MB 能缓解但会明显变慢）"
+    else
+      warn "内存 ${STATUS_MEM}MB / swap ${STATUS_SWAP}MB：本机构建很可能被 OOM 杀掉（swap 不够挡）"
+    fi
+    info "建议：改用预构建镜像（最省内存）—— 在 .env 加一行 INKGLEAN_IMAGE=ghcr.io/axelbeary/inkglean:latest"
   fi
 }
 
@@ -294,13 +302,27 @@ act_restart() {
 act_doctor() {
   title "自检（只读）"
   local fail=0
+  # 先采集状态：下面多处引用 STATUS_MEM 等变量，set -u 下未初始化会直接崩（实测踩过）。
+  collect_status
   if has_docker; then ok "docker 可用"; else bad "docker 不可用（daemon 未运行或无权限）"; fail=1; fi
   if docker compose version >/dev/null 2>&1; then ok "docker compose 可用"; else bad "docker compose 不可用"; fail=1; fi
   if [ -f .env ]; then ok ".env 存在"; else warn ".env 不存在（首次部署需要）"; fi
   if grep -qs '^DOMAIN=' .env 2>/dev/null; then ok ".env 里 DOMAIN 已设置"; else warn ".env 里 DOMAIN 为空（Caddy 与 WebAuthn 需要）"; fi
-  if grep -qs '^INKGLEAN_IMAGE=' .env 2>/dev/null; then ok "使用预构建镜像（不会本机构建）"; else info "本机构建模式"; fi
+  # 构建模式：小内存机上「本机构建」是明确风险（实测 vite build 峰值 anon 1132MB / 进程树 1261MB），
+  # 不是中性信息 —— 之前用 info(·) 显示，用户不会注意；改成 warn 并直接给命令。
+  if grep -qs '^INKGLEAN_IMAGE=' .env 2>/dev/null; then
+    ok "使用预构建镜像（重建时不本机构建，最省内存）"
+  else
+    if [ "${STATUS_MEM:-0}" -lt 2560 ]; then
+      warn "本机构建模式 + 内存 ${STATUS_MEM}MB：重建时有 OOM 风险（实测峰值约 1.1~1.25GB）"
+      info "  想避开就改用预构建镜像："
+      info "    echo 'INKGLEAN_IMAGE=ghcr.io/axelbeary/inkglean:latest' >> .env"
+      info "  或至少确保 swap 够大（菜单 4）"
+    else
+      info "本机构建模式（内存 ${STATUS_MEM}MB，够用）"
+    fi
+  fi
   if grep -qs '^ADMIN_QQ=' .env 2>/dev/null; then warn "注意：管理员真值是数据库 platform_config.admin_qq，不是这个变量"; fi
-  collect_status
   if [ "${STATUS_NO_DOCKER:-0}" = "1" ]; then
     bad "docker 不可用，容器检查跳过"
     return $fail
