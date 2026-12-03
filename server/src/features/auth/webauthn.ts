@@ -155,6 +155,37 @@ export function hasPasskeyCredentials(artistId: number): boolean {
   return row.c > 0
 }
 
+// ─── 支持的公钥算法（COSE AlgorithmIdentifier） ───
+/**
+ * 显式声明允许的凭据签名算法，**不再依赖 @simplewebauthn/server 的库默认值**。
+ *
+ * 为什么必须显式（2026-12-03 密码学基线批，以下均为读库源码 + 实跑确认）：
+ *   库 v13.3.3 的「下发侧」与「验证侧」默认值**不是同一个**，这点极易误判：
+ *   · 下发侧 generateRegistrationOptions 默认 = defaultSupportedAlgorithmIDs
+ *     = [-8, -7, -257]（generateRegistrationOptions.js:69，注释见同文件 :65）
+ *     —— 本来就不含 SHA-1，是安全的；
+ *   · 验证侧 verifyRegistrationResponse 默认 = supportedCOSEAlgorithmIdentifiers
+ *     （verifyRegistrationResponse.js:35），即**全表 11 项**，末尾含 -65535
+ *     = RSASSA-PKCS1-v1_5 w/ SHA-1，其源码注释自称 "Deprecated; here for legacy support"。
+ *   结论：只靠默认值时，注册「下发」只给 3 种，但「验证」会放行 SHA-1 签名的凭据。
+ *   且库若调整默认值，本仓行为会静默漂移——安全面变化无感知。
+ *
+ * 口径：两侧统一钉死同一份白名单 = 与下发侧库默认一致的 3 项，剔掉 SHA-1 及其余从未下发过的项。
+ *   · 下发侧钉死后与库默认逐项相同，**零行为变化**；
+ *   · 验证侧收紧到 3 项不误伤存量凭据——历史注册只可能用到这 3 种（只有它们被下发过）；
+ *   · alg 校验发生在签名校验之前（verifyRegistrationResponse.js:136 早于 :140），
+ *     所以验证侧必须显式传，否则伪造响应可自带 alg=-65535 通过。
+ *
+ * 类型说明：COSEAlgorithmIdentifier 在 @simplewebauthn/server 内是 `type = number` 别名，
+ *   故此处直接用 number[]，不额外引入类型依赖。
+ * 量子口径与后续升级路径见 docs/安全-密码学清单与升级预案.md。
+ */
+export const SUPPORTED_ALGORITHM_IDS: number[] = [
+  -8,  // EdDSA（Ed25519）
+  -7,  // ECDSA w/ SHA-256（ES256，P-256）
+  -257 // RSASSA-PKCS1-v1_5 w/ SHA-256（RS256）
+]
+
 // ─── RP 配置 ───
 
 /**
@@ -227,6 +258,8 @@ export async function generateRegisterOptions(artist: Artist, requestHostname?: 
       transports: ['internal', 'hybrid', 'usb', 'nfc', 'ble'] as const
     })),
     attestationType: 'none',
+    // 显式白名单（见 SUPPORTED_ALGORITHM_IDS 定义处注释）：不依赖库默认值，剔掉 SHA-1
+    supportedAlgorithmIDs: SUPPORTED_ALGORITHM_IDS,
     authenticatorSelection: {
       // 公网 Passkey 报障修复（2026-08-19）：验证侧 requireUserVerification 默认强制，
       // 下发侧却写 preferred（可做可不做）——无 UV 能力的验证器下发侧放行、验证侧拒绝。
@@ -279,6 +312,9 @@ export async function verifyRegistration(
     // 显式声明（库默认即 true）：Passkey 登录/注册替代 QQ+TOTP 强因子，必须用户验证；
     // 与下发侧 authenticatorSelection.userVerification='required' 两侧一致
     requireUserVerification: true,
+    // 验证侧同样收紧（见 SUPPORTED_ALGORITHM_IDS 定义处注释）：
+    // 若只在下发侧声明，伪造的注册响应仍可自带 alg=-65535(SHA-1) 通过库的默认校验
+    supportedAlgorithmIDs: SUPPORTED_ALGORITHM_IDS,
   }
 
   const verification = await verifyRegistrationResponse(verificationOpts)

@@ -18,7 +18,8 @@ import {
   getExistingCredentialIds,
   isCounterRegression,
   createBoundedTtlStore,
-  assertWebauthnConfig
+  assertWebauthnConfig,
+  SUPPORTED_ALGORITHM_IDS
 } from '../src/features/auth/webauthn.js'
 import { AppError, E, ERROR_MESSAGES } from '../src/shared/errors.js'
 import { buildApp } from '../src/app.js'
@@ -519,5 +520,117 @@ describe('GHSA-6pf3 P1-2: reqHost 走 trustProxy 语义（不再裸读 x-forward
     })
     expect(res.statusCode).toBe(200)
     expect(res.json().rpId).toBe('trusted.example')
+  })
+
+})
+
+describe('密码学基线批（2026-12-03）：WebAuthn 公钥算法白名单显式化', () => {
+  // 背景（读库源码 + 实跑确认）：v13.3.3 的下发侧默认 = [-8,-7,-257]（安全，本来就没有 SHA-1），
+  // 但验证侧默认 = 全表 11 项，含 COSE -65535（RSASSA-PKCS1-v1_5 w/ SHA-1，库注释自称 Deprecated）。
+  // 2026-12-03 起两侧统一钉死同一份显式白名单，验证侧因此不再放行 SHA-1。
+  let artist: ArtistRow
+
+  beforeEach(() => {
+    cleanDb()
+    artist = seedArtist({ qq_number: '12346', subdomain: 'webauthn-alg-test', name: '算法白名单测试画师' })
+    // 固定到默认推导口径（localhost/http），避免受同文件其它 describe 改写 env 的残留影响
+    delete process.env.WEBAUTHN_RP_ID
+    delete process.env.WEBAUTHN_ORIGIN
+  })
+
+  // ─── 最小 CBOR 编码器（只覆盖本用例所需的 4 种主类型，不为测试引入第三方依赖） ───
+  function cborHead(major: number, n: number): number[] {
+    if (n < 24) return [(major << 5) | n]
+    if (n < 256) return [(major << 5) | 24, n]
+    return [(major << 5) | 25, (n >> 8) & 0xff, n & 0xff]
+  }
+  const cborInt = (n: number): number[] => (n >= 0 ? cborHead(0, n) : cborHead(1, -1 - n))
+  const cborBytes = (b: Buffer): number[] => [...cborHead(2, b.length), ...b]
+  const cborText = (s: string): number[] => {
+    const b = Buffer.from(s, 'utf8')
+    return [...cborHead(3, b.length), ...b]
+  }
+  const cborMap = (pairs: Array<[number[], number[]]>): number[] => [
+    ...cborHead(5, pairs.length),
+    ...pairs.flatMap(([k, v]) => [...k, ...v])
+  ]
+
+  /**
+   * 构造一份 fmt='none' 的注册响应，真实走 verifyRegistration 完整链路。
+   * 关键点：库对 none 格式直接判 verified=true（verifyRegistrationResponse.js:178-184），
+   * 所以此构造只要「不被算法白名单拦下」就会**真的注册成功**——本用例因此具备鉴别力，
+   * 而不是只断言一个常量数组。
+   */
+  function buildNoneAttestation(p: { challenge: string; alg: number; credId: Buffer; aaguid: Buffer }) {
+    // flags = UP(0x01) | UV(0x04) | AT(0x40) = 0x45（验证侧 requireUserPresence/requireUserVerification 均 true）
+    const rpIdHash = createHash('sha256').update('localhost').digest()
+    const credIdLen = Buffer.from([(p.credId.length >> 8) & 0xff, p.credId.length & 0xff])
+    const coseKey = Buffer.from(cborMap([
+      [cborInt(1), cborInt(3)], // kty: RSA
+      [cborInt(3), cborInt(p.alg)], // alg
+      [cborInt(-1), cborBytes(Buffer.alloc(256, 0xab))], // n（占位：none 格式不做密钥运算）
+      [cborInt(-2), cborBytes(Buffer.from([0x01, 0x00, 0x01]))] // e
+    ]))
+    const authData = Buffer.concat([
+      rpIdHash,
+      Buffer.from([0x45]),
+      Buffer.alloc(4), // signCount
+      p.aaguid,
+      credIdLen,
+      p.credId,
+      coseKey
+    ])
+    const attestationObject = Buffer.from(cborMap([
+      [cborText('fmt'), cborText('none')],
+      [cborText('attStmt'), cborMap([])],
+      [cborText('authData'), cborBytes(authData)]
+    ]))
+    const clientDataJSON = Buffer.from(JSON.stringify({
+      type: 'webauthn.create',
+      challenge: p.challenge,
+      origin: 'http://localhost',
+      crossOrigin: false
+    }), 'utf8').toString('base64url')
+    const id = p.credId.toString('base64url')
+    return {
+      id,
+      rawId: id,
+      type: 'public-key',
+      response: { clientDataJSON, attestationObject: attestationObject.toString('base64url') }
+    }
+  }
+
+  it('TC-ALG-01: 下发选项的 pubKeyCredParams 与白名单逐项一致（含顺序）', async () => {
+    const options = await generateRegisterOptions(artist)
+    const algs = (options.pubKeyCredParams ?? []).map(p => p.alg)
+    expect(algs).toEqual(SUPPORTED_ALGORITHM_IDS)
+  })
+
+  it('TC-ALG-02: 白名单不含已废弃的 RSA-SHA1（COSE -65535）', () => {
+    expect(SUPPORTED_ALGORITHM_IDS).not.toContain(-65535)
+  })
+
+  it('TC-ALG-03: 验证侧拒绝 alg=-65535(SHA-1) 的注册响应（库默认值会放行并注册成功）', async () => {
+    const options = await generateRegisterOptions(artist)
+    const credential = buildNoneAttestation({
+      challenge: options.challenge,
+      alg: -65535,
+      credId: Buffer.alloc(16, 0x11),
+      aaguid: Buffer.alloc(16, 0x22)
+    })
+    await expect(verifyRegistration(artist, credential)).rejects.toThrow(/alg/i)
+  })
+
+  it('TC-ALG-04: 同构响应换成 alg=-7(ES256) 能注册成功（对照组：证明被拒的是算法而非构造）', async () => {
+    const options = await generateRegisterOptions(artist)
+    const credId = Buffer.alloc(16, 0x33)
+    const credential = buildNoneAttestation({
+      challenge: options.challenge,
+      alg: -7,
+      credId,
+      aaguid: Buffer.alloc(16, 0x44)
+    })
+    const row = await verifyRegistration(artist, credential)
+    expect(row.credential_id).toBe(credId.toString('base64url'))
   })
 })
