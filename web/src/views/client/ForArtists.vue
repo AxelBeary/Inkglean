@@ -91,8 +91,11 @@
                   v-for="(key, idx) in WHY_OLD"
                   :key="key"
                   :class="{ 'is-pair': pairedIdx === idx }"
+                  tabindex="0"
                   @mouseenter="pairedIdx = idx"
+                  @focus="pairedIdx = idx"
                   @click="pairedIdx = idx"
+                  @keydown.enter.space.prevent="pairedIdx = idx"
                 >
                   {{ $t(key) }}
                 </li>
@@ -105,8 +108,11 @@
                   v-for="(key, idx) in WHY_NEW"
                   :key="key"
                   :class="{ 'is-pair': pairedIdx === idx }"
+                  tabindex="0"
                   @mouseenter="pairedIdx = idx"
+                  @focus="pairedIdx = idx"
                   @click="pairedIdx = idx"
+                  @keydown.enter.space.prevent="pairedIdx = idx"
                 >
                   {{ $t(key) }}
                 </li>
@@ -198,11 +204,13 @@ function onScrollProgress(): void {
 
 onMounted(() => {
   window.addEventListener('scroll', onScrollProgress, { passive: true })
+  window.addEventListener('resize', onScrollProgress, { passive: true })
   onScrollProgress()
 })
 
 onUnmounted(() => {
   window.removeEventListener('scroll', onScrollProgress)
+  window.removeEventListener('resize', onScrollProgress)
   if (progressRaf) window.cancelAnimationFrame(progressRaf)
 })
 

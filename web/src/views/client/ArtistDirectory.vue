@@ -282,11 +282,18 @@ function syncPeekFromHash(): void {
   // 进入方式（路由跳转 / 冷启动带 hash）下都一致，且返回/前进都会触发 route.hash 的 watch。
   const h = safeDecodeHash(route.hash || '')
   if (h.startsWith(PEEK_PREFIX)) {
-    peekSlug.value = h.slice(PEEK_PREFIX.length) || null
+    const nextSlug = h.slice(PEEK_PREFIX.length) || null
+    const changed = nextSlug !== peekSlug.value
+    peekSlug.value = nextSlug
+    if (nextSlug && changed) {
+      peekArtworks.value = []
+      void loadPeekArtworks(nextSlug)
+    }
   } else {
     // 回到没有 hash 的条目：预览关掉，peekPushed 也复位，
     // 否则下一次「关闭」会误以为还有自己压的那条，多退一步
     peekSlug.value = null
+    peekArtworks.value = []
     peekPushed = false
   }
 }
@@ -320,8 +327,10 @@ async function loadPeekArtworks(subdomain: string): Promise<void> {
         .map((w) => ({ id: w.id, image_path: w.image_path }))
     }
   } catch {
-    // 画廊端点失败不影响预览本体（作品区自然为空）
-    peekArtworks.value = []
+    // 画廊端点失败不影响预览本体（仅当仍停留在同一画师时才清空，避免慢失败覆盖新画师作品）
+    if (peekSlug.value === subdomain) {
+      peekArtworks.value = []
+    }
   }
 }
 
@@ -655,7 +664,7 @@ html.dark .sk-line::after {
   font-weight: 600;
   cursor: pointer;
 }
-.dir-clear-btn:hover { background: var(--portal-seal); color: #fff; }
+.dir-clear-btn:hover { background: var(--portal-seal); color: var(--portal-bg); }
 .sr-only {
   position: absolute;
   width: 1px;

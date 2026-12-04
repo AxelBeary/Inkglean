@@ -212,7 +212,7 @@ function rollFood(): void {
 }
 .tb-tag--play:hover {
   background: var(--portal-jade);
-  color: #ffffff;
+  color: var(--portal-paper);
 }
 .tb-easter {
   margin-top: 12px;

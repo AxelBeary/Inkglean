@@ -3,13 +3,15 @@
   <div>
     <div class="qb-bar">
       <span class="qb-plaque"><i aria-hidden="true"></i>{{ $t('forArtists.lab.qbPlaque') }}</span>
-      <div class="sub-tabs" role="tablist">
+      <div class="sub-tabs" role="tablist" :aria-label="$t('forArtists.lab.tabQueue')">
         <button
           v-for="v in QB_VIEWS"
           :key="v.id"
           type="button"
+          role="tab"
           class="sub-tab"
           :class="{ 'is-active': qbView === v.id }"
+          :aria-selected="qbView === v.id ? 'true' : 'false'"
           @click="qbView = v.id"
         >
           {{ $t(v.labelKey) }}
@@ -30,21 +32,25 @@
         <span class="zone-hint">{{ $t('forArtists.lab.dragHint') }}</span>
       </div>
 
-      <div class="q-list">
+      <div v-if="activeQueueList.length > 0" class="q-list">
         <div
           v-for="(item, i) in activeQueueList"
           :key="item.id"
           class="q-item"
-          :class="{ 'is-dragging': dragFrom === i, 'is-over': dragOver === i }"
+          :class="{
+            'is-draggable': qbZone === 'formal',
+            'is-dragging': dragFrom === i,
+            'is-over': dragOver === i
+          }"
           :draggable="qbZone === 'formal'"
-          @dragstart="onDragStart(i)"
+          @dragstart="onDragStart(i, $event)"
           @dragend="onDragEnd"
           @dragover.prevent="dragOver = i"
-          @dragleave="onDragLeave(i)"
+          @dragleave="onDragLeave(i, $event)"
           @drop.prevent="onDrop(i)"
         >
           <span v-if="qbZone === 'formal'" class="q-grip" aria-hidden="true">⋮⋮</span>
-          <span class="q-idx">#0{{ i + 1 }}</span>
+          <span class="q-idx">#{{ String(i + 1).padStart(2, '0') }}</span>
           <div class="q-info">
             <b>{{ $t(item.titleKey) }}</b>
             <span>{{ $t(item.metaKey) }}</span>
@@ -60,6 +66,7 @@
           </div>
         </div>
       </div>
+      <p v-else class="q-empty" role="status">{{ $t('forArtists.lab.bufferEmpty') }}</p>
 
       <div v-if="undoNotice" class="undo-toast" role="status">
         <span>{{ undoNotice }}</span>
@@ -102,7 +109,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, reactive, ref } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -146,8 +153,13 @@ function moveFormal(index: number, delta: number): void {
   reorderFormal(index, target)
 }
 
-function onDragStart(index: number): void {
-  if (qbZone.value === 'formal') dragFrom.value = index
+function onDragStart(index: number, event?: DragEvent): void {
+  if (qbZone.value !== 'formal') return
+  dragFrom.value = index
+  if (event?.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', String(index))
+  }
 }
 
 function onDragEnd(): void {
@@ -155,9 +167,16 @@ function onDragEnd(): void {
   dragOver.value = -1
 }
 
-function onDragLeave(index: number): void {
+function onDragLeave(index: number, event?: DragEvent): void {
+  const current = event?.currentTarget as HTMLElement | null | undefined
+  const related = event?.relatedTarget as Node | null | undefined
+  if (current && related && current.contains(related)) return
   if (dragOver.value === index) dragOver.value = -1
 }
+
+watch([qbZone, qbView], () => {
+  onDragEnd()
+})
 
 function onDrop(target: number): void {
   if (qbZone.value === 'formal' && dragFrom.value >= 0 && dragFrom.value !== target) {
@@ -196,7 +215,9 @@ function undoReorder(): void {
 .zone-pill.is-active { background: var(--portal-ink); color: var(--portal-paper); border-color: var(--portal-ink); }
 .zone-hint, .qb-view-note { font-size: 12px; color: var(--portal-ink-soft); margin-bottom: 12px; }
 .q-list { display: grid; gap: 8px; }
-.q-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: var(--r-ctl); border: 1px solid var(--portal-line); background: var(--portal-paper); cursor: grab; transition: border-color var(--dur-fast), opacity var(--dur-fast); }
+.q-item { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-radius: var(--r-ctl); border: 1px solid var(--portal-line); background: var(--portal-paper); transition: border-color var(--dur-fast), opacity var(--dur-fast); }
+.q-item.is-draggable { cursor: grab; }
+.q-empty { padding: 20px 16px; border-radius: var(--r-ctl); border: 1px dashed var(--portal-line); background: var(--portal-paper); text-align: center; font-size: 12.5px; color: var(--portal-ink-soft); }
 .q-item.is-dragging { opacity: 0.45; }
 .q-item.is-over { border-color: var(--portal-seal); }
 .q-grip { color: var(--portal-ink-soft); user-select: none; }
@@ -217,7 +238,7 @@ function undoReorder(): void {
 .tl-rows { display: grid; gap: 12px; }
 .tl-row { display: grid; grid-template-columns: 112px 1fr; align-items: center; gap: 12px; font-size: 12.5px; }
 .tl-track { position: relative; height: 28px; border-radius: var(--r-line); background: var(--portal-paper); border: 1px solid var(--portal-line); }
-.tl-bar { position: absolute; top: 4px; bottom: 4px; border-radius: var(--r-line); display: flex; align-items: center; padding: 0 8px; font-size: 11px; color: #ffffff; font-weight: 600; }
+.tl-bar { position: absolute; top: 4px; bottom: 4px; border-radius: var(--r-line); display: flex; align-items: center; padding: 0 8px; font-size: 11px; color: var(--portal-paper); font-weight: 600; }
 .tl-bar--jade { background: var(--portal-jade); }
 .tl-bar--seal { background: var(--portal-seal); }
 .tl-bar--ochre { background: var(--color-warning); }

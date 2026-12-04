@@ -5,6 +5,7 @@
     :class="{ 'is-visible': visible }"
     :style="{ '--scroll-progress': progress }"
     :aria-hidden="!visible ? 'true' : undefined"
+    :inert="!visible"
   >
     <div class="pfn-bar">
       <a href="#top" class="pfn-brand" @click.prevent="scrollToTop">
@@ -60,7 +61,10 @@ let rafId = 0
 
 function updateOnScroll(): void {
   if (rafId) return
-  rafId = window.requestAnimationFrame(() => {
+  let finishedSync = false
+  const id = window.requestAnimationFrame(() => {
+    rafId = 0
+    finishedSync = true
     const y = window.scrollY || window.pageYOffset || 0
     const heroEl = document.querySelector('.portal-split') as HTMLElement | null
     const heroH = heroEl ? heroEl.offsetHeight : 640
@@ -71,13 +75,13 @@ function updateOnScroll(): void {
 
     const ids: Array<'showcase' | 'why' | 'oss'> = ['showcase', 'why', 'oss']
     let current: 'showcase' | 'why' | 'oss' = 'showcase'
-    for (const id of ids) {
-      const el = document.getElementById(id)
-      if (el && el.getBoundingClientRect().top <= 180) current = id
+    for (const idItem of ids) {
+      const el = document.getElementById(idItem)
+      if (el && el.getBoundingClientRect().top <= 180) current = idItem
     }
     activeSection.value = current
-    rafId = 0
   })
+  if (!finishedSync) rafId = id
 }
 
 function scrollToTop(): void {
@@ -94,11 +98,13 @@ function jumpTo(id: string): void {
 
 onMounted(() => {
   window.addEventListener('scroll', updateOnScroll, { passive: true })
+  window.addEventListener('resize', updateOnScroll, { passive: true })
   updateOnScroll()
 })
 
 onUnmounted(() => {
   window.removeEventListener('scroll', updateOnScroll)
+  window.removeEventListener('resize', updateOnScroll)
   if (rafId) window.cancelAnimationFrame(rafId)
 })
 </script>
@@ -112,13 +118,22 @@ onUnmounted(() => {
   width: min(1000px, calc(100% - 24px));
   transform: translate3d(-50%, -130%, 0);
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: transform 0.44s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)), opacity 0.32s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1));
+  transition:
+    transform 0.44s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 0.32s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s linear 0.36s;
 }
 .portal-float-nav.is-visible {
   transform: translate3d(-50%, 0, 0);
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  transition:
+    transform 0.44s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    opacity 0.32s var(--ease-out, cubic-bezier(0.22, 1, 0.36, 1)),
+    visibility 0s linear 0s;
 }
 .pfn-bar {
   position: relative;
@@ -129,7 +144,7 @@ onUnmounted(() => {
   height: 56px;
   padding: 0 12px 0 20px;
   border-radius: var(--r-pill);
-  background: color-mix(in srgb, var(--paper, #faf8f5) 88%, transparent);
+  background: color-mix(in srgb, var(--paper, var(--bg-page)) 88%, transparent);
   backdrop-filter: blur(14px) saturate(1.3);
   -webkit-backdrop-filter: blur(14px) saturate(1.3);
   border: 1px solid var(--line, var(--border-color));
@@ -216,7 +231,7 @@ onUnmounted(() => {
 }
 .pfn-pill--ink:hover {
   background: var(--color-danger);
-  color: #ffffff;
+  color: var(--paper, var(--bg-card));
 }
 
 @media (max-width: 780px) {
