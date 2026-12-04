@@ -223,7 +223,7 @@ const titleLines = computed(() => {
   font-size: 11.5px;
   letter-spacing: 0.08em;
   color: var(--pt-ink-soft);
-  background: color-mix(in srgb, var(--hub-card, #ffffff) 62%, transparent);
+  background: color-mix(in srgb, var(--hub-card, var(--bg-card)) 62%, transparent);
   border: 1px solid color-mix(in srgb, var(--pt-ink) 14%, transparent);
 }
 .p-tag i {
@@ -306,28 +306,6 @@ const titleLines = computed(() => {
   }
   .btn:hover span {
     transform: translateX(3px);
-  }
-}
-
-/* 手机一次性入场编排（Logo 不动；纸墨展示字沉稳落位 + 朱砂印轻落） */
-@keyframes artist-paper-settle {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 7px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-@keyframes artist-seal-stamp {
-  from {
-    opacity: 0;
-    transform: rotate(-3.5deg) scale(1.08);
-  }
-  to {
-    opacity: 1;
-    transform: rotate(-3.5deg) scale(1);
   }
 }
 

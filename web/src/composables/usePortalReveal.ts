@@ -2,44 +2,42 @@ import { onMounted, onUnmounted, nextTick } from 'vue'
 import type { Ref } from 'vue'
 
 /**
- * 门户页滚屏渐入（带全套极端兜底）：
- * - 默认 DOM 节点即刻可见（未挂 js-reveal 前不隐藏），挂上 .portal-reveal-ready 后由 IO 渐次点亮 .is-revealed；
+ * 门户页滚屏渐入（带全套极端兜底与自清理）：
+ * - 默认 DOM 节点即刻可见，挂上 .portal-reveal-ready 后由 IO 渐次点亮 .is-revealed；
  * - 若系统开启 prefers-reduced-motion 或环境不支持 IntersectionObserver，立即全部可见；
- * - 额外设 1600ms 兜底定时器：确保极短视口/后台切回标签页时不会有任何节点卡在 opacity:0。
+ * - 所有节点均已显影时自动卸掉 scroll 监听减少运行时开销，新增动态节点或切回标签页时自动补检。
  */
 export function usePortalReveal(containerRef?: Ref<HTMLElement | null | undefined> | null) {
   let io: IntersectionObserver | null = null
   let mo: MutationObserver | null = null
   let fallbackTimer: number | undefined
   let scrollRaf = 0
+  let scrollBound = false
   let onScrollCheck: (() => void) | null = null
+  let onVisibilityCheck: (() => void) | null = null
+  let mountedHostEl: HTMLElement | null = null
   let disposed = false
   const observed = new WeakSet<Element>()
 
-  const revealEl = (el: Element) => {
-    el.classList.add('is-revealed')
-    io?.unobserve(el)
-  }
-
-  const observe = (el: Element) => {
-    if (observed.has(el) || el.classList.contains('is-revealed')) return
-    observed.add(el)
-    if (!io) {
-      revealEl(el)
-      return
+  const detachScroll = () => {
+    if (scrollBound && onScrollCheck) {
+      window.removeEventListener('scroll', onScrollCheck)
+      scrollBound = false
     }
-    io.observe(el)
   }
 
-  const scan = (root: ParentNode) => {
-    root.querySelectorAll('.portal-reveal').forEach(observe)
+  const attachScroll = () => {
+    if (!scrollBound && onScrollCheck && !disposed) {
+      window.addEventListener('scroll', onScrollCheck, { passive: true })
+      scrollBound = true
+    }
   }
 
   onMounted(async () => {
     await nextTick()
     if (disposed) return
-    const root = containerRef?.value || document
-    const hostEl = containerRef?.value || document.documentElement
+    const root: ParentNode = containerRef?.value || document
+    mountedHostEl = containerRef?.value || document.documentElement
     const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
 
     if (reduced || typeof IntersectionObserver === 'undefined') {
@@ -47,16 +45,16 @@ export function usePortalReveal(containerRef?: Ref<HTMLElement | null | undefine
       return
     }
 
-    hostEl.classList.add('portal-reveal-ready')
+    const revealEl = (el: Element) => {
+      el.classList.add('is-revealed')
+      io?.unobserve(el)
+    }
 
-    io = new IntersectionObserver(
-      (entries) => {
-        for (const entry of entries) {
-          if (entry.isIntersecting) revealEl(entry.target)
-        }
-      },
-      { threshold: 0.01, rootMargin: '0px 0px 80px 0px' }
-    )
+    const maybeDisconnectIfDone = () => {
+      if (root.querySelector('.portal-reveal:not(.is-revealed)') === null) {
+        detachScroll()
+      }
+    }
 
     const revealVisibleInViewport = () => {
       if (disposed) return
@@ -65,33 +63,75 @@ export function usePortalReveal(containerRef?: Ref<HTMLElement | null | undefine
         const rect = el.getBoundingClientRect()
         if (rect.top < limit) revealEl(el)
       })
+      maybeDisconnectIfDone()
     }
+
+    const observe = (el: Element) => {
+      if (observed.has(el) || el.classList.contains('is-revealed')) return
+      observed.add(el)
+      if (!io) {
+        revealEl(el)
+        return
+      }
+      io.observe(el)
+      attachScroll()
+    }
+
+    const scan = (node: ParentNode) => {
+      node.querySelectorAll('.portal-reveal').forEach(observe)
+    }
+
+    mountedHostEl.classList.add('portal-reveal-ready')
+
+    io = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) revealEl(entry.target)
+        }
+        maybeDisconnectIfDone()
+      },
+      { threshold: 0.01, rootMargin: '0px 0px 80px 0px' }
+    )
+
+    onScrollCheck = () => {
+      if (scrollRaf || disposed) return
+      let syncDone = false
+      const id = window.requestAnimationFrame(() => {
+        scrollRaf = 0
+        syncDone = true
+        revealVisibleInViewport()
+      })
+      if (!syncDone) scrollRaf = id
+    }
+
+    onVisibilityCheck = () => {
+      if (document.visibilityState === 'visible') revealVisibleInViewport()
+    }
+    document.addEventListener('visibilitychange', onVisibilityCheck)
 
     scan(root)
     revealVisibleInViewport()
 
-    onScrollCheck = () => {
-      if (scrollRaf || disposed) return
-      scrollRaf = window.requestAnimationFrame(() => {
-        scrollRaf = 0
-        revealVisibleInViewport()
-      })
-    }
-    window.addEventListener('scroll', onScrollCheck, { passive: true })
-
     mo = new MutationObserver((records) => {
+      let hasAdded = false
       for (const rec of records) {
         for (const node of rec.addedNodes) {
           if (!(node instanceof Element)) continue
-          if (node.classList.contains('portal-reveal')) observe(node)
-          scan(node)
+          if (node.classList.contains('portal-reveal')) {
+            observe(node)
+            hasAdded = true
+          }
+          if (node.querySelector('.portal-reveal')) {
+            scan(node)
+            hasAdded = true
+          }
         }
       }
-      revealVisibleInViewport()
+      if (hasAdded) revealVisibleInViewport()
     })
     mo.observe(root, { childList: true, subtree: true })
 
-    // 兜底：若页面极短或已滚过某块导致未触发交集，确保可见
+    // 兜底：若页面极短或后台标签切回导致未触发交集，确保视口内节点可见
     fallbackTimer = window.setTimeout(() => {
       revealVisibleInViewport()
     }, 1200)
@@ -101,10 +141,11 @@ export function usePortalReveal(containerRef?: Ref<HTMLElement | null | undefine
     disposed = true
     if (fallbackTimer !== undefined) window.clearTimeout(fallbackTimer)
     if (scrollRaf) window.cancelAnimationFrame(scrollRaf)
-    if (onScrollCheck) window.removeEventListener('scroll', onScrollCheck)
+    detachScroll()
+    if (onVisibilityCheck) document.removeEventListener('visibilitychange', onVisibilityCheck)
     io?.disconnect()
     mo?.disconnect()
-    const hostEl = containerRef?.value || document.documentElement
-    hostEl.classList.remove('portal-reveal-ready')
+    mountedHostEl?.classList.remove('portal-reveal-ready')
+    mountedHostEl = null
   })
 }

@@ -79,8 +79,8 @@ const sliderW = ref(0)
 const sliderReady = ref(false)
 const inputId = 'artist-directory-search'
 
-/** 测量激活芯片位置，仅当芯片未换行（单行轨道）时启用水银滑动指示条 */
-function syncSlider(): void {
+/** 仅读激活芯片实际渲染坐标（必须在 .has-slider 生效之后调用，避免首屏偏移 4~12px） */
+function measureActiveChip(): void {
   const nav = chipsNavRef.value
   if (!nav) {
     sliderReady.value = false
@@ -100,11 +100,38 @@ function syncSlider(): void {
   }
   sliderX.value = active.offsetLeft
   sliderW.value = active.offsetWidth
-  sliderReady.value = true
+}
+
+/** 测量激活芯片位置，仅当芯片未换行（单行轨道）时启用水银滑动指示条 */
+function syncSlider(): void {
+  const nav = chipsNavRef.value
+  if (!nav) {
+    sliderReady.value = false
+    return
+  }
+  const active = nav.querySelector<HTMLButtonElement>('.tb-chip--on')
+  const first = nav.querySelector<HTMLButtonElement>('.tb-chip')
+  if (!active || !first || active.offsetWidth <= 0) {
+    sliderReady.value = false
+    return
+  }
+  const allBtns = Array.from(nav.querySelectorAll<HTMLButtonElement>('.tb-chip'))
+  const wrapped = allBtns.some((b) => Math.abs(b.offsetTop - first.offsetTop) > 4)
+  if (wrapped) {
+    sliderReady.value = false
+    return
+  }
+  if (!sliderReady.value) {
+    sliderReady.value = true
+    void nextTick(measureActiveChip)
+    return
+  }
+  sliderX.value = active.offsetLeft
+  sliderW.value = active.offsetWidth
 }
 
 watch(
-  () => props.chips.map((c) => `${c.id}:${c.active}:${c.n}`).join('|'),
+  () => props.chips.map((c) => `${c.id}:${c.label}:${c.active}:${c.n}`).join('|'),
   () => { void nextTick(syncSlider) }
 )
 /** 输入法拼写中：此时绝不写 URL */
@@ -165,12 +192,27 @@ function onSlash(e: KeyboardEvent): void {
   inputRef.value?.focus()
 }
 
+let chipsResizeObserver: ResizeObserver | null = null
+let unmounted = false
+
 onMounted(() => {
   document.addEventListener('keydown', onSlash)
   window.addEventListener('resize', syncSlider)
+  if (typeof ResizeObserver !== 'undefined' && chipsNavRef.value) {
+    chipsResizeObserver = new ResizeObserver(() => {
+      if (!unmounted) syncSlider()
+    })
+    chipsResizeObserver.observe(chipsNavRef.value)
+  }
+  void document.fonts?.ready?.then(() => {
+    if (!unmounted) syncSlider()
+  })
   void nextTick(syncSlider)
 })
 onUnmounted(() => {
+  unmounted = true
+  chipsResizeObserver?.disconnect()
+  chipsResizeObserver = null
   document.removeEventListener('keydown', onSlash)
   window.removeEventListener('resize', syncSlider)
   window.clearTimeout(timer)
