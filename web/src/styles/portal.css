@@ -38,6 +38,8 @@
    三档与客户端既有视觉一致：容器 12px（同 NotFound 卡片）、细条 4px、胶囊 999px。 */
 .fa-page {
   --r-card: 12px;
+  --r-ctl: 8px;
+  --r-line: 4px;
   --r-pill: 999px;
 }
 

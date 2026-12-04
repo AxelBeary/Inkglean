@@ -15,6 +15,14 @@
       </h1>
       <p class="lead">{{ $t('portal.artistLead') }}</p>
 
+      <!-- 纸墨方印小签（纯氛围装饰，aria-hidden，与右侧圆润五色胶囊形成方圆对仗） -->
+      <div class="paper-tags" aria-hidden="true">
+        <span v-for="tagKey in PAPER_TAGS" :key="tagKey" class="p-tag">
+          <i></i>
+          <span>{{ $t(tagKey) }}</span>
+        </span>
+      </div>
+
       <div class="cta-row">
         <a class="btn btn-ink" href="/for-artists" @click.prevent="$emit('enter')">
           {{ $t('portal.artistCtaPrimary') }}<span aria-hidden="true">→</span>
@@ -40,6 +48,13 @@ import { useI18n } from 'vue-i18n'
 defineEmits<{ (e: 'enter'): void }>()
 
 const { t } = useI18n()
+
+const PAPER_TAGS = [
+  'portal.paperTag1',
+  'portal.paperTag2',
+  'portal.paperTag3',
+  'portal.paperTag4'
+] as const
 
 /**
  * 中文在「排期，」后显式成块断行，避免「排/期」拆字；
@@ -91,6 +106,14 @@ const titleLines = computed(() => {
   width: 1px;
   height: 36px;
   background: var(--pt-line);
+  animation: colophon-breathe 7.5s ease-in-out infinite alternate;
+}
+.paper-colophon::after {
+  animation-delay: 2.2s;
+}
+@keyframes colophon-breathe {
+  0% { opacity: 0.45; transform: scaleY(0.88); }
+  100% { opacity: 1; transform: scaleY(1); }
 }
 
 /* Layer 0：品牌行与双线朱砂印稳固不位移 */
@@ -132,6 +155,11 @@ const titleLines = computed(() => {
     inset 0 0 0 2px var(--pt-paper),
     inset 0 0 0 3px color-mix(in srgb, var(--pt-seal) 40%, transparent);
   transition: background-color 0.28s ease;
+  animation: seal-breathe 6.5s ease-in-out 0.8s infinite alternate;
+}
+@keyframes seal-breathe {
+  0% { background: color-mix(in srgb, var(--pt-seal) 4%, transparent); }
+  100% { background: color-mix(in srgb, var(--pt-seal) 10%, transparent); }
 }
 
 .copy {
@@ -179,6 +207,33 @@ const titleLines = computed(() => {
   text-wrap: pretty;
   color: var(--pt-ink-soft);
 }
+.paper-tags {
+  margin-top: 16px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.p-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px;
+  border-radius: var(--r-line);
+  font-family: var(--font-display);
+  font-size: 11.5px;
+  letter-spacing: 0.08em;
+  color: var(--pt-ink-soft);
+  background: color-mix(in srgb, var(--hub-card, #ffffff) 62%, transparent);
+  border: 1px solid color-mix(in srgb, var(--pt-ink) 14%, transparent);
+}
+.p-tag i {
+  width: 4px;
+  height: 4px;
+  background: var(--pt-seal);
+  opacity: 0.78;
+  transform: rotate(45deg);
+  flex: 0 0 auto;
+}
 .cta-row {
   margin-top: clamp(24px, 2.4vw, 32px);
   display: flex;
@@ -192,10 +247,12 @@ const titleLines = computed(() => {
   gap: 8px;
   min-height: 48px;
   padding: 0 24px;
-  border-radius: var(--r-pill);
+  /* 纸墨微方角（呼应双线朱砂印 --r-line，与右侧全胶囊亮白按钮拉开风格反差） */
+  border-radius: var(--r-line);
   font-family: inherit;
   font-size: 15px;
   font-weight: 600;
+  letter-spacing: 0.03em;
   text-decoration: none;
   cursor: pointer;
   user-select: none;
@@ -306,6 +363,15 @@ const titleLines = computed(() => {
     font-size: 13px;
     line-height: 1.65;
   }
+  .paper-tags {
+    margin-top: 8px;
+    gap: 8px;
+  }
+  .p-tag {
+    font-size: 10.5px;
+    padding: 4px 8px;
+    gap: 4px;
+  }
   .cta-row {
     margin-top: 12px;
     gap: 8px;
@@ -322,6 +388,7 @@ const titleLines = computed(() => {
 
 @media (max-width: 820px) and (orientation: landscape), (max-height: 500px) {
   .paper-colophon,
+  .paper-tags,
   .pane-foot {
     display: none;
   }
@@ -355,7 +422,9 @@ const titleLines = computed(() => {
     transition-duration: 0.01ms;
     animation: none;
   }
-  .seal {
+  .seal,
+  .paper-colophon::before,
+  .paper-colophon::after {
     animation: none;
   }
 }

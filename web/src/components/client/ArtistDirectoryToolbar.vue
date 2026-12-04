@@ -33,7 +33,13 @@
       </button>
     </form>
 
-    <nav class="tb-chips" :aria-label="$t('artists.filterLabel')">
+    <nav ref="chipsNavRef" class="tb-chips" :class="{ 'has-slider': sliderReady }" :aria-label="$t('artists.filterLabel')">
+      <span
+        v-show="sliderReady"
+        class="tb-chip-slider"
+        aria-hidden="true"
+        :style="{ width: `${sliderW}px`, transform: `translate3d(${sliderX}px, 0, 0)` }"
+      ></span>
       <button
         v-for="c in chips"
         :key="c.id"
@@ -52,7 +58,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import type { StatusChip } from './artist-directory.types'
 
 const props = defineProps<{ modelValue: string; chips: StatusChip[] }>()
@@ -67,7 +73,40 @@ const emit = defineEmits<{
 const DEBOUNCE_MS = 300
 
 const inputRef = ref<HTMLInputElement | null>(null)
+const chipsNavRef = ref<HTMLElement | null>(null)
+const sliderX = ref(0)
+const sliderW = ref(0)
+const sliderReady = ref(false)
 const inputId = 'artist-directory-search'
+
+/** 测量激活芯片位置，仅当芯片未换行（单行轨道）时启用水银滑动指示条 */
+function syncSlider(): void {
+  const nav = chipsNavRef.value
+  if (!nav) {
+    sliderReady.value = false
+    return
+  }
+  const active = nav.querySelector<HTMLButtonElement>('.tb-chip--on')
+  const first = nav.querySelector<HTMLButtonElement>('.tb-chip')
+  if (!active || !first || active.offsetWidth <= 0) {
+    sliderReady.value = false
+    return
+  }
+  const allBtns = Array.from(nav.querySelectorAll<HTMLButtonElement>('.tb-chip'))
+  const wrapped = allBtns.some((b) => Math.abs(b.offsetTop - first.offsetTop) > 4)
+  if (wrapped) {
+    sliderReady.value = false
+    return
+  }
+  sliderX.value = active.offsetLeft
+  sliderW.value = active.offsetWidth
+  sliderReady.value = true
+}
+
+watch(
+  () => props.chips.map((c) => `${c.id}:${c.active}:${c.n}`).join('|'),
+  () => { void nextTick(syncSlider) }
+)
 /** 输入法拼写中：此时绝不写 URL */
 let composing = false
 let timer: number | undefined
@@ -126,9 +165,14 @@ function onSlash(e: KeyboardEvent): void {
   inputRef.value?.focus()
 }
 
-onMounted(() => document.addEventListener('keydown', onSlash))
+onMounted(() => {
+  document.addEventListener('keydown', onSlash)
+  window.addEventListener('resize', syncSlider)
+  void nextTick(syncSlider)
+})
 onUnmounted(() => {
   document.removeEventListener('keydown', onSlash)
+  window.removeEventListener('resize', syncSlider)
   window.clearTimeout(timer)
 })
 </script>
@@ -185,8 +229,33 @@ onUnmounted(() => {
   cursor: pointer;
 }
 .tb-clear:hover { color: var(--portal-text); }
-/* 375 宽实测：搜索框独占一行，chip 自动换行，不横向挤压；桌面 ≥860px 与视觉稿收敛为单行 */
-.tb-chips { display: flex; flex-wrap: wrap; gap: var(--sp-2); margin-top: var(--sp-3); }
+/* 375 宽实测：搜索框独占一行，chip 自动换行，不横向挤压；桌面 ≥860px 收敛为单行水银滑轨 */
+.tb-chips {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+}
+.tb-chips.has-slider {
+  padding: 4px;
+  border-radius: var(--portal-r-pill);
+  background: var(--bg-inset);
+  border: 1px solid var(--portal-line);
+  gap: 4px;
+}
+.tb-chip-slider {
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  left: 0;
+  border-radius: var(--portal-r-pill);
+  background: var(--portal-text);
+  transition: transform 0.34s var(--ease-out), width 0.34s var(--ease-out);
+  will-change: transform, width;
+  pointer-events: none;
+  z-index: 1;
+}
 @media (min-width: 860px) {
   .toolbar {
     display: flex;
@@ -204,6 +273,8 @@ onUnmounted(() => {
   }
 }
 .tb-chip {
+  position: relative;
+  z-index: 2;
   display: inline-flex;
   align-items: center;
   gap: 8px;
@@ -217,13 +288,27 @@ onUnmounted(() => {
   font-size: var(--fs-body);
   font-weight: 600;
   cursor: pointer;
-  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition: border-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out), background-color var(--dur-fast);
+}
+.tb-chips.has-slider .tb-chip {
+  min-height: 36px;
+  border-color: transparent;
+  background: transparent;
 }
 .tb-chip:hover { border-color: var(--portal-text); color: var(--portal-text); }
+.tb-chips.has-slider .tb-chip:hover { border-color: transparent; }
 .tb-chip--on {
   border-color: var(--portal-text);
   background: var(--portal-text);
   color: var(--portal-surface);
+}
+.tb-chips.has-slider .tb-chip--on {
+  border-color: transparent;
+  background: transparent;
+  color: var(--portal-surface);
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-chip-slider { transition-duration: 0.01ms; }
 }
 .tb-chip-n { font-size: var(--fs-aux); font-variant-numeric: tabular-nums; opacity: 0.72; }
 .tb-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
