@@ -1,6 +1,21 @@
 <template>
-  <div class="portal-scope artists-page">
+  <div class="portal-scope artists-page" :class="{ 'is-peeking': !!peekArtist }">
     <ClientFloatingActions />
+
+    <!-- 统一吸顶毛玻璃页头（与 /for-artists 和主页三页导航体验完全贯通） -->
+    <header class="dir-top">
+      <div class="dir-top-in">
+        <RouterLink class="dir-brand" to="/">
+          {{ $t('forArtists.brandName') }}<em>{{ $t('forArtists.brandSub') }}</em>
+        </RouterLink>
+        <nav class="dir-nav" :aria-label="$t('artists.navLabel')">
+          <RouterLink class="dir-nav-link" to="/">{{ $t('forArtists.navHome') }}</RouterLink>
+          <RouterLink class="dir-nav-link is-current" to="/artists" aria-current="page">{{ $t('forArtists.navArtists') }}</RouterLink>
+          <RouterLink class="dir-nav-link" to="/for-artists">{{ $t('portal.floatNav.forArtists') }}</RouterLink>
+          <RouterLink class="dir-nav-link dir-nav-login" to="/login">{{ $t('forArtists.navLogin') }}</RouterLink>
+        </nav>
+      </div>
+    </header>
 
     <div class="artists-inner">
       <header class="dir-head">
@@ -56,21 +71,23 @@
 
       <template v-else>
         <p class="dir-count" aria-live="polite">{{ countText }}</p>
-        <ul class="dir-grid">
-          <li v-for="a in filtered" :key="a.id">
+        <TransitionGroup tag="ul" name="dir-card" class="dir-grid">
+          <li v-for="(a, i) in filtered" :key="a.id" :style="{ '--card-i': Math.min(i, 8) }">
             <ArtistDirectoryCard :artist="a" @peek="openPeek" @go="goArtist" />
           </li>
-        </ul>
+        </TransitionGroup>
       </template>
     </div>
 
-    <ArtistPeekPanel
-      v-if="peekArtist"
-      :artist="peekArtist"
-      :artworks="peekArtworks"
-      @close="closePeek"
-      @go="goArtist"
-    />
+    <Transition name="peek-drawer">
+      <ArtistPeekPanel
+        v-if="peekArtist"
+        :artist="peekArtist"
+        :artworks="peekArtworks"
+        @close="closePeek"
+        @go="goArtist"
+      />
+    </Transition>
   </div>
 </template>
 
@@ -416,11 +433,89 @@ onUnmounted(() => {
   background: var(--portal-bg);
   color: var(--portal-text);
 }
+/* 统一吸顶毛玻璃页头 */
+.dir-top {
+  position: sticky;
+  top: 0;
+  z-index: 20;
+  background: color-mix(in srgb, var(--portal-bg) 92%, transparent);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--portal-line);
+}
+.dir-top-in {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 0 var(--sp-4);
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  box-sizing: border-box;
+}
+.dir-brand {
+  display: inline-flex;
+  align-items: center;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: 0.2em;
+  color: var(--portal-text);
+  text-decoration: none;
+  white-space: nowrap;
+}
+.dir-brand em {
+  font-style: normal;
+  font-family: var(--font-body);
+  font-size: 10px;
+  letter-spacing: 0.18em;
+  color: var(--portal-text-dim);
+  margin-left: 8px;
+}
+.dir-nav {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  font-size: 13px;
+}
+.dir-nav-link {
+  display: inline-flex;
+  align-items: center;
+  color: var(--portal-text-dim);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.dir-nav-link:hover,
+.dir-nav-link.is-current {
+  color: var(--portal-text);
+  font-weight: 600;
+}
+.dir-nav-login {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: var(--portal-r-pill);
+  border: 1px solid var(--portal-line-strong);
+  color: var(--portal-text);
+  font-weight: 600;
+}
+.dir-nav-login:hover {
+  border-color: var(--portal-text);
+}
+
 .artists-inner {
   max-width: 1000px;
   margin: 0 auto;
   padding: 0 var(--sp-4) var(--sp-7);
   box-sizing: border-box;
+  transition: transform 0.36s var(--ease-out);
+  transform-origin: center top;
+}
+@media (min-width: 821px) {
+  .artists-page.is-peeking .artists-inner {
+    transform: scale(0.988);
+  }
 }
 .dir-head { padding: var(--sp-6) 0 var(--sp-2); }
 .dir-crumbs {
@@ -477,10 +572,76 @@ onUnmounted(() => {
   border-radius: var(--portal-r-card);
   background: var(--portal-surface);
 }
-.sk-line { background: var(--bg-inset); border-radius: var(--portal-r-ctl); }
+.sk-line {
+  position: relative;
+  overflow: hidden;
+  background: var(--bg-inset);
+  border-radius: var(--portal-r-ctl);
+}
+.sk-line::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: dir-sk-shimmer 1.35s infinite;
+}
+html.dark .sk-line::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+}
+@keyframes dir-sk-shimmer {
+  100% { transform: translateX(100%); }
+}
 .sk-avatar { width: 64px; height: 64px; border-radius: 50%; }
 .sk-name { width: 96px; height: 18px; margin-top: var(--sp-3); }
 .sk-bio { width: 100%; height: 34px; margin-top: var(--sp-3); }
+
+/* 列表筛选平滑过渡（TransitionGroup） */
+.dir-card-enter-active {
+  transition: opacity 0.32s var(--ease-out), transform 0.34s var(--ease-out);
+  transition-delay: calc(var(--card-i, 0) * 28ms);
+}
+.dir-card-leave-active {
+  transition: opacity 0.16s var(--ease-out);
+}
+.dir-card-move {
+  transition: transform 0.32s var(--ease-out);
+}
+.dir-card-enter-from {
+  opacity: 0;
+  transform: translate3d(0, 12px, 0);
+}
+.dir-card-leave-to {
+  opacity: 0;
+}
+
+/* 预览抽屉进出双向丝滑动画（桌面右侧滑入滑出 / 手机整页上下切入切出） */
+.peek-drawer-enter-active,
+.peek-drawer-leave-active {
+  transition: opacity 0.32s var(--ease-out);
+}
+.peek-drawer-enter-active :deep(.peek-scrim),
+.peek-drawer-leave-active :deep(.peek-scrim) {
+  transition: opacity 0.32s var(--ease-out);
+}
+.peek-drawer-enter-active :deep(.peek-panel),
+.peek-drawer-leave-active :deep(.peek-panel) {
+  transition: transform 0.36s var(--ease-out);
+}
+.peek-drawer-enter-from :deep(.peek-scrim),
+.peek-drawer-leave-to :deep(.peek-scrim) {
+  opacity: 0;
+}
+.peek-drawer-enter-from :deep(.peek-panel),
+.peek-drawer-leave-to :deep(.peek-panel) {
+  transform: translate3d(100%, 0, 0);
+}
+@media (max-width: 820px) {
+  .peek-drawer-enter-from :deep(.peek-panel),
+  .peek-drawer-leave-to :deep(.peek-panel) {
+    transform: translate3d(0, 100%, 0);
+  }
+}
 .dir-empty { display: flex; flex-direction: column; align-items: center; gap: var(--sp-4); margin-top: var(--sp-4); }
 .dir-clear-btn {
   min-height: 44px;
@@ -507,7 +668,29 @@ onUnmounted(() => {
   border: 0;
 }
 @media (max-width: 768px) {
+  .dir-nav { gap: 12px; }
+  .dir-nav-link,
+  .dir-brand { min-height: 44px; }
   .dir-head { padding-top: var(--sp-5); }
   .dir-title { font-size: 22px; }
+}
+@media (max-width: 440px) {
+  .dir-brand em { display: none; }
+  .dir-nav-login { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .artists-inner,
+  .dir-card-enter-active,
+  .dir-card-leave-active,
+  .dir-card-move,
+  .peek-drawer-enter-active,
+  .peek-drawer-leave-active,
+  .peek-drawer-enter-active :deep(.peek-panel),
+  .peek-drawer-leave-active :deep(.peek-panel) {
+    transition-duration: 0.01ms;
+    transition-delay: 0ms;
+  }
+  .artists-page.is-peeking .artists-inner { transform: none; }
+  .sk-line::after { animation: none; display: none; }
 }
 </style>

@@ -28,7 +28,14 @@
 
       <div class="peek-body">
         <div class="peek-ident">
-          <span class="peek-avatar" aria-hidden="true">{{ initial }}</span>
+          <img
+            v-if="artist.avatar && !avatarBroken"
+            class="peek-avatar-img"
+            :src="imgUrl(artist.avatar)"
+            alt=""
+            @error="avatarBroken = true"
+          />
+          <span v-else class="peek-avatar" aria-hidden="true">{{ initial }}</span>
           <div class="peek-ident-text">
             <h2 :id="titleId" class="peek-name">{{ artist.name }}</h2>
             <p class="peek-slug">@{{ artist.subdomain }}</p>
@@ -47,7 +54,13 @@
         <h3 class="peek-h3">{{ $t('artists.peekWorks') }}</h3>
         <ul v-if="artworks.length" class="peek-works">
           <li v-for="w in artworks" :key="w.id" class="peek-work">
-            <img v-if="w.image_path" :src="imgUrl(w.image_path)" alt="" loading="lazy" />
+            <img
+              v-if="w.image_path && !brokenWorks.has(w.id)"
+              :src="imgUrl(w.image_path)"
+              alt=""
+              loading="lazy"
+              @error="markWorkBroken(w.id)"
+            />
             <span v-else class="peek-work-blank" aria-hidden="true"></span>
           </li>
         </ul>
@@ -74,7 +87,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ArtistListItem } from '../../api/types'
 
@@ -93,6 +106,17 @@ const titleId = 'artist-peek-title'
 const statusLabel = computed(() => t(`common.status.${props.artist.status}`))
 const initial = computed(() => props.artist.name?.charAt(0) ?? '')
 const imgUrl = (path: string | null | undefined) => (path ? `/uploads/${path}` : '')
+const avatarBroken = ref(false)
+const brokenWorks = reactive(new Set<number>())
+
+watch(() => props.artist.id, () => {
+  avatarBroken.value = false
+  brokenWorks.clear()
+})
+
+function markWorkBroken(id: number): void {
+  brokenWorks.add(id)
+}
 
 // 打开前的焦点持有者：关闭时归还，键盘用户不会掉到页面顶部
 let opener: HTMLElement | null = null
@@ -152,6 +176,8 @@ onUnmounted(() => {
   inset: 0;
   width: 100%;
   background: rgba(11, 13, 31, 0.42);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
   border: 0;
   padding: 0;
   cursor: default;
@@ -167,11 +193,7 @@ onUnmounted(() => {
   background: var(--portal-surface);
   border-left: 1px solid var(--portal-line);
   box-shadow: var(--portal-shadow-pop);
-  animation: peek-in var(--dur-mid) var(--ease-out);
-}
-@keyframes peek-in {
-  from { opacity: 0; transform: translateX(16px); }
-  to { opacity: 1; transform: translateX(0); }
+  will-change: transform;
 }
 .peek-head {
   display: flex;
@@ -209,13 +231,15 @@ onUnmounted(() => {
   padding: var(--sp-5) var(--sp-4);
 }
 .peek-ident { display: flex; align-items: center; gap: var(--sp-3); }
-.peek-avatar {
+.peek-avatar,
+.peek-avatar-img {
   display: grid;
   place-items: center;
   width: 48px;
   height: 48px;
   flex: 0 0 auto;
   border-radius: 50%;
+  object-fit: cover;
   background: var(--bg-inset);
   color: var(--portal-text-dim);
   font-family: var(--font-display);
@@ -239,7 +263,7 @@ onUnmounted(() => {
 .peek-status {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-top: var(--sp-4);
   padding: 4px 12px;
   border-radius: var(--portal-r-pill);

@@ -3,7 +3,7 @@
        整卡不是链接——卡里有两颗按钮（预览、前往主页），嵌套可点目标会让键盘与读屏都混乱。 -->
   <article class="card">
     <div class="card-avatar">
-      <img v-if="artist.avatar" :src="imgUrl(artist.avatar)" alt="" loading="lazy" />
+      <img v-if="artist.avatar && !avatarBroken" :src="imgUrl(artist.avatar)" alt="" loading="lazy" @error="avatarBroken = true" />
       <span v-else class="card-initial" aria-hidden="true">{{ initial }}</span>
     </div>
 
@@ -25,11 +25,14 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
 import type { ArtistListItem } from '../../api/types'
 
 const props = defineProps<{ artist: ArtistListItem }>()
 defineEmits<{ (e: 'peek', a: ArtistListItem): void; (e: 'go', subdomain: string): void }>()
+
+const avatarBroken = ref(false)
+watch(() => props.artist.avatar, () => { avatarBroken.value = false })
 
 // 名字首字兜底（无头像时）：与画师主页头像占位同口径
 const initial = computed(() => props.artist.name?.charAt(0) ?? '')
@@ -38,6 +41,7 @@ const imgUrl = (path: string | null | undefined) => (path ? `/uploads/${path}` :
 
 <style scoped>
 .card {
+  height: 100%;
   display: flex;
   flex-direction: column;
   padding: var(--sp-4);
@@ -45,9 +49,17 @@ const imgUrl = (path: string | null | undefined) => (path ? `/uploads/${path}` :
   border-radius: var(--portal-r-card);
   background: var(--portal-surface);
   box-shadow: var(--portal-shadow-card);
-  transition: box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  transition: transform 0.28s var(--ease-out), box-shadow var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
 }
-.card:hover { border-color: var(--portal-line-strong); box-shadow: var(--portal-shadow-pop); }
+.card:hover {
+  transform: translate3d(0, -3px, 0);
+  border-color: var(--portal-line-strong);
+  box-shadow: var(--portal-shadow-pop);
+}
+@media (prefers-reduced-motion: reduce) {
+  .card { transition-duration: 0.01ms; }
+  .card:hover { transform: none; }
+}
 .card-avatar { margin-bottom: var(--sp-3); }
 .card-avatar img,
 .card-initial {
@@ -65,7 +77,7 @@ const imgUrl = (path: string | null | undefined) => (path ? `/uploads/${path}` :
 .card-name {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 8px;
   font-size: 17px;
   font-weight: 600;
   color: var(--portal-text);
@@ -109,7 +121,10 @@ const imgUrl = (path: string | null | undefined) => (path ? `/uploads/${path}` :
 }
 .card-btn--primary:hover { background: var(--portal-seal); border-color: var(--portal-seal); color: #fff; }
 .card-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
-.card-dot--open { background: var(--portal-st-open); }
+.card-dot--open {
+  background: var(--portal-st-open);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--portal-st-open) 18%, transparent);
+}
 .card-dot--full { background: var(--portal-st-full); }
 .card-dot--break { background: var(--portal-st-break); }
 </style>
