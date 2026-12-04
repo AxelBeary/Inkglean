@@ -4,7 +4,7 @@
        故 <=520px 切 CSS Grid 两列等高。
        数据来自 usePortalShowcase（GET /api/public/showcase 按 rank 排序）。 -->
   <section id="showcase" class="showcase" aria-labelledby="showcase-title">
-    <div class="showcase-head">
+    <div class="showcase-head portal-reveal">
       <div>
         <p class="kicker">{{ $t('portal.showcase.kicker') }}</p>
         <h2 id="showcase-title" class="sec-title">{{ $t('portal.showcase.title') }}</h2>
@@ -58,7 +58,7 @@
     </div>
 
     <!-- 底部出口：任何状态下都在（空/断网时读者仍有去处） -->
-    <div class="wall-foot">
+    <div class="wall-foot portal-reveal">
       <router-link class="btn-dark" to="/artists">{{ $t('portal.showcase.viewAll') }}</router-link>
     </div>
   </section>
@@ -88,6 +88,7 @@ const SKELETON_COUNT = 9
   /* 视觉稿 .sec：桌面 56~96px 纵向留白，手机 44px */
   padding: clamp(56px, 7vw, 96px) 0;
   border-top: 1px solid var(--border-color);
+  scroll-margin-top: 80px;
 }
 .showcase-head {
   display: flex;
@@ -242,15 +243,42 @@ const SKELETON_COUNT = 9
   background: var(--bg-card);
 }
 .tile-skeleton-art {
+  position: relative;
+  overflow: hidden;
   aspect-ratio: 3 / 4;
   background: var(--bg-inset);
+}
+.tile-skeleton-art::after,
+.tile-skeleton-meta::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
+  animation: portal-sk-shimmer 1.4s infinite;
+}
+html.dark .tile-skeleton-art::after,
+html.dark .tile-skeleton-meta::after {
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.08), transparent);
+}
+@keyframes portal-sk-shimmer {
+  100% { transform: translateX(100%); }
 }
 .tile-skeleton:nth-child(3n + 2) .tile-skeleton-art { aspect-ratio: 4 / 3; }
 .tile-skeleton:nth-child(3n + 3) .tile-skeleton-art { aspect-ratio: 1 / 1; }
 .tile-skeleton-meta {
-  height: 42px;
+  position: relative;
+  overflow: hidden;
+  height: 44px;
   background: var(--bg-inset);
-  opacity: 0.6;
+  opacity: 0.65;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tile-skeleton-art::after,
+  .tile-skeleton-meta::after {
+    animation: none;
+    display: none;
+  }
 }
 @media (max-width: 520px) {
   .tile-skeleton {

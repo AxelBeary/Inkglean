@@ -17,11 +17,14 @@
     :aria-label="$t('portal.splitLabel')"
     tabindex="0"
     @keydown="onKeydown"
+    @pointermove="onStagePointerMove"
     @mouseleave="onStageLeave"
   >
     <!-- Layer 1A：右侧现代多元底幕（永远铺满底层，零裁剪重绘） -->
     <div class="bg-modern" aria-hidden="true">
-      <div class="bg-modern__aurora"></div>
+      <div class="bg-modern__aurora">
+        <div class="bg-modern__aurora-drift"></div>
+      </div>
       <div class="bg-modern__grid"></div>
     </div>
 
@@ -30,8 +33,12 @@
 
     <!-- Layer 1C：左侧倾斜宣纸面（纯 GPU translate3d 平移，零 clip-path 重绘） -->
     <div class="bg-paper" aria-hidden="true">
+      <div class="bg-paper__ambient"></div>
       <div class="bg-paper__warmth"></div>
     </div>
+
+    <!-- Layer 1D：左侧 3 枚纸墨案头手账笺（与右侧画风切片卡 1:1 对仗，填补纸面留白） -->
+    <PortalPaperDeck />
 
     <!-- 两侧固定 50/50 交互热区与内容层（热区不随接缝移动，彻底杜绝中缝抽搐） -->
     <div class="pane-layer">
@@ -64,11 +71,12 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref } from 'vue'
 import { safeGetItem, safeSetItem } from '../../utils/storage'
 import PortalSeamHint from './PortalSeamHint.vue'
 import PortalProgress from './PortalProgress.vue'
 import PortalStyleDeck from './PortalStyleDeck.vue'
+import PortalPaperDeck from './PortalPaperDeck.vue'
 import { PORTAL_MEMORY_KEY, type PortalSide } from './types'
 
 const emit = defineEmits<{ (e: 'enter', side: PortalSide): void }>()
@@ -80,6 +88,12 @@ const hovered = ref<PortalSide | null>(null)
 const ctaFocus = ref<PortalSide | null>(null)
 const mobileEnter = ref(false)
 let canHover = false
+let pointerRaf = 0
+let pendingClientX: number | null = null
+
+/** 中缝均衡平分缓冲区（42%~58%）：鼠标停在屏幕中间时回到 50/50 均衡平分态，彻底杜绝中缝拉扯 */
+const CENTER_ZONE_MIN = 0.42
+const CENTER_ZONE_MAX = 0.58
 
 function readMemory(): PortalSide | null {
   const saved = safeGetItem(PORTAL_MEMORY_KEY)
@@ -96,6 +110,10 @@ onMounted(() => {
   }
 })
 
+onUnmounted(() => {
+  if (pointerRaf) window.cancelAnimationFrame(pointerRaf)
+})
+
 function onPaneEnter(side: PortalSide): void {
   if (!canHover) return
   hovered.value = side
@@ -106,7 +124,34 @@ function onPaneLeave(): void {
   ctaFocus.value = null
 }
 
+function onStagePointerMove(event: PointerEvent): void {
+  if (!canHover || event.pointerType === 'touch') return
+  const el = rootEl.value
+  if (!el) return
+  pendingClientX = event.clientX
+  if (pointerRaf) return
+  const id = window.requestAnimationFrame(() => {
+    pointerRaf = 0
+    const cx = pendingClientX
+    pendingClientX = null
+    if (cx === null) return
+    const rect = el.getBoundingClientRect()
+    if (rect.width > 0) {
+      const ratio = (cx - rect.left) / rect.width
+      if (ratio < CENTER_ZONE_MIN) hovered.value = 'artist'
+      else if (ratio > CENTER_ZONE_MAX) hovered.value = 'client'
+      else hovered.value = null
+    }
+  })
+  if (pendingClientX !== null) pointerRaf = id
+}
+
 function onStageLeave(): void {
+  if (pointerRaf) {
+    window.cancelAnimationFrame(pointerRaf)
+    pointerRaf = 0
+  }
+  pendingClientX = null
   hovered.value = null
   ctaFocus.value = null
 }
@@ -254,16 +299,27 @@ defineExpose({ enter, memorized, activeSide, hovered })
 }
 .bg-modern__aurora {
   position: absolute;
-  inset: -10%;
+  inset: -12%;
+  transform: translate3d(0, 0, 0) scale(1);
+  opacity: 0.88;
+  will-change: transform, opacity;
+  transition: transform 0.56s var(--pt-ease), opacity 0.42s var(--pt-ease);
+}
+.bg-modern__aurora-drift {
+  position: absolute;
+  inset: 0;
   background:
     radial-gradient(48% 46% at 84% 16%, rgba(95, 209, 196, 0.28), transparent 64%),
     radial-gradient(46% 52% at 62% 38%, rgba(125, 110, 224, 0.26), transparent 66%),
     radial-gradient(44% 48% at 92% 76%, rgba(228, 125, 107, 0.22), transparent 64%),
     radial-gradient(42% 44% at 66% 88%, rgba(76, 130, 184, 0.22), transparent 68%);
-  transform: translate3d(0, 0, 0) scale(1);
-  opacity: 0.86;
-  will-change: transform, opacity;
-  transition: transform 0.56s var(--pt-ease), opacity 0.42s var(--pt-ease);
+  will-change: transform;
+  animation: portal-aurora-breathe 14s ease-in-out infinite alternate;
+}
+@keyframes portal-aurora-breathe {
+  0% { transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
+  50% { transform: translate3d(-1.2%, 1.4%, 0) scale(1.035) rotate(0.8deg); }
+  100% { transform: translate3d(1%, -1.2%, 0) scale(1.015) rotate(-0.6deg); }
 }
 .portal-split[data-hover='client'] .bg-modern__aurora,
 .portal-split[data-active='client'] .bg-modern__aurora {
@@ -289,24 +345,17 @@ defineExpose({ enter, memorized, activeSide, hovered })
   -webkit-mask-image: radial-gradient(85% 80% at 80% 42%, #000 18%, transparent 78%);
 }
 
-/* ─── Layer 1B：右侧 4 张多元画风切片卡悬停收放（本体样式在 PortalStyleDeck.vue） ─── */
-.portal-split[data-hover='artist'] :deep(.sc-1),
-.portal-split[data-active='artist'] :deep(.sc-1) { opacity: 0.36; transform: translate3d(10px, 4px, 0) rotate(6deg) scale(0.96); }
-.portal-split[data-hover='artist'] :deep(.sc-2),
-.portal-split[data-active='artist'] :deep(.sc-2) { opacity: 0.28; transform: translate3d(12px, 4px, 0) rotate(-7deg) scale(0.95); }
-.portal-split[data-hover='artist'] :deep(.sc-3),
-.portal-split[data-active='artist'] :deep(.sc-3) { opacity: 0.34; transform: translate3d(10px, -4px, 0) rotate(-5deg) scale(0.96); }
-.portal-split[data-hover='artist'] :deep(.sc-4),
-.portal-split[data-active='artist'] :deep(.sc-4) { opacity: 0.26; transform: translate3d(12px, -4px, 0) rotate(5deg) scale(0.95); }
+/* ─── Layer 1B：右侧 4 张多元画风切片卡悬停收放 ─── */
+.portal-split[data-hover='artist'] :deep(.sc-1), .portal-split[data-active='artist'] :deep(.sc-1) { opacity: 0.36; transform: translate3d(10px, 4px, 0) rotate(6deg) scale(0.96); }
+.portal-split[data-hover='artist'] :deep(.sc-2), .portal-split[data-active='artist'] :deep(.sc-2) { opacity: 0.28; transform: translate3d(12px, 4px, 0) rotate(-7deg) scale(0.95); }
+.portal-split[data-hover='artist'] :deep(.sc-3), .portal-split[data-active='artist'] :deep(.sc-3) { opacity: 0.34; transform: translate3d(10px, -4px, 0) rotate(-5deg) scale(0.96); }
+.portal-split[data-hover='artist'] :deep(.sc-4), .portal-split[data-active='artist'] :deep(.sc-4) { opacity: 0.26; transform: translate3d(12px, -4px, 0) rotate(5deg) scale(0.95); }
 
-.portal-split[data-hover='client'] :deep(.sc-1),
-.portal-split[data-active='client'] :deep(.sc-1) { opacity: 1; border-color: rgba(255, 255, 255, 0.28); transform: translate3d(-10px, -4px, 0) rotate(3deg) scale(1.03); }
-.portal-split[data-hover='client'] :deep(.sc-2),
-.portal-split[data-active='client'] :deep(.sc-2) { opacity: 0.94; border-color: rgba(255, 255, 255, 0.26); transform: translate3d(-16px, -4px, 0) rotate(-3deg) scale(1.04); }
-.portal-split[data-hover='client'] :deep(.sc-3),
-.portal-split[data-active='client'] :deep(.sc-3) { opacity: 1; border-color: rgba(255, 255, 255, 0.28); transform: translate3d(-12px, 6px, 0) rotate(-2deg) scale(1.03); }
-.portal-split[data-hover='client'] :deep(.sc-4),
-.portal-split[data-active='client'] :deep(.sc-4) { opacity: 0.92; border-color: rgba(255, 255, 255, 0.24); transform: translate3d(-18px, 5px, 0) rotate(2deg) scale(1.04); }
+.portal-split[data-hover='client'] :deep(.sc-1), .portal-split[data-active='client'] :deep(.sc-1) { opacity: 1; transform: translate3d(-10px, -4px, 0) rotate(3deg) scale(1.03); }
+.portal-split[data-hover='client'] :deep(.sc-2), .portal-split[data-active='client'] :deep(.sc-2) { opacity: 0.94; transform: translate3d(-16px, -4px, 0) rotate(-3deg) scale(1.04); }
+.portal-split[data-hover='client'] :deep(.sc-3), .portal-split[data-active='client'] :deep(.sc-3) { opacity: 1; transform: translate3d(-12px, 6px, 0) rotate(-2deg) scale(1.03); }
+.portal-split[data-hover='client'] :deep(.sc-4), .portal-split[data-active='client'] :deep(.sc-4) { opacity: 0.92; transform: translate3d(-18px, 5px, 0) rotate(2deg) scale(1.04); }
+.portal-split[data-hover='client'] :deep(.style-card__inner), .portal-split[data-active='client'] :deep(.style-card__inner) { border-color: rgba(255, 255, 255, 0.28); }
 
 /* ─── Layer 1C：左侧倾斜宣纸面（纯 GPU translate3d 平移） ─── */
 .bg-paper {
@@ -352,6 +401,18 @@ defineExpose({ enter, memorized, activeSide, hovered })
     ),
     radial-gradient(62% 32% at 68% 96%, rgba(43, 38, 34, 0.06), transparent 72%);
 }
+.bg-paper__ambient {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(52% 42% at 22% 18%, rgba(255, 250, 240, 0.55), transparent 68%),
+    radial-gradient(50% 44% at 48% 86%, rgba(188, 58, 43, 0.055), transparent 70%);
+  animation: portal-paper-breathe 11s ease-in-out infinite alternate;
+}
+@keyframes portal-paper-breathe {
+  0% { opacity: 0.45; transform: translate3d(0, 0, 0); }
+  100% { opacity: 0.95; transform: translate3d(1.2%, -0.8%, 0); }
+}
 .bg-paper__warmth {
   position: absolute;
   inset: 0;
@@ -359,6 +420,13 @@ defineExpose({ enter, memorized, activeSide, hovered })
   opacity: 0;
   transition: opacity 0.42s var(--pt-ease);
 }
+/* 左侧纸墨手账笺悬停联动 */
+.portal-split[data-hover='artist'] :deep(.pn-1), .portal-split[data-active='artist'] :deep(.pn-1) { opacity: 0.98; transform: translate3d(12px, -4px, 0) rotate(-1.2deg) scale(1.03); }
+.portal-split[data-hover='artist'] :deep(.pn-2), .portal-split[data-active='artist'] :deep(.pn-2) { opacity: 0.96; transform: translate3d(16px, 4px, 0) rotate(1.4deg) scale(1.03); }
+.portal-split[data-hover='artist'] :deep(.pn-3), .portal-split[data-active='artist'] :deep(.pn-3) { opacity: 0.88; transform: translate3d(16px, -2px, 0) rotate(0.8deg) scale(1.02); }
+.portal-split[data-hover='client'] :deep(.pn-1), .portal-split[data-active='client'] :deep(.pn-1) { opacity: 0.24; transform: translate3d(-16px, 3px, 0) rotate(-3.2deg) scale(0.95); }
+.portal-split[data-hover='client'] :deep(.pn-2), .portal-split[data-active='client'] :deep(.pn-2) { opacity: 0.22; transform: translate3d(-16px, -3px, 0) rotate(3.4deg) scale(0.95); }
+.portal-split[data-hover='client'] :deep(.pn-3), .portal-split[data-active='client'] :deep(.pn-3) { opacity: 0.18; transform: translate3d(-20px, 2px, 0) rotate(2.6deg) scale(0.94); }
 .portal-split[data-hover='artist'] .bg-paper__warmth,
 .portal-split[data-active='artist'] .bg-paper__warmth {
   opacity: 0.65;
@@ -710,7 +778,9 @@ html.dark .bg-paper {
 @media (prefers-reduced-motion: reduce) {
   .portal-split,
   .bg-paper,
+  .bg-paper__ambient,
   .bg-modern__aurora,
+  .bg-modern__aurora-drift,
   .style-card,
   .portal-split :deep(.copy),
   .portal-split :deep(.eyebrow),

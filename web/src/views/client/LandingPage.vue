@@ -3,8 +3,9 @@
        首屏 = PortalSplit（左右折痕分屏，零数据依赖）；下滑区 = 作品墙 → 双栏能力 → 开源条。
        ⚠ 本文件必须保持「薄壳」：只做拼装与路由，业务逻辑下沉到 components/portal/。
        路由 / import 路径不变：router/index.ts 直接 import 本文件。 -->
-  <div class="landing">
+  <div ref="landingRef" class="landing">
     <ClientFloatingActions />
+    <PortalFloatingNav />
 
     <!-- 首屏（B3）：左右折痕分屏。零数据依赖——标题/副句/按钮全是静态文案，
          JS 一到就画出来；右面板那句「此刻 N 位画师接稿中」是唯一的数据依赖，失败即隐藏。 -->
@@ -62,11 +63,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePortalShowcase, useGithubVersion } from '../../composables/usePortalShowcase'
+import { usePortalReveal } from '../../composables/usePortalReveal'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import LandingArtistBanner from '../../components/client/LandingArtistBanner.vue'
+import PortalFloatingNav from '../../components/portal/PortalFloatingNav.vue'
 import PortalShowcaseWall from '../../components/portal/PortalShowcaseWall.vue'
 import PortalCapabilityColumns from '../../components/portal/PortalCapabilityColumns.vue'
 import PortalOpenSourceStrip from '../../components/portal/PortalOpenSourceStrip.vue'
@@ -77,6 +80,9 @@ import PortalSplit from '../../components/portal/PortalSplit.vue'
 import SplitPaneArtist from '../../components/portal/SplitPaneArtist.vue'
 import SplitPaneClient from '../../components/portal/SplitPaneClient.vue'
 import { type PortalSide } from '../../components/portal/types'
+
+const landingRef = ref<HTMLElement | null>(null)
+usePortalReveal(landingRef)
 
 /**
  * 主页只负责把三块下滑区数据拉起来，自身不持有画师列表。
@@ -179,5 +185,24 @@ html.dark .landing {
   color: var(--text-footer);
   font-size: 13px;
   border-top: 1px solid var(--border-color);
+}
+/* 门户滚屏渐入（仅挂 .portal-reveal-ready 后生效，无 JS/reduced-motion 绝不隐身） */
+.landing.portal-reveal-ready :deep(.portal-reveal) {
+  opacity: 0;
+  transform: translate3d(0, 20px, 0);
+  transition: opacity 0.6s var(--ease-out), transform 0.66s var(--ease-out);
+  transition-delay: var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+.landing.portal-reveal-ready :deep(.portal-reveal.is-revealed) {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+@media (prefers-reduced-motion: reduce), print {
+  .landing.portal-reveal-ready :deep(.portal-reveal) {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }
 </style>

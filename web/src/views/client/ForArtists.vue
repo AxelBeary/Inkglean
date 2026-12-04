@@ -3,11 +3,11 @@
        ⚠ 文案硬约束：首屏 .fa-lead 那段是 REQ-044:27 A 项第一层定稿话术，
          来源见组件内引用处注释；REQ-044:37 已拍板「不得自行改动此句」，改字/改标点都要重新拍板。
        本页是「产品介绍」不是注册漏斗：CTA 只在首屏与结尾各一次，中间不插（制作人 2026-11-28 拍板）。 -->
-  <div class="fa-page">
+  <div ref="faPageRef" class="fa-page">
     <ClientFloatingActions />
 
-    <!-- ① 页头：sticky 且始终带登录按钮（制作人拍板「用户不用滚到底」） -->
-    <header class="fa-head">
+    <!-- ① 页头：sticky 且始终带登录按钮（制作人拍板「用户不用滚到底」）+ 阅读进度细线 -->
+    <header class="fa-head" :style="{ '--scroll-progress': scrollProgress }">
       <div class="fa-head-in">
         <RouterLink class="fa-brand" to="/">
           {{ $t('forArtists.brandName') }}<em>{{ $t('forArtists.brandSub') }}</em>
@@ -19,45 +19,55 @@
           <RouterLink class="fa-nav-link fa-login" to="/login">{{ $t('forArtists.navLogin') }}</RouterLink>
         </nav>
       </div>
+      <div class="fa-head-progress" aria-hidden="true"></div>
     </header>
 
     <main class="fa-main">
-      <!-- ② 首屏 -->
+      <!-- ② 首屏：左文（逐字保留 REQ-044:27 定稿话术）+ 右可玩 Dashboard 缩影 -->
       <section class="fa-hero">
         <div class="fa-narrow">
-          <RouterLink class="fa-back" to="/">{{ $t('forArtists.backHome') }}</RouterLink>
-          <p class="fa-eyebrow">{{ $t('forArtists.heroEyebrow') }}</p>
-          <!-- 标题断行：两条词条各占一个块级 span（等价手写 <br>，但断点进 i18n 随语言变），
-               再加 text-wrap: balance 兜自动折行。
-               ⚠ 视觉稿第一版把「我们」两字拆到两行；断言见 ForArtists.layout.test.ts -->
-          <h1 class="fa-h1">
-            <span class="fa-h1-line">{{ $t('forArtists.heroTitleLine1') }}</span>
-            <span class="fa-h1-line">{{ $t('forArtists.heroTitleLine2') }}</span>
-          </h1>
-          <!-- ⚠ 定稿话术（REQ-044:27 A 项第一层），逐字引用 landing.artistBannerText，
-               与 LandingArtistBanner.vue:7 同一条词条 —— 两处共用一词，杜绝「两处各写一遍后漂移」。
-               出处：docs/requirements/REQ-044-产品表达与安利能力.md:29；拍板记录同文件 :35-41。 -->
-          <p class="fa-lead" data-copy-source="REQ-044:27">{{ $t('landing.artistBannerText') }}</p>
-          <!-- 冻结视觉稿 for-artists.html:93 那段解释性正文（「它是什么」）。定稿话术只有一句，
-               光有一句读者不知道平台到底替他们做了什么，故两段并置：定稿在上、解释在下。 -->
-          <p class="fa-lead-detail">{{ $t('forArtists.heroLeadDetail') }}</p>
-          <div class="fa-cta-row">
-            <!-- CTA 1/2：登录/注册 → 既有 /login -->
-            <RouterLink class="fa-btn fa-btn-ink" to="/login">
-              {{ $t('forArtists.ctaLogin') }} <span aria-hidden="true">→</span>
-            </RouterLink>
-            <a class="fa-btn fa-btn-ghost" href="#steps">{{ $t('forArtists.ctaHow') }}</a>
+          <div class="fa-hero-grid">
+            <div>
+              <RouterLink class="fa-back" to="/">{{ $t('forArtists.backHome') }}</RouterLink>
+              <p class="fa-eyebrow">{{ $t('forArtists.heroEyebrow') }}</p>
+              <h1 class="fa-h1">
+                <span class="fa-h1-line">{{ $t('forArtists.heroTitleLine1') }}</span>
+                <span class="fa-h1-line">{{ $t('forArtists.heroTitleLine2') }}</span>
+              </h1>
+              <!-- ⚠ 定稿话术（REQ-044:27 A 项第一层），逐字引用 landing.artistBannerText -->
+              <p class="fa-lead" data-copy-source="REQ-044:27">{{ $t('landing.artistBannerText') }}</p>
+              <p class="fa-lead-detail">{{ $t('forArtists.heroLeadDetail') }}</p>
+              <div class="fa-cta-row">
+                <!-- CTA 1/2：登录/注册 → 既有 /login -->
+                <RouterLink class="fa-btn fa-btn-ink" to="/login">
+                  {{ $t('forArtists.ctaLogin') }} <span aria-hidden="true">→</span>
+                </RouterLink>
+                <a class="fa-btn fa-btn-ghost" href="#lab">{{ $t('forArtists.ctaHow') }}</a>
+              </div>
+            </div>
+            <ForArtistsHeroDesk />
           </div>
         </div>
       </section>
 
+      <!-- 真实后台 4 大互动体验馆 + 18 工具箱 -->
+      <ForArtistsDemoLab />
+      <ForArtistsToolbox />
+
       <!-- ③ 三步走 -->
       <section id="steps" class="fa-sec">
         <div class="fa-narrow">
-          <p class="fa-eyebrow">{{ $t('forArtists.stepsEyebrow') }}</p>
-          <h2 class="fa-h2">{{ $t('forArtists.stepsTitle') }}</h2>
+          <div class="portal-reveal">
+            <p class="fa-eyebrow">{{ $t('forArtists.stepsEyebrow') }}</p>
+            <h2 class="fa-h2">{{ $t('forArtists.stepsTitle') }}</h2>
+          </div>
           <ol class="fa-steps">
-            <li v-for="(step, i) in STEPS" :key="step.title" class="fa-step">
+            <li
+              v-for="(step, i) in STEPS"
+              :key="step.title"
+              class="fa-step portal-reveal"
+              :style="{ '--reveal-delay': `${i * 70}ms` }"
+            >
               <p class="fa-step-n" aria-hidden="true">{{ String(i + 1).padStart(2, '0') }}</p>
               <h3 class="fa-step-title">{{ $t(step.title) }}</h3>
               <p class="fa-step-desc">{{ $t(step.desc) }}</p>
@@ -66,22 +76,40 @@
         </div>
       </section>
 
-      <!-- ④ 换掉什么（两栏对比） -->
+      <!-- ④ 换掉什么（两栏对比：支持悬停/点选逐条联动高亮） -->
       <section class="fa-sec">
         <div class="fa-narrow">
-          <p class="fa-eyebrow">{{ $t('forArtists.whyEyebrow') }}</p>
-          <h2 class="fa-h2">{{ $t('forArtists.whyTitle') }}</h2>
-          <div class="fa-compare">
+          <div class="portal-reveal">
+            <p class="fa-eyebrow">{{ $t('forArtists.whyEyebrow') }}</p>
+            <h2 class="fa-h2">{{ $t('forArtists.whyTitle') }}</h2>
+          </div>
+          <div class="fa-compare portal-reveal" style="--reveal-delay: 60ms">
             <div class="fa-cmp fa-cmp--old">
               <h3 class="fa-cmp-title">{{ $t('forArtists.whyOldTitle') }}</h3>
               <ul class="fa-list">
-                <li v-for="key in WHY_OLD" :key="key">{{ $t(key) }}</li>
+                <li
+                  v-for="(key, idx) in WHY_OLD"
+                  :key="key"
+                  :class="{ 'is-pair': pairedIdx === idx }"
+                  @mouseenter="pairedIdx = idx"
+                  @click="pairedIdx = idx"
+                >
+                  {{ $t(key) }}
+                </li>
               </ul>
             </div>
             <div class="fa-cmp fa-cmp--new">
               <h3 class="fa-cmp-title">{{ $t('forArtists.whyNewTitle') }}</h3>
               <ul class="fa-list">
-                <li v-for="key in WHY_NEW" :key="key">{{ $t(key) }}</li>
+                <li
+                  v-for="(key, idx) in WHY_NEW"
+                  :key="key"
+                  :class="{ 'is-pair': pairedIdx === idx }"
+                  @mouseenter="pairedIdx = idx"
+                  @click="pairedIdx = idx"
+                >
+                  {{ $t(key) }}
+                </li>
               </ul>
             </div>
           </div>
@@ -141,10 +169,42 @@
 </template>
 
 <script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue'
+import { usePortalReveal } from '../../composables/usePortalReveal'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import ArtistShotPlaceholder from '../../components/client/ArtistShotPlaceholder.vue'
+import ForArtistsHeroDesk from '../../components/client/for-artists/ForArtistsHeroDesk.vue'
+import ForArtistsDemoLab from '../../components/client/for-artists/ForArtistsDemoLab.vue'
+import ForArtistsToolbox from '../../components/client/for-artists/ForArtistsToolbox.vue'
 import ComplianceFooterLinks from '../../components/client/ComplianceFooterLinks.vue'
 import Disclaimer from '../../components/Disclaimer.vue'
+
+const faPageRef = ref<HTMLElement | null>(null)
+usePortalReveal(faPageRef)
+
+const pairedIdx = ref(0)
+const scrollProgress = ref('0')
+let progressRaf = 0
+
+function onScrollProgress(): void {
+  if (progressRaf) return
+  progressRaf = window.requestAnimationFrame(() => {
+    const max = Math.max(1, document.documentElement.scrollHeight - window.innerHeight)
+    const y = window.scrollY || window.pageYOffset || 0
+    scrollProgress.value = Math.min(1, Math.max(0, y / max)).toFixed(4)
+    progressRaf = 0
+  })
+}
+
+onMounted(() => {
+  window.addEventListener('scroll', onScrollProgress, { passive: true })
+  onScrollProgress()
+})
+
+onUnmounted(() => {
+  window.removeEventListener('scroll', onScrollProgress)
+  if (progressRaf) window.cancelAnimationFrame(progressRaf)
+})
 
 /**
  * 三步走 / 对比 / 截图位的词条清单。
@@ -198,6 +258,17 @@ const SHOTS = [
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--portal-line);
 }
+.fa-head-progress {
+  position: absolute;
+  left: 0;
+  bottom: -1px;
+  height: 2px;
+  width: 100%;
+  transform-origin: left center;
+  transform: scaleX(var(--scroll-progress, 0));
+  background: linear-gradient(90deg, var(--portal-seal) 0%, var(--portal-jade) 100%);
+  pointer-events: none;
+}
 .fa-head-in {
   max-width: var(--portal-narrow);
   margin: 0 auto;
@@ -247,7 +318,7 @@ const SHOTS = [
   min-height: 36px;
   display: inline-flex;
   align-items: center;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-line);
   background: var(--portal-ink);
   color: var(--portal-paper);
   font-weight: 600;
@@ -275,11 +346,18 @@ const SHOTS = [
 
 /* ─── 首屏 ─── */
 .fa-hero {
-  padding: clamp(40px, 6vw, 76px) 0 clamp(32px, 4vw, 52px);
+  padding: clamp(40px, 6vw, 76px) 0 clamp(36px, 5vw, 60px);
   border-bottom: 1px solid var(--portal-line);
   background:
-    radial-gradient(80% 60% at 50% 0%, color-mix(in srgb, var(--portal-seal) 6%, transparent), transparent 62%),
+    repeating-linear-gradient(0deg, transparent 0px, transparent 23px, rgba(90, 76, 60, 0.024) 23px, rgba(90, 76, 60, 0.024) 24px),
+    radial-gradient(80% 60% at 70% 0%, color-mix(in srgb, var(--portal-seal) 6%, transparent), transparent 62%),
     var(--portal-paper);
+}
+.fa-hero-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: clamp(24px, 3.6vw, 40px);
+  align-items: center;
 }
 .fa-back {
   display: inline-flex;
@@ -300,20 +378,16 @@ const SHOTS = [
 .fa-h1 {
   margin-top: 16px;
   font-family: var(--font-display);
-  font-size: clamp(1.8rem, 3.6vw, 2.75rem);
+  font-size: clamp(1.45rem, 2.3vw, 2.05rem);
   line-height: 1.32;
   font-weight: 600;
   color: var(--portal-ink);
   text-wrap: balance;
 }
-/* 窄屏：把字号降到「第二行 13 个字正好一行」的量级（6.4vw × 13 ≈ 0.83 容器宽）。
-   视觉稿 375 截图里第二行折在「收/钱」之间，末行只剩「钱。」两个字——正是卡片点名的
-   「标题拆字」。这里换掉「自动折行」：字号随宽度缩，整行不折。
-   521px 以上不触发：基础字号 1.8rem 下 13 字 ≈ 374px，任何 ≥521 的容器都放得下。 */
 @media (max-width: 520px) {
-  .fa-h1 { font-size: clamp(1.25rem, 6.4vw, 1.75rem); }
+  .fa-h1 { font-size: clamp(1.18rem, 5.8vw, 1.65rem); }
 }
-/* 两行标题各自成块：clamp 字号下中文仍整词断行，不会被算法拆字 */
+/* 两行标题各自成块：保留 display:block + h1 text-wrap:balance，去掉 nowrap 防止双栏下英文溢出压进右侧互动卡 */
 .fa-h1-line { display: block; }
 .fa-lead {
   margin-top: 20px;
@@ -346,7 +420,7 @@ const SHOTS = [
   gap: 8px;
   min-height: 48px;
   padding: 0 24px;
-  border-radius: var(--r-pill);
+  border-radius: var(--r-line);
   font-size: 15px;
   font-weight: 600;
   text-decoration: none;
@@ -462,21 +536,39 @@ const SHOTS = [
 }
 .fa-list li {
   position: relative;
-  padding-left: 16px;
+  padding: 8px 12px 8px 24px;
+  border-radius: var(--r-ctl);
+  border: 1px solid transparent;
   font-size: 13px;
-  line-height: 1.9;
+  line-height: 1.75;
   color: var(--portal-ink-soft);
+  cursor: pointer;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast), transform var(--dur-fast) var(--ease-out);
 }
 .fa-list li::before {
   content: '';
   position: absolute;
-  left: 0;
-  top: 10px;
+  left: 8px;
+  top: 16px;
   width: 6px;
   height: 6px;
   border-radius: var(--r-pill);
   background: color-mix(in srgb, var(--portal-ink) 28%, transparent);
+  transition: background-color var(--dur-fast), transform var(--dur-fast);
 }
+.fa-cmp--old .fa-list li.is-pair {
+  background: color-mix(in srgb, var(--portal-seal) 8%, transparent);
+  border-color: color-mix(in srgb, var(--portal-seal) 28%, transparent);
+  color: var(--portal-ink);
+}
+.fa-cmp--old .fa-list li.is-pair::before { background: var(--portal-seal); transform: scale(1.25); }
+.fa-cmp--new .fa-list li.is-pair {
+  background: color-mix(in srgb, var(--portal-jade) 10%, transparent);
+  border-color: color-mix(in srgb, var(--portal-jade) 36%, transparent);
+  color: var(--portal-ink);
+  transform: translate3d(4px, 0, 0);
+}
+.fa-cmp--new .fa-list li.is-pair::before { background: var(--portal-jade); transform: scale(1.3); }
 
 /* ─── 截图位 ─── */
 .fa-shots {
@@ -530,6 +622,9 @@ const SHOTS = [
 
 /* ─── 移动端：单列；标题与按钮不挤压 ───
    三档容器都是 minmax(min(100%, …))，768 以下自然落单列；此处只补间距与步进线。 */
+@media (max-width: 900px) {
+  .fa-hero-grid { grid-template-columns: 1fr; }
+}
 @media (max-width: 768px) {
   .fa-head-in { padding: 0 16px; gap: 12px; }
   .fa-nav { gap: 16px; }
@@ -553,5 +648,25 @@ const SHOTS = [
 @media (max-width: 400px) {
   .fa-brand em { display: none; }
   .fa-brand { letter-spacing: 0.12em; }
+}
+/* 门户滚屏渐入（仅挂 .portal-reveal-ready 后生效，无 JS/reduced-motion 绝不隐身） */
+.fa-page.portal-reveal-ready :deep(.portal-reveal) {
+  opacity: 0;
+  transform: translate3d(0, 18px, 0);
+  transition: opacity 0.58s var(--ease-out), transform 0.64s var(--ease-out);
+  transition-delay: var(--reveal-delay, 0ms);
+  will-change: opacity, transform;
+}
+.fa-page.portal-reveal-ready :deep(.portal-reveal.is-revealed) {
+  opacity: 1;
+  transform: translate3d(0, 0, 0);
+}
+@media (prefers-reduced-motion: reduce), print {
+  .fa-page.portal-reveal-ready :deep(.portal-reveal),
+  .fa-list li {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
 }
 </style>

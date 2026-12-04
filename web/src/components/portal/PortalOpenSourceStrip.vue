@@ -5,8 +5,8 @@
        ⚠ 不要 star 数（已明确否掉）——本组件不取、不显示。
        ⚠ 版本号**必须**来自 useGithubVersion（GET /api/public/github-version）；
          接口 live:false 或失败 → 显示「—」，**绝不硬编码**。 -->
-  <section class="oss-sec" aria-labelledby="oss-title">
-    <div class="oss">
+  <section id="oss" class="oss-sec" aria-labelledby="oss-title">
+    <div class="oss portal-reveal">
       <div class="oss-main">
         <!-- h2 而非视觉稿的 h3：本块与展示位/双栏能力同为页面一级区段，
              各段顶标题统一 h2，避免出现「h2 之后直接 h3」的跳级
@@ -74,6 +74,7 @@ const versionTitle = computed(() =>
 .oss-sec {
   padding: clamp(56px, 7vw, 96px) 0;
   border-top: 1px solid var(--border-color);
+  scroll-margin-top: 80px;
 }
 .oss {
   display: flex;
@@ -81,7 +82,7 @@ const versionTitle = computed(() =>
   align-items: center;
   justify-content: space-between;
   gap: 24px;
-  padding: clamp(22px, 3vw, 32px);
+  padding: clamp(24px, 3vw, 32px);
   border: 1px solid var(--border-color);
   border-radius: var(--r-card);
   background: var(--pal-bg-alt);
@@ -120,9 +121,9 @@ const versionTitle = computed(() =>
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
+  gap: 8px;
   min-height: 46px;
-  padding: 0 22px;
+  padding: 0 24px;
   border-radius: var(--r-line);
   background: var(--text-primary);
   color: var(--pal-bg);
