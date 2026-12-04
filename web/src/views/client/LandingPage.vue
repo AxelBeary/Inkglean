@@ -3,7 +3,7 @@
        首屏 = PortalSplit（左右折痕分屏，零数据依赖）；下滑区 = 作品墙 → 双栏能力 → 开源条。
        ⚠ 本文件必须保持「薄壳」：只做拼装与路由，业务逻辑下沉到 components/portal/。
        路由 / import 路径不变：router/index.ts 直接 import 本文件。 -->
-  <div ref="landingRef" class="landing">
+  <div ref="landingRef" class="landing portal-scope">
     <ClientFloatingActions />
     <PortalFloatingNav />
 

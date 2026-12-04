@@ -280,7 +280,7 @@ const COLUMNS = [
 .stage-pill--client.is-active {
   background: var(--color-primary);
   border-color: var(--color-primary);
-  color: #ffffff;
+  color: var(--bg-card);
 }
 .mini-bar {
   margin-top: 12px;

@@ -119,7 +119,7 @@ const imgUrl = (path: string | null | undefined) => (path ? `/uploads/${path}` :
   background: var(--portal-text);
   color: var(--portal-surface);
 }
-.card-btn--primary:hover { background: var(--portal-seal); border-color: var(--portal-seal); color: #fff; }
+.card-btn--primary:hover { background: var(--portal-seal); border-color: var(--portal-seal); color: var(--portal-bg); }
 .card-dot { width: 7px; height: 7px; border-radius: 50%; flex: 0 0 auto; }
 .card-dot--open {
   background: var(--portal-st-open);

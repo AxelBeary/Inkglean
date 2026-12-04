@@ -51,20 +51,24 @@
         <div class="addon-row">
           <span>{{ $t('forArtists.lab.addonExtra') }}</span>
           <div class="qty-ctrl">
-            <button type="button" :disabled="calcExtraQty <= 0" aria-label="-" @click="calcExtraQty--">−</button>
+            <button type="button" :disabled="calcExtraQty <= 0" :aria-label="$t('forArtists.lab.qtyDec')" @click="calcExtraQty--">−</button>
             <b class="qty-num">{{ calcExtraQty }}</b>
-            <button type="button" :disabled="calcExtraQty >= 5" aria-label="+" @click="calcExtraQty++">+</button>
+            <button type="button" :disabled="calcExtraQty >= 5" :aria-label="$t('forArtists.lab.qtyInc')" @click="calcExtraQty++">+</button>
           </div>
         </div>
       </div>
 
       <div class="calc-sec calc-sec--last">
         <span class="calc-label">{{ $t('forArtists.lab.calcStep4') }}</span>
-        <div class="calc-pills">
-          <button type="button" class="c-pill" :class="{ 'is-on': calcUsage === 1 }" @click="calcUsage = 1">{{ $t('forArtists.lab.usagePersonal') }}</button>
-          <button type="button" class="c-pill" :class="{ 'is-on': calcUsage === 2 }" @click="calcUsage = 2">{{ $t('forArtists.lab.usageCommercial') }}</button>
-          <button type="button" class="c-pill" :class="{ 'is-on': calcRush === 1 }" @click="calcRush = 1">{{ $t('forArtists.lab.rushNormal') }}</button>
-          <button type="button" class="c-pill" :class="{ 'is-on': calcRush === 1.5 }" @click="calcRush = 1.5">{{ $t('forArtists.lab.rushFast') }}</button>
+        <div class="calc-mult-groups">
+          <div class="calc-pills" role="group" :aria-label="$t('forArtists.lab.usageGroup')">
+            <button type="button" class="c-pill" :class="{ 'is-on': calcUsage === 1 }" @click="calcUsage = 1">{{ $t('forArtists.lab.usagePersonal') }}</button>
+            <button type="button" class="c-pill" :class="{ 'is-on': calcUsage === 2 }" @click="calcUsage = 2">{{ $t('forArtists.lab.usageCommercial') }}</button>
+          </div>
+          <div class="calc-pills" role="group" :aria-label="$t('forArtists.lab.rushGroup')">
+            <button type="button" class="c-pill" :class="{ 'is-on': calcRush === 1 }" @click="calcRush = 1">{{ $t('forArtists.lab.rushNormal') }}</button>
+            <button type="button" class="c-pill" :class="{ 'is-on': calcRush === 1.5 }" @click="calcRush = 1.5">{{ $t('forArtists.lab.rushFast') }}</button>
+          </div>
         </div>
       </div>
     </div>
@@ -173,6 +177,7 @@ const calcResult = computed(() => {
 .calc-sec--last { margin-bottom: 0; }
 .calc-label { display: block; font-size: 12px; font-weight: 600; color: var(--portal-ink-soft); margin-bottom: 8px; }
 .calc-pills { display: flex; flex-wrap: wrap; gap: 8px; }
+.calc-mult-groups { display: flex; flex-direction: column; gap: 8px; }
 .c-pill { min-height: 36px; padding: 0 12px; border-radius: var(--r-ctl); border: 1px solid var(--portal-line); background: var(--portal-paper); color: var(--portal-ink-soft); font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color var(--dur-fast), color var(--dur-fast), border-color var(--dur-fast); }
 .c-pill--sm { min-height: 32px; }
 .c-pill.is-on { background: var(--portal-ink); color: var(--portal-paper); border-color: var(--portal-ink); }

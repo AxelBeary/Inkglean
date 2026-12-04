@@ -27,13 +27,18 @@
             ? $t('forArtists.lab.advanceTo', { next: $t(STAGE_KEYS[curStage + 1]) })
             : $t('forArtists.lab.resetStage') }}
         </button>
-        <button type="button" class="od-btn od-btn--warn" :disabled="curStage === 0" @click="backStage">
+        <button
+          type="button"
+          class="od-btn od-btn--warn"
+          :disabled="curStage === 0 || curStage === STAGE_KEYS.length - 1"
+          @click="backStage"
+        >
           {{ $t('forArtists.lab.stageBack') }}
         </button>
         <button type="button" class="od-btn od-btn--pay" @click="togglePayTail">
           {{ tailPaid ? $t('forArtists.lab.paidUndo') : $t('forArtists.lab.payTail') }}
         </button>
-        <button type="button" class="od-btn od-btn--danger" @click="slideCancelOpen = !slideCancelOpen">
+        <button type="button" class="od-btn od-btn--danger" @click="toggleSlideCancel">
           {{ $t('forArtists.lab.cancelBtn') }}
         </button>
       </div>
@@ -47,7 +52,12 @@
           max="100"
           :aria-label="$t('forArtists.lab.slideHint')"
           @input="onSlideCancel"
+          @change="onSlideRelease"
+          @pointerup="onSlideRelease"
         />
+        <button type="button" class="slide-kb-btn" @click="confirmSlideCancel">
+          {{ $t('forArtists.lab.slideKbConfirm') }}
+        </button>
       </div>
       <p v-if="cancelNotice" class="sync-notice" role="status">{{ cancelNotice }}</p>
     </div>
@@ -95,7 +105,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -116,22 +126,46 @@ const slideCancelOpen = ref(false)
 const slideVal = ref(0)
 const cancelNotice = ref('')
 
+let pulseRaf = 0
+let pulseTimer: number | undefined
+
+function clearPulse(): void {
+  if (pulseRaf) {
+    window.cancelAnimationFrame(pulseRaf)
+    pulseRaf = 0
+  }
+  if (pulseTimer !== undefined) {
+    window.clearTimeout(pulseTimer)
+    pulseTimer = undefined
+  }
+}
+
 function pulsePhone(): void {
+  clearPulse()
   phoneFlash.value = false
-  window.requestAnimationFrame(() => {
+  let syncDone = false
+  const id = window.requestAnimationFrame(() => {
+    pulseRaf = 0
+    syncDone = true
     phoneFlash.value = true
-    window.setTimeout(() => { phoneFlash.value = false }, 420)
+    pulseTimer = window.setTimeout(() => {
+      phoneFlash.value = false
+      pulseTimer = undefined
+    }, 420)
   })
+  if (!syncDone) pulseRaf = id
 }
 
 function advanceStage(): void {
+  cancelNotice.value = ''
   curStage.value = curStage.value < STAGE_KEYS.length - 1 ? curStage.value + 1 : 1
   if (curStage.value < STAGE_KEYS.length - 1) dlLocked.value = false
   pulsePhone()
 }
 
 function backStage(): void {
-  if (curStage.value > 0) {
+  if (curStage.value > 0 && curStage.value < STAGE_KEYS.length - 1) {
+    cancelNotice.value = ''
     curStage.value -= 1
     dlLocked.value = false
     pulsePhone()
@@ -139,6 +173,7 @@ function backStage(): void {
 }
 
 function togglePayTail(): void {
+  cancelNotice.value = ''
   tailPaid.value = !tailPaid.value
   pulsePhone()
 }
@@ -150,13 +185,28 @@ function triggerOneTimeDownload(): void {
   }
 }
 
-function onSlideCancel(): void {
-  if (slideVal.value >= 98) {
-    cancelNotice.value = t('forArtists.lab.slideConfirmed')
-    slideVal.value = 0
-    slideCancelOpen.value = false
-  }
+function toggleSlideCancel(): void {
+  slideCancelOpen.value = !slideCancelOpen.value
+  slideVal.value = 0
 }
+
+function confirmSlideCancel(): void {
+  cancelNotice.value = t('forArtists.lab.slideConfirmed')
+  slideVal.value = 0
+  slideCancelOpen.value = false
+}
+
+function onSlideCancel(): void {
+  if (slideVal.value >= 98) confirmSlideCancel()
+}
+
+function onSlideRelease(): void {
+  if (slideVal.value < 98) slideVal.value = 0
+}
+
+onUnmounted(() => {
+  clearPulse()
+})
 </script>
 
 <style scoped>
@@ -176,12 +226,13 @@ function onSlideCancel(): void {
 .od-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; padding-top: 16px; border-top: 1px dashed var(--portal-line); }
 .od-btn { min-height: 36px; padding: 0 12px; border-radius: var(--r-line); border: 1px solid var(--portal-line); background: var(--portal-surface); color: var(--portal-ink); font-family: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; transition: background-color var(--dur-fast), opacity var(--dur-fast); }
 .od-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.od-btn--primary { background: var(--portal-jade); border-color: var(--portal-jade); color: #ffffff; }
+.od-btn--primary { background: var(--portal-jade); border-color: var(--portal-jade); color: var(--portal-paper); }
 .od-btn--pay { background: var(--portal-ink); border-color: var(--portal-ink); color: var(--portal-paper); }
 .od-btn--warn { border-color: color-mix(in srgb, var(--color-warning) 50%, transparent); color: var(--color-warning); }
 .od-btn--danger { border-color: color-mix(in srgb, var(--portal-seal) 50%, transparent); color: var(--portal-seal); margin-left: auto; }
-.slide-cancel { margin-top: 12px; padding: 8px 12px; border-radius: var(--r-ctl); border: 1px solid color-mix(in srgb, var(--portal-seal) 38%, transparent); background: color-mix(in srgb, var(--portal-seal) 8%, transparent); display: flex; align-items: center; gap: 12px; font-size: 12px; color: var(--portal-seal); }
-.slide-cancel input { flex: 1; accent-color: var(--portal-seal); }
+.slide-cancel { margin-top: 12px; padding: 8px 12px; border-radius: var(--r-ctl); border: 1px solid color-mix(in srgb, var(--portal-seal) 38%, transparent); background: color-mix(in srgb, var(--portal-seal) 8%, transparent); display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 12px; color: var(--portal-seal); }
+.slide-cancel input { flex: 1; min-width: 120px; accent-color: var(--portal-seal); }
+.slide-kb-btn { min-height: 32px; padding: 0 12px; border-radius: var(--r-line); border: 1px solid color-mix(in srgb, var(--portal-seal) 50%, transparent); background: var(--portal-surface); color: var(--portal-seal); font-family: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
 .sync-notice { margin-top: 8px; font-size: 12px; color: var(--portal-seal); }
 .phone-mock { border-radius: var(--r-card); border: 2px solid var(--portal-line); background: var(--portal-surface); padding: 16px; box-shadow: var(--shadow-card); transition: box-shadow 0.3s var(--ease-out); }
 .phone-mock.is-flash { box-shadow: 0 0 0 3px color-mix(in srgb, var(--portal-jade) 32%, transparent), var(--shadow-pop); }
@@ -194,7 +245,7 @@ function onSlideCancel(): void {
 .phone-meta-row { display: flex; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px dashed var(--portal-line); }
 .txt-open { color: var(--color-success); }
 .txt-ochre { color: var(--color-warning); }
-.phone-dl-btn { margin-top: 12px; width: 100%; min-height: 44px; border: 0; border-radius: var(--r-ctl); background: var(--color-success); color: #ffffff; font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.phone-dl-btn { margin-top: 12px; width: 100%; min-height: 44px; border: 0; border-radius: var(--r-ctl); background: var(--color-success); color: var(--portal-paper); font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
 .phone-dl-btn:disabled { background: var(--portal-paper2); color: var(--portal-ink-soft); cursor: not-allowed; }
 .phone-dl-btn.is-locked { background: var(--portal-ink); color: var(--portal-paper); }
 @media (max-width: 900px) { .sync-arena { grid-template-columns: 1fr; } }

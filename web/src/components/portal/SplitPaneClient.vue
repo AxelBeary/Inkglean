@@ -25,7 +25,7 @@
         <a class="btn btn-glow" href="/artists" @click.prevent="$emit('enter')">
           {{ $t('portal.clientCtaPrimary') }}<span aria-hidden="true">→</span>
         </a>
-        <a class="btn btn-ghost-l" href="#portal-showcase" @click.prevent="$emit('showcase')">
+        <a class="btn btn-ghost-l" href="#showcase" @click.prevent="$emit('showcase')">
           {{ $t('portal.clientCtaSecondary') }}
         </a>
       </div>
@@ -270,28 +270,6 @@ const STYLE_TAGS = [
   }
   .btn:hover span {
     transform: translateX(3px);
-  }
-}
-
-/* 手机一次性入场编排（展示字轻起 + 5 枚彩色画风胶囊快速错峰亮起） */
-@keyframes client-modern-rise {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 10px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
-  }
-}
-@keyframes client-tag-pop {
-  from {
-    opacity: 0;
-    transform: translate3d(0, 6px, 0);
-  }
-  to {
-    opacity: 1;
-    transform: translate3d(0, 0, 0);
   }
 }
 

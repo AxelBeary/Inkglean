@@ -12,14 +12,18 @@
         <div class="lab-tabs" role="tablist" :aria-label="$t('forArtists.lab.title')">
           <div class="lab-tab-group">
             <button
-              v-for="tab in TABS"
+              v-for="(tab, idx) in TABS"
+              :id="`lab-tab-${tab.id}`"
               :key="tab.id"
               type="button"
               role="tab"
               class="lab-tab"
               :class="{ 'is-active': activeTab === tab.id }"
               :aria-selected="activeTab === tab.id ? 'true' : 'false'"
+              :aria-controls="`lab-panel-${tab.id}`"
+              :tabindex="activeTab === tab.id ? 0 : -1"
               @click="activeTab = tab.id"
+              @keydown="onTabKeydown(idx, $event)"
             >
               <b>{{ tab.num }}</b>
               <span>{{ $t(tab.labelKey) }}</span>
@@ -29,7 +33,12 @@
         </div>
 
         <div class="lab-body">
-          <div class="lab-panel">
+          <div
+            :id="`lab-panel-${activeTab}`"
+            class="lab-panel"
+            role="tabpanel"
+            :aria-labelledby="`lab-tab-${activeTab}`"
+          >
             <LabSyncPanel v-if="activeTab === 'sync'" />
             <LabQueuePanel v-else-if="activeTab === 'queue'" />
             <LabCalcPanel v-else-if="activeTab === 'calc'" />
@@ -57,6 +66,16 @@ const TABS: Array<{ id: LabTabId; num: string; labelKey: string }> = [
   { id: 'calc', num: '03', labelKey: 'forArtists.lab.tabCalc' },
   { id: 'settings', num: '04', labelKey: 'forArtists.lab.tabSettings' }
 ]
+
+function onTabKeydown(idx: number, event: KeyboardEvent): void {
+  if (event.key !== 'ArrowRight' && event.key !== 'ArrowLeft') return
+  event.preventDefault()
+  const next = (idx + (event.key === 'ArrowRight' ? 1 : -1) + TABS.length) % TABS.length
+  const nextTab = TABS[next]
+  if (!nextTab) return
+  activeTab.value = nextTab.id
+  document.getElementById(`lab-tab-${nextTab.id}`)?.focus()
+}
 </script>
 
 <style scoped>

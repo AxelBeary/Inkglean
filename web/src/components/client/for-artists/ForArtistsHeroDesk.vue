@@ -1,5 +1,5 @@
 <template>
-  <!-- 首屏右侧：1:1 结合真实 Dashboard.vue 设计的纸墨书房缩影（悄悄话 + 可翻牌挂牌 + 可点推进排期卷轴） -->
+  <!-- 首屏右侧：对照真实 Dashboard.vue（悄悄话 + 两态挂牌 open⇄break + 排期只读摘要预览） -->
   <div class="desk-preview">
     <div class="quiet-note">
       <span>{{ $t('forArtists.desk.quietText') }}</span>
@@ -36,7 +36,9 @@
           :key="order.id"
           type="button"
           class="scroll-bar-btn"
-          @click="advanceOrder(i)"
+          :class="{ 'is-selected': selectedOrderIdx === i }"
+          :aria-pressed="selectedOrderIdx === i ? 'true' : 'false'"
+          @click="selectOrder(i)"
         >
           <span class="scroll-name">{{ $t(order.nameKey) }}</span>
           <span class="scroll-track" aria-hidden="true">
@@ -66,7 +68,6 @@ const { t } = useI18n()
 
 const PLAQUES = [
   { st: 'open', textKey: 'forArtists.desk.plaqueOpen', tipKey: 'forArtists.desk.plaqueOpenTip' },
-  { st: 'full', textKey: 'forArtists.desk.plaqueFull', tipKey: 'forArtists.desk.plaqueFullTip' },
   { st: 'break', textKey: 'forArtists.desk.plaqueBreak', tipKey: 'forArtists.desk.plaqueBreakTip' }
 ] as const
 
@@ -79,12 +80,13 @@ const STEP_KEYS = [
 ] as const
 
 const plaqueIdx = ref(0)
+const selectedOrderIdx = ref<number | null>(null)
 const customTip = ref('')
 
 const orders = reactive([
-  { id: 1, nameKey: 'forArtists.desk.order1', step: 3, tone: 'jade' },
-  { id: 2, nameKey: 'forArtists.desk.order2', step: 2, tone: 'seal' },
-  { id: 3, nameKey: 'forArtists.desk.order3', step: 0, tone: 'ochre' }
+  { id: 1, nameKey: 'forArtists.desk.order1', step: 3, tone: 'jade', due: '12-14' },
+  { id: 2, nameKey: 'forArtists.desk.order2', step: 2, tone: 'seal', due: '12-20' },
+  { id: 3, nameKey: 'forArtists.desk.order3', step: 0, tone: 'ochre', due: '12-26' }
 ])
 
 const currentPlaque = computed(() => PLAQUES[plaqueIdx.value])
@@ -92,16 +94,18 @@ const syncTip = computed(() => customTip.value || t('forArtists.desk.defaultTip'
 
 function cyclePlaque(): void {
   plaqueIdx.value = (plaqueIdx.value + 1) % PLAQUES.length
+  selectedOrderIdx.value = null
   customTip.value = t(PLAQUES[plaqueIdx.value].tipKey)
 }
 
-function advanceOrder(idx: number): void {
+function selectOrder(idx: number): void {
   const o = orders[idx]
   if (!o) return
-  o.step = (o.step + 1) % STEP_KEYS.length
-  customTip.value = t('forArtists.desk.orderUpdatedTip', {
+  selectedOrderIdx.value = idx
+  customTip.value = t('forArtists.desk.orderSummaryTip', {
     name: t(o.nameKey),
-    stage: t(STEP_KEYS[o.step])
+    stage: t(STEP_KEYS[o.step]),
+    due: o.due
   })
 }
 </script>

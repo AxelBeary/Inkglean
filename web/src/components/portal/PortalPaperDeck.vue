@@ -84,7 +84,7 @@
 .paper-note__inner {
   border-radius: var(--r-line);
   border: 1px solid color-mix(in srgb, var(--pt-ink) 13%, transparent);
-  background: color-mix(in srgb, var(--hub-card, #ffffff) 82%, var(--pt-paper));
+  background: color-mix(in srgb, var(--hub-card, var(--bg-card)) 82%, var(--pt-paper));
   box-shadow:
     0 1px 2px rgba(38, 33, 29, 0.05),
     0 14px 32px -18px rgba(38, 33, 29, 0.22);

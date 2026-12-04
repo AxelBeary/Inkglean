@@ -109,10 +109,16 @@ const imgUrl = (path: string | null | undefined) => (path ? `/uploads/${path}` :
 const avatarBroken = ref(false)
 const brokenWorks = reactive(new Set<number>())
 
-watch(() => props.artist.id, () => {
+watch([() => props.artist.id, () => props.artist.avatar], () => {
   avatarBroken.value = false
-  brokenWorks.clear()
 })
+
+watch(
+  [() => props.artist.id, () => props.artworks.map((w) => `${w.id}:${w.image_path}`).join('|')],
+  () => {
+    brokenWorks.clear()
+  }
+)
 
 function markWorkBroken(id: number): void {
   brokenWorks.add(id)
@@ -340,7 +346,7 @@ onUnmounted(() => {
   background: var(--portal-text);
   color: var(--portal-surface);
 }
-.peek-go:hover { background: var(--portal-seal); border-color: var(--portal-seal); color: #fff; }
+.peek-go:hover { background: var(--portal-seal); border-color: var(--portal-seal); color: var(--portal-bg); }
 .peek-continue {
   border: 1px solid var(--portal-line-strong);
   background: transparent;
