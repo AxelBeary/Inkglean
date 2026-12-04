@@ -2,10 +2,10 @@
 
 ## 看板（2026-12-04 刷新）
 
-- **HEAD 与推送**：`15b2fd75`（门户三页视觉动效与互动升级，**本地提交、未推 origin**）
+- **HEAD 与推送**：`e0cfb94a`（门户三页视觉动效升级 + 铁面排错清零，**本地提交、未推 origin**）
 - **线上**：✅ **已恢复**（shihui.lustbuffwerewolfspeedtest.cfd，root/login/artists/legal/health 全 200；20:23 实测）
-- **基线**：master `15b2fd75`；迁移 **v89**；server **2530** / web **1775** / desktop 699 / shared 68 / e2e 15
-- **门禁**：`accept.ps1` **二十二道全绿** @ `15b2fd75`（**141s**）
+- **基线**：master `e0cfb94a`；迁移 **v89**；server **2530** / web **1781** / desktop 699 / shared 68 / e2e 15
+- **门禁**：`accept.ps1` **二十二道全绿** @ `e0cfb94a`（**161s**）
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
 - **发版**：Release latest = **v1.2.0**；U33 流水线仍从未跑过
 - **镜像**：`ghcr.io/axelbeary/inkglean:latest`（644MB，预编译版，17 分钟前构建）
@@ -29,8 +29,12 @@
   - `usePortalReveal` 覆盖 `prefers-reduced-motion`、打印态与滚动同步兜底；中/英双语 1440px 与 375px 两轮实机截图验收清零英文标题遮挡
   - `huiyue-layout-audit`（22 个文件）：圆角族 2、野生圆角 0、离栅间距 0、阻塞 false
 - **回归与变异验证**：新增 `PortalMotionUpgrade.test.ts`（6 例）；临时破坏算价器百分比公式后用例立即变红（¥1200 ≠ ¥1168），还原后全绿
-- **门禁实测**：`pwsh scripts/accept.ps1` **二十二道全绿** @ `15b2fd75`（**141s**）；报告见 `AGENTS/workspace/temp/accept-master-20261204-200418.md`
-- **基线同步**：`accept-baseline.json` web 1769 → **1775**（+6）；其余四端不变，**本地提交、未推 origin**
+- **门禁实测**：`pwsh scripts/accept.ps1` **二十二道全绿** @ `15b2fd75`（141s）；报告见 `AGENTS/workspace/temp/accept-master-20261204-200418.md`
+- **铁面排错清零（`e0cfb94a`）**：独立只读子代理查出 4 阻塞 8 重要缺陷，已全部修复并通过暗色×中英正式构建截图实检：
+  - 主页补 `.portal-scope` 解决暗色白底浅字；中缝 50% `mouseenter` 与触屏笔记本防锁死；拆出 `PortalSplitBackdrop` 令 `PortalSplit` 降至 674 行
+  - 画师目录滑条消除首屏偏移并响应语言切换与 `ResizeObserver`；`LabQueuePanel` 补齐 Firefox 拖拽与空态；`ForArtists` 4 处细节口径对齐真实后台
+  - 回归扩至 12 例；`pwsh scripts/accept.ps1` **二十二道全绿** @ `e0cfb94a`（**161s**）；报告见 `AGENTS/workspace/temp/accept-master-20261204-203006.md`
+- **基线同步**：`accept-baseline.json` web 1769 → **1781**（+12）；其余四端不变，**本地提交、未推 origin**
 
 ## 2026-12-04（九）📡 Sentry 实案 NODE-M：测试噪声被上报成线上错误（已修）
 
