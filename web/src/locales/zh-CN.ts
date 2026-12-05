@@ -1106,17 +1106,6 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     whyNew4: '客户凭链接自助查单，你一个字都不用打',
     whyNew5: '数据在自己机器上的 SQLite，备份就是拷一个文件',
 
-    lookEyebrow: 'LOOK · 界面',
-    lookTitle: '你实际会看到的',
-    shot1Title: '排期看板',
-    shot1Desc: '拖拽调整队列顺序，一眼看清手上的活。',
-    shot2Title: '订单详情',
-    shot2Desc: '流程节点、修改记录、收款状态同页。',
-    shot3Title: '主页设置',
-    shot3Desc: '头像、作品、价目、须知，改完即生效。',
-    // 占位提示必须写明「待补」，否则占位块会被当成「设计就是这样」
-    shotHint: '截图待补，后续替换为真实界面',
-
     endTitle: '准备好了就开始',
     endText: '开源软件，可以自己部署，也可以用现成的。不确定的话，先去看看别人的主页长什么样。',
     ctaSeeArtists: '看看别人的主页',
@@ -1494,7 +1483,21 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     visibleSelf: '仅自己可见',
     saved: '已保存',
     settingsSaved: '设置已保存',
-    loadFailed: '过程稿加载失败'
+    loadFailed: '过程稿加载失败',
+    // D2（2026-12-05）：高清灯箱 + 双版对比（只新增本批键，不改既有键）
+    lightboxTitle: '过程稿大图',
+    lightboxPrev: '上一张',
+    lightboxNext: '下一张',
+    lightboxClose: '关闭大图',
+    lightboxLoadFailed: '大图加载失败，请重试',
+    compareEntry: '双版对比',
+    compareSplit: '卷帘',
+    compareFade: '透明度',
+    compareSelectA: '左版 A',
+    compareSelectB: '右版 B',
+    compareHint: '拖动分割线或按方向键调整两侧比例',
+    compareOpacity: '上层不透明度',
+    compareVersion: '第 {n} 版'
   },
   // 迁移 v81: 免费修改次数（0 = 不限，见契约语义表；键前缀 revision.）
   revision: {

@@ -122,24 +122,7 @@
         </div>
       </section>
 
-      <!-- ⑤ 界面（截图位：占位组件，真图后续补；不截会过期的后台图） -->
-      <section class="fa-sec">
-        <div class="fa-narrow">
-          <p class="fa-eyebrow">{{ $t('forArtists.lookEyebrow') }}</p>
-          <h2 class="fa-h2">{{ $t('forArtists.lookTitle') }}</h2>
-          <div class="fa-shots">
-            <ArtistShotPlaceholder
-              v-for="shot in SHOTS"
-              :key="shot.title"
-              :title="$t(shot.title)"
-              :desc="$t(shot.desc)"
-              :hint="$t('forArtists.shotHint')"
-            />
-          </div>
-        </div>
-      </section>
-
-      <!-- ⑥ 结尾 CTA（CTA 2/2） -->
+      <!-- ⑤ 结尾 CTA（CTA 2/2） -->
       <section class="fa-sec">
         <div class="fa-narrow">
           <div class="fa-endcta">
@@ -178,7 +161,6 @@
 import { onMounted, onUnmounted, ref } from 'vue'
 import { usePortalReveal } from '../../composables/usePortalReveal'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
-import ArtistShotPlaceholder from '../../components/client/ArtistShotPlaceholder.vue'
 import ForArtistsHeroDesk from '../../components/client/for-artists/ForArtistsHeroDesk.vue'
 import ForArtistsDemoLab from '../../components/client/for-artists/ForArtistsDemoLab.vue'
 import ForArtistsToolbox from '../../components/client/for-artists/ForArtistsToolbox.vue'
@@ -215,7 +197,7 @@ onUnmounted(() => {
 })
 
 /**
- * 三步走 / 对比 / 截图位的词条清单。
+ * 三步走 / 对比的词条清单。
  * 全部是**新增** key（forArtists.*），与 REQ-044 定稿话术（landing.artistBannerText）分开：
  * 定稿那条只引用、不复制，新增段落用新 key 才能自由改写而不碰拍板文案。
  */
@@ -241,11 +223,6 @@ const WHY_NEW = [
   'forArtists.whyNew5'
 ] as const
 
-const SHOTS = [
-  { title: 'forArtists.shot1Title', desc: 'forArtists.shot1Desc' },
-  { title: 'forArtists.shot2Title', desc: 'forArtists.shot2Desc' },
-  { title: 'forArtists.shot3Title', desc: 'forArtists.shot3Desc' }
-] as const
 </script>
 
 <style scoped>
@@ -577,14 +554,6 @@ const SHOTS = [
   transform: translate3d(4px, 0, 0);
 }
 .fa-cmp--new .fa-list li.is-pair::before { background: var(--portal-jade); transform: scale(1.3); }
-
-/* ─── 截图位 ─── */
-.fa-shots {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 268px), 1fr));
-  gap: 16px;
-  margin-top: 32px;
-}
 
 /* ─── 结尾 CTA ─── */
 .fa-endcta {

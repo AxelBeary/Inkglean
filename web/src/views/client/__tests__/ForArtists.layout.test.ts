@@ -1,11 +1,12 @@
 // B6 画师介绍页 /for-artists · 布局与文案契约
-// 锁六条（对应卡面验收清单）：
+// 锁五条（对应卡面验收清单）：
 //   ① 页头 sticky 且始终含登录按钮；登录目标就是既有 /login（本卡不改它的逻辑）
 //   ② REQ-044:27 定稿话术逐字出现在首屏，且**引用** landing.artistBannerText 单一词条（不复制第二份）
-//   ③ 结构六段齐全：页头 / 首屏 / 三步 / 对比 / 截图位 / 结尾 CTA
+//   ③ 结构五段齐全：页头 / 首屏 / 三步 / 对比 / 结尾 CTA
 //   ④ CTA 只出现两次（顶部 + 结尾），中间不插（制作人拍板「非注册漏斗」）
-//   ⑤ 截图位走 ArtistShotPlaceholder 占位组件，可用插槽替换
-//   ⑥ 标题两行各自成块（视觉稿第一版把「我们」拆到两行的回归点）
+//   ⑤ 标题两行各自成块（视觉稿第一版把「我们」拆到两行的回归点）
+// 2026-12-05（D-01 研判）：原⑤「界面」截图占位区已删除——每格净宽仅 296×185px 看不清，
+//   与上方 4 大真实互动沙盒 70%~85% 重复；本文件改为「占位区不得回潮」的负向守卫。
 import { describe, it, expect, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -102,14 +103,13 @@ describe('REQ-044:27 定稿话术：逐字 + 单一词条', () => {
   })
 })
 
-describe('结构六段与 CTA 次数', () => {
-  it('六段齐全：页头 / 首屏 / 三步 / 对比 / 截图位 / 结尾 CTA', () => {
+describe('结构五段与 CTA 次数', () => {
+  it('五段齐全：页头 / 首屏 / 三步 / 对比 / 结尾 CTA', () => {
     const wrapper = mountPage()
     expect(wrapper.find('.fa-head').exists()).toBe(true)     // 页头
     expect(wrapper.find('.fa-hero').exists()).toBe(true)     // 首屏
     expect(wrapper.find('#steps').exists()).toBe(true)       // 三步（同时是「看看怎么用」锚点）
     expect(wrapper.find('.fa-compare').exists()).toBe(true)  // 对比
-    expect(wrapper.find('.fa-shots').exists()).toBe(true)    // 截图位
     expect(wrapper.find('.fa-endcta').exists()).toBe(true)   // 结尾 CTA
     // 三步是 3 条，对比是两栏
     expect(wrapper.findAll('.fa-step')).toHaveLength(3)
@@ -138,29 +138,20 @@ describe('结构六段与 CTA 次数', () => {
   })
 })
 
-describe('截图位是可替换占位组件', () => {
-  it('用 ArtistShotPlaceholder 渲染 3 个占位，且源码里没有内联假截图', () => {
+describe('第⑤节「界面」占位区已删除（2026-12-05 研判 D-01，不得回潮）', () => {
+  it('页面不再渲染截图位，也不再依赖 ArtistShotPlaceholder', () => {
     const wrapper = mountPage()
-    const shots = wrapper.findAll('.shot')
-    expect(shots).toHaveLength(3)
-    // 占位框（未填插槽）必须有「待补」提示，否则会被当成成品
-    expect(wrapper.findAll('.shot-frame').length).toBe(3)
-    expect(wrapper.find('.shot-hint').text()).toBe(zhCN.forArtists.shotHint)
-    // 不截现有后台的图：组件里不许出现指向后台截图的资源引用
+    expect(wrapper.find('.fa-shots').exists()).toBe(false)
+    expect(source).not.toContain('ArtistShotPlaceholder')
+    // 词条也一并下线：留着就是下一次被拿回去重建占位区的钩子
+    expect(Object.keys(zhCN.forArtists)).not.toContain('lookEyebrow')
+    expect(Object.keys(zhCN.forArtists)).not.toContain('shotHint')
+  })
+
+  it('源码里仍然没有内联假截图（占位删了，图更不能乱塞）', () => {
     expect(source).not.toMatch(/<img\s/)
     expect(source).not.toContain('screenshot')
     expect(source).not.toContain('/uploads/')
-  })
-
-  it('插槽可替换：塞进内容后占位提示消失', async () => {
-    const { default: Placeholder } = await import('../../../components/client/ArtistShotPlaceholder.vue')
-    const wrapper = mount(Placeholder, {
-      props: { title: 'T', desc: 'D', hint: 'H' },
-      slots: { default: '<img src="/x.webp" alt="x" />' },
-    })
-    expect(wrapper.find('.shot-hint').exists()).toBe(false)
-    expect(wrapper.find('.shot-frame--filled').exists()).toBe(true)
-    expect(wrapper.find('img').attributes('src')).toBe('/x.webp')
   })
 })
 
@@ -183,10 +174,10 @@ describe('标题断行（视觉稿第一版「我们」被拆到两行的回归�
 })
 
 describe('移动端单列与触控目标', () => {
-  it('三处容器都用 minmax(min(100%, …)) —— 窄屏自然落单列，不写死列数', () => {
+  it('两处容器都用 minmax(min(100%, …)) —— 窄屏自然落单列，不写死列数', () => {
     const style = source.slice(source.indexOf('<style'))
-    // 三步 / 对比 / 截图位三处
-    expect((style.match(/minmax\(min\(100%,/g) || []).length).toBeGreaterThanOrEqual(3)
+    // 三步 / 对比两处（第⑤节截图位已删）
+    expect((style.match(/minmax\(min\(100%,/g) || []).length).toBeGreaterThanOrEqual(2)
   })
 
   it('主按钮 min-height 不低于 44px 触控下限', () => {
