@@ -111,21 +111,6 @@
   - 同款先例：`gc-database-ttl.ts`（2026-11-28 因 `app.ts` 涨到 827 行同因抽出）
 - **未做**：**未推 origin**；**未动线上**（需服务器 `bash scripts/update.sh` + caddy pull 才生效）
 
-## 2026-12-03（六）🚨 线上根路径 404 急修：预编译后 WEB_DIST 解析错一层
-
-- **现象**：`GET /` → 404 `{"error":"Not found"}`，`GET /api/health` → 200。后端活着但静态文件没挂上，**站点完全打不开**
-- **根因（我 12-03 预编译批引入的回归）**：`app.ts` 用 `resolve(import.meta.dirname, '../../web/dist')`
-  - 源码跑 `server/src/app.ts` → `../../` → `<repo>/web/dist` ✓
-  - 预编译 `server/dist/src/app.js` → `../../` → `<repo>/server/web/dist` ✗（不存在）→ `hasWebDist=false` → 静态路由整段不注册
-  - 镜像内实测：文件在 `/app/web/dist/index.html`，代码解析到 `/app/server/web/dist`
-- **为什么没早发现**：单测走源码布局、E2E 也源码起服，只有「预编译产物 + 容器布局」这条路才暴露
-- **修法**：改为「从本文件目录逐级向上找含 `web/dist/index.html` 的目录」（最多 5 层），三种布局都命中；全找不到时回退旧口径保持 fail 语义
-  - 顺手修同类隐患：Sentry release 读 `../package.json` 同样会指错 → 改为向上找
-  - 审计全部 `import.meta.dirname`（3 处，都在 app.ts），无其它同类问题
-- **验证**：重建镜像实跑 —— `/` 200 + `<!DOCTYPE html>`、`/login` 200 + HTML、`/assets/main-*.css` 200、`/api/health` ok；typecheck 全过
-- **已发布**：`ghcr.io/axelbeary/inkglean:latest` 更新（run 47101869509），拉取后实测根路径 200
-- ⚠️ **待服务器执行 `bash scripts/update.sh` 才会生效**（线上仍在跑修复前镜像：行为特征 404 + health 200 完全吻合）
-
 **常驻纪律（事故换来的，不得退色）**
 
 - 改 `desktop/src-tauri/` 必本地跑 `cargo test`（含真 IPC/ACL）：`tauri-build` 用**严格 JSON 解析器**，9/12 那笔 `//` 注释就是只跑 server/web 就交、CI 单红 desktop job 换来的（本地“全绿”是假全绿）
@@ -258,3 +243,5 @@
 > 📦 **正文块-2026-10-27至2026-11-23 已归档 → `docs/comms/archive-20261127/STATUS-正文块-2026-10-27至2026-11-23.md`（2026-11-27 整理批搬出，原文原样搬迁）。
 > 📄 **RuoYi 吸纳评估已外置 → `docs/comms/研究-RuoYi吸纳评估-20261127.md`**（2026-11-27 整理批搬出，原文原样搬迁）。
 > 📦 **正文块-2026-11-26至2026-12-03（共 11 条）已归档 → `docs/comms/archive-20261204/STATUS-正文块-2026-11-26至2026-12-03.md`（2026-12-04 归档批搬出，原文原样搬迁）。**
+
+> 📦 **正文块-2026-12-03（六）已归档 → docs/comms/archive-20261205/STATUS-正文块-2026-12-03.md（2026-12-05 归档批搬出，原文原样搬迁）。**
