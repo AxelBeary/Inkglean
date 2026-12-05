@@ -1,5 +1,19 @@
 # 全局状态（一号维护，其他角色只读）
 
+## 看板（2026-12-05 深夜刷新）
+
+- **HEAD 与推送**：`22748a79`（十三 文档整理批：两册拆册 + 102 件孤儿清理 + 索引补齐，**已推 origin/master**）
+- **线上**：✅ 已恢复（shihui.lustbuffwerewolfspeedtest.cfd，12-04 实测）；✅ 镜像 `latest` 已于 22:43 重建（run 47532172896，含十二批代码，本地冒烟 health/root/login 全 200）；⚠️ 服务器尚未拉取，需在服务器跑 `bash scripts/update.sh`
+- **基线**：master `22748a79`；迁移 **v89**；server **2554** / web **1834** / desktop **709** / shared **74** / e2e 15
+- **门禁**：`accept.ps1` **二十二道全绿** @ `22748a79`（**257s**）
+- **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
+- **发版**：Release latest = **v1.2.0**；桌面端 U33 已于 11-28/29 跑通（`desktop-v0.2.0` / `desktop-latest`）
+- **镜像**：`ghcr.io/axelbeary/inkglean:latest`（sha256:a7327806…，641 MB，含 12-05 十二批；服务器侧待 pull）
+- **在途**：无。12-05 两批（十二 代码、十三 文档）均已收口；镜像已重建 latest 并本地冒烟通过
+- 🔴 **公网部署注意**：`platform_config.admin_qq` 必须非空（否则全站无人是管理员，静默 403）
+
+**下一步**：① 服务器 `bash scripts/update.sh` 拉新镜像（本机无服务器 SSH 凭据，需你在服务器执行） ② 按需配 `RCLONE_REMOTE`/`HEALTHCHECK_PING_URL` 并做一次还原演练 ③ 过程稿灯箱 375px 真机点验 ④ 下个 `desktop-v*` 实测 `--latest=false`
+
 ## 2026-12-05（十三）🧹 文档整理批：两册大文档拆册 + 102 件孤儿参考件清理 + 索引补齐（已收口）
 
 - **范围**：按 9/17 F-32 处置意见与 12-05 文档清点方案（全仓 392 个 .md / 4.47 MB）执行；**只动文档，零代码改动**
@@ -13,7 +27,7 @@
 - **排版与尸体**：825 清单 8 处超长行按标点断行（字符级等值，20 个条目不变）；修复其第 11 项残缺指针；STATUS 规则行 209→≤198 字
 - **留痕**：文档清点方案⒈逐条证据在 `AGENTS/wave-20261205b/`；扬动历史字段的整文校验见各次提交说明
 - **不动清单**：REQ-044 定稿话术 / THIRD-PARTY-NOTICES / SECURITY / CODE_OF_CONDUCT / REQ-014；四份底盘样式与设计语言提案未动
-- **校验**：`accept.ps1` 二十二道全绿 @ 待填（本次整理后实跑）
+- **校验**：`accept.ps1` **二十二道全绿 @ 22748a79（257s）**（server 2554 / web 1834 / desktop 709 / shared 74 / e2e 15 全过）
 
 ## 2026-12-05（十二）🎯 首屏字体瘦身 3.68MB→268KB + 图片像素炸弹防线 + 过程稿灯箱 + 异地备份（已收口）
 
