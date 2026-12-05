@@ -446,4 +446,7 @@ bash scripts/scan-image.sh --no-gate       # 只出报告，不因 critical 失�
 - 实测基线（2026-12-05，原始输出见 `AGENTS/scan-20261205/`）：
   旧镜像 **126**（6C/46H）→ 只换 base 重编 **103**（1C/36H）→ 再删镜像内 npm CLI **58（0C/6H）**。
 - 残余 6 条 high 全是 Debian bookworm 的 glibc/util-linux/zlib/pam，其中 4 条上游 `not fixed`：重建消不掉，靠纵深防御与非 root 运行兜底（§13/§7 同口径）。
-- 门禁接入点：CI 的 `.github/workflows/docker-publish.yml` 在 Build 之后加 `bash scripts/scan-image.sh "$IMAGE:latest"` 即可——**但 docker scout 需要 Docker Hub 凭据**，本仓目前不为一条门禁引 secret，故门禁落在本机/运维机（部署前跑一次）。
+- 两处门禁各管一段：
+  - **本机/运维机**（日常判读）：`scripts/scan-image.sh`，docker scout，与 Desktop UI 同源，出可动作清单 + sarif 存档；
+  - **CI 发版**（防回归）：`.github/workflows/docker-publish.yml` 的 `Scan image (fail on fixable CRITICAL)`——用 trivy 0.77.0，走 `docker save → tar → trivy image --input`（**不需要 Docker Hub 凭据，也不依赖 docker.sock**），只拦「CRITICAL 且有修复版本」。
+  - 两者口径一致：只拦可修复的 critical；未修复项不拦（拦了修不了，只会逼人绕过）。2026-12-05 实测：新镜像 trivy exit 0、旧镜像 exit 1。
