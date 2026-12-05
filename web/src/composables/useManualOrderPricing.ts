@@ -12,7 +12,7 @@ import type { Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { artistPublicApi } from '../api/index'
-import { formatAddonPrice, formatYuan } from '../utils/money'
+import { formatAddonPrice, formatYuan, yuanToCents } from '../utils/money'
 import { generateId } from '../utils/id'
 import type { PublicArtStyle, PublicStyleAddon, PublicStyleSize, StyleAddonSelection, StylePriceResult } from '../api/types'
 
@@ -90,8 +90,11 @@ export function useManualOrderPricing({ styles, getSubdomain }: {
   const customAddonOpen = ref(false)
   const customAddonName = ref('')
   const customAddonPrice = ref<number | null | undefined>(null)
-  /** 自定义增项合计（元） */
-  const customAddonsTotal = computed(() => customAddons.value.reduce((sum, a) => sum + (Number(a.priceYuan) || 0), 0))
+  /** 自定义增项合计（元）；A05-02：按整数分求和再除 100，消除 0.1+0.2-0.3 浮点尾差 */
+  const customAddonsTotal = computed(() => {
+    const totalCents = customAddons.value.reduce((sum, a) => sum + yuanToCents(a.priceYuan), 0)
+    return totalCents === 0 ? 0 : totalCents / 100
+  })
 
   /** 自定义增项金额文案（负数显示 -¥xx.xx） */
   function formatCustomAddonPrice(item: CustomAddon) {
@@ -143,7 +146,15 @@ export function useManualOrderPricing({ styles, getSubdomain }: {
     resetSelections()
   }
 
+  /** 画风价格计算防抖计时器与竞态序号（提前声明供 resetSelections / stopStyleCalc 共享） */
+  let styleCalcTimer: number | null = null
+  // R-13: 算价竞态守卫——同款 seq 模式（对齐 useOrderForm.doStyleCalc）：
+  // 慢请求晚到不得覆盖新请求的价格预览，也不得把旧价写回 finalPriceYuan
+  let styleCalcSeq = 0
+
   function resetSelections() {
+    // A05-01: 重置选择即作废在途/待触发算价，防旧画风报价晚到覆写清零后的价格
+    stopStyleCalc()
     selectedSizeId.value = null
     for (const key of Object.keys(styleAddonSelections)) delete styleAddonSelections[key]
     selectedUsageId.value = null
@@ -210,10 +221,6 @@ export function useManualOrderPricing({ styles, getSubdomain }: {
   }
 
   /** 画风价格计算（防抖 300ms，与旧档位 doCalc 同一模式） */
-  let styleCalcTimer: number | null = null
-  // R-13: 算价竞态守卫——同款 seq 模式（对齐 useOrderForm.doStyleCalc）：
-  // 慢请求晚到不得覆盖新请求的价格预览，也不得把旧价写回 finalPriceYuan
-  let styleCalcSeq = 0
   function scheduleStyleCalc() {
     // F0238: 序号守卫在「调度时」就自增——防抖窗口内切换尺寸会让上一轮在途响应失效，
     // 否则旧请求携带的旧 seq 在 doStyleCalc 内才++，仍能写回新尺寸价格（R-13 缺口）
@@ -250,9 +257,13 @@ export function useManualOrderPricing({ styles, getSubdomain }: {
     }
   }
 
-  /** 组件卸载时清理防抖计时器（原 ManualOrderRight onUnmounted 逻辑） */
+  /** 组件卸载或重置选择时清理防抖计时器并作废在途算价 */
   function stopStyleCalc() {
-    if (styleCalcTimer) clearTimeout(styleCalcTimer)
+    styleCalcSeq++
+    if (styleCalcTimer) {
+      clearTimeout(styleCalcTimer)
+      styleCalcTimer = null
+    }
   }
 
   // 增项/用途/加急变化触发计价

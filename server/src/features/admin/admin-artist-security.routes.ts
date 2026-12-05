@@ -1,4 +1,4 @@
-import { requireAdmin, getAdminQq } from '../../shared/middleware/auth.js'
+import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
 import * as artistService from '../artist/artist.service.js'
 import { bindTotpInit, confirmTotpBind, resetTotp, isDevAuth } from '../auth/auth.service.js'
 import { listDesktopDevices, revokeDesktopDevice } from '../auth/devices.service.js'
@@ -32,7 +32,7 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
     // 守门（app.ts）全站 503；且管理员未绑定会话被 requireAdmin 先行 401，连 bind-confirm 都调不了
     // → 只能改库的死锁。守卫口径对齐删除/封禁自守卫（admin-artist.routes.ts / compliance.routes.ts），
     // 管理员换绑自己的验证器请走画师端自助重绑入口（/api/auth/totp/rebind-init|rebind-confirm）。
-    if (artist.qq_number === getAdminQq()) {
+    if (isAdminQq(artist.qq_number)) {
       return reply.code(403).send({ code: 'ADMIN_TOTP_SELF_FORBIDDEN', error: '不能对管理员账号执行此操作，请走自助换绑入口' })
     }
 
@@ -102,7 +102,7 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
     // GHSA-6pf3-g4xq-854w Wave1（S3）自指守卫：与 bind-init 同款。resetTotp 把 totp_secret 清 NULL
     // 且 verified=0——管理员对自己行调用是「先全站 503、后无法自助恢复」的双杀（reset 后连
     // rebind-init 的前置态都没有密钥可校验），只能改库。管理员自助通道一律禁用此端点。
-    if (artist.qq_number === getAdminQq()) {
+    if (isAdminQq(artist.qq_number)) {
       return reply.code(403).send({ code: 'ADMIN_TOTP_SELF_FORBIDDEN', error: '不能对管理员账号执行此操作，请走自助换绑入口' })
     }
 

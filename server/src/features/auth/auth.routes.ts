@@ -1,7 +1,7 @@
 import { verifyTotpLogin, createSession, checkTotpLocked, registerTotpFailure, clearTotpFailures, TOTP_MAX_ATTEMPTS } from './auth.service.js'
 import type { CreateSessionOptions } from './auth.service.js'
 import { registerDesktopDevice } from './devices.service.js'
-import { requireAuth, getAdminQq } from '../../shared/middleware/auth.js'
+import { requireAuth, isAdminQq } from '../../shared/middleware/auth.js'
 import { bumpTokenVersion, recordLastLogin, getArtistById } from '../artist/artist.service.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { AppError, E } from '../../shared/errors.js'
@@ -84,7 +84,7 @@ function logLoginDeny(request: FastifyRequest, qqNumber: string, reason: string,
     meta: { reason, qqNumber },
     outcome: 'fail'
   })
-  if (lockTriggered && qqNumber === getAdminQq()) {
+  if (lockTriggered && isAdminQq(qqNumber)) {
     request.log.error({ event: 'audit_admin_totp_bruteforce', qqNumber, ip: request.ip, maxAttempts: TOTP_MAX_ATTEMPTS }, 'AUDIT 管理员账号登录爆破触发锁定')
   }
 }
@@ -142,7 +142,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
   // step-up 验证通过后传入升级参数重签 token 覆盖 cookie
   function signSession(artist: Artist, reply: FastifyReply, options: CreateSessionOptions = {}) {
     const token = createSession(artist.id, artist.token_version, options)
-    const isAdmin = artist.qq_number === getAdminQq()
+    const isAdmin = isAdminQq(artist.qq_number)
     reply.setCookie('artist_token', token, {
       path: '/',
       httpOnly: true,
@@ -198,7 +198,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
     guardRateLimit(`step-up:${request.ip}`, 10, 5 * 60_000)
 
     // 仅管理员可用（非管理员 403，与 requireAdmin 同语义；画师无 step-up 能力）
-    if (request.artist.qq_number !== getAdminQq()) {
+    if (!isAdminQq(request.artist.qq_number)) {
       throw new AppError(E.ADMIN_REQUIRED, 403)
     }
 
@@ -381,7 +381,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
    * 返回当前画师信息 + isAdmin 标记
    */
   fastify.get('/api/auth/me', { preHandler: requireAuth }, async (request) => {
-    const isAdmin = request.artist.qq_number === getAdminQq()
+    const isAdmin = isAdminQq(request.artist.qq_number)
     return { ...publicArtistDTO(request.artist), isAdmin }
   })
 
@@ -542,7 +542,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
     guardRateLimit(`totp-rebind-init:${request.ip}`, 10, 5 * 60_000)
 
     const artist = request.artist
-    const isAdmin = artist.qq_number === getAdminQq()
+    const isAdmin = isAdminQq(artist.qq_number)
 
     // 冷却期检查（管理员豁免）
     if (!isAdmin && artist.totp_rebound_at) {

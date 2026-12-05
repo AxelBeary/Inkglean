@@ -104,7 +104,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted, onBeforeUnmount, onUnmounted } from 'vue'
 import type { ArtistOrderItem, EnrichedOrderDetail } from '../../api/types'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -264,6 +264,7 @@ async function buildCanvas(imgs: PickImage[]) {
   const canvasW = Math.max(...rowWidths)
   const canvasH = rows.length * TARGET_H + (rows.length - 1) * GAP
 
+  if (isUnmounted) return null
   const canvas = previewCanvas.value
   if (!canvas) return null
   canvas.width = canvasW
@@ -288,6 +289,7 @@ async function buildCanvas(imgs: PickImage[]) {
 }
 
 let renderSeq = 0
+let isUnmounted = false
 async function renderPreview() {
   const seq = ++renderSeq
   previewBusy.value = true
@@ -337,7 +339,20 @@ async function doExport() {
   }
 }
 
+function releaseCanvasOnLeave() {
+  isUnmounted = true
+  orderSeq++
+  renderSeq++
+  if (previewCanvas.value) {
+    previewCanvas.value.width = 0
+    previewCanvas.value.height = 0
+  }
+}
+
 onMounted(loadOrders)
+// A06-03: onBeforeUnmount 在 Vue 置空模板 ref 前归零 DOM Canvas 显存；onUnmounted 兜底并取消在途绘制/加载
+onBeforeUnmount(releaseCanvasOnLeave)
+onUnmounted(releaseCanvasOnLeave)
 </script>
 
 <style scoped>

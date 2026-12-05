@@ -5,7 +5,7 @@
 // 波16 补工时明细 CSV（F8 输出件「导出含工时列」）。
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { useLocalLedgerStore } from '../../stores/localLedger'
+import { notifyLocalLedgerUpdated, useLocalLedgerStore } from '../../stores/localLedger'
 import { useLocalFilesStore } from '../../stores/localFiles'
 import { useLocalProfileStore } from '../../stores/localProfile'
 import { useLocalTemplatesStore } from '../../stores/localTemplates'
@@ -147,6 +147,7 @@ async function doImport() {
     await filesStore.loadAll()
     await profile.load()
     await templates.loadAll()
+    await notifyLocalLedgerUpdated()
     toast.show(r.backupPath ? '导入成功（替换前数据已自动备份）' : '导入成功')
   } catch {
     toast.show('导入失败，请重试', 'err')

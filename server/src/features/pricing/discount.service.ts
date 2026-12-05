@@ -1,6 +1,7 @@
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import { yuanToCents } from '../../shared/money.js'
+import { isValidLocalDateString } from '../../utils/date.js'
 
 // ============================================
 // 折扣码服务 - CRUD + 验证 + 应用（v0.31 F3）
@@ -148,8 +149,19 @@ export function deleteDiscountCode(artistId: number, codeId: number): { deleted:
  */
 function resolveExpiryInstant(expiresAt: string): number {
   if (/^\d{4}-\d{2}-\d{2}$/.test(expiresAt)) {
+    // A03-05: 读路径校验真实日历日（防止 '2026-02-31' 静默进位为 03-03 延长有效期）
+    if (!isValidLocalDateString(expiresAt)) return NaN
     const [y, m, d] = expiresAt.split('-').map(Number)
-    return new Date(y, m - 1, d, 23, 59, 59, 999).getTime()
+    // 严格保留进程本地时区 23:59:59.999 语义；用 setFullYear 兼容四位小年份
+    const dt = new Date(0)
+    dt.setFullYear(y, m - 1, d)
+    dt.setHours(23, 59, 59, 999)
+    return dt.getTime()
+  }
+  // A03-05: 带时间戳字符串同样校验前导日期段（如 '2026-02-31T12:00:00Z' / '2026-02-31 12:00:00'）
+  const datePart = /^(\d{4}-\d{2}-\d{2})[T ]/.exec(expiresAt)
+  if (datePart && !isValidLocalDateString(datePart[1])) {
+    return NaN
   }
   return new Date(expiresAt).getTime()
 }

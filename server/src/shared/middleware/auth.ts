@@ -25,6 +25,16 @@ export function getAdminQq(): string {
 }
 
 /**
+ * A01-03: 管理员 QQ 判定单一真值比较器（防 admin_qq 为空串时与空/空白候选 QQ 误相等越权）。
+ * 两侧均 trim 且非空时才允许命中。
+ */
+export function isAdminQq(qq: string | null | undefined): boolean {
+  const adminQq = getAdminQq().trim()
+  const candidate = (qq ?? '').trim()
+  return adminQq.length > 0 && candidate.length > 0 && candidate === adminQq
+}
+
+/**
  * 提取 token：httpOnly cookie 优先，Authorization: Bearer *** 兜底
  * cookie 是主路径（防 XSS），Bearer 保留给 API 测试和向后兼容
  */
@@ -165,7 +175,7 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
     return reply.code(401).send(desktopReject)
   }
 
-  if (artist.qq_number !== getAdminQq()) {
+  if (!isAdminQq(artist.qq_number)) {
     return reply.code(403).send({ code: 'ADMIN_REQUIRED', error: '需要管理员权限' })
   }
 

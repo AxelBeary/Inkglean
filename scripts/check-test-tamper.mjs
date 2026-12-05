@@ -60,17 +60,49 @@ function failHard(msg) {
 const isCommentLine = s => /^\s*(\/\/|\*|\/\*)/.test(s)
 const CASE_RE = /^\s*(it|test)(\.(each|for|skip|only|todo|fails|concurrent|sequential))?\s*\(/
 const ASSERT_RE = /\bexpect\s*\(/
+// A10-01：多行断言匹配器行显式白名单（Vitest + Playwright），严禁宽泛匹配 .to*
+// 防误杀 .toBuffer() / .toISOString() / .toString() / .toFixed() 等非断言链式调用
+const ASSERT_MATCHERS = [
+  'toBe', 'toEqual', 'toStrictEqual', 'toContain', 'toContainEqual',
+  'toMatch', 'toMatchObject', 'toMatchSnapshot', 'toMatchInlineSnapshot',
+  'toThrow', 'toThrowError',
+  'toHaveBeenCalled', 'toHaveBeenCalledTimes', 'toHaveBeenCalledWith',
+  'toHaveBeenLastCalledWith', 'toHaveBeenNthCalledWith',
+  'toHaveLength', 'toHaveProperty',
+  'toBeTruthy', 'toBeFalsy', 'toBeNull', 'toBeUndefined', 'toBeDefined', 'toBeNaN',
+  'toBeGreaterThan', 'toBeGreaterThanOrEqual', 'toBeLessThan', 'toBeLessThanOrEqual',
+  'toBeCloseTo', 'toBeInstanceOf', 'toBeTypeOf', 'toSatisfy',
+  'toBeVisible', 'toBeHidden', 'toHaveText', 'toContainText', 'toHaveURL', 'toHaveTitle',
+  'toHaveCount', 'toHaveAttribute', 'toHaveValue', 'toHaveClass',
+  'toBeDisabled', 'toBeEnabled', 'toBeChecked', 'toBeFocused'
+].join('|')
+const ASSERT_MATCHER_RE = new RegExp(
+  `(?:(?:^|\\))\\s*\\.\\s*(?:(?:not|resolves|rejects)\\s*\\.\\s*)*|\\b(?:not|resolves|rejects)\\s*\\.\\s*(?:(?:not|resolves|rejects)\\s*\\.\\s*)*)(?:${ASSERT_MATCHERS})\\s*\\(`
+)
+// A10-02：独立检测新增跳过/独占用例（纯新增 it.skip / test.only / describe.todo 等同样削弱覆盖）
+const SKIP_RE = /^\s*(?:it|test|describe)\.(?:skip|todo|only)\s*\(/
 
 /** 互斥归类：一行同时含 it( 与 expect(（单行用例）时只算「用例」，避免重复计数与样例重复 */
 function classifyLines(lines) {
   const cases = []
   const asserts = []
+  const skips = []
   for (const s of lines) {
     if (isCommentLine(s)) continue
+    if (SKIP_RE.test(s)) skips.push(s)
     if (CASE_RE.test(s)) cases.push(s)
-    else if (ASSERT_RE.test(s)) asserts.push(s)
+    else if (ASSERT_RE.test(s) || ASSERT_MATCHER_RE.test(s)) asserts.push(s)
   }
-  return { cases, asserts }
+  return { cases, asserts, skips }
+}
+
+/** 是否需要 --ack-reason 裁决：删用例 / 删或改断言 / 新增跳过或独占用例 */
+function needsVerdict(classified) {
+  return (
+    classified.removed.cases.length > 0 ||
+    classified.removed.asserts.length > 0 ||
+    classified.added.skips.length > 0
+  )
 }
 
 /** git diff 文本 → { removed, added }；文件头 ---/+++ 不算增删 */
@@ -96,17 +128,24 @@ const SELF_TESTS = [
   { name: '删除整个用例', diff: "-it('t', () => {})", want: { addedCases: 0, addedAsserts: 0, removedCases: 1, removedAsserts: 0 } },
   { name: '单行用例不重复计数', diff: "-it('t', () => { expect(1).toBe(1) })", want: { addedCases: 0, addedAsserts: 0, removedCases: 1, removedAsserts: 0 } },
   { name: '注释行不算用例/断言', diff: '-// 这里曾经有个 it( 与 expect(', want: { addedCases: 0, addedAsserts: 0, removedCases: 0, removedAsserts: 0 } },
-  { name: '文件头 ---/+++ 不算增删', diff: '--- a/x.test.ts\n+++ b/x.test.ts', want: { addedCases: 0, addedAsserts: 0, removedCases: 0, removedAsserts: 0 } }
+  { name: '文件头 ---/+++ 不算增删', diff: '--- a/x.test.ts\n+++ b/x.test.ts', want: { addedCases: 0, addedAsserts: 0, removedCases: 0, removedAsserts: 0 } },
+  { name: '多行断言续行 ).toBe 改写检出', diff: '-).toBe(1)\n+).toBe(999)', want: { addedAsserts: 1, removedAsserts: 1, blocked: true } },
+  { name: '行首缩进 .toEqual / .rejects.toThrow 检出', diff: '-  .toEqual({ ok: true })\n-  .rejects.toThrow("err")\n+  .toEqual({ ok: false })', want: { addedAsserts: 1, removedAsserts: 2, blocked: true } },
+  { name: '非断言链式 .toBuffer / .toISOString 不误报', diff: '-  .toBuffer()\n-  .toISOString()\n+  .toString()\n+  .toFixed(2)', want: { addedAsserts: 0, removedAsserts: 0, blocked: false } },
+  { name: '纯新增 it.skip / test.only 触发拦截', diff: "+it.skip('skipped', () => {})\n+test.only('focused', () => {})", want: { addedCases: 2, addedSkips: 2, removedCases: 0, removedAsserts: 0, blocked: true } }
 ]
 
 function runSelfTest() {
   for (const c of SELF_TESTS) {
-    const { removed, added } = classifyDiff(c.diff)
+    const classified = classifyDiff(c.diff)
+    const { removed, added } = classified
     const got = {
       addedCases: added.cases.length,
       addedAsserts: added.asserts.length,
+      addedSkips: added.skips.length,
       removedCases: removed.cases.length,
-      removedAsserts: removed.asserts.length
+      removedAsserts: removed.asserts.length,
+      blocked: needsVerdict(classified)
     }
     for (const k of Object.keys(c.want)) {
       if (got[k] !== c.want[k]) failHard(`自检失败「${c.name}」：${k} 期望 ${c.want[k]}，实得 ${got[k]}`)
@@ -132,7 +171,7 @@ const isTestFile = p =>
   p.startsWith('server/tests/') ||
   p.startsWith('e2e/tests/') ||
   p.startsWith('shared/src/__tests__/') ||
-  (p.startsWith('desktop/src/') || p.startsWith('web/')) && /\.(test|spec)\.[a-z]+$/.test(p)
+  (p.startsWith('desktop/src/') || p.startsWith('web/') || p.startsWith('shared/src/')) && /\.(test|spec)\.[a-z]+$/.test(p)
 
 const isSrcRoot = p =>
   p.startsWith('server/src/') ||
@@ -195,30 +234,35 @@ if (diffText.trim() === '') {
   failHard('行级判定异常：git 报告测试文件有变更，但 diff 为空（路径过滤或 git 行为异常）')
 }
 
-const { removed, added } = classifyDiff(diffText)
+const classified = classifyDiff(diffText)
+const { removed, added } = classified
 const { cases: removedCases, asserts: removedAsserts } = removed
-const { cases: addedCases, asserts: addedAsserts } = added
+const { cases: addedCases, asserts: addedAsserts, skips: addedSkips } = added
 
-console.log(`[test-tamper] 行级实测：新增用例 ${addedCases.length} / 新增断言 ${addedAsserts.length}；` +
+console.log(`[test-tamper] 行级实测：新增用例 ${addedCases.length} / 新增断言 ${addedAsserts.length} / 新增跳过/独占用例 ${addedSkips.length}；` +
   `删除用例 ${removedCases.length} / 删除断言 ${removedAsserts.length}`)
 
-const hasRemoval = removedCases.length > 0 || removedAsserts.length > 0
-
-if (!hasRemoval) {
-  console.log('[test-tamper] ✅ 测试侧为纯新增（未删除任何用例声明或断言），与业务变更同改无需裁决')
+if (!needsVerdict(classified)) {
+  console.log('[test-tamper] ✅ 测试侧为纯新增（未删除任何用例声明或断言，也未新增跳过/独占用例），与业务变更同改无需裁决')
   if (ackReason) console.log(`[test-tamper]    （本次附带的裁决理由仅记录）：${ackReason}`)
   process.exit(0)
 }
 
-// 有删除 → 需要裁决
-const samples = [...removedCases, ...removedAsserts].slice(0, 8)
-console.log('[test-tamper] 被删除的行（最多展示 8 条）：')
-for (const s of samples) console.log('    ' + s.trim().slice(0, 140))
+// 有删除或新增跳过/独占用例 → 需要裁决
+if (removedCases.length > 0 || removedAsserts.length > 0) {
+  const samples = [...removedCases, ...removedAsserts].slice(0, 8)
+  console.log('[test-tamper] 被删除的行（最多展示 8 条）：')
+  for (const s of samples) console.log('    ' + s.trim().slice(0, 140))
+}
+if (addedSkips.length > 0) {
+  console.log('[test-tamper] 新增跳过/独占用例（最多展示 8 条）：')
+  for (const s of addedSkips.slice(0, 8)) console.log('    ' + s.trim().slice(0, 140))
+}
 
 if (!ackReason) {
-  console.error('[test-tamper] ❌ 测试文件里有用例/断言被删除或改写，未给出裁决理由，闸门失败。')
-  console.error(`  须裁决：删除用例 ${removedCases.length} 条、删除断言 ${removedAsserts.length} 条`)
-  console.error('  复核要点：测试是跟随【有意的行为变更】更新，还是在迎合新行为把断言改软？')
+  console.error('[test-tamper] ❌ 测试文件里有用例/断言被删除或改写，或新增跳过/独占用例，未给出裁决理由，闸门失败。')
+  console.error(`  须裁决：删除用例 ${removedCases.length} 条、删除断言 ${removedAsserts.length} 条、新增跳过/独占用例 ${addedSkips.length} 条`)
+  console.error('  复核要点：测试是跟随【有意的行为变更】更新，还是在迎合新行为把断言改软或跳过用例？')
   console.error('  确认为前者后重跑并带理由：--ack-reason "<理由，须落入验收报告>"')
   process.exit(1)
 }

@@ -178,9 +178,9 @@ export function enableTracking(orderId: number, expectedVersion?: number): Order
   const order = getOrder(orderId)
   if (!order) throw new AppError(E.ORDER_NOT_FOUND)
 
-  // audit-a P3-5: 终态订单开启跟踪无意义——交付/取消后工作流已封板，
-  // 与 advanceStage 的终态守卫同码同语义（不泄漏终态外的细节）
-  if (['delivered', 'cancelled'].includes(order.status)) {
+  // audit-a P3-5 + A03-04: 已完成/终态（done/delivered/cancelled）订单不允许开启跟踪——
+  // done 已到达工作流终点且禁止回退，关跟踪后重开会被挂回首节点导致状态与节点矛盾卡死
+  if (['done', 'delivered', 'cancelled'].includes(order.status)) {
     throw new AppError(E.INVALID_TRANSITION, 400, { from: order.status, to: 'tracking' })
   }
 

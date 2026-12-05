@@ -3599,5 +3599,17 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     deadlineDate: '{month}月{day}日',
     deadlineDateBefore: '{month}月{day}日前',
     deadlineFullDate: '{year}年{month}月{day}日'
+  },
+  // A07-01: 微信 / QQ / 微博内置浏览器一次性交付下载拦截引导
+  inAppBrowser: {
+    title: '请在系统浏览器中打开下载',
+    desc: '当前内置浏览器可能会拦截文件保存。由于原图仅支持一次性下载，为避免消耗下载次数导致锁定，请先切换至系统浏览器再下载。',
+    step1: '点击页面右上角「⋯」菜单按钮',
+    step2: '选择「在浏览器中打开」（或「在 Safari / 默认浏览器中打开」）',
+    step3: '打开本页后点击下载即可安全保存文件',
+    copyLink: '复制链接',
+    copied: '链接已复制，请粘贴到系统浏览器打开',
+    copyFailed: '自动复制失败，请手动复制地址栏链接',
+    close: '我知道了'
   }
 }

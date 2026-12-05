@@ -217,13 +217,7 @@
         </div>
 
         <div class="receipt-actions">
-          <el-button
-            v-if="order.status === 'delivered'"
-            size="small" type="primary" plain
-            @click="showReceipt = true"
-          >
-            {{ $t('track.receiptBtn') }}
-          </el-button>
+          <el-button v-if="order.status === 'delivered'" size="small" type="primary" plain @click="showReceipt = true">{{ $t('track.receiptBtn') }}</el-button>
           <el-button style="margin-top: 16px" @click="resetSearch">{{ $t('track.otherOrder') }}</el-button>
         </div>
       </el-card>
@@ -252,6 +246,7 @@
           <p class="receipt-note">{{ $t('track.receiptNote') }}</p>
         </div>
       </el-dialog>
+      <InAppBrowserDialog v-model="inAppBrowserBlocked" />
     </div>
   </div>
 </template>
@@ -275,6 +270,7 @@ import { useNextDueCents } from '../../composables/useNextDueCents'
 import { useTrackSignatureRefresh } from '../../composables/useTrackSignatureRefresh'
 import { uploadedPathFromUrl } from '../../composables/useSignatureRefresh'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
+import InAppBrowserDialog from '../../components/client/InAppBrowserDialog.vue'
 import OrderTimeline from '../../components/shared/OrderTimeline.vue'
 import { usePalette } from '../../composables/usePalette'
 
@@ -426,7 +422,7 @@ const trackPayPercent = computed(() => {
 const { trackNextDueCents } = useNextDueCents(order, trackRemainingCents)
 
 const {
-  downloadingId, pendingConfirmationTokens, pendingAdminDownloadIds, confirmedIds,
+  downloadingId, inAppBrowserBlocked, pendingConfirmationTokens, pendingAdminDownloadIds, confirmedIds,
   showDownloadOrder, downloadDeliverable, retryDeliverableConfirm
 } = useTrackDownloads()
 
@@ -796,5 +792,4 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
 .receipt-item-amount { font-variant-numeric: tabular-nums; }
 .receipt-divider { border-top: 1px solid var(--border-color); margin: 6px 0 2px; }
 .receipt-note { margin-top: 12px; font-size: 12px; color: var(--text-secondary); line-height: 1.6; }
-
 </style>

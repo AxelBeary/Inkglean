@@ -12,6 +12,7 @@
         @pointerdown="slideStart"
         @pointermove="slideMove"
         @pointerup="slideEnd"
+        @pointercancel="onPointerCancel"
       >
         →
       </div>
@@ -30,7 +31,7 @@
 <script setup lang="ts">
 import type { PropType } from 'vue'
 
-defineProps({
+const props = defineProps({
   // 滑块进度 0~1（父组件 slideProgress）
   progress: { type: Number, required: true },
   // 取消请求在途锁（父组件 cancellingBusyId === element.id）
@@ -41,6 +42,12 @@ defineProps({
   slideEnd: { type: Function as PropType<(e: PointerEvent) => void>, required: true }
 })
 const emit = defineEmits(['confirm', 'close'])
+
+/** A06-02: 指针被系统打断时复位滑块；未到阈值走 slideEnd 清 slideRect 并归零，已达阈值仅关闭不误触取消 */
+function onPointerCancel(e: PointerEvent) {
+  if (props.progress < 0.9) props.slideEnd(e)
+  else emit('close')
+}
 </script>
 
 <style scoped>

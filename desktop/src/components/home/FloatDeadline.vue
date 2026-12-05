@@ -1,11 +1,12 @@
 <script setup lang="ts">
 // 悬浮截稿倒计时卡（撕悬浮三件之一）：云端模式重新 fetch；本地模式走本地记账截稿（巡检收尾波）。
 // 三色分级照原型口径（剩 3 天/明天截稿/逾期）；本地口径同首页倒计时条。
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { fetchDeadlineSoon } from '../../api/artist'
 import type { DeadlineSoonItem } from '../../api/types'
 import { deadlineLevel } from './deadline'
-import { useLocalLedgerStore } from '../../stores/localLedger'
+import { LOCAL_LEDGER_UPDATED_EVENT, useLocalLedgerStore } from '../../stores/localLedger'
+import { listenDesktopEvent } from '../../bridge'
 import { buildLocalDeadlineRows } from './localGlance'
 
 const props = defineProps<{ mode: 'cloud' | 'local' }>()
@@ -16,7 +17,7 @@ const failed = ref(false)
 
 const rows = computed(() => items.value.map(it => ({ it, lv: deadlineLevel(it.daysLeft) })))
 
-async function load(): Promise<void> {
+async function load(forceReload = false): Promise<void> {
   failed.value = false
   items.value = []
   if (props.mode === 'cloud') {
@@ -30,7 +31,7 @@ async function load(): Promise<void> {
   // 本地模式：读本地记账的未完成单截稿（双模式纪律：不调云端接口）
   try {
     // 只读投影窗无 execute 权限：必须走不建表的只读通道（建表被 ACL 拒只会静默失败）
-    if (!ledger.loaded) await ledger.loadAll(true)
+    if (forceReload || !ledger.loaded) await ledger.loadAll(true)
     // store 的 catch 吞异常只置 unavailable（不外抛），组件须自己说真话——含同窗重挂载的已加载态
     if (ledger.unavailable) {
       failed.value = true
@@ -48,9 +49,62 @@ async function load(): Promise<void> {
   }
 }
 
-onMounted(load)
+// A09-05：桌面壳下监听跨窗账本变更，仅本地模式防抖强制只读重刷（不走 !ledger.loaded 短路）
+const SYNC_DEBOUNCE_MS = 120
+let syncTimer: ReturnType<typeof setTimeout> | null = null
+let unlistenLedger: (() => void) | null = null
+let unmounted = false
+
+function scheduleLocalReload(): void {
+  if (unmounted || props.mode !== 'local') return
+  if (syncTimer !== null) clearTimeout(syncTimer)
+  syncTimer = setTimeout(() => {
+    syncTimer = null
+    if (unmounted || props.mode !== 'local') return
+    void load(true)
+  }, SYNC_DEBOUNCE_MS)
+}
+
+async function armLedgerSync(): Promise<void> {
+  try {
+    const unlisten = await listenDesktopEvent(LOCAL_LEDGER_UPDATED_EVENT, () => {
+      scheduleLocalReload()
+    })
+    if (unmounted) {
+      unlisten()
+      return
+    }
+    unlistenLedger = unlisten
+  } catch {
+    // 非桌面或事件通道不可用时静默降级
+  }
+}
+
+onMounted(() => {
+  void load()
+  void armLedgerSync()
+})
+
+onUnmounted(() => {
+  unmounted = true
+  if (syncTimer !== null) {
+    clearTimeout(syncTimer)
+    syncTimer = null
+  }
+  if (unlistenLedger) {
+    unlistenLedger()
+    unlistenLedger = null
+  }
+})
+
 // F0008: mode prop 变化（同实例从本地切云端或反之）必须重新取数，否则展示上一模式的旧数据
-watch(() => props.mode, load)
+watch(() => props.mode, () => {
+  if (props.mode !== 'local' && syncTimer !== null) {
+    clearTimeout(syncTimer)
+    syncTimer = null
+  }
+  void load()
+})
 </script>
 
 <template>

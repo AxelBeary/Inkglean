@@ -39,6 +39,25 @@ function extractToken(request: FastifyRequest): string | null {
   return null
 }
 
+/** A01-04: 允许的最大时钟超前容差（5 秒），超过即 fail-closed 防时钟回拨/未来时间戳绕过 */
+const STEP_UP_MAX_CLOCK_SKEW_MS = 5_000
+
+/**
+ * 解析 admin_verified_at 为毫秒时间戳：同时兼容 number（测试常传 Date.now() as unknown as string）
+ * 与 ISO/日期字符串；空串/非法值/非正数一律返回 null。
+ */
+function parseVerifiedAtMs(raw: unknown): number | null {
+  if (typeof raw === 'number') {
+    return Number.isFinite(raw) && raw > 0 ? raw : null
+  }
+  if (typeof raw === 'string') {
+    if (!raw.trim()) return null
+    const ms = new Date(raw).getTime()
+    return Number.isFinite(ms) && ms > 0 ? ms : null
+  }
+  return null
+}
+
 /**
  * 解析当前会话的 step-up 状态（不区分入口/动作窗口，只算验证年龄）
  * 旧 token（无 auth_level/admin_verified_at）按未升级处理
@@ -49,9 +68,13 @@ function resolveStepUpState(request: FastifyRequest): { session: SessionPayload 
   if (!session || session.auth_level !== 'admin_verified') {
     return { session, ageMs: null }
   }
-  const verifiedAt = session.admin_verified_at ? new Date(session.admin_verified_at).getTime() : 0
-  if (!verifiedAt || Number.isNaN(verifiedAt)) return { session, ageMs: null }
-  return { session, ageMs: Date.now() - verifiedAt }
+  const verifiedAtMs = parseVerifiedAtMs(session.admin_verified_at)
+  if (verifiedAtMs === null) return { session, ageMs: null }
+  const rawAgeMs = Date.now() - verifiedAtMs
+  if (rawAgeMs < -STEP_UP_MAX_CLOCK_SKEW_MS) {
+    return { session, ageMs: null }
+  }
+  return { session, ageMs: Math.max(0, rawAgeMs) }
 }
 
 /** 未满足时统一响应（前端只认 401 + STEP_UP_REQUIRED 码） */

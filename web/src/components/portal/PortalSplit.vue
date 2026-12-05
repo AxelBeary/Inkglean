@@ -84,18 +84,48 @@ function readMemory(): PortalSide | null {
   return saved === 'artist' || saved === 'client' ? saved : null
 }
 
+let hoverMql: MediaQueryList | null = null
+
+function updatePortraitMobile(): void {
+  mobileEnter.value =
+    window.innerWidth <= 820 && window.innerHeight > window.innerWidth && window.innerHeight >= 501
+}
+
+function onHoverMediaChange(e: MediaQueryListEvent): void {
+  canHover = e.matches
+  if (!canHover) {
+    hovered.value = null
+    ctaFocus.value = null
+  }
+}
+
 onMounted(() => {
   memorized.value = readMemory()
-  canHover = window.matchMedia?.('(hover: hover)').matches ?? false
-  const isPortraitMobile =
-    window.innerWidth <= 820 && window.innerHeight > window.innerWidth && window.innerHeight >= 501
-  if (isPortraitMobile) {
-    mobileEnter.value = true
+  // A07-03: 动态响应 (hover: hover) 能力变化（如二合一设备插拔外接键鼠）与视口旋屏/缩放
+  hoverMql = window.matchMedia?.('(hover: hover)') ?? null
+  canHover = hoverMql?.matches ?? false
+  if (hoverMql) {
+    if (typeof hoverMql.addEventListener === 'function') {
+      hoverMql.addEventListener('change', onHoverMediaChange)
+    } else if (typeof hoverMql.addListener === 'function') {
+      hoverMql.addListener(onHoverMediaChange)
+    }
   }
+  updatePortraitMobile()
+  window.addEventListener('resize', updatePortraitMobile, { passive: true })
 })
 
 onUnmounted(() => {
   if (pointerRaf) window.cancelAnimationFrame(pointerRaf)
+  if (hoverMql) {
+    if (typeof hoverMql.removeEventListener === 'function') {
+      hoverMql.removeEventListener('change', onHoverMediaChange)
+    } else if (typeof hoverMql.removeListener === 'function') {
+      hoverMql.removeListener(onHoverMediaChange)
+    }
+    hoverMql = null
+  }
+  window.removeEventListener('resize', updatePortraitMobile)
 })
 
 function resolveHoverByX(clientX: number): PortalSide | null {

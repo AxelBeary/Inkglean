@@ -625,20 +625,24 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
         }
         return reply.send(createReadStream(filePath))
       }
+      // A01-02: hasWebDist 只保证目录存在，设置 text/html 与创建读流前先确认 index.html 存在，
+      // 避免缺 index.html 时 createReadStream 触发 ENOENT 500（且不误带 text/html 头）。
+      const indexHtmlPath = resolve(WEB_DIST, 'index.html')
+      if (!existsSync(indexHtmlPath)) {
+        reply.header('Cache-Control', 'no-store')
+        return reply.code(503).send({ error: '前端静态资源未完整构建', code: 'WEB_DIST_INCOMPLETE' })
+      }
       reply.header('Content-Type', 'text/html; charset=utf-8')
       // 环境批 B1: index.html / SPA fallback → no-cache（保证发版即生效）
       reply.header('Cache-Control', 'no-cache')
       // REQ-043 I1: 画师主页 HTML 请求注入 OG（未找到画师返回默认 OG，不报错）
-      // F0069: hasWebDist 只保证目录存在，OG 注入前须确认 index.html 真的存在——
-      // 否则 readIndexHtmlCached 内部 statSync 抛 ENOENT，把画师主页请求变成 500。
-      const indexHtmlPath = resolve(WEB_DIST, 'index.html')
-      if (OG_ARTIST_ROUTE_RE.test(urlPath) && wantsHtml(request) && existsSync(indexHtmlPath)) {
+      if (OG_ARTIST_ROUTE_RE.test(urlPath) && wantsHtml(request)) {
         const subdomain = urlPath.slice('/artist/'.length)
         // U144：改走 mtime 缓存（原每次请求同步读整份 index.html）
         const html = readIndexHtmlCached(indexHtmlPath)
         return reply.send(injectOgMeta(html, buildOgMeta(subdomain)))
       }
-      return reply.send(createReadStream(resolve(WEB_DIST, 'index.html')))
+      return reply.send(createReadStream(indexHtmlPath))
     })
   }
 

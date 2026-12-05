@@ -53,6 +53,7 @@
         <el-result icon="info" :title="$t('delivery.notDelivered')" />
       </el-card>
     </div>
+    <InAppBrowserDialog v-model="showInAppBrowserDialog" />
   </div>
 </template>
 
@@ -66,7 +67,9 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { usePalette } from '../../composables/usePalette'
 import { formatBytes } from '../../utils/image-resize'
+import { isInAppBrowser } from '../../utils/inAppBrowser'
 import { confirmOneTimeDownload, downloadOneTimeFile } from '../../composables/useOneTimeDownload'
+import InAppBrowserDialog from '../../components/client/InAppBrowserDialog.vue'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -90,9 +93,16 @@ const verifyError = ref(false)
 const downloadingId = ref<number | null>(null)
 // 文件已收到但服务端确认失败：保留该状态供单独重试，禁止再次 download-start 消耗半途尝试
 const pendingConfirm = ref<{ fileId: number; confirmationToken: string } | null>(null)
+// A07-01: 微信 / QQ / 微博内置浏览器下载防丢引导弹窗开关
+const showInAppBrowserDialog = ref(false)
 
 async function downloadFile(d: OrderDeliveryResult['deliverables'][number]) {
   if (d.downloadPending || downloadingId.value !== null) return
+  // A07-01: 内置 WebView 先拦截引导至系统浏览器，绝不调用 downloadOneTimeFile / deliveryDownloadStart 消耗一次性次数
+  if (isInAppBrowser()) {
+    showInAppBrowserDialog.value = true
+    return
+  }
   downloadingId.value = d.id
   try {
     // 一次性下载链路：start 签发 → fetch 全量接收 → confirm 锁定（IP/时间留痕）

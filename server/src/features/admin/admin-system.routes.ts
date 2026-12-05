@@ -1,4 +1,4 @@
-import { requireAdmin, getAdminQq } from '../../shared/middleware/auth.js'
+import { requireAdmin, getAdminQq, isAdminQq } from '../../shared/middleware/auth.js'
 import * as artistService from '../artist/artist.service.js'
 import * as adminService from './admin.service.js'
 import * as versionService from './version.service.js'
@@ -146,7 +146,7 @@ export async function adminSystemRoutes(fastify: FastifyInstance) {
     const { newQq, currentCode, newCode } = (request.body as { newQq: string; currentCode: string; newCode: string })
 
     const currentAdminQq = getAdminQq()
-    if (String(newQq) === currentAdminQq) {
+    if (isAdminQq(String(newQq))) {
       return reply.code(400).send({ error: '新管理员不能与当前管理员相同' })
     }
 

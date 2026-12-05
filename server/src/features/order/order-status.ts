@@ -71,7 +71,7 @@ export function updateOrderStatus(orderId: number, newStatus: string, confirmPai
     // v0.31 REQ-021 F1: 操作日志
     logActivity(orderId, 'status_change', 'artist', { from: order.status, to: newStatus })
 
-    if (['done', 'delivered'].includes(newStatus)) {
+    if (['done', 'delivered', 'cancelled'].includes(newStatus)) {
       db.prepare('UPDATE orders SET completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP) WHERE id = ?')
         .run(orderId)
     }
@@ -269,7 +269,7 @@ export function cancelOrderWithUndo(orderId: number, confirmPaidCancel: boolean 
     ).all(order.artist_id) as Array<{ artist_id: number }>
     db.prepare('UPDATE cancel_undo_windows SET consumed = 2 WHERE artist_id = ? AND consumed = 0').run(order.artist_id)
 
-    updateOrderChecked(orderId, expectedVersion, 'status = ?', 'cancelled')
+    updateOrderChecked(orderId, expectedVersion, 'status = ?, completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)', 'cancelled')
     logActivity(orderId, 'status_change', 'artist', { from: order.status, to: 'cancelled', undoWindow: true })
 
     db.prepare('INSERT INTO cancel_undo_windows (order_id, artist_id, prev_status, expires_at) VALUES (?, ?, ?, ?)')
@@ -322,7 +322,11 @@ export function undoCancelOrder(orderId: number, artistId: number): OrderDetail 
         }
       }
     }
-    updateOrderChecked(orderId, undefined, 'status = ?', win.prev_status)
+    if (win.prev_status === 'done') {
+      updateOrderChecked(orderId, undefined, 'status = ?', win.prev_status)
+    } else {
+      updateOrderChecked(orderId, undefined, 'status = ?, completed_at = NULL', win.prev_status)
+    }
     db.prepare('UPDATE cancel_undo_windows SET consumed = 1 WHERE id = ?').run(win.id)
     // 留痕：action_type 白名单无 cancel_undo，复用 status_change + undo 标记（避免 CHECK 重建表）
     logActivity(orderId, 'status_change', 'artist', { from: 'cancelled', to: win.prev_status, undo: true })

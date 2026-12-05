@@ -116,14 +116,13 @@ export function validateSetupToken(token: string | undefined): boolean {
   const setupToken = process.env.SETUP_TOKEN
   if (!setupToken) return true // 未设置口令，不需要校验
   if (!token) return false
-  // 恒时比较防时序攻击
+  // A02-02: SHA-256 归一为定长 32 字节后再恒时比较（消除长度侧信道），异常分支 fail-closed
   try {
-    const a = Buffer.from(token)
-    const b = Buffer.from(setupToken)
-    if (a.length !== b.length) return false
+    const a = crypto.createHash('sha256').update(token).digest()
+    const b = crypto.createHash('sha256').update(setupToken).digest()
     return crypto.timingSafeEqual(a, b)
   } catch {
-    return token === setupToken
+    return false
   }
 }
 

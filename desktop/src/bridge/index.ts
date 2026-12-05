@@ -2,6 +2,7 @@
 // 逃生门纪律：纯浏览器环境下调用原生能力抛 BridgeUnavailableError，调用前先 isDesktop() 或 catch 降级。
 // 能力按需增量扩充（F8 窗口枚举/输入空闲等自定义 Rust 命令后续在此接线）。
 import { invoke } from '@tauri-apps/api/core'
+import { emit, listen } from '@tauri-apps/api/event'
 import { isDesktop } from './env'
 import { BridgeUnavailableError } from './errors'
 
@@ -45,4 +46,16 @@ export async function openWithSystem(target: string): Promise<void> {
   requireDesktop('openWithSystem')
   const { openPath } = await import('@tauri-apps/plugin-opener')
   await openPath(target)
+}
+
+/** 桌面壳跨窗事件广播（纯浏览器环境下静默跳过） */
+export async function emitDesktopEvent(event: string, payload?: unknown): Promise<void> {
+  if (!isDesktop()) return
+  await emit(event, payload)
+}
+
+/** 桌面壳跨窗事件监听（纯浏览器环境下返回空解绑函数） */
+export async function listenDesktopEvent(event: string, handler: () => void): Promise<() => void> {
+  if (!isDesktop()) return () => {}
+  return await listen(event, () => handler())
 }

@@ -105,6 +105,19 @@ export function useSignatureRefresh({ collect, apply, onSkipped, intervalMs = DE
     if (Date.now() - lastRefreshAt >= VISIBLE_REFRESH_THRESHOLD_MS) refreshNow()
   }
 
+  /** A05-04: bfcache 恢复（pageshow.persisted）时按阈值补刷 */
+  function onPageShow(e: PageTransitionEvent) {
+    if (!e.persisted) return
+    if (Date.now() - lastRefreshAt >= VISIBLE_REFRESH_THRESHOLD_MS) refreshNow()
+  }
+
+  /** A05-04: 断网重连（online）时按阈值或存在未恢复失败立即补刷 */
+  function onOnline() {
+    if (refreshError.value !== null || Date.now() - lastRefreshAt >= VISIBLE_REFRESH_THRESHOLD_MS) {
+      refreshNow()
+    }
+  }
+
   /**
    * @param paths 仅刷新指定路径；省略时走 collect() 全量（定时器 / 旧无参调用）
    * @param fromError 是否由 @error 触发（仅 error 触发的失败计入重试次数）
@@ -203,11 +216,15 @@ export function useSignatureRefresh({ collect, apply, onSkipped, intervalMs = DE
 
   const timer = setInterval(() => doRefresh(), intervalMs)
   document.addEventListener('visibilitychange', onVisibilityChange)
+  window.addEventListener('pageshow', onPageShow)
+  window.addEventListener('online', onOnline)
   onUnmounted(() => {
     unmounted = true // TASK2-05：先关闸门，再清定时器/计数；在途 doRefresh 恢复后据此止步
     clearInterval(timer)
     if (debounceTimer != null) clearTimeout(debounceTimer)
     document.removeEventListener('visibilitychange', onVisibilityChange)
+    window.removeEventListener('pageshow', onPageShow)
+    window.removeEventListener('online', onOnline)
     // WEB-01：实例组解体（最后一个活跃实例卸载）→ 清跨页面去重标志。
     // 这样 A 页离线失败置位后，路由到 B 页（A 已卸载）新实例的首次失败仍能弹出可见警告。
     activeInstances = Math.max(0, activeInstances - 1)

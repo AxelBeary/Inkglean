@@ -119,6 +119,10 @@ const props = defineProps({
   orderId: { type: [String, Number], required: true }
 })
 
+const emit = defineEmits<{
+  (e: 'settings-updated'): void
+}>()
+
 const { t } = useI18n()
 
 const loading = ref(false)
@@ -189,6 +193,7 @@ async function patchSettings(patch: { previewVisibleToClient?: boolean; freeRevi
     const res = await artistApi.updateOrderPreviewSettings(props.orderId as number, patch)
     visibleToClient.value = Boolean(res.previewVisibleToClient)
     freeLimit.value = res.freeRevisionLimit
+    emit('settings-updated')
     ElMessage.success(t('preview.settingsSaved'))
   } catch (err) {
     ElMessage.error((err as Error).message)

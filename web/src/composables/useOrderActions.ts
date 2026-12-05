@@ -118,8 +118,10 @@ export function useOrderActions({ order, routeId, statusAction, prevPriority, lo
   async function changePriority(priority: string | number | boolean | undefined) {
     const mySeq = ++prioritySeq
     try {
-      await artistApi.updatePriority(routeId, priority as OrderPriority)
+      const updated = await artistApi.updatePriority(routeId, priority as OrderPriority)
       if (mySeq !== prioritySeq) return
+      // A06-01: 同步后端返回的最新订单快照（含递增后的 version），防后续状态/日期/交付写入撞假性 409
+      if (updated) applyOrder(updated)
       prevPriority.value = priority as OrderPriority
       ElMessage.success(t('orderDetail.priorityUpdated'))
     } catch (err) {
