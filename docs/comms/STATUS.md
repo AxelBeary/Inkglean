@@ -2,17 +2,40 @@
 
 ## 看板（2026-12-05 刷新）
 
-- **HEAD 与推送**：`d387e2c5`（全栈审计核验与 25 项实锤缺陷清零，**本地提交、未推 origin**）
-- **线上**：✅ **已恢复**（shihui.lustbuffwerewolfspeedtest.cfd，root/login/artists/legal/health 全 200；12-04 实测）
-- **基线**：master `d387e2c5`；迁移 **v89**；server **2542** / web **1795** / desktop **709** / shared **74** / e2e 15
-- **门禁**：`accept.ps1` **二十二道全绿** @ `d387e2c5`（**150s**）
+- **HEAD 与推送**：`443a3c49`（十二 首屏字体瘦身 + 像素炸弹防线 + 过程稿灯箱 + 异地备份，**已推 origin/master**）
+- **线上**：✅ 已恢复（shihui.lustbuffwerewolfspeedtest.cfd，12-04 实测）；⚠️ **本批镜像未重建**，docker-publish 仅 `v*` tag / 手动 dispatch
+- **基线**：master `443a3c49`；迁移 **v89**；server **2554** / web **1834** / desktop **709** / shared **74** / e2e 15
+- **门禁**：`accept.ps1` **二十二道全绿** @ `443a3c49`（**255s**，test-tamper 已裁决）
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
 - **发版**：Release latest = **v1.2.0**；桌面端 U33 已于 11-28/29 跑通（`desktop-v0.2.0` / `desktop-latest`）
-- **镜像**：`ghcr.io/axelbeary/inkglean:latest`（预编译版）
-- **在途**：无。25 项实锤高危缺陷已清零，待拍板下一波功能与性能路线（字体分包/占位真图/开源提案）
+- **镜像**：`ghcr.io/axelbeary/inkglean:latest`（预编译版，**未含本批**）
+- **在途**：无。研判总决断书五项（A/B/C/D1/D2）已一批收口
 - 🔴 **公网部署注意**：`platform_config.admin_qq` 必须非空（否则全站无人是管理员，静默 403）
 
-**下一步**：① 字体分包减重（3.68MB）与 `/for-artists` 3 张占位图换真图 ② 开源生态提案小步拍板 ③ 下个 `desktop-v*` 实测 `--latest=false` 与真机静默更新 ④ 服务器同步更新镜像
+**下一步**：① 服务器 `bash scripts/update.sh` 拉新镜像（需先重建） ② 按需配 `RCLONE_REMOTE`/`HEALTHCHECK_PING_URL` 并做一次还原演练 ③ 过程稿灯箱 375px 真机点验 ④ 下个 `desktop-v*` 实测 `--latest=false` 与真机静默更新
+
+## 2026-12-05（十二）🎯 首屏字体瘦身 3.68MB→268KB + 图片像素炸弹防线 + 过程稿灯箱 + 异地备份（已收口）
+
+- **范围**：按 `02-深度研判总决断书` 五项裁决一批做完；四路子代理并行施工 + 一号逐项复核收口
+- **A 安全（P0）**：新增 `server/src/shared/sharp-safe.ts` 收口全仓 3 处 sharp 调用：默认 `limitInputPixels` 40MP（env `UPLOAD_MAX_INPUT_PIXELS` 可调、脏值回落只 warn 一次）+ `failOn:'error'`
+  - 上传入口 `assertImageContent` 同时校验「文件头声明像素预算」与「魔数↔扩展名同族」，内容守卫拆至 `upload-content-guards.ts`
+  - **行为变更（已登记）**：>40MP 图现在直接 400 拒收（此前会收下但剥 EXIF 失败→GPS 静默外泄）；48MP 手机原图需调大 env
+  - 新增 12 例回归；3 次变异全变红（含「拆掉路由接线仍能变红」，证明用例走的是真实入口）
+- **B 首屏（P0）**：删除自托管 Noto 10 包 2.06MB（仅 400 单字重→全站算法假粗体），文楷改离线两级分层重切
+  - 00 首包 = `zh-CN.ts` 全部汉字 + ASCII/标点；01-06 动态层按码位均分；`subset_wencai.py` 支持 `--src` 且幂等
+  - **首屏字体 3.68MB → 268KB（-92.7%）、16 请求 → 1**；首屏阻塞 CSS gzip 25.3KB → 15.3KB（-39.6%）
+  - 新增 6 例分层守卫（产物↔coverage.json 双向漂移、「首包覆盖全部 UI 汉字」均可检出；3 次变异全红）
+- **C 门面（P0）**：删 `/for-artists` 第⑤节「界面」截图占位区（296×185px 看不清、与上方真实沙盒 70%~85% 重复）
+  - 连带 9 对词条与 `ArtistShotPlaceholder.vue`；用例改「不得回潮」负向守卫（删 4 条旧断言已按 `-TestTamperAck` 裁决）
+- **D1 运维（P0）**：`server-backup.sh` 增可选 `RCLONE_REMOTE`（copy 非 sync、失败不改退出码）+ `HEALTHCHECK_PING_URL`（EXIT trap 覆盖全部早退路径）
+  - `patrol.sh` 按 ALERT ping 原 URL / `/fail`；顺带把 `server/scripts/patrol.sh` git mode 644→755（原本 crontab 直跑会 permission denied）
+  - `.env.example` 与《维护说明书》补三变量两小节；沙箱 stub 实测 52 断言（5 次变异全红），并修正文档里已过时的 F-16 产物命名描述
+- **D2 体验（P1）**：过程稿拆卡 `TrackPreviewsCard`（TrackOrder 795→770 行），新增 `PreviewLightbox`/`PreviewCompare`
+  - 客户查单页与画师端 `PreviewPanel` 共用：点缩略图开高清灯箱（键盘可达、关闭回焦、换签自愈），≥2 张开双版卷帘/透明度对比
+  - 新增 33 例（2 次变异全红）；布局自检新增 UI 野生圆角 0 / 离栅 0，存量页面与 HEAD 逐值一致
+- **验证与留痕**：`accept.ps1` **二十二道全绿 @ 443a3c49（255s）**；分项完整日志在 `AGENTS/wave-20261205b/`
+- **基线**：server 2542→**2554** / web 1795→**1834**（+6 字体、+33 灯箱；C 删 2 补 2 净 0）；迁移仍 v89
+- **未做**：镜像未重建（docker-publish 仅 v* tag/手动）；线上未拉新镜像；`RCLONE_REMOTE`/死人开关未在真机配
 
 ## 2026-12-05（十一）🛡️ 全栈审计核验与 25 项实锤缺陷清零（已收口）
 
@@ -90,26 +113,6 @@
   - server vitest 339~386s → **37s**；整条门禁 438s → **134s**
   - test-tamper 仍自动放行（纯新增）；**看板滞后本轮仍报 ⚠️ 而非 ℹ️**——因为差额含脚本/配置提交，确属真滞后，说明判据没被放松
   - 首次全绿 438s 那次：test-tamper 日志「新增用例 4 / 新增断言 4；删除 0 / 0 → 纯新增，无需裁决」← 旧版这里必然拦下
-
-## 2026-12-03/04（七）🔐 密码学基线批 + 🧱 app.ts 拆件（两笔提交同一批收口）
-
-- **起因**：用户问 NSA **PP-26-4956**（2026-12-02）与 Anthropic 格密码论文之后「本仓加密是否要升级」。评估结论：**不需要紧急换算法**，但有两处「能提前做且无障碍」的加固
-- **改动①（实质安全）**：`server/src/features/auth/webauthn.ts` 两侧钉死 `SUPPORTED_ALGORITHM_IDS = [-8,-7,-257]`
-  - 查实（读库 v13.3.3 源码 + 实跑）：下发侧默认**本就只有 3 项、不含 SHA-1**；但**验证侧默认是全表 11 项，含 COSE `-65535`(SHA-1)**
-  - 且 alg 校验早于签名校验 → 伪造注册响应可自带 `alg=-65535` 通过。现两侧统一收紧；存量凭据不受影响（历史只可能用这 3 种）
-- **改动②（可审计）**：`docker-compose.yml` 的 `caddy:2-alpine` → `caddy:2.11-alpine`（Docker Hub tag 已实测存在）
-  - 理由：TLS 混合后量子密钥交换能力取决于版本，浮动 tag 让「线上跑哪版」取决于上次 pull 时间，事后不可审计
-- **新增文档**：`docs/安全-密码学清单与升级预案.md`（10 项资产清单 + 桌面端更新签名应急预案 + 按触发条件的升级路线图）
-- **验证**：server typecheck ✓ / lint **0 错误**（3 条既有警告与本批无关）/ **225 文件 2524 用例全过**（基线 2520，+4）
-  - 变异检查：撤掉验证侧白名单 → **TC-ALG-03 变红、对照组 TC-ALG-04 仍绿**（证明被拒的是算法本身而非构造错误）
-- **门禁实测**：`accept.ps1` **二十二道全绿** @ `66e690f8`（508s）
-- **后续批（同一收口）**：`app.ts` 808 → **646 行**，孤儿回收实现抽至 `server/src/db/gc-uploads.ts`
-  - 起因：首轮门禁唯一的红是「巨型文件防阀」`app.ts` 807 > 800；该债自 `8376b105`（404 急修，777 → 807）起存在，**非密码学批引入**
-  - 做法：163 行实现迁入独立模块，`app.ts` 只留 `createOrphanUploadGc(app.log)` 一行；启动触发与 24h 定时器留在原处（顺序防线不变）
-  - **零丢失证据**：迁走的 163 行与 HEAD 原文逐字节 `diff` 为空（仅 `app.log` → `log`），日志文案/级别/并发语义全未改
-  - 验证：GC 专项 10/10（经 buildApp 真实启动链路，非机制级）、全量 2524 全过、`check-file-size` ✅
-  - 同款先例：`gc-database-ttl.ts`（2026-11-28 因 `app.ts` 涨到 827 行同因抽出）
-- **未做**：**未推 origin**；**未动线上**（需服务器 `bash scripts/update.sh` + caddy pull 才生效）
 
 **常驻纪律（事故换来的，不得退色）**
 
@@ -245,3 +248,4 @@
 > 📦 **正文块-2026-11-26至2026-12-03（共 11 条）已归档 → `docs/comms/archive-20261204/STATUS-正文块-2026-11-26至2026-12-03.md`（2026-12-04 归档批搬出，原文原样搬迁）。**
 
 > 📦 **正文块-2026-12-03（六）已归档 → docs/comms/archive-20261205/STATUS-正文块-2026-12-03.md（2026-12-05 归档批搬出，原文原样搬迁）。**
+> 📦 **正文块-2026-12-03/04（七）已归档 → `docs/comms/archive-20261205/STATUS-正文块-2026-12-03-04（七）.md`（2026-12-05 归档批搬出，原文原样搬迁）。**
