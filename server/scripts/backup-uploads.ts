@@ -21,12 +21,19 @@ import { pipeline } from 'stream/promises'
 import { Readable } from 'stream'
 import { resolve, dirname, join, relative } from 'path'
 import { fileURLToPath } from 'url'
+import { resolveBackupDir } from '../src/shared/backup-paths.js'
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..') // 仓库根目录
+// 仓库根目录：只用于「本地开发没设 env」时的兜底。编译产物在 dist/scripts，比源码 scripts/ 深一层，
+// 所以容器内路径一律不从 ROOT 推（见下面 BACKUP_DIR）。
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
+const DB_PATH = process.env.DB_PATH || resolve(ROOT, 'data/commission.db')
 // 默认相对 cwd（与 app.ts 的 UPLOAD_DIR 默认口径一致）；容器内由 compose 注入 UPLOAD_DIR=/app/uploads
 const UPLOAD_DIR = resolve(process.env.UPLOAD_DIR || './uploads')
-// 与 backup-db.ts 同一备份目录（容器内解析为 /app/data/backups），DB + uploads 备份放一起方便异地同步
-const BACKUP_DIR = process.env.BACKUP_DIR || resolve(ROOT, 'data/backups')
+// U044：备份目录口径统一取 shared/backup-paths.ts（BACKUP_DIR 优先，默认 <数据目录>/backups），
+// 与 backup-db.ts、健康检查 checkBackup() 同一份事实源。
+// 2026-12-05 修复：此前是 resolve(ROOT,'data/backups')——预编译后 ROOT 变成 /app/server，
+// 容器内上传备份会去写 /app/server/data/backups 并撞 EACCES（实测已复现）。
+const BACKUP_DIR = resolveBackupDir(dirname(DB_PATH))
 const KEEP = 2 // 2026-08-11 拍板：uploads 留存 2 份
 
 /**

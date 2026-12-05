@@ -249,9 +249,10 @@ act_restore() {
     return 0
   fi
   # 新镜像里是预编译 JS；旧镜像只有 TS，两条都试
-  if ! docker compose exec -T -w /app/server web node scripts/restore-db.js "/app/$target"; then
+  # 2026-12-05 起镜像内已删 npm/npx，回退路径改走 node_modules/.bin/tsx（不依赖包管理器）
+  if ! docker compose exec -T -w /app/server web node dist/scripts/restore-db.js "/app/$target"; then
     warn "precompiled 路径失败，回退 tsx 路径再试"
-    docker compose exec -T -w /app/server web npx tsx scripts/restore-db.ts "/app/$target"
+    docker compose exec -T -w /app/server web ./node_modules/.bin/tsx scripts/restore-db.ts "/app/$target"
   fi
   local rc=$?
   if [ $rc -eq 0 ]; then

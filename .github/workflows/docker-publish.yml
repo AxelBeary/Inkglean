@@ -65,8 +65,11 @@ jobs:
           # 用 GitHub Actions 自带的 cache 存 layer（自由额度内的 10GB 上限，只影响 speed 不影响计费小时数）。
           # 这里刻意**不开** type=gha,mode=max：那会把每个中间层都存一遍，吃满缓存配额且收益很低。
           docker buildx create --use --driver docker-container --name ci-builder >/dev/null
+          # 每次都拉最新基础镜像（2026-12-05 漏洞扫描批）：不 --pull 就会复用 runner 缓存里
+          # 几个月前的 node:22-slim，把它的 Debian CVE 一起烤进发行镜像（实测 11-18 镜像 126 条里 79 条来自旧 base）
           docker buildx build \
             --builder ci-builder \
+            --pull \
             --build-arg NODE_OPTIONS=--max-old-space-size="${BUILD_NODE_HEAP}" \
             --build-arg VITE_SENTRY_DSN="${{ secrets.VITE_SENTRY_DSN }}" \
             --cache-from type=gha \

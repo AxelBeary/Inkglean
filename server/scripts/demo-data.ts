@@ -2,8 +2,8 @@
  * 示例数据制作脚本（v0.32 演示底数据）
  *
  * 设计：在 commission-web 容器内运行，复用运行中的 DB 连接（不碰 WAL 锁）。
- *   docker cp server/scripts/demo-data.ts commission-web:/app/server/scripts/demo-data.ts
- *   docker exec -w /app/server commission-web npx tsx scripts/demo-data.ts
+ *   docker exec -w /app/server commission-web node dist/scripts/demo-data.js
+ * （2026-12-05 起镜像内无 npm/npx：跑编译产物，不要再 docker cp .ts + npx tsx）
  * （生产镜像 COPY server/ 已含脚本，重建后直接执行第二条即可）
  *
  * 幂等：可重复执行，结果一致（先按标记清理旧数据再插入）。
