@@ -1,18 +1,19 @@
 # 全局状态（一号维护，其他角色只读）
 
-## 看板（2026-12-05 刷新）
+## 2026-12-05（十三）🧹 文档整理批：两册大文档拆册 + 102 件孤儿参考件清理 + 索引补齐（已收口）
 
-- **HEAD 与推送**：`443a3c49`（十二 首屏字体瘦身 + 像素炸弹防线 + 过程稿灯箱 + 异地备份，**已推 origin/master**）
-- **线上**：✅ 已恢复（shihui.lustbuffwerewolfspeedtest.cfd，12-04 实测）；⚠️ **本批镜像未重建**，docker-publish 仅 `v*` tag / 手动 dispatch
-- **基线**：master `443a3c49`；迁移 **v89**；server **2554** / web **1834** / desktop **709** / shared **74** / e2e 15
-- **门禁**：`accept.ps1` **二十二道全绿** @ `443a3c49`（**255s**，test-tamper 已裁决）
-- **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**
-- **发版**：Release latest = **v1.2.0**；桌面端 U33 已于 11-28/29 跑通（`desktop-v0.2.0` / `desktop-latest`）
-- **镜像**：`ghcr.io/axelbeary/inkglean:latest`（预编译版，**未含本批**）
-- **在途**：无。研判总决断书五项（A/B/C/D1/D2）已一批收口
-- 🔴 **公网部署注意**：`platform_config.admin_qq` 必须非空（否则全站无人是管理员，静默 403）
-
-**下一步**：① 服务器 `bash scripts/update.sh` 拉新镜像（需先重建） ② 按需配 `RCLONE_REMOTE`/`HEALTHCHECK_PING_URL` 并做一次还原演练 ③ 过程稿灯箱 375px 真机点验 ④ 下个 `desktop-v*` 实测 `--latest=false` 与真机静默更新
+- **范围**：按 9/17 F-32 处置意见与 12-05 文档清点方案（全仓 392 个 .md / 4.47 MB）执行；**只动文档，零代码改动**
+- **拆册一**：`docs/开发自参考.md` 777→**433** 行——目录树 v0.19 + API 端点 + 表/迁移清单整节搬入 `archive-20261205/开发自参考-目录树与API清单-v0.19.md`
+  - 原地换成「目录概览（顶层 10 行）+现行事实源指键」；目录树原文逐字在归档件内（含 v0.19 年代声明）
+- **拆册二**：`docs/维护说明书.md` 799→**303** 行——日常维护 / 数据备份 / 故障排查整节搬进新册 `docs/运维手册-日常与故障.md`（**511 行**）
+  - 主册保留部署/架构/域名/环境变量；两册互指，备份命令口径回归 `docs/OPS.md`
+- **清理**：删 102 件零引用技能参考/模板/脚本件（**422,692 字节**）——双口径核实无引用；逐件清单与恢复命令留 `archive/skills/ORPHANS-REMOVED-20261205.md`
+- **归档**：`handoff-20261203/HANDOFF-20261203.md` → `archive-20261205/`；该卷新增 `README.md`（逐件清单 + 校验方式 + 回滚点）
+- **索引补齐**：evidence 名册补 5 行（库内 12 件全登记）；comms README 补 `archive-20261205/` 行、订正「唯一总账」措辞（U 系列 / N 系列分开）
+- **排版与尸体**：825 清单 8 处超长行按标点断行（字符级等值，20 个条目不变）；修复其第 11 项残缺指针；STATUS 规则行 209→≤198 字
+- **留痕**：文档清点方案⒈逐条证据在 `AGENTS/wave-20261205b/`；扬动历史字段的整文校验见各次提交说明
+- **不动清单**：REQ-044 定稿话术 / THIRD-PARTY-NOTICES / SECURITY / CODE_OF_CONDUCT / REQ-014；四份底盘样式与设计语言提案未动
+- **校验**：`accept.ps1` 二十二道全绿 @ 待填（本次整理后实跑）
 
 ## 2026-12-05（十二）🎯 首屏字体瘦身 3.68MB→268KB + 图片像素炸弹防线 + 过程稿灯箱 + 异地备份（已收口）
 
@@ -88,38 +89,14 @@
 - **基线**：`accept-baseline.json` server 2520 → **2530**（本批 +4 TC-ALG、+6 TC-SENTRY）
 - **待办**：Sentry 上 NODE-M 可标 resolved/ignore；将来若确需上报测试夹具，应由 `beforeSend` 按显式标记过滤，而不是靠 DSN 存在与否
 
-## 2026-12-04（八）🧠 门禁智能化：test-tamper 改行级判定 + 看板误报修复
-
-- **起因**：用户问「门禁能否优化到智能检测」。实测本轮 `accept.ps1` 494s 里 **server vitest 占 386s（78%）**，且一晚上连踩两处摩擦
-- **改造①（判据收紧，非放宽）**：`check-test-tamper.mjs` v1 → v2，从「文件级粗判」改为「测试 diff 行级判定」
-  - 旧口径：业务代码与测试同时变更即标红，**纯新增用例也拦**——这会把 ack 训练成无脑复制，真改软断言时照样蒙混
-  - 新口径：只认「删了用例声明 `it(`/`test(`」或「删了断言 `expect(`」；一行未删（纯新增）则自动放行并报数
-  - 验证：临时 git 仓库**受控 diff 四例**实测——纯新增 exit 0 / 改软断言 exit 1 / 删用例 exit 1 / 带 ack exit 0
-- **改造②（去结构性误报）**：`accept.ps1` 看板滞后拆成「体例固有」与「真滞后」
-  - 旧逻辑：声明哈希 ≠ HEAD 恒报 ⚠️；但**写哈希的收口提交本身改变 HEAD**，刷新又制造同样滞后 → 每次必响，只能被忽略
-  - 新判据：声明 SHA 是 HEAD 祖先、且差额提交只改了 `STATUS.md` → ℹ️ 不计警告；跨了业务提交仍未刷新 → 仍 ⚠️
-  - 验证：三场景实测（差一条只改 STATUS=True / 跨业务提交=False / 非祖先=False）+ PS 语法解析通过
-- **改造③（防静默失效）**：判定器纯函数化 + **常驻自检 6 条内联 fixture** + 两道防盗闸
-  - 动机：本仓有先例（旧看板正则「恒不匹配、监测静默失效」）。新判定器若变哑，删除计数恒 0 → 自动放行 → 闸门自关
-  - 防盗闸：① git 报测试文件变了但 diff 为空；② 变更落在源码目录却一个都没被分类器识别。两者都 **exit 2**（宁可报错不放行）
-  - **变异测试**证明非摆设：弄坏 `CASE_RE` → 自检红并 exit 2；令 testFiles/bizFiles 恒空 → 分类器盗闸 exit 2
-- **改造④（已拍板·并行化）**：`server/vitest.config.ts` `fileParallelism: false → true`
-  - 采用「改配置」而非「在 accept.ps1 加 `--fileParallelism`」：后者会让门禁与开发者本地跑的东西分叉，属另一种技术债
-  - 实测：全量连跑三次均 225 文件 / 2524 用例全过；串行 339~386s → 并行 35~55s
-  - 安全性：`:memory:` 每 worker 独立库、上传目录按 worker 号分、全仓仅两处 `listen` 且均为 `port:0`
-  - 回滚：`npx vitest run --no-file-parallelism` 或改回一行
-- **不动项**：二十二道门禁的判定强度、基线口径、`--ack-reason` 裁决通道、038 脏工作区前置检查——均未改动
-- **端到端验证（并行化后首跑，未带 `-TestTamperAck`）**：`accept.ps1` **二十二道全绿（134s @ `af8057fb`）**
-  - server vitest 339~386s → **37s**；整条门禁 438s → **134s**
-  - test-tamper 仍自动放行（纯新增）；**看板滞后本轮仍报 ⚠️ 而非 ℹ️**——因为差额含脚本/配置提交，确属真滞后，说明判据没被放松
-  - 首次全绿 438s 那次：test-tamper 日志「新增用例 4 / 新增断言 4；删除 0 / 0 → 纯新增，无需裁决」← 旧版这里必然拦下
 
 **常驻纪律（事故换来的，不得退色）**
 
 - 改 `desktop/src-tauri/` 必本地跑 `cargo test`（含真 IPC/ACL）：`tauri-build` 用**严格 JSON 解析器**，9/12 那笔 `//` 注释就是只跑 server/web 就交、CI 单红 desktop job 换来的（本地“全绿”是假全绿）
 - **动桌面端 `@tauri-apps/*` JS SDK 必同批把 `Cargo.lock` 配到同号**（核心同 minor、插件精确同号），并跑 `npx tauri info` 留证：该比对只在 `tauri build/dev/info` 触发，**CI 四 job 全绿不等于发版流水线不红**（10-13 靠 dependabot 单边跳版换来的）
 - **模板区禁写「内联箭头函数/闭包内访问 import 绑定的属性或元素」**：vue-tsc 3.3.12/3.3.13 有 dotValue 误插 `.value` 的回归（上游 #6238 未合并），须抽成 `<script setup>` 具名 `function`；复发点见 10-13 批条
-- **禁整读整写「单行 >2000 字符」的文件**：read 会把超长行截断并写入 `(line truncated to 2000 chars)` 标记——`scripts/accept-baseline.json` 曾因此变成非法 JSON（accept.ps1 崩在 ConvertFrom-Json）。改这类文件用 node 脚本 parse→stringify，改完必须 `JSON.parse` 复核。
+- **禁整读整写「单行 >2000 字符」的文件**：read 会把超长行截断并写入 `(line truncated to 2000 chars)` 标记。
+  - `scripts/accept-baseline.json` 曾因此变成非法 JSON（accept.ps1 崩在 ConvertFrom-Json）；改这类文件用 node 脚本 parse→stringify，改完必须 `JSON.parse` 复核。
 - 门禁缺口已清：`check-file-size.mjs` SCOPES 已覆盖 server/web/desktop/shared 四层（F-44），**ALLOWLIST 现为空表**（Home.vue 10-21 清偿、PriceCard.vue 10-26 拆至 692 行清偿）；禁止用调高冻结值给长胖文件续命
 - **悬浮投影窗 SQL 最小权限**：只有截稿窗可授 `sql:default`，永不给 execute；改悬浮窗数据面必跑 `cargo test`（`desktop/src-tauri/tests/acl.rs` 真 ACL）。
 - **「探到了」不等于「探对了」**（11-29 一批里连踩三次）：
@@ -249,3 +226,4 @@
 
 > 📦 **正文块-2026-12-03（六）已归档 → docs/comms/archive-20261205/STATUS-正文块-2026-12-03.md（2026-12-05 归档批搬出，原文原样搬迁）。**
 > 📦 **正文块-2026-12-03/04（七）已归档 → `docs/comms/archive-20261205/STATUS-正文块-2026-12-03-04（七）.md`（2026-12-05 归档批搬出，原文原样搬迁）。**
+> 📦 **正文块-2026-12-04（八）已归档 → `docs/comms/archive-20261205/STATUS-正文块-2026-12-04（八）.md`（2026-12-05 整理批搬出，原文原样搬迁）。**

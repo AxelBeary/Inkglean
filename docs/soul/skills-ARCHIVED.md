@@ -17,3 +17,5 @@
 - multi-role-requirements-workflow
 
 **拍板依据**：docs/comms/STATUS.md 已拍板规则章节。
+
+**2026-12-05 清理**：删掉 102 件零引用参考/模板/脚本件（422,692 字节），逐件哈希与恢复命令见 `docs/comms/archive/skills/ORPHANS-REMOVED-20261205.md`；所有 SKILL.md 保留。
