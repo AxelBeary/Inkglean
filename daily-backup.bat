@@ -8,7 +8,7 @@ rem   weekly  commission.db.bak-weekly-<ISO>   keep 4  (Sunday after daily succe
 rem P0-1 (2026-08-13): after DB backup run SQLite integrity check (scripts/verify-backup.mjs);
 rem abort (exit 1) unless VERIFY_OK, so a corrupted artifact never passes downstream.
 rem Invoked by Windows scheduled task CommissionDailyBackup at 03:30 daily; log appended to data/backups/daily-backup.log
-rem Container WORKDIR=/app, --prefix points to /app/server (batch E audit fix)
+rem 2026-12-05: image has no npm/npx any more; call the precompiled dist/scripts/*.js directly (run from /app/server)
 rem Host needs node (>=22.6) and server/ deps installed (better-sqlite3 for verification)
 rem P2-E (2026-08-14): UTF-8 timestamps via scripts/backup-log.ps1 (no cmd %date%/%time% GBK garbage);
 rem log rotation via scripts/rotate-log.ps1 (5MB x 3, best-effort)
@@ -40,7 +40,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\backup-log.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\backup-log.ps1" -LogPath "%BACKUP_LOG%" -Message "BACKUP_TIER=%BACKUP_TIER%"
 
 rem ---- 1) DB backup (VACUUM INTO), capture BACKUP_OK path ----
-docker compose exec -T web npm --prefix /app/server run backup -- --tier %BACKUP_TIER% > "%TMP_OUT%" 2>&1
+docker compose exec -T -w /app/server web node dist/scripts/backup-db.js --tier %BACKUP_TIER% > "%TMP_OUT%" 2>&1
 set "BACKUP_CODE=%ERRORLEVEL%"
 type "%TMP_OUT%" >> "%BACKUP_LOG%"
 if not "%BACKUP_CODE%"=="0" (
@@ -56,7 +56,7 @@ for /f "usebackq tokens=1,* delims= " %%A in ("%TMP_OUT%") do (
 )
 if not defined VERIFY_TARGET (
   powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\backup-log.ps1" -LogPath "%BACKUP_LOG%" -Message "BACKUP_ARTIFACT_NOT_FOUND"
-  echo - FAILED to parse BACKUP_OK from npm run backup output, backup artifact unverified >> "%BACKUP_LOG%"
+  echo - FAILED to parse BACKUP_OK from backup-db.js output, backup artifact unverified >> "%BACKUP_LOG%"
   del "%TMP_OUT%" >nul 2>&1
   call :u01_watchdog
   exit /b 1
@@ -81,7 +81,7 @@ if errorlevel 1 (
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\backup-log.ps1" -LogPath "%BACKUP_LOG%" -Message "VERIFY_OK_RECORDED"
 
 rem ---- 3) uploads backup ----
-docker compose exec -T web npm --prefix /app/server run backup:uploads >> "%BACKUP_LOG%" 2>&1
+docker compose exec -T -w /app/server web node dist/scripts/backup-uploads.js >> "%BACKUP_LOG%" 2>&1
 if errorlevel 1 (
   powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\backup-log.ps1" -LogPath "%BACKUP_LOG%" -Message "UPLOADS_BACKUP_FAILED"
   del "%TMP_OUT%" >nul 2>&1

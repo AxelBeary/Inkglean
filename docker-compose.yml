@@ -26,6 +26,10 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
+      # 每次构建都重新拉基础镜像（2026-12-05 漏洞扫描批）：node:22-slim 里的 Debian 补丁
+      # 只在 pull 时更新；不 pull 就会把 4 个月前的 base 层连同它的 CVE 一起复用。
+      # 实测：同一个 Dockerfile，11-18 的 base 有 79 条 deb 漏洞，刷新后同样的构建只剩残项。
+      pull: true
       args:
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
         # 构建期 V8 堆上限（小内存机可调）。为什么要有这个旋钮：

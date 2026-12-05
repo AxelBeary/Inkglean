@@ -71,6 +71,20 @@ RUN chmod +x /entrypoint.sh
 # 安全加固批 F6: 非 root 运行
 RUN mkdir -p /app/data /app/uploads && chown -R node:node /app/data /app/uploads
 
+# 镜像瘦身 + 攻击面收窄（2026-12-05 漏洞扫描批）：
+# 删掉基础镜像自带的 npm / corepack / yarn。依据三条实测：
+#   1) 运行链只用 node——entrypoint.sh 结尾 exec node dist/src/index.js，healthcheck 也是 node -e；
+#      构建期需要的 npm 只活在 stage1/2，最终镜像里的 19MB npm CLI 从不执行。
+#   2) Scout 实测 commission-web:latest 的 126 条 CVE 里，46 条落在
+#      /usr/local/lib/node_modules/npm/node_modules/*，其中包含全镜像唯一 1 个 critical（cross-spawn）；
+#      删掉后 103 → 58 条、critical 6 → 0（原始 sarif 见 AGENTS/scan-20261205/）。
+#   3) 这 46 条没有一条能被"升级应用依赖"消除——它们属于包管理器自身，只有删或换 base 两条路。
+# 代价（已同步文档）：容器内不再有 npm/npx，手工运维命令从
+#   docker exec ... npx tsx scripts/x.ts  改为  docker exec ... node dist/scripts/x.js
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/lib/node_modules/corepack \
+           /usr/local/bin/npm /usr/local/bin/npx /usr/local/bin/corepack \
+           /opt/yarn* /usr/local/bin/yarn /usr/local/bin/yarnpkg
+
 EXPOSE 3000
 USER node
 ENTRYPOINT ["/entrypoint.sh"]

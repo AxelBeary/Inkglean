@@ -31,10 +31,10 @@ bash scripts/update.sh
 
 ```bash
 # ① DB 快照（DB_PATH 由 compose 注入 /app/data/commission.db）
-docker compose exec -T web npm --prefix /app/server run backup
+docker compose exec -T -w /app/server web node dist/scripts/backup-db.js
 
 # ② 上传文件归档（UPLOAD_DIR 由 compose 注入 /app/uploads）
-docker compose exec -T web npm --prefix /app/server run backup:uploads
+docker compose exec -T -w /app/server web node dist/scripts/backup-uploads.js
 
 # 宿主机本地开发库（在**仓库根**执行，勿 cd 进 server）
 # 原因：backup-uploads.ts 按 cwd 相对 ./uploads，cwd=server 时会备到陈旧的 server/uploads/ 且静默成功；
@@ -58,7 +58,7 @@ node server/scripts/backup-uploads.ts   # uploads
 宿主机 cron 示例（每日 03:30，DB 与 uploads 都要备）：
 
 ```cron
-30 3 * * * cd /path/to/artist-commission && docker compose exec -T web npm --prefix /app/server run backup && docker compose exec -T web npm --prefix /app/server run backup:uploads >> /var/log/commission-backup.log 2>&1   # 容器 WORKDIR=/app，--prefix 指向 /app/server
+30 3 * * * cd /path/to/artist-commission && docker compose exec -T -w /app/server web node dist/scripts/backup-db.js && docker compose exec -T -w /app/server web node dist/scripts/backup-uploads.js >> /var/log/commission-backup.log 2>&1   # -w /app/server：与 entrypoint 的 cwd 一致（镜像内无 npm/npx）
 ```
 
 ### Windows 计划任务（实际在用）
@@ -68,9 +68,9 @@ Windows 宿主的每日备份由计划任务 `CommissionDailyBackup` 在 03:30 �
 - **依赖**：Docker Compose 服务可用（脚本调用 `docker compose exec -T web ...`）；宿主机 `node` ≥ 22.6 且在 PATH（校验阶段执行 `node scripts/verify-backup.mjs`）；仓库根/server 依赖已安装（校验使用 `better-sqlite3`）——见 `daily-backup.bat:7-8`。
 - **执行内容**（按 `daily-backup.bat` 实际步骤）：
   1. 脚本先 `cd /d "%~dp0"` 定位仓库根，确保 `data/backups/` 存在；先用 `scripts/rotate-log.ps1` 按 5MB × 3 份轮转日志（best-effort），再用 `scripts/backup-log.ps1` 写 UTF-8 时间戳起始标记；
-  2. `docker compose exec -T web npm --prefix /app/server run backup` 产出 DB 快照，解析 `BACKUP_OK <路径>`；
+  2. `docker compose exec -T -w /app/server web node dist/scripts/backup-db.js` 产出 DB 快照，解析 `BACKUP_OK <路径>`；
   3. `node scripts/verify-backup.mjs <路径>` 执行 SQLite `integrity_check` + `foreign_key_check`，未得到 `VERIFY_OK` 即退出 1（损坏产物不放行）；
-  4. `docker compose exec -T web npm --prefix /app/server run backup:uploads` 备份 uploads；DB/校验/uploads 任一步失败写 `DB_BACKUP_FAILED` / `BACKUP_ARTIFACT_NOT_FOUND` / `VERIFY_FAILED` / `UPLOADS_BACKUP_FAILED` 标记并以退出码 1 结束（日志轮转失败仅记 `ROTATE_LOG_WARN`，不阻断）。
+  4. `docker compose exec -T -w /app/server web node dist/scripts/backup-uploads.js` 备份 uploads；DB/校验/uploads 任一步失败写 `DB_BACKUP_FAILED` / `BACKUP_ARTIFACT_NOT_FOUND` / `VERIFY_FAILED` / `UPLOADS_BACKUP_FAILED` 标记并以退出码 1 结束（日志轮转失败仅记 `ROTATE_LOG_WARN`，不阻断）。
 - **日志**：`data/backups/daily-backup.log`，超过 5MB 由 `rotate-log.ps1` 轮转为 `.1`/`.2`/`.3`（最多 3 份，best-effort）。同脚本无参调用还会轮转接管清单（MANAGED）上的 `data/server.log`（本地非 Docker 服务端日志，同一 5MB×3 口径，见 §14），`daily-backup.bat` 步骤 0 已接线。
 - **换机重建**：新机满足上述依赖后，把 Windows 计划任务指向新仓库根 `daily-backup.bat`，沿用任务名 `CommissionDailyBackup` 与 03:30 时间，手工触发一次并核对 `daily-backup.log` 出现 `BACKUP_OK` 与 `VERIFY_OK` 后再放行。仓库内没有创建/迁移计划任务的脚本，任务本身需在 Windows 计划任务中配置。
 
@@ -139,7 +139,8 @@ Select-String -Path .\data\backups\daily-backup.log -Pattern 'daily-backup start
 
 ```bash
 # ⚠️ 不要用 `docker compose run --rm web npm --prefix /app/server run restore`：
-#    entrypoint.sh 无 "$@"/shift，run 传入的 npm 参数被整段丢弃，只会另起一个完整 web 服务，restore 从未执行。
+#    entrypoint.sh 无 "$@"/shift，run 传入的参数被整段丢弃，只会另起一个完整 web 服务，restore 从未执行。
+#    2026-12-05 起镜像内已删 npm/npx（安全批），这条还会直接 command not found——一律走下面两条路径。
 #    容器有输出、命令返回 0，都不代表恢复发生（计划性回滚必然纹丝不动；只有库已损坏时 entrypoint 自愈才会真调 restore，删库演练可能假通过）。
 
 # 1) 路径①（推荐，宿主机 node 直跑，与已验证可用的 scripts/rollback.ps1 同一条路）
@@ -147,7 +148,7 @@ docker compose stop web                 # 先停服务，避免写库
 node server/scripts/restore-db.ts       # 在仓库根执行；可显式指定：node server/scripts/restore-db.ts <备份文件绝对路径>
 
 # 2) 路径②（必须在容器内时，覆盖 ENTRYPOINT 才能真正执行 restore）
-docker compose run --rm --entrypoint sh web -c "cd /app/server && npx tsx scripts/restore-db.ts"
+docker compose run --rm --entrypoint sh web -c "cd /app/server && node dist/scripts/restore-db.js"
 
 # 3) 起服务并验证（容器内自检用 node fetch，镜像 node:22-slim 无 curl/wget）
 docker compose up -d
@@ -186,7 +187,7 @@ docker compose up -d
 
 ## 5. DB 损坏自愈（entrypoint.sh，审计批E）
 
-`entrypoint.sh` 在起服前调用 `npx tsx scripts/check-db.ts`（better-sqlite3 readonly 打开 +
+`entrypoint.sh` 在起服前调用 `node dist/scripts/check-db.js`（better-sqlite3 readonly 打开 +
 `integrity_check` + `foreign_key_check`）：
 
 - 探测通过 → 正常启动；
@@ -218,7 +219,7 @@ tar -tzf ./data/backups/uploads-*.tar.gz | head -20
 
 ```bash
 # 0) 重建前备份（防重建失败丢数据）
-docker compose exec -T web npm --prefix /app/server run backup
+docker compose exec -T -w /app/server web node dist/scripts/backup-db.js
 
 # 1) 拉新代码 + 重建镜像并启动（多阶段构建，自动编译前端）
 git pull
@@ -425,3 +426,24 @@ services:
 
 - 手工验证轮转：`pwsh scripts/rotate-log.ps1`（无参 = 只扫接管清单；带 `-Path` = 照旧轮转指定日志，现有三处接线不受影响）。
 - 🔒 **防泄露口径（公开页约束，不可放开）**：画师端订单详情等公开页的失败响应体**不得回显任何内部标识、请求 ID 或日志线索**——排障只能在日志侧对账（本节两类入口），响应侧带标识属有意不做的取舍，修复日志问题时不要把「响应里加关联 ID」当方案。
+
+---
+
+## 15. 镜像漏洞扫描与门禁（2026-12-05）
+
+> 背景：Docker Desktop 里 `commission-web:latest` 显示 126 条告警。逐条核对后：79 条是基础镜像的 Debian 包、46 条是**镜像自带、运行期从不执行**的 npm CLI 依赖、只有 1 条是应用依赖（dompurify，且仓库已升到修复版）。
+> 也就是说：**UI 上的总数会长期骗人**——它把包管理器自己的 CVE 全算进你的镜像里。
+
+```bash
+bash scripts/scan-image.sh                 # 默认扫 ${INKGLEAN_IMAGE:-commission-web:latest}
+bash scripts/scan-image.sh ghcr.io/axelbeary/inkglean:latest   # 扫指定镜像
+bash scripts/scan-image.sh --no-gate       # 只出报告，不因 critical 失败
+```
+
+- 退出码：**0 通过** / **2 有"可修复的 critical"**（门禁不过）/ **1 环境问题**（镜像不在本机、无 docker scout）。
+- 判读纪律：`--only-fixed` 只看今天能修的；`--only-base` 分清"该换 base"还是"该升应用依赖"；**总数不是指标**。
+- 存档：`AGENTS/temp/scout/*.sarif`（机器可读，可前后 diff）。
+- 实测基线（2026-12-05，原始输出见 `AGENTS/scan-20261205/`）：
+  旧镜像 **126**（6C/46H）→ 只换 base 重编 **103**（1C/36H）→ 再删镜像内 npm CLI **58（0C/6H）**。
+- 残余 6 条 high 全是 Debian bookworm 的 glibc/util-linux/zlib/pam，其中 4 条上游 `not fixed`：重建消不掉，靠纵深防御与非 root 运行兜底（§13/§7 同口径）。
+- 门禁接入点：CI 的 `.github/workflows/docker-publish.yml` 在 Build 之后加 `bash scripts/scan-image.sh "$IMAGE:latest"` 即可——**但 docker scout 需要 Docker Hub 凭据**，本仓目前不为一条门禁引 secret，故门禁落在本机/运维机（部署前跑一次）。
