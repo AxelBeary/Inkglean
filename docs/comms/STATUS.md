@@ -1,18 +1,18 @@
 # 全局状态（一号维护，其他角色只读）
 
-## 看板（2026-12-05 深夜刷新）
+## 看板（2026-12-06 凌晨刷新）
 
-- **HEAD 与推送**：`5339c072`（十四 镜像漏洞批：critical 清零 + 预编译路径两处 bug，**已推 origin/master**）
-- **线上**：✅ 已恢复（shihui.lustbuffwerewolfspeedtest.cfd，12-04 实测）；✅ 镜像 `latest` 已于 22:43 重建（run 47532172896，含十二批代码，本地冒烟 health/root/login 全 200）；⚠️ 服务器尚未拉取，需在服务器跑 `bash scripts/update.sh`
-- **基线**：master `22748a79`；迁移 **v89**；server **2554** / web **1834** / desktop **709** / shared **74** / e2e 15
-- **门禁**：`accept.ps1` **二十二道全绿** @ `22748a79`（**257s**）
+- **HEAD 与推送**：`dbd88ecf`（十四 镜像漏洞批 4 提交：critical 清零 + 自愈路径修复 + CI 门禁，**已推 origin/master**）
+- **线上**：✅ 本机容器已切新镜像（healthy / root 200 / schema v89，12-06 01:49 实测）；✅ 发行镜像已 dispatch 重建（run 47549990928 ✓）；⚠️ 服务器仍未拉取，需在服务器跑 `bash scripts/update.sh`
+- **基线**：master `dbd88ecf`；迁移 **v89**；server **2554** / web **1834** / desktop **709** / shared **74** / e2e 15
+- **门禁**：`accept.ps1` **二十二道全绿** @ `22748a79`（**257s**）；十四批零 web/e2e 改动，按最小清单跑（server 三门 + 三防阀）
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**；镜像漏洞 **126→58、critical 6→0**（十四批，scout 实测）
 - **发版**：Release latest = **v1.2.0**；桌面端 U33 已于 11-28/29 跑通（`desktop-v0.2.0` / `desktop-latest`）
-- **镜像**：`ghcr.io/axelbeary/inkglean:latest`（sha256:a7327806…，641 MB，含 12-05 十二批；服务器侧待 pull）；本机已按新 Dockerfile 重建（0 critical）
-- **在途**：无。12-05 三批（十二 代码、十三 文档、十四 镜像漏洞）均收口；发行镜像需手动 dispatch 一次才吃到十四批
+- **镜像**：`ghcr.io/axelbeary/inkglean:latest`（sha256:96abdea3…，641 MB，**0C/6H**，run 47549990928 ✓ 1m21s）；服务器侧待 pull
+- **在途**：无。十四批已收口；交接单 `docs/comms/handoff-20261206/HANDOFF-20261206.md`
 - 🔴 **公网部署注意**：`platform_config.admin_qq` 必须非空（否则全站无人是管理员，静默 403）
 
-**下一步**：① 服务器 `bash scripts/update.sh` 拉新镜像（本机无服务器 SSH 凭据，需你在服务器执行） ② 按需配 `RCLONE_REMOTE`/`HEALTHCHECK_PING_URL` 并做一次还原演练 ③ 过程稿灯箱 375px 真机点验 ④ 下个 `desktop-v*` 实测 `--latest=false`
+**下一步**：① 服务器 `bash scripts/update.sh` 拉新镜像（本机无服务器 SSH 凭据，需你在服务器执行） ② 观察首次 03:30 日备份应为 `BACKUP_OK`+`VERIFY_OK`（出现 `npm: not found` 即脚本没更新） ③ 可选：`tsx` 移 devDependencies 再瘦 30~40MB ④ 过程稿灯箱 375px 真机点验
 
 ## 2026-12-05（十四）🛡️ 镜像漏洞 critical 清零：删 npm CLI + 刷 base + 修预编译 BACKUP_DIR 两处 bug（已收口）
 
@@ -134,3 +134,5 @@
 > 📦 **正文块-2026-12-03/04（七）已归档 → `docs/comms/archive-20261205/STATUS-正文块-2026-12-03-04（七）.md`（2026-12-05 归档批搬出，原文原样搬迁）。**
 > 📦 **正文块-2026-12-04（八）已归档 → `docs/comms/archive-20261205/STATUS-正文块-2026-12-04（八）.md`（2026-12-05 整理批搬出，原文原样搬迁）。**
 > 📦 **正文块-2026-12-04（九）已归档 → `docs/comms/archive-20261205/STATUS-正文块-2026-12-04（九）.md`（2026-12-05 十四批搬出，原文原样搬迁）。**
+
+> 📄 **2026-12-06 凌晨交接单 → `docs/comms/handoff-20261206/HANDOFF-20261206.md`**（当前终态、本批过程、五类坑、回滚手法；只写过程不重复台账）。
