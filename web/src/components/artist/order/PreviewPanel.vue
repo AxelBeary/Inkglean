@@ -48,12 +48,21 @@
 
         <div class="preview-grid">
           <div
-            v-for="row in previews" :key="row.id"
+            v-for="(row, index) in previews" :key="row.id"
             class="preview-item" :class="{ 'preview-item--private': !row.visible }"
           >
-            <el-image :src="row.url" fit="cover" class="preview-img" :alt="row.caption || $t('preview.alt')">
-              <template #placeholder><div class="preview-img-skeleton"></div></template>
-            </el-image>
+            <!-- D2: 缩略图可点开高清灯箱（按钮承载焦点/键盘可达，外观与拆前一致；图裂走既有换签） -->
+            <button
+              type="button" class="preview-thumb" :aria-label="$t('preview.lightboxTitle')"
+              @click="openLightbox(index)"
+            >
+              <el-image
+                :src="row.url" fit="cover" class="preview-img"
+                :alt="row.caption || $t('preview.alt')" @error="onPreviewImageError"
+              >
+                <template #placeholder><div class="preview-img-skeleton"></div></template>
+              </el-image>
+            </button>
             <div class="preview-item-bar">
               <!-- 单图级可见性：关 = 仅画师可见（这类图服务端不会下发给客户） -->
               <el-switch
@@ -90,6 +99,23 @@
         </div>
 
         <p v-if="!previews.length" class="preview-empty">{{ $t('preview.empty') }}</p>
+
+        <!-- D2: 双版对比（≥2 张才有入口；与客户查单页同一组件） -->
+        <div v-if="previews.length >= 2" class="preview-compare-head">
+          <button
+            type="button" class="preview-compare-toggle" :aria-expanded="compareOpen"
+            @click="compareOpen = !compareOpen"
+          >
+            {{ $t('preview.compareEntry') }}
+          </button>
+        </div>
+        <PreviewCompare v-if="compareOpen && previews.length >= 2" :previews="previews" @image-error="onPreviewImageError" />
+
+        <!-- D2: 高清大图灯箱（同一套 useSignatureRefresh 兜底换签，不另造机制） -->
+        <PreviewLightbox
+          :open="lightboxOpen" :urls="lightboxUrls" :initial-index="lightboxIndex"
+          @close="lightboxOpen = false" @image-error="onPreviewImageError"
+        />
       </template>
     </div>
   </el-card>
@@ -103,6 +129,9 @@ import { Plus } from '@element-plus/icons-vue'
 import CardHead from '../visual/CardHead.vue'
 import { artistApi, uploadApi } from '../../../api/index'
 import { uploadedPathFromUrl, useSignatureRefresh } from '../../../composables/useSignatureRefresh'
+import PreviewCompare from '../../order/PreviewCompare.vue'
+import PreviewLightbox from '../../order/PreviewLightbox.vue'
+import { failingImageSrc } from '../../order/previewModel'
 import type { ArtistOrderPreview } from '../../../api/types'
 
 /** 列表行：caption 归一为空串（el-input 不接 null）、visible 归一为布尔
@@ -135,6 +164,12 @@ const freeLimit = ref<number | null>(0)
 /** 已用次数由后端派生（契约 §一：不存字段，恒等于修改记录条数），前端只读 */
 const revisionUsed = ref(0)
 const uploadInputEl = ref<HTMLInputElement | null>(null)
+/** D2: 高清灯箱（索引对齐网格渲染序，不是排序口径——画师看到的就是列表顺序） */
+const lightboxOpen = ref(false)
+const lightboxIndex = ref(0)
+const lightboxUrls = computed(() => previews.value.map(row => row.url))
+/** D2: 双版对比展开态 */
+const compareOpen = ref(false)
 
 /** 超出免费次数：只做提示，不禁用任何操作 */
 const overLimit = computed(() => {
@@ -147,7 +182,7 @@ const overLimit = computed(() => {
  * 画师在本页停留超过 5 分钟后缩略图会整片 403。与客户查单页用同一套 composable，
  * 这里不注入 request——默认就是画师端 POST /api/artist/refresh-signatures。
  */
-useSignatureRefresh({
+const { refreshNow: refreshPreviewImage } = useSignatureRefresh({
   collect: () => previews.value.map(row => uploadedPathFromUrl(row.url) || '').filter(Boolean),
   apply: (urls) => {
     for (const row of previews.value) {
@@ -157,6 +192,22 @@ useSignatureRefresh({
     }
   }
 })
+
+/**
+ * D2: 单图裂图兜底——从 <img src>（或灯箱/对比组件回传的 src 字符串）反解存储路径，
+ * 交给 refreshNow 立即换签该图（同一 composable，带每图重试上限）；灯箱以此自愈、不白屏。
+ */
+function onPreviewImageError(source: Event | string) {
+  const src = typeof source === 'string' ? source : failingImageSrc(source)
+  const path = src ? uploadedPathFromUrl(src) : null
+  if (path) refreshPreviewImage(path)
+}
+
+/** 打开灯箱：索引对齐网格渲染序，urls 与网格同序 */
+function openLightbox(index: number) {
+  lightboxIndex.value = index
+  lightboxOpen.value = true
+}
 
 function normalize(row: ArtistOrderPreview): PreviewRow {
   return {
@@ -301,6 +352,21 @@ onMounted(load)
 .preview-item { display: flex; flex-direction: column; gap: 6px; }
 /* 仅自己可见：整格压暗，一眼区分「客户看不到」的那几张 */
 .preview-item--private .preview-img { opacity: 0.55; }
+/* D2: 缩略图按钮（去默认外观，尺寸仍由 .preview-img 决定，视觉与拆前一致） */
+.preview-thumb {
+  display: block; width: 100%; padding: 0;
+  border: 0; background: none; cursor: zoom-in;
+}
+.preview-thumb:focus-visible { outline: 2px solid var(--hq); outline-offset: 2px; border-radius: var(--r-m,8px); }
+/* D2: 双版对比入口（≥2 张才渲染） */
+.preview-compare-head { display: flex; justify-content: flex-end; margin-top: 12px; }
+.preview-compare-toggle {
+  padding: 4px 12px; border-radius: var(--r-pill,999px);
+  border: 1px solid var(--line); background: transparent; color: var(--ink2);
+  font-size: calc(var(--font-scale, 1) * 12px); cursor: pointer;
+}
+.preview-compare-toggle:hover { color: var(--ink); border-color: var(--line2); }
+.preview-compare-toggle:focus-visible { outline: 2px solid var(--hq); outline-offset: 2px; }
 .preview-img {
   width: 100%; height: 120px; display: block;
   border-radius: var(--r-m); background: var(--paper2);

@@ -139,16 +139,10 @@
           <span v-if="revisionQuota.remaining === 0" class="revision-quota-note">{{ $t('revision.quotaExhausted') }}</span>
         </div>
 
-        <!-- 迁移 v81：过程稿（时间倒序平铺、不按阶段分组——用户已定；服务端只下发客户可见的图，空则整块不渲染） -->
-        <div v-if="sortedPreviews.length" class="preview-block">
-          <h4 class="preview-title">{{ $t('preview.title') }}</h4>
-          <div class="preview-refs">
-            <div v-for="p in sortedPreviews" :key="p.id" class="preview-ref">
-              <img :src="p.url" class="preview-ref-img" :alt="$t('preview.alt')" @error="onTrackImgError" />
-              <p v-if="p.caption" class="preview-ref-caption">{{ p.caption }}</p>
-            </div>
-          </div>
-        </div>
+        <!-- 迁移 v81：过程稿（时间倒序平铺、不按阶段分组——用户已定；服务端只下发客户可见的图，空则整块不渲染）
+             D2 拆卡：模板/样式/排序口径整块迁至 components/client/TrackPreviewsCard.vue（本页只留接线）；
+             图裂仍回 onTrackImgError，换签机制不变 -->
+        <TrackPreviewsCard :previews="order.previews || []" @image-error="onTrackImgError" />
 
         <!-- U1: 需求回顾（后端补字段前不显示，v-if 守卫） -->
         <div v-if="order.description || order.references?.length" class="brief-block">
@@ -264,6 +258,8 @@ import { formatCents, formatYuan } from '../../utils/money'
 import { safeGetItem, safeSetItem } from '../../utils/storage'
 import { loadLegalInfo } from '../../composables/useLegalInfo'
 import TrackLegalNotice from '../../components/client/TrackLegalNotice.vue'
+// D2 拆卡：过程稿块独立成卡（模板/样式/排序口径随之搬走），本页只保留接线
+import TrackPreviewsCard from '../../components/client/TrackPreviewsCard.vue'
 import { ORDER_STATUS_TYPE } from '../../constants/order'
 import { useTrackDownloads } from '../../composables/useTrackDownloads'
 import { useNextDueCents } from '../../composables/useNextDueCents'
@@ -394,16 +390,8 @@ const stageProgress = computed(() => {
 
 // 迁移 v81: 免费修改配额（后端派生自修改记录，前端只展示，不自数）
 const revisionQuota = computed(() => order.value?.revisionQuota || null)
-// 迁移 v81: 过程稿时间倒序——契约只约定「时间倒序」而未钉服务端排序，这里兜住；
-// 同刻（并发上传）按 id 倒序，保证渲染顺序稳定不跳
-const sortedPreviews = computed(() => {
-  const list = order.value?.previews || []
-  return [...list].sort((a, b) => {
-    const ta = Date.parse(a.createdAt) || 0
-    const tb = Date.parse(b.createdAt) || 0
-    return tb - ta || b.id - a.id
-  })
-})
+// 迁移 v81: 过程稿排序口径（时间倒序、同刻按 id 倒序）随实现搬进 components/order/previewModel.ts，
+// 由 TrackPreviewsCard / PreviewCompare 共用；本页不再持有该计算属性。
 
 // B7: 额度池——客户端付款进度（四项数据 + 进度条）
 const trackRemainingCents = computed(() =>
@@ -599,8 +587,9 @@ const { refreshNow: refreshTrackImage } = useTrackSignatureRefresh({
   request: (no, tk, paths) => orderApi.refreshTrackSignatures(no, tk, paths)
 })
 // F0253: 单图裂图兜底——从 <img src> 反解存储路径，交给 refreshNow 立即换签该图（带重试上限，不会无限打请求）
-function onTrackImgError(e: Event) {
-  const src = (e.target as HTMLImageElement)?.getAttribute('src') || ''
+// D2: 灯箱/对比组件只拿得到失败图的 src 字符串，故入参兼容 Event | string 两态（同一套换签，不另造一套）
+function onTrackImgError(source: Event | string) {
+  const src = typeof source === 'string' ? source : (source.target as HTMLImageElement)?.getAttribute('src') || ''
   // getAttribute 拿到模板原值（相对 /uploads/...），img.src 会被浏览器补成绝对 URL，uploadedPathFromUrl 只认相对形态
   const path = uploadedPathFromUrl(src)
   if (path) refreshTrackImage(path)
@@ -730,22 +719,7 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
   border: 1px solid var(--border-color); background: var(--bg-page);
 }
 
-/* ─── 迁移 v81: 过程稿（形态对齐 .brief-refs/.brief-ref-img，独立成块） ─── */
-.preview-block {
-  margin-top: 20px; padding: 14px 16px; border-radius: 10px;
-  background: var(--el-fill-color-light);
-}
-.preview-title { margin-bottom: 10px; color: var(--text-primary); font-size: 14px; }
-.preview-refs { display: flex; flex-wrap: wrap; gap: 8px; }
-.preview-ref { display: flex; flex-direction: column; gap: 4px; width: 80px; }
-.preview-ref-caption {
-  margin: 0; font-size: 12px; line-height: 1.5;
-  color: var(--text-secondary); word-break: break-word;
-}
-.preview-ref-img {
-  width: 80px; height: 80px; object-fit: cover; border-radius: 8px;
-  border: 1px solid var(--border-color); background: var(--bg-page);
-}
+/* ─── 迁移 v81: 过程稿样式随 D2 拆卡搬至 components/client/TrackPreviewsCard.vue ─── */
 
 /* ─── U1: 需求回顾 ─── */
 .brief-block {

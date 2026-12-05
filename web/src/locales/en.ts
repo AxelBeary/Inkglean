@@ -1092,16 +1092,6 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     whyNew4: 'Clients track by link on their own — you type nothing',
     whyNew5: 'SQLite on your own machine; a backup is one file copy',
 
-    lookEyebrow: 'LOOK · THE INTERFACE',
-    lookTitle: 'What you actually see',
-    shot1Title: 'Queue board',
-    shot1Desc: 'Drag to reorder the queue; see at a glance what is on your desk.',
-    shot2Title: 'Order detail',
-    shot2Desc: 'Workflow stages, revision history and payment status on one page.',
-    shot3Title: 'Page settings',
-    shot3Desc: 'Avatar, portfolio, prices and notes — saved and live immediately.',
-    shotHint: 'Screenshot pending — to be replaced with the real UI',
-
     endTitle: 'Start when you are ready',
     endText: 'Open source, so you can self-host it — or use this instance. If you are not sure yet, go look at what other artists\' pages look like.',
     ctaSeeArtists: 'Browse other artists',
@@ -1477,7 +1467,21 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     visibleSelf: 'Only me',
     saved: 'Saved',
     settingsSaved: 'Settings saved',
-    loadFailed: 'Failed to load work-in-progress images'
+    loadFailed: 'Failed to load work-in-progress images',
+    // D2 (2026-12-05): large-image lightbox + two-version compare (new keys only)
+    lightboxTitle: 'Work-in-progress image',
+    lightboxPrev: 'Previous image',
+    lightboxNext: 'Next image',
+    lightboxClose: 'Close image viewer',
+    lightboxLoadFailed: 'Could not load this image — please retry',
+    compareEntry: 'Compare versions',
+    compareSplit: 'Swipe',
+    compareFade: 'Opacity',
+    compareSelectA: 'Left version A',
+    compareSelectB: 'Right version B',
+    compareHint: 'Drag the divider or use the arrow keys to change the split',
+    compareOpacity: 'Top layer opacity',
+    compareVersion: 'Version {n}'
   },
   // v81: free revision allowance (0 = unlimited, see the contract's semantics table; key prefix revision.)
   revision: {
