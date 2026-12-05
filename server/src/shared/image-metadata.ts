@@ -1,5 +1,6 @@
 import { renameSync, unlinkSync } from 'fs'
-import sharp from 'sharp'
+// A1（P0 像素炸弹）：sharp 调用统一走 safeSharp（限像素 + 损坏即报错），禁止本文件直连 sharp
+import { safeSharp } from './sharp-safe.js'
 
 // ============================================
 // 公开图片元数据剥离（合规整改 legal-audit-20261128 · 裁决书 §4.5）
@@ -43,14 +44,18 @@ export async function stripPublicImageMetadata(
   if (ext === '.gif') return false
   let tmpPath = ''
   try {
-    const meta = await sharp(absPath).metadata()
+    // 先只读文件头：口径与重编码同源（safeSharp），声明尺寸超预算时这里就抛错，
+    // 由下方 catch 保留原图——不做「按声明尺寸铺像素」的无谓尝试
+    const meta = await safeSharp(absPath).metadata()
     if (!meta.exif && !meta.iptc && !meta.xmp) return false
     // pages > 1：动图（APNG / 动画 WebP）——同 GIF 理由跳过
     if (meta.pages != null && meta.pages > 1) return false
     // 输出文件必须保留扩展名：sharp 按输出路径扩展名选编码器
     tmpPath = absPath.replace(/(\.[^./\\]+)$/, '.strip$1')
     if (tmpPath === absPath) tmpPath = `${absPath}.strip${ext}`
-    const pipeline = sharp(absPath).rotate().keepIccProfile()
+    // 重编码同样走 safeSharp：metadata 与解码两次打开必须是同一个像素上限，
+    // 否则头信息一关过、解码一关漏，炸弹照样能在 toFile 里铺像素
+    const pipeline = safeSharp(absPath).rotate().keepIccProfile()
     if (ext === '.jpg' || ext === '.jpeg') pipeline.jpeg({ quality: 92 })
     else if (ext === '.webp') pipeline.webp({ quality: 92 })
     await pipeline.toFile(tmpPath)

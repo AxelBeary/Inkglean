@@ -1,7 +1,7 @@
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
-import sharp from 'sharp'
+import { safeSharp } from '../../shared/sharp-safe.js'
 import { resolve, join } from 'path'
 import { isArtistVisibleById } from './artist-lookup.service.js'
 import { isArtworkVisible } from './artist-visibility.service.js'
@@ -109,7 +109,9 @@ export async function createArtwork(artistId: number, { imagePath, title, descri
   try {
     const uploadDir = resolve(process.env.UPLOAD_DIR || './uploads')
     const absPath = join(uploadDir, imagePath)
-    const meta = await sharp(absPath).metadata()
+    // A1（P0 像素炸弹）：读宽高也按声明尺寸走 libvips，故与剥 EXIF 同口径走 safeSharp；
+    // 超预算/损坏时抛错由下方 catch 接住，width/height 留 null（不阻塞作品创建）
+    const meta = await safeSharp(absPath).metadata()
     if (meta.width && meta.height) {
       width = meta.width
       height = meta.height

@@ -13,11 +13,17 @@
 - **许可要点**：允许自由使用、修改、分发（含商用）；修改后的字体必须改名；不得单独出售字体文件；分发时必须附 OFL 许可文本。
 - **OFL 许可文本**：https://openfontlicense.org/
 
-### Noto Sans SC / Noto Serif SC（思源黑体/宋体的 Google 版）
-- **用途**：正文与密集界面字体（`web/src/assets/fonts/noto/`）
+### Noto Sans SC / Noto Serif SC（思源黑体/宋体的 Google 版）—— 已停止自托管
+- **状态**：**2026-12-05 起不再随本站分发**（B 项首屏字体瘦身，见 `scripts/subset_wencai.py` 文件头）。
+  原先自托管的 10 个 woff2（`web/src/assets/fonts/noto/`，2.06 MB）已删除：它只含 400 单字重，
+  全站粗体长期是浏览器算法假粗体（faux-bold），清晰度不如系统微软雅黑/苹方；且首屏实际会命中
+  96%~100% 的分包体积，是首屏字体成本的大头。
+- **现行回退**：正文字体栈（`web/src/styles/theme.css` 的 `--font-body`、`artist-tokens.css` 的 `--f-b`、
+  `web/src/utils/quote.ts` 的 canvas 字体栈）首项仍是 `'Noto Sans SC'`——本机装了就本地命中，
+  没装则落到 `'PingFang SC'` / `'Microsoft YaHei'` 系统字体，**不再产生自托管字体请求**。
 - **来源**：https://fonts.google.com/noto
 - **许可**：**SIL Open Font License 1.1（OFL-1.1）**
-- 署名：Copyright (c) Google LLC / Noto Project Authors
+- 署名：Copyright (c) Google LLC / Noto Project Authors（`web/src/assets/fonts/OFL-LICENSE.txt` 保留其版权行）
 - **OFL 许可文本**：https://openfontlicense.org/
 
 > 说明：OFL 要求"分发字体时必须附上许可文本"。本仓库内字体为**字重子集化（subset）后的 woff2**，源字体来自上述开源项目。完整 OFL 文本见上方链接；如需随包分发，请将 OFL.txt 一并带上。

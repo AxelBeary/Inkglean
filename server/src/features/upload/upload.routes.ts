@@ -1,11 +1,13 @@
 import { requireAuth } from '../../shared/middleware/auth.js'
-import { mkdirSync, existsSync, unlinkSync, statSync, openSync, readSync, closeSync } from 'fs'
+import { mkdirSync, existsSync, unlinkSync, statSync } from 'fs'
 import { join, extname, basename, resolve, relative, sep } from 'path'
 import { pipeline } from 'stream/promises'
 import { createWriteStream } from 'fs'
 import { nanoid } from 'nanoid'
 // 合规整改（legal-audit-20261128 · 裁决书 §4.5）: 公开作品图剥 EXIF（与「发布为作品」共用一份实现）
 import { stripPublicImageMetadata } from '../../shared/image-metadata.js'
+// A1（P0 像素炸弹）+ A2（魔数与扩展名同族）：上传内容闸拆在 upload-content-guards.ts
+import { assertImageContent, looksLikeScriptableHead } from './upload-content-guards.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { signedUrl } from '../../shared/file-sign.js'
 import { AppError, E } from '../../shared/errors.js'
@@ -220,36 +222,6 @@ interface SaveResult {
   size: number
 }
 
-/** 读取文件头部字节（避免把整文件读入内存） */
-function readHead(absPath: string, length: number): Buffer {
-  const fd = openSync(absPath, 'r')
-  try {
-    const buf = Buffer.alloc(length)
-    const bytes = readSync(fd, buf, 0, length, 0)
-    return buf.subarray(0, bytes)
-  } finally {
-    closeSync(fd)
-  }
-}
-
-/** 图片魔数校验（d3 P2）：不信客户端 multipart 头，落库前核对真实文件头 */
-function sniffImageMagic(absPath: string): boolean {
-  const head = readHead(absPath, 12)
-  if (head.length < 8) return false
-  if (head[0] === 0x89 && head[1] === 0x50 && head[2] === 0x4E && head[3] === 0x47 &&
-      head[4] === 0x0D && head[5] === 0x0A && head[6] === 0x1A && head[7] === 0x0A) return true
-  if (head[0] === 0xFF && head[1] === 0xD8 && head[2] === 0xFF) return true
-  const ascii = head.toString('latin1')
-  if (ascii.startsWith('GIF87a') || ascii.startsWith('GIF89a')) return true
-  return ascii.startsWith('RIFF') && ascii.slice(8, 12) === 'WEBP'
-}
-
-/** 交付文件内容黑名单（d3 P2）：扩展名/MIME 之外的兜底，拦 HTML/SVG/XML 可脚本内容 */
-function looksLikeScriptableHead(absPath: string): boolean {
-  const head = readHead(absPath, 512).toString('utf8').replace(/^\uFEFF/, '').trimStart().toLowerCase()
-  return head.startsWith('<!doctype html') || head.startsWith('<html') || head.startsWith('<svg') || head.startsWith('<?xml')
-}
-
 /**
  * 保存上传文件，截断时自动清理残留
  * P0-B: 路径穿越纵深防御 — 最终路径必须在 uploadDir 内
@@ -284,11 +256,9 @@ async function saveUpload(data: MultipartFile, subDir: string, uploadDir: string
     return null
   }
 
-  // d3 P2: MIME 头可由客户端伪造——真实内容魔数不符即拒绝并清理，HTML 不能以图片身份进公开目录
-  if (!sniffImageMagic(absPath)) {
-    try { unlinkSync(absPath) } catch { /* ignore */ }
-    throw new AppError(E.ILLEGAL_FILE_TYPE)
-  }
+  // d3 P2 + A2 + A1：真实内容必须是图片、真实格式与扩展名同族、声明像素不超预算；
+  // 任一不过由守卫清掉半文件并抛 ILLEGAL_FILE_TYPE（判据见 upload-content-guards.ts）
+  await assertImageContent(absPath, ext)
 
   const size = statSync(absPath).size
   // Windows 兼容：统一返回正斜杠路径（前端/校验均用 / 分隔）

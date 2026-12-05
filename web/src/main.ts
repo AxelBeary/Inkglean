@@ -9,7 +9,6 @@ import 'element-plus/theme-chalk/el-message-box.css'
 import 'element-plus/theme-chalk/el-loading.css'
 import 'element-plus/theme-chalk/dark/css-vars.css'
 import './assets/fonts/wencai/font.css'
-import './assets/fonts/noto/font.css'
 import './styles/palettes.css'
 import './styles/templates.css'
 // B2/B5：门户页 token（--portal-*，作用域 .portal-scope / [data-portal]）。B2 的 319 行版是权威实现。

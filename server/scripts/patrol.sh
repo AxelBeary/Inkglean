@@ -5,6 +5,7 @@
 #   30 3 * * * /opt/inkglean/server/scripts/patrol.sh >> /opt/inkglean/data/backups/patrol.log 2>&1
 # 检查六件事：容器健康 / 备份新鲜度 / 磁盘余量 / 登录页可达 / uploads 目录存在性 / 迁移自动备份计数
 # 任何一项异常写 PATROL_ALERT 行（将来接通知渠道时 grep 这一行即可）
+# 可选：HEALTHCHECK_PING_URL=https://hc-ping.com/<uuid> 接死人开关（见文末；不配则完全静默）
 # ============================================
 cd "$(dirname "$0")/../.." || exit 1
 STAMP=$(date '+%F %T')
@@ -68,6 +69,22 @@ if [ "$VBAK_COUNT" -gt 24 ]; then
   ALERT=1
 else
   echo "$STAMP OK bakv: ${VBAK_COUNT} 份迁移自动备份"
+fi
+
+# 死人开关（可选）：HEALTHCHECK_PING_URL 未配时整段静默，既有输出行一个字都不改。
+# 约定（healthchecks.io）：ALERT=0 → ping 原 URL；ALERT=1 → ping <URL>/fail。
+# 为什么必须有它：本脚本只往 patrol.log 写行，没人看日志时告警就等于没发生
+# （曾静默断档 5 天，日志里连失败行都没有——因为脚本根本没跑）。
+# ping 失败一律吞掉、不参与退出码：退出码留给 ALERT，别让网络抖动伪装成巡检失败。
+# curl/wget 都没有时静默跳过，不为此新增依赖。
+if [ -n "${HEALTHCHECK_PING_URL:-}" ]; then
+  HC_URL="${HEALTHCHECK_PING_URL%/}"
+  [ "$ALERT" -eq 0 ] || HC_URL="$HC_URL/fail"
+  if command -v curl >/dev/null 2>&1; then
+    curl -fsS -m 10 -o /dev/null "$HC_URL" >/dev/null 2>&1 || true
+  elif command -v wget >/dev/null 2>&1; then
+    wget -q -T 10 -O /dev/null "$HC_URL" >/dev/null 2>&1 || true
+  fi
 fi
 
 [ "$ALERT" -eq 0 ] && echo "$STAMP PATROL_ALL_OK"

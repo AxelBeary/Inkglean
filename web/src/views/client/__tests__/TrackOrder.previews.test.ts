@@ -46,6 +46,7 @@ vi.mock('element-plus', () => ({
 }))
 
 import TrackOrder from '../TrackOrder.vue'
+import TrackPreviewsCard from '../../../components/client/TrackPreviewsCard.vue'
 
 type PreviewRow = { id: number; url: string; caption: string | null; createdAt: string }
 
@@ -409,6 +410,26 @@ describe('TrackOrder 客户侧过程稿（迁移 v81）', () => {
     expect(wrapper.find('.result-header').exists()).toBe(true)
     expect(wrapper.find('.preview-block').exists()).toBe(false)
     expect(wrapper.find('.revision-quota').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('D2 拆卡：过程稿块由 TrackPreviewsCard 承载，本页不再内联 .preview-block 结构', async () => {
+    h.track.mockResolvedValue(buildTrack({
+      previews: [{ id: 11, url: '/p/a.png', caption: null, createdAt: '2026-11-01T10:00:00Z' }]
+    }))
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // 渲染结果仍在（迁移 v81 的 .preview-block 外观由子组件承载，视觉不突变）
+    expect(wrapper.find('.preview-block').exists()).toBe(true)
+    expect(wrapper.findComponent(TrackPreviewsCard).exists()).toBe(true)
+
+    // 页面源码里不该再有内联结构或本地排序计算（D2 拆卡后本页只剩接线）
+    const sources = import.meta.glob('../../../views/client/TrackOrder.vue', { query: '?raw', import: 'default', eager: true })
+    const source = Object.values(sources)[0] as string
+    expect(source).not.toMatch(/class="preview-block"/)
+    expect(source).not.toMatch(/sortedPreviews/)
+    expect(source).toMatch(/<TrackPreviewsCard\b/)
     wrapper.unmount()
   })
 })
