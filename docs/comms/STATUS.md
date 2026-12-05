@@ -22,7 +22,7 @@
 - **运维口径**：容器内已无 npm/npx，`npx tsx` 一律改 `node dist/scripts/*.js`（daily-backup.bat / menu.sh / OPS.md / demo-data 注释已同步）
 - **实测**：126 → **58（0C/6H）**、镜像 710→641MB；冒烟 health 200 + 备份 BACKUP_OK + 自愈 RESTORE_OK（证据 `AGENTS/scan-20261205/`）
 - **校验**：server typecheck 0 错 / lint 0 错 / **2554 tests 全过**；script-perms、file-size、workflow YAML+shell 语法均过
-- **未接**：CI 侧 scout 门禁需 Docker Hub 凭据，本仓不为一条门禁引 secret；接入点写在 `docs/OPS.md §15`
+- **CI 门禁**：发版流水线已接 trivy 0.77.0（`docker save → tar`，无凭据、不依赖 docker.sock），只拦可修复 critical；本机 scout 脚本双向实测 exit 0/1
 
 ## 2026-12-05（十三）🧹 文档整理批：两册大文档拆册 + 102 件孤儿参考件清理 + 索引补齐（已收口）
 
