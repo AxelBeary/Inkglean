@@ -79,6 +79,19 @@ jobs:
             -t "$IMAGE:latest" \
             .
 
+      # 漏洞门禁（2026-12-05 十四批）：镜像必须先过扫描才允许推送。
+      # 为什么用 trivy 而不是 docker scout：scout 要 Docker Hub 凭据，本仓不为一条门禁引 secret。
+      # 为什么走 docker save → tar 而不是挂 docker.sock：同一命令在 Linux runner / Windows 开发机 /
+      #   没有 daemon 的环境都能跑；本机已按此形态双向实测（新镜像 exit 0，旧镜像 exit 1）。
+      # 口径：只拦「CRITICAL 且已有修复版本」。未修复项拦了也修不了，只会逼人绕过门禁。
+      # 升级：改下面 tag（2026-12 实测 aquasec/trivy:0.77.0）。
+      - name: Scan image (fail on fixable CRITICAL)
+        run: |
+          docker save "$IMAGE:sha-${GITHUB_SHA::7}" -o /tmp/image.tar
+          docker run --rm -v /tmp:/scan aquasec/trivy:0.77.0 image \
+            --quiet --input /scan/image.tar \
+            --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1
+
       - name: Push
         run: |
           docker push "$IMAGE:sha-${GITHUB_SHA::7}"
