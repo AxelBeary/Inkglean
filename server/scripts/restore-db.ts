@@ -15,13 +15,18 @@ import { copyFileSync, existsSync, openSync, readdirSync, readSync, renameSync, 
 import { resolve, dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
+import { resolveBackupDir } from '../src/shared/backup-paths.js'
 
 const require = createRequire(import.meta.url)
 const Database = require('better-sqlite3')
 
-const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..') // 仓库根目录
+// 仓库根目录：只用于「本地开发没设 env」时的兜底（编译产物在 dist/scripts，比源码深一层）
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 const DB_PATH = process.env.DB_PATH || resolve(ROOT, 'data/commission.db')
-const BACKUP_DIR = process.env.BACKUP_DIR || resolve(ROOT, 'data/backups')
+// U044：备份目录口径统一取 shared/backup-paths.ts（BACKUP_DIR 优先，默认 <数据目录>/backups）。
+// 2026-12-05 修复：此前是 resolve(ROOT,'data/backups')——预编译后 ROOT=/app/server，
+// entrypoint 的 DB 自愈恢复（node dist/scripts/restore-db.js）会找不到任何备份，自愈必然失败。
+const BACKUP_DIR = resolveBackupDir(dirname(DB_PATH))
 
 // 正式备份命名：backup-db.ts 产出每日档 commission.db.bak-<ISO 时间戳>（冒号和点替换为 -），
 // 例：commission.db.bak-2026-08-15T04-12-34-567Z。默认只把这种每日档命名纳入候选；
