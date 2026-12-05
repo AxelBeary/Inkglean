@@ -2,6 +2,7 @@ import { onScopeDispose, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import type { ApiError } from '../api/index'
+import { isInAppBrowser } from '../utils/inAppBrowser'
 import { confirmOneTimeDownload, downloadOneTimeFile } from './useOneTimeDownload'
 
 type DownloadOrder = { orderNo: string; token: string }
@@ -9,6 +10,8 @@ type DownloadOrder = { orderNo: string; token: string }
 export function useTrackDownloads() {
   const { t } = useI18n()
   const downloadingId = ref<number | null>(null)
+  /** A07-01: 命中社交 App 内置浏览器时打开引导弹窗，阻断一次性下载避免消耗 nonce */
+  const inAppBrowserBlocked = ref(false)
   const pendingConfirmationTokens = reactive(new Map<number, string>())
   const pendingAdminDownloadIds = reactive(new Set<number>())
   /** Files confirmed in this session: server marks them locked, so the button must not invite a doomed retry. */
@@ -35,6 +38,10 @@ export function useTrackDownloads() {
   async function downloadDeliverable(id: number, fileName: string | null | undefined) {
     const order = activeOrder
     if (!order || downloadingId.value !== null || pendingAdminDownloadIds.has(id) || pendingConfirmationTokens.has(id)) return
+    if (isInAppBrowser()) {
+      inAppBrowserBlocked.value = true
+      return
+    }
     const generation = ++downloadGeneration
     downloadingId.value = id
     try {
@@ -92,5 +99,5 @@ export function useTrackDownloads() {
     }
   }
 
-  return { downloadingId, pendingConfirmationTokens, pendingAdminDownloadIds, confirmedIds, showDownloadOrder, downloadDeliverable, retryDeliverableConfirm }
+  return { downloadingId, inAppBrowserBlocked, pendingConfirmationTokens, pendingAdminDownloadIds, confirmedIds, showDownloadOrder, downloadDeliverable, retryDeliverableConfirm }
 }

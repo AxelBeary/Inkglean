@@ -238,11 +238,22 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   })
 
   // ─── 画风选择 + 计价 + 提交 ───
+  /** 画风价格计算防抖计时器与竞态序号（提前声明供 selectStyle / onUnmounted 共享） */
+  let styleCalcTimer: number | null = null
+  let styleCalcSeq = 0
 
   /** 选择画风（多画风步骤 1） */
   function selectStyle(id: number) {
     if (selectedStyleId.value === id) return
     selectedStyleId.value = id
+    // A05-01: 切画风即作废在途/待触发计价，防旧画风报价晚到覆写新态或误清 priceStale
+    if (styleCalcTimer) {
+      clearTimeout(styleCalcTimer)
+      styleCalcTimer = null
+    }
+    styleCalcSeq++
+    styleCalcInFlight.value = false
+    priceStale.value = false
     // 切换画风时重置尺寸、增项与用途/加急选择
     selectedSizeId.value = null
     resetAddonSelections()
@@ -337,10 +348,10 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   }
 
   /** 画风价格计算（防抖 300ms，全走后端 calculate-style-price） */
-  let styleCalcTimer: number | null = null
-  // 竞态保护：请求序号（慢请求不得覆盖快请求）
-  let styleCalcSeq = 0
   function scheduleStyleCalc() {
+    // A05-01（同步 useManualOrderPricing F0238）：调度时即递增序号，防 300ms 防抖窗内
+    // 先前在途旧报价返回后通过 mySeq === styleCalcSeq 覆写报价并清掉 priceStale
+    styleCalcSeq++
     if (styleCalcTimer) clearTimeout(styleCalcTimer)
     // issue #50-1：从这一刻起屏上的报价属于旧选择，直到新报价回来
     priceStale.value = true
@@ -688,7 +699,11 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   onUnmounted(() => {
     window.removeEventListener('beforeunload', onBeforeUnload)
     flushDraft() // issue #53-2: 清定时器前先落盘，防抖 500ms 内的最后一笔不再丢在内存里
-    if (styleCalcTimer) clearTimeout(styleCalcTimer)
+    if (styleCalcTimer) {
+      clearTimeout(styleCalcTimer)
+      styleCalcTimer = null
+    }
+    styleCalcSeq++ // A05-01: 卸载后在途计价响应作废
     invalidatePendingValidation() // a3: 卸载后在途验证响应作废（序号归折扣单元持有）
   })
 

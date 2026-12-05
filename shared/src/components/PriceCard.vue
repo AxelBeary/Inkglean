@@ -180,7 +180,7 @@
 // props/emits/expose 契约不变，web/desktop 两端宿主壳零跟改。
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { formatYuan, yuanToCents } from '../utils/money'
-import { drawCard, cancelPendingImageLoads } from './pricecard/draw'
+import { drawCard } from './pricecard/draw'
 import type { DrawCardInput } from './pricecard/draw'
 import { filledTiers, tierGroups } from './pricecard/tiers'
 import ArtworkPickerModal from './pricecard/ArtworkPickerModal.vue'
@@ -462,8 +462,11 @@ async function buildCard(signal?: AbortSignal) {
  *  杜绝任何未覆盖的悬挂路径把 exporting 永久置 true（按钮永久禁用、finally 不执行）。
  *  超时即 abort 在途例图加载并抛错，走下方 notify 错误分支；不吞错误。 */
 const EXPORT_GUARD_MS = 12_000
+let exportAbort: AbortController | null = null
 async function buildCardGuarded() {
+  exportAbort?.abort()
   const controller = new AbortController()
+  exportAbort = controller
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     return await Promise.race([
@@ -477,6 +480,7 @@ async function buildCardGuarded() {
     ])
   } finally {
     if (timer !== undefined) clearTimeout(timer)
+    if (exportAbort === controller) exportAbort = null
   }
 }
 
@@ -497,18 +501,24 @@ async function doExport() {
   }
 }
 
-// ─── 预览（150ms 防抖，卸载清理；例图异步加载后重绘） ───
+// ─── 预览（150ms 防抖，卸载清理；例图异步加载后重绘；A10-04 实例级 AbortController 隔离） ───
 let previewTimer: ReturnType<typeof setTimeout> | null = null
+let previewAbort: AbortController | null = null
 
 async function renderPreview() {
   const canvas = previewCanvas.value
   if (!canvas) return
   const ctx = canvas.getContext('2d')
   if (!ctx) return
+  previewAbort?.abort()
+  const controller = new AbortController()
+  previewAbort = controller
   try {
-    await drawCard(ctx, canvas, drawInput())
+    await drawCard(ctx, canvas, drawInput(), controller.signal)
   } catch {
     // 环境不支持 canvas 2d 时静默跳过预览，不影响表单使用
+  } finally {
+    if (previewAbort === controller) previewAbort = null
   }
 }
 
@@ -529,8 +539,11 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   if (previewTimer) clearTimeout(previewTimer)
-  // SHR-04：取消在途例图加载，避免半开连接续命 / 回调进已卸载组件
-  cancelPendingImageLoads()
+  // A10-04：仅中止本组件实例的在途例图加载，不再调全局 cancelPendingImageLoads 误杀其他实例
+  previewAbort?.abort()
+  previewAbort = null
+  exportAbort?.abort()
+  exportAbort = null
 })
 
 defineExpose({

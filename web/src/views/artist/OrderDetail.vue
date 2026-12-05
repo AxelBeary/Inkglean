@@ -194,7 +194,7 @@
       />
 
       <!-- 迁移 v81: 过程稿（画师侧管理：上传/单图可见性/订单级开关/免费修改额度，卡内容自管） -->
-      <PreviewPanel :order-id="routeId" />
+      <PreviewPanel :order-id="routeId" @settings-updated="loadOrder" />
 
       <!-- R40: 备注时间线（卡内容已拆 NotesPanel，2026-08-10 拆分） -->
       <NotesPanel

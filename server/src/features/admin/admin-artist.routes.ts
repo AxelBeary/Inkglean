@@ -1,4 +1,4 @@
-import { requireAdmin, getAdminQq } from '../../shared/middleware/auth.js'
+import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
 import * as artistService from '../artist/artist.service.js'
 import * as orderService from '../order/order.service.js'
 import * as complianceService from '../compliance/compliance.service.js'
@@ -24,14 +24,13 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
    * 获取所有画师（含 isAdmin 标记）
    */
   fastify.get('/api/admin/artists', { preHandler: requireAdmin }, async () => {
-    const adminQq = getAdminQq()
     // 安全加固批 F1: getAllArtists 已显式列（不含密钥），再经 DTO 双重防御；
     // 登录留痕批（v72）：last_login_at/last_login_ip 被 DTO 剔除，此处显式重新附带（仅管理端可见）
     // 内容下架批（v76）：home_takedown_at 不被 DTO 剔除（状态位），但 reason 被剔除，
     //   同 last_login_ip 范式在此显式重附，管理列表才能直接说出「为什么下架」
     return artistService.getAllArtists().map(a => ({
       ...publicArtistDTO(a),
-      isAdmin: a.qq_number === adminQq,
+      isAdmin: isAdminQq(a.qq_number),
       last_login_at: a.last_login_at,
       last_login_ip: a.last_login_ip,
       home_takedown_at: a.home_takedown_at,
@@ -92,7 +91,7 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
     const artist = artistService.getArtistById(Number((request.params as { id: string }).id))
     if (!artist) return reply.code(404).send({ error: '画师不存在' })
 
-    if (artist.qq_number === getAdminQq()) {
+    if (isAdminQq(artist.qq_number)) {
       return reply.code(403).send({ error: '不能删除管理员账号。如需更换管理员，请使用「更换管理员」功能。' })
     }
 
@@ -195,7 +194,7 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
     // 误当「平台对外不存在」的处置动作。与删除/封禁自守卫同级（本文件 DELETE 与
     // compliance.routes.ts ban）：只禁自指方向的 hidden；open/full/break 属管理员对自己店铺的
     // 正常自助运营，放行且照常留痕。想隐藏自己的主页请走画师端自助状态切换（requireAuth 口径）。
-    if (artist.qq_number === getAdminQq() && status === 'hidden') {
+    if (isAdminQq(artist.qq_number) && status === 'hidden') {
       return reply.code(403).send({ error: '不能从管理端隐藏管理员账号的主页，如需隐藏请使用画师端自助状态切换' })
     }
 

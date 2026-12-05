@@ -6,7 +6,7 @@ import { isValidArtistCode } from '../../shared/validate.js'
 import { RESERVED_SUBDOMAINS } from '../../shared/validate.js'
 import { seedArtistStages } from '../artist/workflow.service.js'
 import { bindTotpInit, createSession, checkTotpLocked, registerTotpFailure } from '../auth/auth.service.js'
-import { getAdminQq } from '../../shared/middleware/auth.js'
+import { isAdminQq } from '../../shared/middleware/auth.js'
 import { generateSecret, buildOtpAuthUri, verifyTotpWithCounter, hashTotpCode } from '../auth/totp.js'
 import type { Artist } from '../../types/entities.js'
 
@@ -323,7 +323,7 @@ export function registerWithInvite(params: InviteRegisterParams): InviteRegister
     //   即便 admin_qq 已配置但库中暂无对应行，也应拒绝（否则会 INSERT 出一个 admin QQ 的新画师，经
     //   requireAdmin 动态判定拿下全平台）。复用 QQ_TAKEN 与「QQ 已被注册」不可区分，不新增 oracle。
     //   位置在 validateInviteCode 之后：无效码无论配何 QQ 都先命中 INVITE_INVALID，不泄露管理员 QQ。
-    if (qqNumber === getAdminQq()) {
+    if (isAdminQq(qqNumber)) {
       throw new AppError(E.QQ_TAKEN, 400, { qqNumber })
     }
     if (existingQq) {

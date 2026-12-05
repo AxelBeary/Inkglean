@@ -3,9 +3,13 @@
 // （拍3-A：0 元视为非法输入，不计入已填档位；编辑区行内提示由组件层负责）
 import type { PriceCardTier, TierGroup } from './types'
 
-/** 已填档位：名称非空 + 价格为正数（0/负数/空一律按未填，见拍3-A） */
+/** 已填档位：名称非空 + 价格为有限正数（0/负数/空/NaN/Infinity 一律按未填，见拍3-A / A10-03） */
 export function filledTiers(tiers: PriceCardTier[]): PriceCardTier[] {
-  return tiers.filter((td) => td.name.trim() && td.priceYuan != null && Number(td.priceYuan) > 0)
+  return tiers.filter((td) => {
+    if (!td.name.trim() || td.priceYuan == null) return false
+    const price = Number(td.priceYuan)
+    return Number.isFinite(price) && price > 0
+  })
 }
 
 /** 档位分组（保持首次出现顺序；空组名渲染时回落「未分组」） */

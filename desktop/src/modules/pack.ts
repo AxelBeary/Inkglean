@@ -92,6 +92,10 @@ export function utf8Decode(bytes: Uint8Array): string | null {
       if ((b & 0xc0) !== 0x80) return null
       code = (code << 6) | (b & 0x3f)
     }
+    // A08-03 (RFC 3629)：拦截 3/4 字节过长编码、UTF-16 代理对码点与超范围码点
+    if (lead === 2 && code < 0x800) return null
+    if (lead === 3 && code < 0x10000) return null
+    if (code >= 0xd800 && code <= 0xdfff) return null
     if (code > 0x10ffff) return null
     if (code > 0xffff) {
       code -= 0x10000

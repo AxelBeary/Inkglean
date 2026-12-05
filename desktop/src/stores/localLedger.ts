@@ -7,7 +7,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { openLocalDb, openLocalDbReadOnly } from '../bridge/db'
-import { isDesktop } from '../bridge'
+import { emitDesktopEvent, isDesktop } from '../bridge'
 
 /** 状态流转（单向手动，§F2 拍板口径） */
 export type LocalOrderStatus = 'draft' | 'in_progress' | 'delivered' | 'paid'
@@ -47,13 +47,34 @@ export interface NewLocalOrder {
   deadline: string | null
 }
 
+const MAX_PRICE_YUAN = 9_999_999.99
+
+/** 跨窗同步事件名（A09-05）：主窗记账/状态推进/导入覆写后广播，悬浮截稿卡收到即强制重刷 */
+export const LOCAL_LEDGER_UPDATED_EVENT = 'desktop-local-ledger-updated'
+
+/** 桌面壳下静默广播账本变更；纯浏览器或事件通道异常时不阻断主流程 */
+export async function notifyLocalLedgerUpdated(): Promise<void> {
+  try {
+    await emitDesktopEvent(LOCAL_LEDGER_UPDATED_EVENT)
+  } catch {
+    // 跨窗同步为尽力而为，广播失败不影响已落盘数据
+  }
+}
+
+/** 价格消毒（A09-02）：非有限数归 0，钳制 [0, 9_999_999.99]，四舍五入至分 */
+export function sanitizePrice(v: unknown): number {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return 0
+  const clamped = Math.min(MAX_PRICE_YUAN, Math.max(0, v))
+  return Math.round(clamped * 100) / 100
+}
+
 function isStatus(v: unknown): v is LocalOrderStatus {
   return v === 'draft' || v === 'in_progress' || v === 'delivered' || v === 'paid'
 }
 
 /** 行归一化：坏形状落安全默认（渲染永不因单行脏数据炸） */
 function normalizeRow(raw: Record<string, unknown>): LocalOrder {
-  const price = typeof raw.price === 'number' && Number.isFinite(raw.price) ? raw.price : 0
+  const price = sanitizePrice(raw.price)
   return {
     id: typeof raw.id === 'number' ? raw.id : 0,
     client_name: typeof raw.client_name === 'string' ? raw.client_name : '',
@@ -70,14 +91,24 @@ function nowIso(): string {
   return new Date().toISOString()
 }
 
-/** 时间戳 → 本地月份键 YYYY-MM（纯函数可测，DSK-07）；空串/坏串返 null（不计入任何月，不炸渲染）。
+/** 时间戳 → 本地月份键 YYYY-MM（纯函数可测，DSK-07）；空串/坏串/非法日历日返 null（不计入任何月，不炸渲染）。
  *  updated_at 存的是 UTC ISO 串，直接用串前缀比本地月份会让东八区每月 1 号 00:00–08:00 的收款算进上月；
- *  这里按本地时区解析后再取年月。纯日期串（无时间与时区，如导入的历史行）按本地日历日直取前缀，
+ *  这里按本地时区解析后再取年月。纯日期串（无时间与时区，如导入的历史行）校验月日合法性后按本地日历日直取前缀，
  *  免掉 `new Date('YYYY-MM-DD')` 被当 UTC 零点、负偏移时区整体差一天/差一月的坑。 */
 export function localMonthOf(ts: string): string | null {
   if (!ts) return null
-  const dateOnly = /^(\d{4})-(\d{2})-\d{2}$/.exec(ts)
-  if (dateOnly) return `${dateOnly[1]}-${dateOnly[2]}`
+  const dateOnly = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ts)
+  if (dateOnly) {
+    const y = Number(dateOnly[1])
+    const m = Number(dateOnly[2])
+    const day = Number(dateOnly[3])
+    if (m < 1 || m > 12 || day < 1) return null
+    const d = new Date(0)
+    d.setHours(12, 0, 0, 0)
+    d.setFullYear(y, m, 0)
+    if (day > d.getDate()) return null
+    return `${dateOnly[1]}-${dateOnly[2]}`
+  }
   const d = new Date(ts)
   if (Number.isNaN(d.getTime())) return null
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
@@ -116,7 +147,7 @@ export const useLocalLedgerStore = defineStore('desktop-local-ledger', () => {
   async function addOrder(input: NewLocalOrder): Promise<LocalOrder | null> {
     const name = input.client_name.trim()
     if (!name) return null
-    const price = Number.isFinite(input.price) && input.price >= 0 ? input.price : 0
+    const price = sanitizePrice(input.price)
     const ts = nowIso()
     try {
       const db = await openLocalDb()
@@ -135,6 +166,7 @@ export const useLocalLedgerStore = defineStore('desktop-local-ledger', () => {
         updated_at: ts
       }
       orders.value = [row, ...orders.value]
+      await notifyLocalLedgerUpdated()
       return row
     } catch {
       return null
@@ -152,17 +184,18 @@ export const useLocalLedgerStore = defineStore('desktop-local-ledger', () => {
       const db = await openLocalDb()
       await db.execute('UPDATE local_orders SET status = $1, updated_at = $2 WHERE id = $3', [next, ts, id])
       orders.value = orders.value.map(o => (o.id === id ? { ...o, status: next, updated_at: ts } : o))
+      await notifyLocalLedgerUpdated()
     } catch {
       // 写失败：界面态不动，下次重开自愈
     }
   }
 
-  /** 本月已收款合计（口径：已收款且收款时间在**本地**本月，展示用；DSK-07 按本地日历月判定） */
+  /** 本月已收款合计（口径：已收款且收款时间在**本地**本月，按整分累加防浮点漂移；DSK-07 / A09-02） */
   const paidThisMonth = computed(() => {
     const ym = thisMonthKey()
     return orders.value
       .filter(o => o.status === 'paid' && localMonthOf(o.updated_at) === ym)
-      .reduce((sum, o) => sum + o.price, 0)
+      .reduce((cents, o) => cents + Math.round(sanitizePrice(o.price) * 100), 0) / 100
   })
 
   const inProgressCount = computed(() => orders.value.filter(o => o.status === 'in_progress').length)

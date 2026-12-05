@@ -1,4 +1,4 @@
-import { requireAdmin, getAdminQq } from '../../shared/middleware/auth.js'
+import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
 import * as artistService from '../artist/artist.service.js'
 import * as styleService from '../pricing/style.service.js'
 import * as complianceService from '../compliance/compliance.service.js'
@@ -65,7 +65,7 @@ export async function adminArtistSettingsRoutes(fastify: FastifyInstance) {
 
     // GHSA-6pf3-g4xq-854w Wave1（S3）：profile 也能改 status，敏感自改（hidden 自己）守卫与
     // PUT /:id/status 同口径——P3 默认「不一刀切禁止管理员自助运营资料」，只拦自指 hidden。
-    if (a.qq_number === getAdminQq() && body.status === 'hidden') {
+    if (isAdminQq(a.qq_number) && body.status === 'hidden') {
       return reply.code(403).send({ error: '不能从管理端隐藏管理员账号的主页，如需隐藏请使用画师端自助状态切换' })
     }
 
