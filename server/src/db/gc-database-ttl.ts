@@ -27,7 +27,7 @@ export interface DatabaseTtlWindows {
   activityAdmin: number
   activityAuth: number
   activityOther: number
-  /** 订单完成后多少天清空需求文本与客户姓名（隐私政策「五、保存期限」承诺的 90 天） */
+  /** 订单完成后多少天清空需求文本、客户姓名、焦点图与参考图关联（隐私政策「五、保存期限」承诺的 90 天） */
   orderText: number
   /** B7/v89: 展示位曝光按天聚合表保留天数（默认 90） */
   exposure: number
@@ -135,7 +135,7 @@ export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindow
     })
     if (activity.deleted > 0) {
       log.info(
-        `事件流水 TTL 清理: activity_events 删除 ${activity.deleted} 条（认证 ${activity.auth}/${ACTIVITY_AUTH_TTL_DAYS} 天, 交易上传 ${activity.trade}/${ACTIVITY_OTHER_TTL_DAYS} 天, 管理动作 ${activity.admin}/${ADMIN_ACTIONS_TTL_DAYS} 天）`
+        `事件流水 TTL 清理: activity_events 删除 ${activity.deleted} 条（认证 ${activity.auth}/${ACTIVITY_AUTH_TTL_DAYS} 天, 交易上传 ${activity.trade}/${ACTIVITY_OTHER_TTL_DAYS} 天, 管理动作 ${activity.admin}/${ACTIVITY_ADMIN_TTL_DAYS} 天）`
       )
     }
   } catch (err) {
@@ -144,11 +144,14 @@ export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindow
 
   try {
     // 隐私政策「五、保存期限」承诺「订单完成后 90 天内，删除订单需求文本与参考图」。
-    // PR #126 审计 BLOCKER-2：此前全仓零实现，属对外文书虚假陈述。实现见 order-text-ttl.ts
-    //（SQL 独立成模块是为了能用内存库做路径级回归——本函数走全局单例，测不了）。
-    const { cleared } = purgeOrderText(ORDER_TEXT_TTL_DAYS)
-    if (cleared > 0) {
-      log.info(`订单需求文本 TTL 清理: orders 清空 ${cleared} 条的 description/client_name（窗 ${ORDER_TEXT_TTL_DAYS} 天，仅终态单）`)
+    // 实现见 order-text-ttl.ts：同一事务内删除到期终态单的 order_references / reference_uploads，
+    // 并清空 orders.description / client_name / focus_image_path（焦点图模式置 off），
+    // 随后由孤儿文件回收按 72h 窗口回收失去 DB 引用的物理文件。
+    const { cleared, referencesDeleted, referenceUploadsDeleted } = purgeOrderText(ORDER_TEXT_TTL_DAYS)
+    if (cleared > 0 || referencesDeleted > 0 || referenceUploadsDeleted > 0) {
+      log.info(
+        `订单隐私 TTL 清理: orders 清空 ${cleared} 条的 description/client_name/focus_image_path, order_references 删除 ${referencesDeleted} 条, reference_uploads 删除 ${referenceUploadsDeleted} 条（窗 ${ORDER_TEXT_TTL_DAYS} 天，仅终态单）`
+      )
     }
   } catch (err) {
     log.warn(`订单需求文本 TTL 清理失败: ${(err as Error).message}`)

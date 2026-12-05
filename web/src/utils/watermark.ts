@@ -237,8 +237,14 @@ export async function composeWatermarked(src: string, options: DrawWatermarkOpti
   const canvas = document.createElement('canvas')
   canvas.width = img.naturalWidth
   canvas.height = img.naturalHeight
-  const ctx = canvas.getContext('2d')!
-  ctx.drawImage(img, 0, 0)
-  drawWatermark(ctx, { ...options, image: img })
-  return canvas.toDataURL('image/png')
+  try {
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(img, 0, 0)
+    drawWatermark(ctx, { ...options, image: img })
+    return canvas.toDataURL('image/png')
+  } finally {
+    // A06-03: 导出后显式归零离屏 Canvas 宽高，即时释放显存/位图缓冲区
+    canvas.width = 0
+    canvas.height = 0
+  }
 }

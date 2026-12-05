@@ -77,8 +77,12 @@ export function registerDesktopDevice(
       last_active_at = excluded.last_active_at,
       last_login_ip = excluded.last_login_ip
   `).run(artistId, deviceUuid, deviceName, freshExpiresAt(), new Date().toISOString(), loginIp)
-  return db.prepare('SELECT * FROM desktop_devices WHERE artist_id = ? AND device_uuid = ?')
+  const row = db.prepare('SELECT * FROM desktop_devices WHERE artist_id = ? AND device_uuid = ?')
     .get(artistId, deviceUuid) as DesktopDeviceRow
+  // A02-01: 同设备重登走 ON CONFLICT 改账（id 不变），须清旧 touchCache 条目，
+  // 防止进程内缓存残留旧 expiresAt/lastTouchAt 误判顺延或跳过记账
+  touchCache.delete(touchCacheKey(artistId, row.id))
+  return row
 }
 
 /** 查单条账目（按账本 id + 画师双重限定，防越权读） */

@@ -3583,5 +3583,17 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     deadlineDate: '{month}/{day}',
     deadlineDateBefore: 'before {month}/{day}',
     deadlineFullDate: '{year}-{month}-{day}'
+  },
+  // A07-01: in-app browser one-time delivery download guard
+  inAppBrowser: {
+    title: 'Open in System Browser to Download',
+    desc: 'Built-in app browsers often block file downloads. Because this deliverable allows a one-time download only, open this page in your system browser first so your download attempt is not wasted.',
+    step1: 'Tap the "⋯" menu button in the top-right corner',
+    step2: 'Choose "Open in Browser" (or "Open in Safari / Default Browser")',
+    step3: 'Download your file safely once the page opens there',
+    copyLink: 'Copy link',
+    copied: 'Link copied — paste it into your system browser',
+    copyFailed: 'Could not copy automatically. Please copy the URL from the address bar',
+    close: 'Got it'
   }
 }

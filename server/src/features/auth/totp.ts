@@ -52,9 +52,15 @@ export function base32Decode(input: string): Buffer | null {
 
   let bits = 0
   let value = 0
+  let paddingSeen = false
   const bytes: number[] = []
   for (const ch of cleaned) {
-    if (ch === '=') break // 遇 padding 结束
+    if (ch === '=') {
+      paddingSeen = true
+      continue
+    }
+    // A02-03: 遇 padding '=' 后仅允许后续全为 '='，否则拒绝
+    if (paddingSeen) return null
     const idx = BASE32_ALPHABET.indexOf(ch)
     if (idx === -1) return null // 非法字符
     value = (value << 5) | idx
@@ -64,6 +70,8 @@ export function base32Decode(input: string): Buffer | null {
       bits -= 8
     }
   }
+  // A02-03: 纯 padding（如 '===='）或解码结果为空字节时拒绝
+  if (bytes.length === 0) return null
   return Buffer.from(bytes)
 }
 

@@ -21,9 +21,10 @@ const { paper: PAPER, ink: INK, ink2: INK2, ink3: INK3, line: LINE, line2: LINE2
 const FONT_DISPLAY = '"LXGW WenKai","Kaiti SC","STKaiti",serif'
 const FONT_BODY = '"Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif'
 
-/** 组内价格区间（元；filled 保证至少一档） */
-function groupRange(tiers: PriceCardTier[]): { min: number; max: number } {
-  const prices = tiers.map(td => Number(td.priceYuan))
+/** 组内价格区间（元；A10-03：过滤非有限/负价，空数组安全返 0） */
+export function groupRange(tiers: PriceCardTier[]): { min: number; max: number } {
+  const prices = tiers.map(td => Number(td.priceYuan)).filter(p => Number.isFinite(p) && p >= 0)
+  if (prices.length === 0) return { min: 0, max: 0 }
   return { min: Math.min(...prices), max: Math.max(...prices) }
 }
 
@@ -383,8 +384,8 @@ export async function drawCard(ctx: CanvasRenderingContext2D, canvas: HTMLCanvas
   const generation = (drawGeneration.get(canvas) ?? 0) + 1
   drawGeneration.set(canvas, generation)
   const images = await loadPickImages(input.picks, signal)
-  // TASK2-08：悬挂旧绘制超时 settle 后已非最新代次 → 直接返回，不碰画布（预览保持新值）
-  if (drawGeneration.get(canvas) !== generation) return
+  // TASK2-08 / A10-04：悬挂旧绘制超时 settle 后已非最新代次或已被实例信号中止 → 直接返回，不碰画布
+  if (signal?.aborted || drawGeneration.get(canvas) !== generation) return
   if (input.layout === 'B') drawLayoutB(ctx, canvas, images, input)
   else drawLayoutA(ctx, canvas, images, input)
 }

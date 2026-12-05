@@ -51,12 +51,12 @@ export interface RequestConfig {
 
 // ─── 请求核的三个纯函数：拼 URL、备请求体、读响应 ───
 
-/** 查询串编码：与 axios buildURL 同形（跳过 null/undefined，键与值分别 encodeURIComponent，空格编成 %20 而非 +） */
+/** 查询串编码：与 axios buildURL 同形（跳过 null/undefined 与 NaN/±Infinity，键与值分别 encodeURIComponent，空格编成 %20 而非 +） */
 function buildUrl(url: string, params?: object): string {
   const path = `${API_BASE}${url}`
   if (!params) return path
   const qs = Object.entries(params as Record<string, unknown>)
-    .filter(([, v]) => v !== undefined && v !== null)
+    .filter(([, v]) => v !== undefined && v !== null && !(typeof v === 'number' && !Number.isFinite(v)))
     .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
     .join('&')
   return qs ? `${path}?${qs}` : path

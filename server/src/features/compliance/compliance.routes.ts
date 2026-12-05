@@ -1,7 +1,7 @@
 import * as complianceService from './compliance.service.js'
 // v86（事件流水幕布步 1）：举报提交落流水（匿名但有后果的动作）
 import { recordEvent, ACTIONS } from '../activity/activity.service.js'
-import { requireAdmin, getAdminQq } from '../../shared/middleware/auth.js'
+import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { E } from '../../shared/errors.js'
@@ -440,7 +440,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
       if (!artist) return reply.code(404).send({ error: '画师不存在' })
       const { reason } = (request.body as { reason?: string | null }) || {}
       if (isTakedown) {
-        if (artist.qq_number === getAdminQq()) {
+        if (isAdminQq(artist.qq_number)) {
           // 与 ban 同口径（见本文件 :160 附近的封禁守卫）：管理员账号不可被主页下架，防锁死平台
           return reply.code(403).send({ error: `不能${actionLabel}管理员账号` })
         }
@@ -479,7 +479,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
       const artistId = Number((request.params as { id: string }).id)
       const artist = artistService.getArtistById(artistId)
       if (!artist) return reply.code(404).send({ error: '画师不存在' })
-      if (artist.qq_number === getAdminQq()) {
+      if (isAdminQq(artist.qq_number)) {
         // 与「不能删除管理员账号」同口径：管理员账号不可封禁，防锁死平台
         return reply.code(403).send({ error: `不能${actionLabel}管理员账号` })
       }
