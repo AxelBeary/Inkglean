@@ -250,8 +250,8 @@ onUnmounted(() => clearTimers())
 .gs-stamp {
   position: absolute; top: 12px; right: 12px; width: 40px; height: 40px;
   display: flex; align-items: center; justify-content: center; text-align: center;
-  background: var(--zs); color: #fff; font-size: calc(var(--font-scale, 1) * 13px);
-  line-height: 1.2; border-radius: var(--r-s); transform: rotate(-5deg);
+  background: var(--zs); color: #fff; font-size: calc(var(--font-scale, 1) * 18px);
+  line-height: 1; border-radius: var(--r-s); transform: rotate(-5deg);
   opacity: .92; pointer-events: none;
 }
 /* 书签 ribbon：左侧赭石竖条（卷轴轴头感） */
