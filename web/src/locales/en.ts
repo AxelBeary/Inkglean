@@ -853,7 +853,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   // B3 (2026-11-29): portal first-screen split. Copy mirrors the frozen design (home.html).
   portal: {
     splitLabel: 'Home split: artist entry on the left, commissioning entry on the right',
-    brand: '拾绘', brandLatin: 'INKGLEAN', brandSeal: '拾',
+    brand: '拾绘', brandLatin: 'INKGLEAN', brandSeal: '绘',
     artistColophon: 'PAPER & INK · STUDIO',
     artistEyebrow: "I'm an artist",
     artistTitle: 'Taking orders, bookkeeping and scheduling — all in one back office.',
@@ -1641,8 +1641,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     scheduleToday: 'Today',
     scheduleMoreAria: '{n} more — open the board',
     greetSign: '— Inkglean',
-    // 自定义首页批二 G：印框款（seal）右上朱印印文（与 zh-CN 成对）
-    greetStamp: 'Ink',
+    // 自定义首页批二 G：印框款（seal）右上朱印印文（与 zh-CN 成对，统一单「绘」字印）
+    greetStamp: '绘',
     annPrefix: 'Notice',
     // 自定义首页批一：公告独立板块（自 GreetingNote 公告行拆出）
     annExpand: 'Read full text',

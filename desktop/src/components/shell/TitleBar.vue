@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 自绘标题栏（827 起与卷面一张纸融合，无独立杆形装饰）：系统标题栏退役（decorations:false）后，窗口所有权归壳层。
-// 左 = 朱砂小印「拾」+ 产品名；右 = 最小化 / 最大化切换 / 关闭。
+// 左 = 朱砂小印「绘」+ 产品名；右 = 最小化 / 最大化切换 / 关闭。
 // 全部动作经冻结契约件 ../../bridge/window.ts，不直接 invoke；props 零依赖，由 Home.vue 槽位挂载。
 // 纸墨气质：纸底、墨字、克制，不要系统标题栏味（样式只消费 paper-ink.css token）。
 import { onMounted, onUnmounted, ref } from 'vue'
@@ -78,7 +78,7 @@ function onClose(): void {
 <template>
   <header class="title-bar" data-tauri-drag-region>
     <div class="title-bar__brand" data-tauri-drag-region>
-      <span class="title-bar__seal" aria-hidden="true">拾</span>
+      <span class="title-bar__seal" aria-hidden="true">绘</span>
       <span class="title-bar__name">拾绘</span>
     </div>
     <div class="title-bar__controls">
@@ -166,7 +166,7 @@ function onClose(): void {
   min-width: 0;
 }
 
-/* 朱砂小印「拾」 */
+/* 朱砂小印「绘」 */
 .title-bar__seal {
   display: inline-flex;
   align-items: center;

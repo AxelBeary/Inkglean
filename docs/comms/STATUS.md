@@ -1,18 +1,27 @@
 # 全局状态（一号维护，其他角色只读）
 
-## 看板（2026-12-06 凌晨刷新）
+## 看板（2026-12-07 凌晨刷新）
 
-- **HEAD 与推送**：`dbd88ecf`（十四 镜像漏洞批 4 提交：critical 清零 + 自愈路径修复 + CI 门禁，**已推 origin/master**）
-- **线上**：✅ 本机容器已切新镜像（healthy / root 200 / schema v89，12-06 01:49 实测）；✅ 发行镜像已 dispatch 重建（run 47549990928 ✓）；⚠️ 服务器仍未拉取，需在服务器跑 `bash scripts/update.sh`
-- **基线**：master `dbd88ecf`；迁移 **v89**；server **2554** / web **1834** / desktop **709** / shared **74** / e2e 15
-- **门禁**：`accept.ps1` **二十二道全绿** @ `22748a79`（**257s**）；十四批零 web/e2e 改动，按最小清单跑（server 三门 + 三防阀）
+- **HEAD 与推送**：本批品牌 Logo 统一（web+desktop+Tauri 全套图标单「绘」字）已过最小门禁并推送 origin/master
+- **线上**：✅ 本机容器已切十四批镜像（healthy / root 200 / schema v89）；⚠️ 服务器仍未拉取，需跑 `bash scripts/update.sh`
+- **基线**：迁移 **v89**；server **2554** / web **1834** / desktop **709**（Rust **39**）/ shared **74** / e2e 15
+- **门禁**：全仓 `accept.ps1` **二十二道全绿** @ `22748a79`（**257s**）；本批跑完 web 4 门 + desktop 3 门 + `tauri info` + `cargo test` 39 + 单行防阀
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**；镜像漏洞 **126→58、critical 6→0**（十四批，scout 实测）
 - **发版**：Release latest = **v1.2.0**；桌面端 U33 已于 11-28/29 跑通（`desktop-v0.2.0` / `desktop-latest`）
 - **镜像**：`ghcr.io/axelbeary/inkglean:latest`（sha256:96abdea3…，641 MB，**0C/6H**，run 47549990928 ✓ 1m21s）；服务器侧待 pull
-- **在途**：无。十四批已收口；交接单 `docs/comms/handoff-20261206/HANDOFF-20261206.md`
+- **在途**：无。品牌 Logo 统一批已收口；交接单 `docs/comms/handoff-20261207/HANDOFF-20261207.md`
+- **品牌 Logo（2026-12-07 拍板）**：全端图标、Favicon 与印章 Logo 统一为单个朱砂「绘」字（`#BC3A2B` / `#FBF7EC`）；品牌全称文字保留「拾绘」
 - 🔴 **公网部署注意**：`platform_config.admin_qq` 必须非空（否则全站无人是管理员，静默 403）
 
 **下一步**：① 服务器 `bash scripts/update.sh` 拉新镜像（本机无服务器 SSH 凭据，需你在服务器执行） ② 观察首次 03:30 日备份应为 `BACKUP_OK`+`VERIFY_OK`（出现 `npm: not found` 即脚本没更新） ③ 可选：`tsx` 移 devDependencies 再瘦 30~40MB ④ 过程稿灯箱 375px 真机点验
+
+## 2026-12-07 🏷️ 品牌 Logo 总设定拍板：全端图标、Favicon 与印章统一单「绘」字
+
+- **总设定**：拾绘（Inkglean）全端应用图标、网页 Favicon 与界面印章 Logo 一律统一为单个朱砂「绘」字；品牌全称文字仍保留「拾绘」。
+- **视觉规范**：满幅纸墨朱砂圆角方底 `#BC3A2B` + 近白宣纸楷体「绘」`#FBF7EC`（扁平无渐变），与桌面端图标源同源。
+- **落点**：桌面端标题栏/关于/登录页印章、全套 Tauri 图标与源脚本、`desktop/index.html`、网页 `favicon.svg`、门户 `portal.brandSeal` 与问候卡 `dashboard.greetStamp`。
+- **保留不动**：`web/src/assets/logo.webp` 与 `web/public/assets/logo.webp`（登录页吉祥物与 OG 兜底图）；价目卡/小票 `sealText` 属画师落款印（桌面端按昵称覆盖，默认兜底「拾绘」）。
+- **校验**：web lint 0 错 / 1834 tests / i18n / build 全绿；desktop lint 0 错 / 709 tests / build / `tauri info` 零错配；Rust `cargo test` 39 全过；交接单 `docs/comms/handoff-20261207/HANDOFF-20261207.md`。
 
 ## 2026-12-05（十四）🛡️ 镜像漏洞 critical 清零：删 npm CLI + 刷 base + 修预编译 BACKUP_DIR 两处 bug（已收口）
 

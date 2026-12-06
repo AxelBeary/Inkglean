@@ -29,7 +29,7 @@ onUnmounted(() => {
 <template>
   <div v-if="open" ref="popRef" class="about-pop" role="dialog" aria-label="关于拾绘">
     <div class="ap-head">
-      <span class="ap-seal" aria-hidden="true">拾</span>
+      <span class="ap-seal" aria-hidden="true">绘</span>
       <div class="ap-title">
         <b>拾绘桌面版</b>
         <span class="num">v{{ VERSION }}</span>
