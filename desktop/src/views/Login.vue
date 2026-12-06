@@ -61,7 +61,7 @@ async function goLocal() {
     <main class="login-page">
       <div class="login-card">
         <div class="brand">
-          <span class="seal">拾</span>
+          <span class="seal">绘</span>
           <h1>拾绘桌面版</h1>
         </div>
         <p class="sub">用验证器登录，90 天内免重复（每周活跃自动顺延）</p>

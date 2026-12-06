@@ -850,10 +850,10 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     noSubdomain: '未设置主页标识，去设置'
   },
   // B3（2026-11-29）：门户首屏分屏。文案照视觉稿 design/preview/home.html（设计已冻结），
-  // 中英成对。品牌名「拾绘 / INKGLEAN」与「拾」印章是 WHITELIST 同口径的展示字，不翻译。
+  // 中英成对。品牌名「拾绘 / INKGLEAN」与「绘」印章是 WHITELIST 同口径的展示字，不翻译。
   portal: {
     splitLabel: '首页分流：左边是画师入口，右边是约稿入口',
-    brand: '拾绘', brandLatin: 'INKGLEAN', brandSeal: '拾',
+    brand: '拾绘', brandLatin: 'INKGLEAN', brandSeal: '绘',
     // 左 = 纸墨（画师向）
     artistColophon: '纸墨 · 画师工坊',
     artistEyebrow: '我是画师',
@@ -1657,8 +1657,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     scheduleToday: '今',
     scheduleMoreAria: '还有 {n} 条，去排期看板查看全部',
     greetSign: '—— 拾绘',
-    // 自定义首页批二 G：印框款（seal）右上朱印印文
-    greetStamp: '拾绘',
+    // 自定义首页批二 G：印框款（seal）右上朱印印文（2026-12-07 统一为单「绘」字印）
+    greetStamp: '绘',
     annPrefix: '店公告',
     // 自定义首页批一：公告独立板块（自 GreetingNote 公告行拆出）
     annExpand: '查看全文',
