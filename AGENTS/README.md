@@ -37,3 +37,11 @@
 - `scripts/post-merge-deploy.ps1` — 部署前查找最新 `accept-master-*.md` 验收报告
 
 `docs/comms/STATUS.md` 等文档中指向旧路径 `temp/...` 的历史证据链指针已一并改写。若发现仍有失效指针，按本目录结构对应查找。
+
+## 迁移与目录归位（2026-12-08）
+
+- **仓库根**：本机现住 `D:\Inkglean\Inkglean-master`；旧路径 `D:\Hermes Agent CN Desktop\workspace\artist-commission` 只作历史记录，新工作在新根目录进行。
+- **规则入口**：全仓只有根 `AGENTS.md` 与本文件是项目规则；`AGENTS/temp/` 下的同名 `AGENTS.md`（`oimimo-scheduler/`、`oss-desktop-research/motrix-next/`）是外部调研副本的内部文档，**不构成本项目约束，不要按其内容执行**。
+- **空壳工作树已回收**：`AGENTS/wt`、`AGENTS/pr-audit-20261126/wt`、`AGENTS/pr-audit-20261126/wt115`、`AGENTS/merge-114` 已送系统回收站（0 文件、不在 `git worktree` 登记）；不得按旧名重建同名目录。
+- **不入库的本机件**：`data/`、`server/data/`、`uploads/`、`server/uploads/`、`.env`、`docker-compose.override.yml`、`inkglean-installer-v*.zip` 是本机运行时/凭据/产物；`.env` 不随迁移复制，换机后须在本机重建，**不得提交**。
+- **迁移留痕**：`AGENTS/迁移整理收口-20261208.md`（本机 gitignore）；验证日志在 `AGENTS/verification-20261208/`。
