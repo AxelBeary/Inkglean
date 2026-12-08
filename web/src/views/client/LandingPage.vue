@@ -11,7 +11,7 @@
          JS 一到就画出来；右面板那句「此刻 N 位画师接稿中」是唯一的数据依赖，失败即隐藏。 -->
     <PortalSplit @enter="onEnter">
       <template #artist>
-        <SplitPaneArtist @enter="go('/for-artists')" />
+        <SplitPaneArtist @enter="go('/for-artists')" @login="go('/login')" />
       </template>
       <template #client>
         <SplitPaneClient

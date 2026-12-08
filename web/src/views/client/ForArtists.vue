@@ -50,7 +50,7 @@
         </div>
       </section>
 
-      <!-- 真实后台 4 大互动体验馆 + 18 工具箱 -->
+      <!-- 真实后台 5 大互动体验馆 + 18 工具箱 -->
       <ForArtistsDemoLab />
       <ForArtistsToolbox />
 
@@ -75,6 +75,9 @@
           </ol>
         </div>
       </section>
+
+      <!-- ③½ 小细节陈列（2026-12-08 P4；纯展示，不放 CTA） -->
+      <ForArtistsDetails />
 
       <!-- ④ 换掉什么（两栏对比：支持悬停/点选逐条联动高亮） -->
       <section class="fa-sec">
@@ -164,6 +167,7 @@ import ClientFloatingActions from '../../components/client/ClientFloatingActions
 import ForArtistsHeroDesk from '../../components/client/for-artists/ForArtistsHeroDesk.vue'
 import ForArtistsDemoLab from '../../components/client/for-artists/ForArtistsDemoLab.vue'
 import ForArtistsToolbox from '../../components/client/for-artists/ForArtistsToolbox.vue'
+import ForArtistsDetails from '../../components/client/for-artists/ForArtistsDetails.vue'
 import ComplianceFooterLinks from '../../components/client/ComplianceFooterLinks.vue'
 import Disclaimer from '../../components/Disclaimer.vue'
 
@@ -212,7 +216,8 @@ const WHY_OLD = [
   'forArtists.whyOld2',
   'forArtists.whyOld3',
   'forArtists.whyOld4',
-  'forArtists.whyOld5'
+  'forArtists.whyOld5',
+  'forArtists.whyOld6'
 ] as const
 
 const WHY_NEW = [
@@ -220,7 +225,8 @@ const WHY_NEW = [
   'forArtists.whyNew2',
   'forArtists.whyNew3',
   'forArtists.whyNew4',
-  'forArtists.whyNew5'
+  'forArtists.whyNew5',
+  'forArtists.whyNew6'
 ] as const
 
 </script>
