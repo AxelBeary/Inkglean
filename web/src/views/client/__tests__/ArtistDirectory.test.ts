@@ -11,6 +11,8 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { reactive } from 'vue'
+// 源码级断言用 ?raw（同 LandingPage.hero.test.ts 口径）
+import directorySource from '../ArtistDirectory.vue?raw'
 import zhCN from '../../../locales/zh-CN'
 import en from '../../../locales/en'
 
@@ -335,5 +337,67 @@ describe('en 词条', () => {
     const w = mountDir('en')
     await flushPromises()
     expect(w.find('.state-title').text()).toBe(en.artists.loadFailed)
+  })
+})
+describe('筛选防抽搐（2026-12-08）：离场卡按 patch 前快照钉位，网格列宽与卡数无关', () => {
+  it('同批多张离场：每张都钉在自己原来的格子（不是先钉那张脱流后的重排位置）', async () => {
+    // 假布局：li 的格位按它在 ul 里的当前序号算（3 列、格宽 312 + 间距 16、行高 247 + 16）。
+    // 先钉的卡一旦脱流，后面的卡序号前移——现场量就会量到错格，这正是旧缺陷。
+    const COL = 328
+    const ROW = 263
+    const rectSpy = vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+      const el = this as HTMLElement
+      if (el.tagName === 'LI' && el.parentElement) {
+        const flow = Array.from(el.parentElement.children).filter((c) => (c as HTMLElement).style.position !== 'absolute')
+        const i = flow.indexOf(el)
+        const left = (i % 3) * COL
+        const top = Math.floor(i / 3) * ROW
+        return { left, top, width: 312, height: 247, right: left + 312, bottom: top + 247, x: left, y: top, toJSON() {} } as DOMRect
+      }
+      return { left: 0, top: 0, width: 0, height: 0, right: 0, bottom: 0, x: 0, y: 0, toJSON() {} } as DOMRect
+    })
+    const offLeft = vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) {
+      return this.getBoundingClientRect().left
+    })
+
+    const w = mount(ArtistDirectory, {
+      attachTo: document.body,
+      global: {
+        plugins: [realI18n()],
+        stubs: {
+          ClientFloatingActions: true,
+          RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' },
+          // 用真 TransitionGroup，before-leave 钩子才会被调用
+          'transition-group': false,
+          TransitionGroup: false
+        }
+      }
+    })
+    await flushPromises()
+    const lis = w.findAll('ul.dir-grid > li').map((x) => x.element as HTMLElement)
+    expect(lis).toHaveLength(3)
+
+    reactive(routeState).query = { status: 'break' }
+    await flushPromises()
+
+    // 离场的两张：墨白（原第 1 格）、青栀（原第 2 格）
+    expect(lis[0].style.position).toBe('absolute')
+    expect(lis[0].style.left).toBe('0px')
+    expect(lis[1].style.position).toBe('absolute')
+    expect(lis[1].style.left).toBe(COL + 'px')
+    expect(lis[1].style.width).toBe('312px')
+
+    w.unmount()
+    rectSpy.mockRestore()
+    offLeft.mockRestore()
+  })
+
+  it('网格用 auto-fill（不是 auto-fit）：筛到 1~2 位时卡宽不被撑大', () => {
+    const src = directorySource
+    const grid = src
+      .slice(src.indexOf('.dir-grid {'), src.indexOf('}', src.indexOf('.dir-grid {')))
+      .replace(/\/\*[\s\S]*?\*\//g, '') // 只看声明，注释里提到 auto-fit 不算
+    expect(grid).toContain('repeat(auto-fill,')
+    expect(grid).not.toContain('auto-fit')
   })
 })

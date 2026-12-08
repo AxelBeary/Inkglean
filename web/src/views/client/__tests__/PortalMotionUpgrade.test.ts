@@ -151,7 +151,7 @@ describe('ForArtists 真实后台互动组件', () => {
 
   it('ForArtistsDemoLab 排期看板支持 Firefox dataTransfer 拖拽、撤销与缓冲区转入后空态提示', async () => {
     const w = mount(ForArtistsDemoLab, { global: { plugins: [realI18n()] } })
-    await w.findAll('.lab-tab')[1].trigger('click')
+    await w.find('#lab-tab-queue').trigger('click')
 
     const setData = vi.fn()
     const items = w.findAll('.q-item')
@@ -174,7 +174,7 @@ describe('ForArtists 真实后台互动组件', () => {
 
   it('ForArtistsDemoLab 算价器严格按 SPEC-PRICE-2 公式（百分比增项只按基础价）计算', async () => {
     const w = mount(ForArtistsDemoLab, { global: { plugins: [realI18n()] } })
-    await w.findAll('.lab-tab')[2].trigger('click')
+    await w.find('#lab-tab-calc').trigger('click')
     expect(w.find('.quote-price').text()).toBe('¥420')
 
     // 加选复杂服饰 (+80) + 背景 (+20% of 420 = +84) × 商用买断 (×2) = (420+80+84)*2 = 1168
@@ -188,7 +188,7 @@ describe('ForArtists 真实后台互动组件', () => {
 
   it('ForArtistsDemoLab 主页换装工坊色点使用本地化色名而非裸 hex', async () => {
     const w = mount(ForArtistsDemoLab, { global: { plugins: [realI18n()] } })
-    await w.findAll('.lab-tab')[3].trigger('click')
+    await w.find('#lab-tab-settings').trigger('click')
     const dots = w.findAll('.accent-dot')
     expect(dots).toHaveLength(5)
     expect(dots[0].attributes('aria-label')).toBe(zhCN.pref.accentNames.teal)
