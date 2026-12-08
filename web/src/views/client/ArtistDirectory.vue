@@ -71,7 +71,9 @@
 
       <template v-else>
         <p class="dir-count" aria-live="polite">{{ countText }}</p>
-        <TransitionGroup tag="ul" name="dir-card" class="dir-grid">
+        <!-- 筛选防抽搐（2026-12-08）：离场卡在 before-leave 钉成绝对定位（原地淡出、不占位），
+             其余卡同帧走 FLIP move 滑到新格；网格 auto-fill 保证列宽与卡数无关 -->
+        <TransitionGroup tag="ul" name="dir-card" class="dir-grid dir-grid--list" @before-leave="pinLeaving">
           <li v-for="(a, i) in filtered" :key="a.id" :style="{ '--card-i': Math.min(i, 8) }">
             <ArtistDirectoryCard :artist="a" @peek="openPeek" @go="goArtist" />
           </li>
@@ -92,7 +94,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUpdate, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -351,6 +353,35 @@ function closePeek(): void {
   }
 }
 
+/**
+ * 离场卡钉位：在它脱离网格流之前，把当前几何（相对 ul）写成内联绝对定位。
+ * 不钉的话离场卡会继续占格 ~0.2s，然后剩余卡一次性跳位 + 列宽突变 = 「框体抽搐」（实测帧轨迹见批次留痕）。
+ */
+function pinLeaving(el: Element): void {
+  const li = el as HTMLElement
+  // 必须用 patch 前的快照：多张卡同批离场时 before-leave 逐张调用，先钉的那张一脱离网格流，
+  // 后面的卡已经重排挪位，现场读 offsetLeft 会钉错格（实测第二张错位 63px）
+  const g = cardGeom.get(li) ?? { left: li.offsetLeft, top: li.offsetTop, width: li.offsetWidth, height: li.offsetHeight }
+  li.style.left = g.left + 'px'
+  li.style.top = g.top + 'px'
+  li.style.width = g.width + 'px'
+  li.style.height = g.height + 'px'
+  li.style.position = 'absolute'
+}
+
+/** patch 前给每张在场卡拍几何快照（只在列表态存在时有活干，代价是一次批量读布局） */
+const cardGeom = new WeakMap<HTMLElement, { left: number; top: number; width: number; height: number }>()
+onBeforeUpdate(() => {
+  const ul = document.querySelector<HTMLElement>('.dir-grid--list')
+  if (!ul) return
+  // 用 rect 取小数精度：offset* 取整后与真实格位差 <1px，TransitionGroup 会把它当「移动过」再叠一层 move
+  const base = ul.getBoundingClientRect()
+  ul.querySelectorAll<HTMLElement>(':scope > li').forEach((li) => {
+    const r = li.getBoundingClientRect()
+    cardGeom.set(li, { left: r.left - base.left, top: r.top - base.top, width: r.width, height: r.height })
+  })
+})
+
 function goArtist(subdomain: string): void {
   if (typeof subdomain !== 'string' || !/^[a-z0-9]{2,20}$/i.test(subdomain)) return
   rememberLeave(subdomain)
@@ -569,7 +600,8 @@ onUnmounted(() => {
 }
 .dir-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+  /* auto-fill（不是 auto-fit）：筛到 1~2 位时空轨仍保留，卡宽不随数量放大（auto-fit 会把 312px 撑成 476px） */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: var(--sp-4);
   margin-top: var(--sp-4);
   padding: 0;
@@ -605,23 +637,30 @@ html.dark .sk-line::after {
 .sk-name { width: 96px; height: 18px; margin-top: var(--sp-3); }
 .sk-bio { width: 100%; height: 34px; margin-top: var(--sp-3); }
 
-/* 列表筛选平滑过渡（TransitionGroup） */
+/* 列表筛选平滑过渡（TransitionGroup）：离场原地淡缩、留场 FLIP 滑位、入场轻浮现，三者同帧起步 */
+.dir-grid--list { position: relative; }
 .dir-card-enter-active {
-  transition: opacity 0.32s var(--ease-out), transform 0.34s var(--ease-out);
-  transition-delay: calc(var(--card-i, 0) * 28ms);
+  transition: opacity 0.3s var(--ease-out), transform 0.36s var(--ease-out);
+  transition-delay: calc(var(--card-i, 0) * 18ms);
 }
-.dir-card-leave-active {
-  transition: opacity 0.16s var(--ease-out);
+/* 双类选择器压过 .dir-card-move：离场卡偶被同批判为「移动」，不压的话 move 的单属性 transition 会把淡出顶成瞬隐 */
+.dir-card-leave-active,
+.dir-card-leave-active.dir-card-move {
+  transition: opacity 0.2s var(--ease-out), transform 0.22s var(--ease-out);
+  pointer-events: none;
+  z-index: 0;
 }
 .dir-card-move {
-  transition: transform 0.32s var(--ease-out);
+  transition: transform 0.38s var(--ease-out);
+  z-index: 1;
 }
 .dir-card-enter-from {
   opacity: 0;
-  transform: translate3d(0, 12px, 0);
+  transform: translate3d(0, 10px, 0) scale(0.985);
 }
 .dir-card-leave-to {
   opacity: 0;
+  transform: scale(0.96);
 }
 
 /* 预览抽屉进出双向丝滑动画（桌面右侧滑入滑出 / 手机整页上下切入切出） */

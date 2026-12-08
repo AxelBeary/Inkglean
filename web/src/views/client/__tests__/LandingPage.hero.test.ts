@@ -116,8 +116,8 @@ describe('首屏与下滑区层级（方向 A · B4 迁移版）', () => {
       zhCN.portal.artistCtaPrimary + '→',
       zhCN.portal.artistCtaSecondary,
     ])
-    // 卡面已拍板「它是什么？」也进 /for-artists（先介绍再登录），两个按钮同目的地
-    expect(artistBtns[0].attributes('href')).toBe('/for-artists')
+    // 2026-12-08 改口：主按钮「登录 / 注册」直进 /login；「它是什么？」进 /for-artists（先介绍）
+    expect(artistBtns[0].attributes('href')).toBe('/login')
     expect(artistBtns[1].attributes('href')).toBe('/for-artists')
     const clientBtns = wrapper.findAll('.pane-right .btn')
     expect(clientBtns.map((b) => b.text())).toEqual([
