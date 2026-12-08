@@ -304,7 +304,10 @@ export interface OrderTrackResult {
   payments: ClientPayment[]
   deadline: string | null
   queueZone: string
-  queueDisplay: string | null
+  /** 缓冲队列状态键（buffer 订单为 'queued'，否则 null） */
+  queueStatus: string | null
+  /** 排队位次（画师隐藏位次时为 null） */
+  queuePosition: number | null
   /** 过程稿（订单未开放过程稿或该图仅画师可见时为空数组） */
   previews: ClientOrderPreview[]
   revisionQuota: OrderRevisionQuota

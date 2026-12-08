@@ -206,6 +206,16 @@ const onboardingMode = ref<OnboardingMode>('invite')
 const modeSubmitting = ref(false)
 const modeError = ref('')
 const qrDataUrl = ref('')
+/** F0319: 「管理员已建、TOTP 未确认」进度标记的统一写入口（含当前步与入驻方式选择，刷新后原样恢复） */
+function savePendingTotp(step: number): void {
+  safeSessionSetItem('inkglean-setup-pending-totp', JSON.stringify({
+    totpSecret: setupStore.totpSecret,
+    otpauthUri: setupStore.otpauthUri,
+    adminQq: setupStore.adminQq,
+    step,
+    onboardingMode: onboardingMode.value
+  }))
+}
 const totpCode = ref('')
 const errCode = ref('')
 const totpError = ref('')
@@ -264,12 +274,8 @@ async function submitAdmin() {
     }
     const result = await setupStore.submitAdmin(params)
     qrDataUrl.value = await generateQrCode(result.otpauthUri)
-    // F0319: 记录「管理员已建、TOTP 未确认」进度——刷新后据此直达扫码步，避免重建管理员死局
-    safeSessionSetItem('inkglean-setup-pending-totp', JSON.stringify({
-      totpSecret: setupStore.totpSecret,
-      otpauthUri: setupStore.otpauthUri,
-      adminQq: setupStore.adminQq
-    }))
+    // F0319: 记录「管理员已建、TOTP 未确认」进度——刷新后据此恢复，避免重建管理员死局
+    savePendingTotp(STEP.mode)
     // 9/12 余批：管理员建好后先进「入驻方式」，再进扫码步（原先直落扫码）
     currentStep.value = STEP.mode
   } catch (err) {
@@ -288,6 +294,9 @@ async function submitMode() {
   modeSubmitting.value = true
   try {
     await setupApi.setOnboardingMode(onboardingMode.value)
+    // 已落库：把进度标记推进到扫码步。否则刷新后仍按「入驻方式未提交」恢复，用户会重走本步
+    //（或按旧实现的直跳逻辑被静默跳过，见 2026-12-08 深调 m3）。
+    savePendingTotp(STEP.totp)
     currentStep.value = STEP.totp
   } catch (err) {
     modeError.value = (err as Error).message || t('setup.stepModeFailed')
@@ -358,13 +367,18 @@ onMounted(async () => {
   const pending = safeSessionGetItem('inkglean-setup-pending-totp')
   if (!setupStore.initialized && pending) {
     try {
-      const p = JSON.parse(pending) as { totpSecret?: string; otpauthUri?: string; adminQq?: string }
+      const p = JSON.parse(pending) as {
+        totpSecret?: string; otpauthUri?: string; adminQq?: string; step?: number; onboardingMode?: string
+      }
       if (p.totpSecret && p.otpauthUri) {
         setupStore.totpSecret = p.totpSecret
         setupStore.otpauthUri = p.otpauthUri
         if (p.adminQq) setupStore.adminQq = p.adminQq
+        if (p.onboardingMode === 'invite' || p.onboardingMode === 'manual') onboardingMode.value = p.onboardingMode
         qrDataUrl.value = await generateQrCode(p.otpauthUri)
-        currentStep.value = STEP.totp
+        // 入驻方式尚未提交就刷新：回到入驻方式步，而不是直跳扫码步把它静默跳过
+        //（onboarding_mode 全仓只有本向导会写）。旧格式标记无 step 字段 → 保持原行为直达扫码步。
+        currentStep.value = p.step === STEP.mode ? STEP.mode : STEP.totp
       }
     } catch { safeSessionRemoveItem('inkglean-setup-pending-totp') }
   }

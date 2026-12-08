@@ -289,13 +289,11 @@ function refSrc(r: string | { url?: string }): string {
   return typeof r === 'string' ? r : (r?.url || '')
 }
 
-/** 查单数据：OrderTrackResult + 模板额外读取的排队字段（后端随响应返回，类型定义未收录）；
+/** 查单数据：OrderTrackResult（排队字段已收进正式类型，不再本地重复声明）；
  * currentStageId 规范化为 undefined（OrderTimeline prop 不收 null，各处均为 == null 宽松比较，行为不变） */
 type TrackOrderData = Omit<OrderTrackResult, 'currentStageId' | 'references'> & {
   currentStageId?: number | undefined
   references?: TrackReference[]
-  queueStatus?: string | null
-  queuePosition?: number | null
 }
 
 const orderNo = ref('')

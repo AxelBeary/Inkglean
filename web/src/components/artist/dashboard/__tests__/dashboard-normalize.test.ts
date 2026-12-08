@@ -16,6 +16,8 @@ describe('tagKey', () => {
     expect(tagKey('截稿')).toBe('dueToday')
     expect(tagKey('新单')).toBe('pending')
     expect(tagKey('修改')).toBe('revision')
+    // 后端对 status=done 打「待交付」（不算终态），漏映射会让界面直出 dashboard.tag_待交付
+    expect(tagKey('待交付')).toBe('done')
     expect(tagKey('进行中')).toBe('inProgress')
   })
 

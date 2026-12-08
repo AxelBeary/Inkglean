@@ -14,11 +14,17 @@ interface SetupApiError extends Error {
 
 /** F0259: setup 裸 fetch 统一超时（卡网络时不再永久转圈），口径与 http.ts DEFAULT_TIMEOUT_MS 一致 */
 const SETUP_FETCH_TIMEOUT_MS = 15000
-async function fetchWithTimeout(url: string, init: RequestInit = {}): Promise<Response> {
+/**
+ * 计时器必须覆盖到响应体读完：fetch 一 resolve（收到响应头）就清计时器的话，
+ * 服务端发完头后卡住 body 会让 res.json() 永不 settle（与 api/modules/http.ts 同一修复口径；
+ * abort 会连响应体流一起中止）。consume 回调让「读 body」发生在计时器作用域内。
+ */
+async function withSetupTimeout<T>(url: string, init: RequestInit, consume: (res: Response) => Promise<T>): Promise<T> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), SETUP_FETCH_TIMEOUT_MS)
   try {
-    return await fetch(url, { ...init, signal: init.signal ?? controller.signal })
+    const res = await fetch(url, { ...init, signal: init.signal ?? controller.signal })
+    return await consume(res)
   } finally {
     clearTimeout(timer)
   }
@@ -82,14 +88,16 @@ export const useSetupStore = defineStore('setup', () => {
    */
   async function checkStatus(): Promise<SetupStatus> {
     try {
-      const res = await fetchWithTimeout('/api/setup/status')
-      // a3: res.ok 守卫——503/HTML 错误体直接 res.json() 会抛 SyntaxError，与路由守卫分支处理对齐
-      if (!res.ok) {
+      const data = await withSetupTimeout('/api/setup/status', {}, async (res) => {
+        // a3: res.ok 守卫——503/HTML 错误体直接 res.json() 会抛 SyntaxError，与路由守卫分支处理对齐
+        if (!res.ok) return null
+        return await res.json() as SetupStatus
+      })
+      if (!data) {
         initialized.value = false
         tokenRequired.value = false
         return { initialized: false, tokenRequired: false }
       }
-      const data = await res.json()
       initialized.value = data.initialized
       tokenRequired.value = data.tokenRequired
       return data
@@ -105,20 +113,21 @@ export const useSetupStore = defineStore('setup', () => {
    * 提交创建管理员
    */
   async function submitAdmin(params: Record<string, unknown>): Promise<SubmitAdminResult> {
-    const res = await fetchWithTimeout('/api/setup/admin', {
+    const data = await withSetupTimeout('/api/setup/admin', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(params)
+    }, async (res) => {
+      // #52-7: 先判 res.ok 再解析——失败分支的错误体可能不是 JSON（反代 HTML 错误页）
+      if (!res.ok) {
+        const body = await readErrorBody(res)
+        const err = new Error(body?.error || i18n.global.t('setup.submitAdminFailed')) as SetupApiError
+        err.code = body?.code
+        err.status = res.status
+        throw err
+      }
+      return await res.json() as SubmitAdminResult
     })
-    // #52-7: 先判 res.ok 再解析——失败分支的错误体可能不是 JSON（反代 HTML 错误页）
-    if (!res.ok) {
-      const body = await readErrorBody(res)
-      const err = new Error(body?.error || i18n.global.t('setup.submitAdminFailed')) as SetupApiError
-      err.code = body?.code
-      err.status = res.status
-      throw err
-    }
-    const data = await res.json() as SubmitAdminResult
     adminQq.value = data.artist.qqNumber
     totpSecret.value = data.totpSecret
     otpauthUri.value = data.otpauthUri
@@ -129,20 +138,21 @@ export const useSetupStore = defineStore('setup', () => {
    * 确认 TOTP 并完成设置
    */
   async function confirmTotp(code: string): Promise<Record<string, unknown>> {
-    const res = await fetchWithTimeout('/api/setup/totp-confirm', {
+    const data = await withSetupTimeout('/api/setup/totp-confirm', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ qqNumber: adminQq.value, code })
+    }, async (res) => {
+      // #52-7: 同 submitAdmin，先判 res.ok 再解析错误体
+      if (!res.ok) {
+        const body = await readErrorBody(res)
+        const err = new Error(body?.error || i18n.global.t('setup.confirmTotpFailed')) as SetupApiError
+        err.code = body?.code
+        err.status = res.status
+        throw err
+      }
+      return await res.json() as Record<string, unknown>
     })
-    // #52-7: 同 submitAdmin，先判 res.ok 再解析错误体
-    if (!res.ok) {
-      const body = await readErrorBody(res)
-      const err = new Error(body?.error || i18n.global.t('setup.confirmTotpFailed')) as SetupApiError
-      err.code = body?.code
-      err.status = res.status
-      throw err
-    }
-    const data = await res.json() as Record<string, unknown>
     initialized.value = true
     return data
   }

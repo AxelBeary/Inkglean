@@ -11,8 +11,8 @@
           class="seg-pct" role="button" :tabindex="seg.isFinal ? -1 : 0"
           :aria-label="$t('workflow.editPercent', { name: seg.name })"
           @click="!seg.isFinal && startInput(seg)"
-          @keydown.enter.prevent="!seg.isFinal && startInput(seg)"
-          @keydown.space.prevent="!seg.isFinal && startInput(seg)"
+          @keydown.enter.self.prevent="!seg.isFinal && startInput(seg)"
+          @keydown.space.self.prevent="!seg.isFinal && startInput(seg)"
         >
           <template v-if="inputId !== seg.id">{{ seg.pct }}%</template>
           <el-input-number

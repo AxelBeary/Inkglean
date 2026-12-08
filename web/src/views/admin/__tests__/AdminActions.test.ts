@@ -134,6 +134,13 @@ describe('AdminActions 处置留痕页（v75 W1）', () => {
     })
   })
 
+  it('动作筛选含 artist_profile_update（与后端 ADMIN_ACTIONS 白名单对齐）', async () => {
+    // 回归：后端 GHSA-6pf3 S3 起就写这条留痕并登记了白名单，前端下拉漏登 → 管理员筛不到该类动作
+    const wrapper = await mountPage()
+    const [action] = wrapper.findAllComponents({ name: 'AuditSelectStub' })
+    expect(action?.find('[data-option="artist_profile_update"]').exists()).toBe(true)
+  })
+
   it('加载失败 → 清空数据并回退到空态（非静默）', async () => {
     hoisted.getAdminActions.mockRejectedValueOnce(new Error('boom'))
     const wrapper = await mountPage()
@@ -209,6 +216,23 @@ describe('AdminActions 留痕导出按钮（R-2）', () => {
     await btn!.trigger('click')
     await flushPromises()
     expect(hoisted.adminActionsExportUrl).toHaveBeenCalledWith({})
+  })
+
+  it('导出后延迟注销 blob URL（给非 Chromium 内核的异步下载导航留消费窗口）', async () => {
+    // 回归：同步 revoke 在 Firefox/旧 Safari/WKWebView 上可能让下载在消费前失去目标（utils/download.ts 已论证）
+    vi.useFakeTimers()
+    try {
+      fetchMock.mockResolvedValue(mockOkResponse())
+      const wrapper = await mountPage()
+      const btn = wrapper.findAll('button').find(b => b.text().includes('compliance.admin.adminActionsExport'))
+      await btn!.trigger('click')
+      await flushPromises()
+      expect(URL.revokeObjectURL).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(60_000)
+      expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-csv')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('导出失败 → 错误提示非静默', async () => {

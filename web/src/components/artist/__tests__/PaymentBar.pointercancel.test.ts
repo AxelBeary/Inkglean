@@ -34,7 +34,12 @@ function mountBar() {
         $t: (key: string) => key
       },
       stubs: {
-        'el-input-number': { template: '<input />' },
+        'el-input-number': {
+          name: 'ElInputNumber',
+          props: ['modelValue'],
+          emits: ['update:modelValue'],
+          template: '<input :value="modelValue" />'
+        },
         'el-icon': { template: '<i><slot /></i>' }
       }
     }
@@ -59,6 +64,25 @@ describe('PaymentBar pointercancel（G-2）', () => {
     await handle.trigger('pointermove', { clientX: 400, pointerId: 1 })
     await handle.trigger('pointerup', { pointerId: 1 })
     expect(wrapper.emitted('change')).toBeUndefined()
+  })
+
+  it('键盘编辑比例：回车不被外层 keydown 重置（.self 守卫），并按新值提交', async () => {
+    // 回归（2026-12-08 深调 m-7）：内嵌 el-input-number 的 keydown 冒泡到外层 span，
+    // 旧实现再次 startInput 把 inputVal 重置为旧值，随后 keyup.enter 提交的是旧值。
+    const wrapper = mountBar()
+    await wrapper.find('.seg-pct').trigger('keydown.enter')
+    const input = wrapper.find('.seg-pct input')
+    expect(input.exists()).toBe(true)
+
+    const number = wrapper.findComponent({ name: 'ElInputNumber' })
+    number.vm.$emit('update:modelValue', 42)
+    await wrapper.vm.$nextTick()
+    // 输入框里的回车冒泡到外层 span：不得重置已输入的值
+    await input.trigger('keydown.enter')
+    expect(number.props('modelValue')).toBe(42)
+
+    await input.trigger('keyup.enter')
+    expect(wrapper.emitted('change')?.at(-1)).toEqual([[{ id: 1, basisPoints: 4200 }]])
   })
 
   it('pointercancel 后弹性/脱离视觉状态复位（再次拖拽不受上一次取消影响）', async () => {
