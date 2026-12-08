@@ -68,6 +68,31 @@ describe('setup store 先判 ok 后解析（issue #52-7）', () => {
     expect(store.initialized).toBe(false) // 失败不得把向导标成已完成
   })
 
+  it('F0259：响应头已到但 body 卡住 → 15s 计时器仍会中止（覆盖到 body 读完）', async () => {
+    // 回归：旧实现 fetch 一 resolve 就 clearTimeout，随后 res.json() 卡在半开连接上会永久 pending
+    vi.useFakeTimers()
+    try {
+      vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+        const signal = init?.signal
+        const res = {
+          ok: true,
+          status: 200,
+          json: () => new Promise((_resolve, reject) => {
+            signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+          })
+        } as unknown as Response
+        return Promise.resolve(res)
+      }))
+      const store = useSetupStore()
+      const pending = store.submitAdmin({}).then(() => 'resolved' as const, () => 'rejected' as const)
+      await vi.advanceTimersByTimeAsync(15_000)
+      // 旧实现下 body 永远不 settle，race 立刻返回 'pending'（快速判红，不等 vitest 超时）
+      expect(await Promise.race([pending, Promise.resolve('pending' as const)])).toBe('rejected')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('成功路径不受影响：ok 才解析并回填管理员字段', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({
       artist: { qqNumber: '10001', name: '画师A' },

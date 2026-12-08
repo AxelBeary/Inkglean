@@ -6,7 +6,7 @@
 // ─── 合并待办列表（TodoList） ───
 
 /** 后端中文标签 → i18n 键后缀映射 */
-export const TAG_KEY_MAP: Record<string, string> = { '逾期': 'overdue', '截稿': 'dueToday', '新单': 'pending', '修改': 'revision', '进行中': 'inProgress' }
+export const TAG_KEY_MAP: Record<string, string> = { '逾期': 'overdue', '截稿': 'dueToday', '新单': 'pending', '修改': 'revision', '待交付': 'done', '进行中': 'inProgress' }
 
 /**
  * 标签键映射：后端返回中文标签时映射为英文 i18n 键；英文键直接透传
