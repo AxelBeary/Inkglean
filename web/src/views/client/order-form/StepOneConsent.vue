@@ -31,7 +31,11 @@ const termsAgreed = defineModel<boolean>('termsAgreed', { default: false })
 
 <style scoped>
 .consent-adult { display: flex; flex-direction: column; }
-.consent-adult-check { line-height: 1.6; }
+/* Element Plus 默认 .el-checkbox 与 __label 均 white-space: nowrap：长同意句在手机上被卡片裁掉
+   （2026-12-08 实测 en 单行 520px > 375px 视口卡片 358px），合规文字不可读。只在本勾选框内放开换行。 */
+.consent-adult-check { line-height: 1.6; white-space: normal; align-items: flex-start; }
+.consent-adult-check :deep(.el-checkbox__label) { white-space: normal; line-height: 1.6; }
+.consent-adult-check :deep(.el-checkbox__input) { margin-top: 2px; }
 .consent-adult-line { margin: 0; }
 .consent-adult-links { margin: 2px 0 0; }
 .terms-link {

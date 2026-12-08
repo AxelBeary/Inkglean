@@ -69,8 +69,8 @@ describe('TplGallery WEB-07：likedIds 响应式 + likeCountOverrides', () => {
     expect(btns[0].props('initialCount')).toBe(5)
 
     // 模拟第一张按钮点赞成功 → emit 双事件
-    btns[0].vm.$emit('update:liked', true)
-    btns[0].vm.$emit('update:count', 6)
+    btns[0].vm.$emit('update:liked', true, 1)
+    btns[0].vm.$emit('update:count', 6, 1)
     await wrapper.vm.$nextTick()
 
     // 关键断言：:liked 立即更新（原缺陷：父级快照不变，翻页/重建后回显 false）
@@ -91,8 +91,8 @@ describe('TplGallery WEB-07：likedIds 响应式 + likeCountOverrides', () => {
     expect(btns[0].props('liked')).toBe(true)
 
     // 模拟取消赞
-    btns[0].vm.$emit('update:liked', false)
-    btns[0].vm.$emit('update:count', 4)
+    btns[0].vm.$emit('update:liked', false, 1)
+    btns[0].vm.$emit('update:count', 4, 1)
     await wrapper.vm.$nextTick()
 
     btns = wrapper.findAllComponents(ArtworkLikeButton)
@@ -104,8 +104,8 @@ describe('TplGallery WEB-07：likedIds 响应式 + likeCountOverrides', () => {
     const wrapper = mountGallery()
     const btns = wrapper.findAllComponents(ArtworkLikeButton)
     // 模拟第一张点赞
-    btns[0].vm.$emit('update:liked', true)
-    btns[0].vm.$emit('update:count', 42)
+    btns[0].vm.$emit('update:liked', true, 1)
+    btns[0].vm.$emit('update:count', 42, 1)
     await wrapper.vm.$nextTick()
 
     // TplLightbox stub 的 filteredArtworks prop 应为 enrichedArtworks（含 like_count 覆盖）
@@ -125,8 +125,8 @@ describe('TplGallery WEB-07：likedIds 响应式 + likeCountOverrides', () => {
     expect(btn.props('liked')).toBe(false)
 
     // 模拟点赞
-    btn.vm.$emit('update:liked', true)
-    btn.vm.$emit('update:count', 6)
+    btn.vm.$emit('update:liked', true, 1)
+    btn.vm.$emit('update:count', 6, 1)
     await wrapper.vm.$nextTick()
 
     // 翻到第二张（Transition mode="out-in" 需推进 rAF 定时器）
@@ -218,8 +218,8 @@ describe('TplGallery #56：筛选切换不重播入场动画', () => {
 
     const btn = wrapper.findComponent(ArtworkLikeButton)
     expect(btn.props('liked')).toBe(false)
-    btn.vm.$emit('update:liked', true)
-    btn.vm.$emit('update:count', 6)
+    btn.vm.$emit('update:liked', true, 1)
+    btn.vm.$emit('update:count', 6, 1)
     await wrapper.vm.$nextTick()
 
     const updated = wrapper.findComponent(ArtworkLikeButton)

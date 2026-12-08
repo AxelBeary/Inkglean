@@ -5,7 +5,7 @@
 // 4) 留言卡 ref 走函数式（旧字符串 ref 在 v-for 内被收成数组，load/徽标恒失效）。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { ref } from 'vue'
+import { h as hyperscript, ref } from 'vue'
 
 const h = vi.hoisted(() => ({
   getDashboardPrefs: vi.fn(),
@@ -100,6 +100,14 @@ const STATUS_CHIP_STUB = {
   props: ['type'],
   template: '<span class="stub-chip"><slot /></span>'
 }
+// 公告卡：真暴露 hasContent（板块显隐靠它），桩成有内容态才能断言 v-show 不是恒隐藏
+const ANNOUNCEMENT_STUB = {
+  name: 'DashboardAnnouncementCard',
+  setup(_props: Record<string, unknown>, { expose }: { expose: (api: Record<string, unknown>) => void }) {
+    expose({ hasContent: true })
+    return () => hyperscript('div', { class: 'stub-announcement' })
+  }
+}
 
 function mountDashboard() {
   return mount(Dashboard, {
@@ -115,7 +123,7 @@ function mountDashboard() {
         SchedulePanels: SCHEDULE_STUB,
         LedgerTodo: STUB,
         ActivityFeed: STUB,
-        DashboardAnnouncementCard: STUB,
+        DashboardAnnouncementCard: ANNOUNCEMENT_STUB,
         OnboardingCard: STUB,
         IncomeTrendMiniCard: STUB,
         IncomeMonthCard: STUB,
@@ -188,6 +196,20 @@ describe('Dashboard 首渲等待偏好就绪', () => {
 
     expect(wrapper.find('.dash-grid').exists()).toBe(true)
     expect(wrapper.find('.stub-schedule').attributes('data-variant')).toBe('bars')
+  })
+})
+
+describe('公告卡函数 ref（v-for 内字符串 ref 会退化成数组）', () => {
+  it('有公告内容时公告板块不被 v-show 隐藏（旧字符串 ref 下 hasContent 恒 undefined）', async () => {
+    h.getDashboardPrefs.mockResolvedValue({ scheduleStyle: 'bars', hidden: [], order: ['announcement'] })
+    const wrapper = mountDashboard()
+    await flushPromises()
+
+    const card = wrapper.find('.stub-announcement')
+    expect(card.exists()).toBe(true)
+    const panel = card.element.closest('.panel') as HTMLElement
+    expect(panel).toBeTruthy()
+    expect(panel.style.display).not.toBe('none')
   })
 })
 

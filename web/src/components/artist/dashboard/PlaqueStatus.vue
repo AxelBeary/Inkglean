@@ -13,15 +13,16 @@
         :class="{ flipped: isBreak, sheen: sheenOn }"
         type="button"
         :aria-pressed="isBreak"
-        :title="isBreak ? t('dashboard.plaqueHintBreak') : t('dashboard.plaqueHintOpen')"
-        :disabled="busy"
+        :aria-disabled="plaqueLocked || undefined"
+        :title="plaqueTitle"
+        :disabled="busy || plaqueLocked"
         @click="toggleStatus"
       >
         <span class="plaque-3d">
           <span class="plaque-face face-open" :class="{ 'face-full': isFull }">
             <span class="p-dot" aria-hidden="true"></span>
-            <span class="p-main f-kai">{{ isFull ? t('dashboard.plaqueFullChar') : t('dashboard.statusOpen') }}</span>
-            <span class="p-sub">{{ t('dashboard.plaqueHintOpen') }}</span>
+            <span class="p-main f-kai">{{ frontMain }}</span>
+            <span class="p-sub">{{ plaqueLocked ? t('dashboard.plaqueLockedHint') : t('dashboard.plaqueHintOpen') }}</span>
           </span>
           <span class="plaque-face face-closed">
             <span class="p-dot" aria-hidden="true"></span>
@@ -51,7 +52,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
@@ -79,7 +80,21 @@ interface ArtistProfileLite {
 const store = useArtistStore() as { profile: ArtistProfileLite | null }
 
 // ─── 状态（open/break，与 QuickActions 开关同款数据源 store.profile.status） ───
-const isBreak = computed(() => store.profile?.status === 'break')
+// 权威枚举是 open/full/break/hidden（server schema CHECK）。挂牌只表达两面 open⇄break；
+// full/hidden 由开稿管理页控制——从 hidden 点一下写成 break 会让已隐藏的主页重新公开。
+const artistStatus = computed(() => store.profile?.status ?? 'open')
+const isBreak = computed(() => artistStatus.value === 'break')
+const plaqueLocked = computed(() => artistStatus.value !== 'open' && artistStatus.value !== 'break')
+const plaqueTitle = computed(() => {
+  if (plaqueLocked.value) return t('dashboard.plaqueLockedHint')
+  return isBreak.value ? t('dashboard.plaqueHintBreak') : t('dashboard.plaqueHintOpen')
+})
+/** 开稿面主字：full/hidden 用门户同源的短标签（common.statusShort.*），不得画成「可约稿」 */
+const frontMain = computed(() => {
+  if (artistStatus.value === 'full') return t('common.statusShort.full')
+  if (artistStatus.value === 'hidden') return t('common.statusShort.hidden')
+  return isFull.value ? t('dashboard.plaqueFullChar') : t('dashboard.statusOpen')
+})
 const busy = ref(false)
 const swingOn = ref(false)
 const sheenOn = ref(false)
@@ -172,23 +187,31 @@ function syncRopesAt(progress: number) {
   ropeL.value.style.transform = `translateX(-50%) rotate(${ang}deg)`
   ropeR.value.style.transform = `translateX(-50%) rotate(${-ang}deg)`
 }
+/** 翻牌动画在跑：此时状态变化的绳同步交给动画，避免 watch 抢先把绳子拽到终态 */
+let ropeAnimating = false
 function animateRopes() {
   // 必须调用时读：应用内开关由 ArtistLayout 挂载后写入 html[data-reduce-motion]，
   // 任何 setup/模块级常量都在它之前求值，只会读到系统偏好且恒为初值
   if (isReducedMotion()) { syncRopesAt(1); return }
   cancelAnimationFrame(syncRaf)
+  ropeAnimating = true
   const t0 = performance.now()
   const frame = () => {
     const p = Math.min(1, (performance.now() - t0) / FLIP_MS)
     syncRopesAt(p)
     if (p < 1) syncRaf = requestAnimationFrame(frame)
+    else ropeAnimating = false
   }
   syncRaf = requestAnimationFrame(frame)
 }
 
+// profile 异步到达（硬刷新 / 从别的页改完状态回来）时牌子会翻面，绳子必须跟着：
+// onMounted 只同步一次，之后没人再算绳角。
+watch(isBreak, () => { if (!ropeAnimating) syncRopesAt(1) })
+
 // ─── 开关稿：updateProfile({ status })，成功后翻牌 ───
 async function toggleStatus() {
-  if (busy.value) return
+  if (busy.value || plaqueLocked.value) return
   busy.value = true
   const next = isBreak.value ? 'open' : 'break'
   try {

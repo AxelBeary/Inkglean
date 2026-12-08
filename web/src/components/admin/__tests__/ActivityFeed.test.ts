@@ -83,6 +83,7 @@ describe('事件流水幕布 ActivityFeed', () => {
 
   afterEach(() => {
     for (const w of mounted.splice(0)) w.unmount()
+    vi.restoreAllMocks()
     vi.useRealTimers()
   })
 
@@ -289,6 +290,33 @@ describe('事件流水幕布 ActivityFeed', () => {
     await flushPromises()
     expect(hoisted.getActivityEvents.mock.calls.length).toBe(before + 1)
     void w
+  })
+
+  it('TC-AF-15: 首请求未落地即卸载 → 续体不得再起表/挂监听（零残留）', async () => {
+    // 回归：onMounted 的 await 续体在卸载后才恢复执行，曾无条件 startTimer()+addEventListener，
+    // 清理入口（onUnmounted）早已跑完 → 轮询与监听器在整页会话里永久泄漏。
+    let resolveFirst!: (v: unknown) => void
+    hoisted.getActivityEvents.mockImplementationOnce(() => new Promise(r => { resolveFirst = r }))
+    let api: ReturnType<typeof useActivityFeed> | null = null
+    const Host = defineComponent({
+      setup() {
+        api = useActivityFeed()
+        return () => h('div')
+      }
+    })
+    const addSpy = vi.spyOn(document, 'addEventListener')
+    const w = mount(Host)
+    await flushPromises() // 首请求仍在飞：尚未起表、尚未挂监听
+    w.unmount()
+    await nextTick()
+    resolveFirst({ rows: [row()], nextBeforeId: null, hasMore: false })
+    await flushPromises()
+
+    expect(addSpy.mock.calls.filter(([ev]) => ev === 'visibilitychange')).toHaveLength(0)
+    expect(api!.__hasTimer()).toBe(false)
+    vi.advanceTimersByTime(ACTIVITY_POLL_MS * 3)
+    await flushPromises()
+    expect(hoisted.getActivityEvents).toHaveBeenCalledTimes(1) // 只有最初那一次
   })
 
   it('TC-AF-14: 组合式函数直接调用——卸载后 __hasTimer() 为 false（定时器句柄被清）', async () => {

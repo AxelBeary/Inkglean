@@ -45,7 +45,7 @@
         </el-card>
         <ActivityFeed v-else-if="panel.id === 'activity'" :max-rows="panel.maxRows" />
         <!-- 无公告数据时整块不渲染（v-show 按卡内 hasContent，不管用户怎么排） -->
-        <DashboardAnnouncementCard v-else-if="panel.id === 'announcement'" ref="annCardRef" />
+        <DashboardAnnouncementCard v-else-if="panel.id === 'announcement'" :ref="setAnnCard" />
         <!-- 开张任务系统显隐逻辑在 OnboardingCard 内部（完成/dismiss 后消失），优先于用户自定义 -->
         <OnboardingCard v-else-if="panel.id === 'onboarding'" />
         <!-- 批二可选板块（板块库：自愿添加才上首页；收入类默认不见钱与「钱不进日报」并存） -->
@@ -152,8 +152,14 @@ function setGuestbookCard(el: unknown): void {
   guestbookCard.value = typeof api?.load === 'function' ? (api as GuestbookCardApi) : null
 }
 // 公告板块：无公告数据时整个板块不渲染（系统控制优先于用户排序/显隐）
-const annCardRef = ref<InstanceType<typeof DashboardAnnouncementCard> | null>(null)
-const annHasContent = computed(() => annCardRef.value?.hasContent ?? false)
+// 与留言卡同坑：板块在 v-for 内，字符串 ref 会被 Vue 收成数组（setRef 的 ref_for 分支），
+// annCardRef.value?.hasContent 恒 undefined → 公告板块永远 v-show 隐藏。函数 ref 才能拿到单个实例。
+const annCard = shallowRef<{ hasContent?: boolean } | null>(null)
+function setAnnCard(el: unknown): void {
+  const api = el as { hasContent?: boolean } | null
+  annCard.value = typeof api?.hasContent === 'boolean' ? api : null
+}
+const annHasContent = computed(() => annCard.value?.hasContent ?? false)
 
 /** 仪表盘关键数据重拉 */
 async function refreshAll() {

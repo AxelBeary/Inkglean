@@ -2,7 +2,7 @@
 // 覆盖：未满不显满字 / 满态开稿面渲染变体 / 满态下翻牌开关照常 / 休息面不带满字 / 名额接口失败静默降级
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { reactive } from 'vue'
+import { nextTick, reactive } from 'vue'
 
 // happy-dom 缺 matchMedia 时兜底（与 GuestbookReviewCard 测试同款）
 if (!window.matchMedia) {
@@ -110,6 +110,47 @@ describe('PlaqueStatus 满态渲染（E2）', () => {
     expect(wrapper!.find('.face-closed').text()).not.toContain('dashboard.plaqueFullChar')
     // 开稿面（此时为背面）保留满态变体数据
     expect(wrapper!.find('.face-open').classes()).toContain('face-full')
+  })
+})
+
+describe('PlaqueStatus 非 open/break 状态不得被挂牌覆盖（深调 MAJOR）', () => {
+  it.each(['full', 'hidden'])('%s：挂牌锁定，点击不写 status', async (status) => {
+    // 回归：旧实现 isBreak 只判 'break'，从 full/hidden 点一下会写 'break'——
+    // hidden 的主页因此重新公开可见，full 也被误改成休息。
+    h.profile!.status = status
+    h.getQueue.mockResolvedValue([])
+    wrapper = mountPlaque()
+    await flushPromises()
+
+    const plaque = wrapper!.find('.plaque')
+    expect(plaque.attributes('disabled')).toBeDefined()
+    await plaque.trigger('click')
+    await flushPromises()
+    expect(h.updateProfile).not.toHaveBeenCalled()
+  })
+
+  it('profile 异步到达后绳角跟随翻面（不再停在挂载时的角度）', async () => {
+    // 回归：onMounted 只 syncRopesAt(1) 一次，硬刷新时 profile 尚未到达，绳子会永远停在开稿角
+    h.profile!.status = 'open'
+    h.getQueue.mockResolvedValue([])
+    wrapper = mountPlaque()
+    await flushPromises()
+    const before = wrapper!.find('.rope-l').attributes('style')
+
+    h.profile!.status = 'break'
+    await nextTick()
+    expect(wrapper!.find('.rope-l').attributes('style')).not.toBe(before)
+  })
+
+  it('hidden：正面不画成「可约稿」，改用门户同源短标签', async () => {
+    h.profile!.status = 'hidden'
+    h.getQueue.mockResolvedValue([])
+    wrapper = mountPlaque()
+    await flushPromises()
+
+    const faceOpen = wrapper!.find('.face-open')
+    expect(faceOpen.text()).not.toContain('dashboard.statusOpen')
+    expect(faceOpen.text()).toContain('common.statusShort.hidden')
   })
 })
 
