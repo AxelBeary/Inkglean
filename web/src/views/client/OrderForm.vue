@@ -312,7 +312,7 @@ const {
   artist: artistRaw, rulesContent, loading, loadError, retryLoad, workflowStages,
   legalInfo,
   form, rules,
-  submitting, showSuccess, resultNo, trackUrl, submit,
+  submitting, showSuccess, orderSubmitted, resultNo, trackUrl, submit,
   refFileList, handleRefUpload: rawHandleRefUpload,
   sanitizedRules,
   // 折扣码
@@ -528,6 +528,8 @@ const inspireTags = computed(() => artist.value?.inspirationTags || [])
 // ─── R58-3: 小票二次确认（校验通过才弹小票，确认后走 composable 提交流程） ───
 // R24: 校验失败时弹窗列出所有未通过项，关闭后滚动到第一个未通过字段
 async function openReceipt() {
+  // 已成功下单：不再打开小票（否则确认后会用新幂等键再下一单）
+  if (orderSubmitted.value) return
   trackEvent('order_form_submit_attempt', { pricing_model: trackingPricingModel(), total_steps: stepDefs.value.length })
   try {
     await formRef.value!.validate()

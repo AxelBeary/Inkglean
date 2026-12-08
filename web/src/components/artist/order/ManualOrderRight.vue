@@ -528,6 +528,10 @@ function reset() {
   finalPriceYuan.value = null
   priceTouched.value = false // G2: 重置清脏标记，恢复"价格跟随计算"模式
   mobileDetailOpen.value = false
+  // 单画风没有画风卡可点（卡片只在多画风时渲染）：上面的 watch 只在 props.styles 引用变化时触发，
+  // reset 把 selectedStyleId 清空后不会重跑 → 尺寸/增项区整段消失且无处找回。
+  // 2026-12-08 深调 M-1：reset（「继续录入」/他标签页清草稿）后重新选中唯一画风。
+  if (props.styles.length === 1) selectedStyleId.value = props.styles[0].id
 }
 
 // ─── 草稿状态快照 / 回填（F6 草稿暂存由父组件统一管理，本组件暴露右栏状态） ───

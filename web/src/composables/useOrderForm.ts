@@ -204,6 +204,8 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   // ─── 提交 / 成功状态 ───
   const submitting = ref(false)
   const showSuccess = ref(false)
+  /** 已成功下单：表单就此锁定。成功后幂等键被置空，关掉成功弹窗再点提交会以新 key 变成第二单。 */
+  const orderSubmitted = ref(false)
   const resultNo = ref('')
   // F1 围剿：下单成功响应一次下发客户令牌 + 完整追踪 URL（成功态展示/扫码/复制）
   const customerToken = ref('')
@@ -477,6 +479,8 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     // L-9: 上锁提前到校验之前——原「先 validate 后才上锁」留双击并发窗口（两次提交同时进入，
     // 幂等键虽兜住重复下单，仍会重复报错）。入口即锁 + 在途直接返回；各失败路径分别复位。
     if (submitting.value) return
+    // 已成功下单：幂等键已置空，再提交就是全新一单（重开小票/成功弹窗被 Esc 关掉后可复现）
+    if (orderSubmitted.value) return
     // issue #50-1：报价非最新态不得提交。按钮已按 priceBlocking 禁用，这里兜住
     // 程序化调用与「点击瞬间选择又变了」的竞态窗口。
     if (priceBlocking.value) {
@@ -582,6 +586,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
         }
       })
       submitIdemKey = null
+      orderSubmitted.value = true
       // issue #50-1：展示价以服务端权威总价收口（客户复制出去的约稿信息不再带预估价）
       submittedTotalCents.value = order.totalPriceCents ?? null
       resultNo.value = order.orderNo
@@ -717,7 +722,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     // R57 草稿状态（导出供测试验证状态是否算"有内容"）
     hasDraftContent,
     // 提交状态
-    submitting, showSuccess, resultNo, customerToken, trackUrl, submit,
+    submitting, showSuccess, orderSubmitted, resultNo, customerToken, trackUrl, submit,
     // 参考图
     refFileList, handleRefUpload,
     // 须知预览

@@ -42,14 +42,16 @@
         <div class="tpl-lb-head">
           <p v-if="lightboxArt.title" class="tpl-lb-title">{{ lightboxArt.title }}</p>
           <!-- F0235: 回传点赞状态给父级，避免灯箱内点赞后父级覆盖表陈旧、关闭灯箱回退 -->
+          <!-- 不带 key：按钮内部按「入口快照的作品 id」记账，翻页后旧响应不会回写到新作品
+               （2026-12-08 深调 M-1；加 key 反而会让晚到的 emit 因实例已卸载被 Vue 丢弃） -->
           <ArtworkLikeButton
             class="tpl-gallery-like"
             :artwork-id="lightboxArt.id"
             :initial-count="lightboxArt.like_count || 0"
             :liked="isLiked(lightboxArt.id)"
             :subdomain="subdomain"
-            @update:liked="(v: boolean) => emit('update:liked', { id: lightboxArt!.id, liked: v })"
-            @update:count="(v: number) => emit('update:count', { id: lightboxArt!.id, count: v })"
+            @update:liked="(v: boolean, id: number) => emit('update:liked', { id, liked: v })"
+            @update:count="(v: number, id: number) => emit('update:count', { id, count: v })"
           />
         </div>
         <!-- v0.35 F6: 自由描述（画师在作品管理填写，gallery 端点带出；无则不显示） -->

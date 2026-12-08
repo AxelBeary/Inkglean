@@ -302,6 +302,16 @@ describe('F0192 增项设置「一次保存」（AddonSettingsDialog.save）', (
     wrapper.unmount()
   })
 
+  it('已有画风覆盖价但零改动确认 → 不写 stylePriceOverride，覆盖不得被清成 null（深调 M-2）', async () => {
+    // 回归：输入框初始显示模板价 100，而当前覆盖是 120；未改动直接确认曾算出 newOverride=null → 静默清覆盖
+    const wrapper = await openDialog(buildSa({ price_override: 120, template_default_price: 100 }))
+    await clickSave(wrapper)
+
+    expect(h.saveSettings).not.toHaveBeenCalled()
+    expect(h.success).toHaveBeenCalledWith('styleManage.addonSaved')
+    wrapper.unmount()
+  })
+
   it('保存失败 → 只提示不关弹窗、不吐 saved（本地无残留可重试）', async () => {
     h.saveSettings.mockReset().mockRejectedValue(new Error('SAVE_FAILED'))
     const wrapper = await openDialog(buildSa({ is_enabled: 0 }))

@@ -70,9 +70,13 @@ function mountPage() {
       stubs: {
         'el-page-header': { template: '<div><slot name="title" /><slot /></div>' },
         'el-card': { template: '<div><slot name="header" /><slot /></div>' },
-        'el-form': true,
+        'el-form': { template: '<form><slot /></form>' },
         'el-form-item': { template: '<div><slot /></div>' },
-        'el-input': true,
+        'el-input': {
+          props: ['modelValue'],
+          emits: ['update:modelValue'],
+          template: '<input class="input-stub" :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />'
+        },
         'el-button': BUTTON_STUB,
         'el-tag': { template: '<span><slot /></span>' },
         'el-result': true
@@ -149,6 +153,23 @@ describe('DeliveryPage 一次性下载', () => {
     expect(h.delivery).toHaveBeenNthCalledWith(2, 'ALICE-001', 'tok-123')
     expect(reopened.get('.file-item').get('button').text()).toBe('delivery.download')
     reopened.unmount()
+  })
+
+  it('地址栏 ?token= 失效后，粘贴新链接必须压过 query 重新验证（深调 M-3）', async () => {
+    h.delivery.mockRejectedValueOnce(new Error('link expired'))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(h.delivery).toHaveBeenCalledTimes(1)
+    expect(h.delivery).toHaveBeenLastCalledWith('ALICE-001', 'tok-123')
+
+    h.delivery.mockResolvedValueOnce({ orderNo: 'ALICE-001', artistName: 'Alice', deliverables: [] })
+    await wrapper.find('input').setValue('http://localhost/artist/alice/delivery/ALICE-001?token=tok-new')
+    await wrapper.findAll('button').find(b => b.text() === 'track.search')!.trigger('click')
+    await flushPromises()
+
+    // 回归：旧实现 query.token 优先，粘贴的新令牌根本不参与，失效链接无法在页内恢复
+    expect(h.delivery).toHaveBeenLastCalledWith('ALICE-001', 'tok-new')
+    wrapper.unmount()
   })
 
   it('start 使用查单令牌，confirm 另带同一次下载返回的确认令牌', async () => {

@@ -171,12 +171,12 @@ let verifySeq = 0
 
 async function verify() {
   if (verifying.value) return
-  // 支持直达（?token=）与粘贴完整链接两种入口
+  // 支持直达（?token=）与粘贴完整链接两种入口。
+  // 粘贴内容优先：地址栏的 ?token= 可能是已失效的旧令牌（从查单页跳来时总会带上），
+  // 此前 query 分支压过粘贴框，导致失效后粘贴新链接也无法恢复（2026-12-08 深调 M-3）。
   let no = orderNo
-  let tok = token.value
-  if (route.query.token) {
-    tok = route.query.token as string
-  } else if (linkInput.value.trim()) {
+  let tok = token.value || (route.query.token as string) || ''
+  if (linkInput.value.trim()) {
     let url
     try {
       url = new URL(linkInput.value.trim(), window.location.origin)

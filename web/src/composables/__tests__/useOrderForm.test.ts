@@ -1002,6 +1002,25 @@ describe('提交', () => {
     expect(sessionStorage.getItem('orderForm_draft_alice')).toBeNull()
   })
 
+  it('成功下单后表单锁定：再次提交不得以新幂等键变成第二单', async () => {
+    // 回归（2026-12-08 深调 M-4）：成功后 submitIdemKey 被置空，而成功弹窗可被 Esc 关掉，
+    // 表单仍可再次提交 → 生成新 key → 重复下单。
+    const { of } = await createForm()
+    of.selectStyle(11)
+    of.selectSize(111)
+    await settlePrice()
+    of.form.clientQq = '12345678'
+    of.form.agreed = true
+    of.form.crossBorderAgreed = true
+
+    await of.submit()
+    expect(orderApi.create).toHaveBeenCalledTimes(1)
+    expect(of.orderSubmitted.value).toBe(true)
+
+    await of.submit()
+    expect(orderApi.create).toHaveBeenCalledTimes(1)
+  })
+
   it('v85：提交带服务端版本号（读 /api/legal/info）+ consentLocale 白名单', async () => {
     const { of } = await createForm()
     // 挂载期取到的是 null（setupMocks 默认），这里换成真实形状并清缓存，模拟「服务端版本号已下发」
@@ -1035,7 +1054,7 @@ describe('提交', () => {
     expect(of.showSuccess.value).toBe(false)
   })
 
-  it('D-2: 同一次提交失败重试复用同 key，成功后换新 key', async () => {
+  it('D-2: 同一次提交失败重试复用同 key；成功后表单锁定，不再换 key 重提', async () => {
     const { of } = await createForm()
     of.selectStyle(11)
     of.selectSize(111)
@@ -1047,11 +1066,11 @@ describe('提交', () => {
     const key1 = orderCreateMock.mock.calls[0][1].headers['idempotency-key']
     const key2 = orderCreateMock.mock.calls[1][1].headers['idempotency-key']
     expect(key1).toBe(key2)
-    // 成功后下一次提交换新 key
+    // M-4（2026-12-08）：成功即锁定表单。旧契约「成功后换新 key」在 Esc 关掉成功弹窗后可再下一单，
+    // 同一份表单数据变成第二张订单；新单请回主页重新进入（表单与幂等键一起重来）。
     of.form.clientQq = '87654321'
     await of.submit()
-    const key3 = orderCreateMock.mock.calls[2][1].headers['idempotency-key']
-    expect(key3).not.toBe(key1)
+    expect(orderCreateMock).toHaveBeenCalledTimes(2)
   })
 
   it('TASK2-01: 信封解密失败 409 → 保留原 key、展示不可重试提示、不自动重提（防重复下单/扣款）', async () => {

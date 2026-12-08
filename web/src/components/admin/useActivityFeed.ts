@@ -46,6 +46,8 @@ export function useActivityFeed(options: { pollMs?: number } = {}) {
 
   let timer: ReturnType<typeof setInterval> | null = null
   let inFlight = false
+  /** 卸载即失效：onMounted 的 await 续体可能在卸载后才恢复，续体必须据此放弃起表/挂监听 */
+  let disposed = false
 
   /** 当前是否真的在轮询（暂停/隐藏/出错时停） */
   const polling = computed(() => !paused.value && status.value !== 'error')
@@ -148,11 +150,13 @@ export function useActivityFeed(options: { pollMs?: number } = {}) {
 
   onMounted(async () => {
     await fetchPage('replace')
+    if (disposed) return // 首请求在飞时已卸载：清理入口已跑过，此处再起表/挂监听就再也无人回收
     startTimer()
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange)
   })
 
   onUnmounted(() => {
+    disposed = true
     stopTimer()
     if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange)
   })
