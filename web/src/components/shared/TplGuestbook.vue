@@ -81,7 +81,7 @@ const props = defineProps({
 
 const themeClass = computed(() => (props.theme ? `tpl-guestbook--${props.theme}` : ''))
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const messages = ref<PublicGuestbookMessage[]>([])
 const total = ref(0)
@@ -141,7 +141,8 @@ async function submit() {
   if (!text) return ElMessage.warning(t('guestbook.contentRequired'))
   submitting.value = true
   try {
-    const res = await artistPublicApi.postMessage(props.subdomain, { nickname: nick, content: text })
+    // 带上界面语言：服务端默认 zh-CN，英文访客的留言会被后台语言筛选/徽标误归为中文
+    const res = await artistPublicApi.postMessage(props.subdomain, { nickname: nick, content: text, language: locale.value })
     // REQ-042: 命中敏感词 → 提示（不硬拦，先发后审）
     if (res?.warning?.sensitiveWords?.length) {
       ElMessage.warning(t('compliance.warning.hit', { words: res.warning.sensitiveWords.join('、') }))
@@ -152,9 +153,9 @@ async function submit() {
     if (pendingHintTimer) clearTimeout(pendingHintTimer)
     pendingHintTimer = setTimeout(() => { justSubmitted.value = false; pendingHintTimer = null }, 5000)
   } catch (err) {
-    // 429 限流：后端返回 code=RATE_LIMITED
-    const e = err as { response?: { status?: number }; message?: unknown }
-    if (e.response?.status === 429) {
+    // 429 限流：请求核抛的是 ApiError（{status, code}），没有 axios 的 e.response
+    const e = err as { status?: number; code?: string; message?: unknown }
+    if (e.status === 429 || e.code === 'RATE_LIMITED') {
       ElMessage.warning(t('guestbook.rateLimited'))
     } else {
       // F0234: 非 Error 拒绝值时 e.message 为 undefined → 显示 undefined；取字符串兜底
