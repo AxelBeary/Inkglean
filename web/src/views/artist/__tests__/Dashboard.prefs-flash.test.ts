@@ -100,11 +100,13 @@ const STATUS_CHIP_STUB = {
   props: ['type'],
   template: '<span class="stub-chip"><slot /></span>'
 }
-// 公告卡：真暴露 hasContent（板块显隐靠它），桩成有内容态才能断言 v-show 不是恒隐藏
+// 公告卡：真暴露 hasContent（板块显隐靠它）。与真实组件同形——暴露的是响应式 ref（真实组件是 computed），
+// 默认有内容；用例可先置 false 再翻 true，验证父级读的是活引用而非 ref 回调时刻的快照（审计 V10）
+const annHasContentState = ref(true)
 const ANNOUNCEMENT_STUB = {
   name: 'DashboardAnnouncementCard',
   setup(_props: Record<string, unknown>, { expose }: { expose: (api: Record<string, unknown>) => void }) {
-    expose({ hasContent: true })
+    expose({ hasContent: annHasContentState })
     return () => hyperscript('div', { class: 'stub-announcement' })
   }
 }
@@ -210,6 +212,23 @@ describe('公告卡函数 ref（v-for 内字符串 ref 会退化成数组）', (
     const panel = card.element.closest('.panel') as HTMLElement
     expect(panel).toBeTruthy()
     expect(panel.style.display).not.toBe('none')
+  })
+
+  it('公告异步加载完成（hasContent false→true）后板块随之显示', async () => {
+    annHasContentState.value = false
+    try {
+      h.getDashboardPrefs.mockResolvedValue({ scheduleStyle: 'bars', hidden: [], order: ['announcement'] })
+      const wrapper = mountDashboard()
+      await flushPromises()
+      const panel = wrapper.find('.stub-announcement').element.closest('.panel') as HTMLElement
+      expect(panel.style.display).toBe('none')
+
+      annHasContentState.value = true
+      await flushPromises()
+      expect(panel.style.display).not.toBe('none')
+    } finally {
+      annHasContentState.value = true
+    }
   })
 })
 

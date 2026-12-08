@@ -59,7 +59,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { orderApi, type ApiError } from '../../api/index'
 import type { ArtistPublicProfile, VisibleArtistProfile, OrderDeliveryResult } from '../../api/types'
 import { fetchArtistPublicProfile } from '../../composables/useArtistPublicProfile'
@@ -73,6 +73,7 @@ import InAppBrowserDialog from '../../components/client/InAppBrowserDialog.vue'
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const subdomain = route.params.subdomain as string
 const orderNo = route.params.orderNo as string
 
@@ -200,6 +201,14 @@ async function verify() {
     // 一次性下载的 start/confirm 都要带同一枚令牌；此前只写进局部变量，token.value 恒为空串
     token.value = tok
     verified.value = true
+    // 粘贴新链接验证成功后，地址栏里失效的旧 ?token= 一并换掉：否则刷新会再拿旧令牌自动验证并报错（PR146 审计 n2）。
+    // 仅当验证的就是本页路径上的订单时写回新令牌；跨订单（?no= 不同）只去掉旧令牌，不把别单的令牌挂到本单地址上。
+    const queryToken = route.query.token
+    if (typeof queryToken === 'string' && queryToken !== tok) {
+      const rest = { ...route.query }
+      delete rest.token
+      router.replace({ query: no === orderNo ? { ...rest, token: tok } : rest }).catch(() => { /* 导航被取消：不影响已验证的页面 */ })
+    }
   } catch (err) {
     if (mySeq !== verifySeq) return
     ElMessage.error((err as Error).message)

@@ -478,8 +478,11 @@ watch(step, (v, old) => {
   trackingEmitStep(v, trackingLastStep)
 })
 // 提交成功（showSuccess 变 true）：漏斗成功 + 转化基线双事件（REQ-033 §3.2 拍板 A 沿用第三方原名）
+// 成功事件只报一次：锁定后点提交会重新打开成功弹窗（见 openReceipt），不得重复计成交（PR146 审计 m1）
+let successTracked = false
 watch(showSuccess, (v) => {
-  if (!v) return
+  if (!v || successTracked) return
+  successTracked = true
   const payload = {
     pricing_model: trackingPricingModel(),
     total_steps: stepDefs.value.length,
@@ -528,8 +531,12 @@ const inspireTags = computed(() => artist.value?.inspirationTags || [])
 // ─── R58-3: 小票二次确认（校验通过才弹小票，确认后走 composable 提交流程） ───
 // R24: 校验失败时弹窗列出所有未通过项，关闭后滚动到第一个未通过字段
 async function openReceipt() {
-  // 已成功下单：不再打开小票（否则确认后会用新幂等键再下一单）
-  if (orderSubmitted.value) return
+  // 已成功下单：不再打开小票（否则确认后会用新幂等键再下一单）；成功弹窗可被 Esc 关掉，
+  // 而订单号/追踪链接只在弹窗里展示——改为重新打开它，让访客找回查单凭据（PR146 审计 m1）
+  if (orderSubmitted.value) {
+    showSuccess.value = true
+    return
+  }
   trackEvent('order_form_submit_attempt', { pricing_model: trackingPricingModel(), total_steps: stepDefs.value.length })
   try {
     await formRef.value!.validate()

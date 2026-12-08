@@ -312,6 +312,35 @@ describe('F0192 增项设置「一次保存」（AddonSettingsDialog.save）', (
     wrapper.unmount()
   })
 
+  it('改了本身价又改回原值 → 视为未改动，不写 stylePriceOverride（PR146 审计 m3：按值比对而非「碰过」）', async () => {
+    // 步进 +10 再 -10 会发两次 change；旧「碰过即脏」口径会算出 newOverride=null，照样清掉覆盖 120
+    const wrapper = await openDialog(buildSa({ price_override: 120, template_default_price: 100 }))
+    const nums = wrapper.findAll('.num-stub')
+    await nums[0].setValue('110')
+    await nums[0].trigger('change')
+    await nums[0].setValue('100')
+    await nums[0].trigger('change')
+    await clickSave(wrapper)
+
+    expect(h.saveSettings).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('改价后不保存关掉、重开再零改动确认 → 不写 stylePriceOverride（打开即重新快照）', async () => {
+    const wrapper = await openDialog(buildSa({ price_override: 120, template_default_price: 100 }))
+    const nums = wrapper.findAll('.num-stub')
+    await nums[0].setValue('150')
+    await nums[0].trigger('change')
+    // 不点确认直接关，再重开（DIALOG_STUB 翻真时发 open → initForm）
+    await wrapper.setProps({ modelValue: false })
+    await wrapper.setProps({ modelValue: true })
+    await flushPromises()
+    await clickSave(wrapper)
+
+    expect(h.saveSettings).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('保存失败 → 只提示不关弹窗、不吐 saved（本地无残留可重试）', async () => {
     h.saveSettings.mockReset().mockRejectedValue(new Error('SAVE_FAILED'))
     const wrapper = await openDialog(buildSa({ is_enabled: 0 }))

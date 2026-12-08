@@ -3322,8 +3322,10 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
         home_restore: '恢复主页',
         artist_status_set: '设置画师状态',
         artist_remove: '移除画师',
+        // GHSA-6pf3 S3：管理端代改画师资料留痕（筛选下拉已列出，必须有词条，否则直出原始动作名）
+        artist_profile_update: '改画师资料',
         delivery_link_reissue: '补发交付链接',
-        // B7-F0111：更换管理员留痕动作词条（artist_profile_update 依赖未知动作回退原始值，维持原状不补）
+        // B7-F0111：更换管理员留痕动作词条
         admin_transfer: '更换管理员',
         // R-2：导出动作自身的留痕词条
         admin_actions_export: '导出留痕'

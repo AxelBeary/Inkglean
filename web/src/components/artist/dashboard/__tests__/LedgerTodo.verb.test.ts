@@ -170,3 +170,29 @@ describe('LedgerTodo 动作词接真实工作流节点（E3）', () => {
     wrapper.unmount()
   })
 })
+
+describe('LedgerTodo 标签渲染与行内回车（PR146 审计 M-D / V12）', () => {
+  it('「待交付」→ dashboard.tag_done 词条 + .tag-done 样式类', async () => {
+    const wrapper = await mountLedger([makeItem({ id: 1, status: 'done', tag: '待交付' })])
+    const tag = wrapper.find('.r-tag')
+    expect(tag.text()).toBe('dashboard.tag_done')
+    expect(tag.classes()).toContain('tag-done')
+    wrapper.unmount()
+  })
+
+  it('后端未知标签按原文展示，不直出 dashboard.tag_xxx 裸键', async () => {
+    const wrapper = await mountLedger([makeItem({ id: 1, tag: '加急' })])
+    expect(wrapper.find('.r-tag').text()).toBe('加急')
+    wrapper.unmount()
+  })
+
+  it('行内动作按钮上按回车不冒泡触发整行跳详情（.self）；行本身回车照常跳转', async () => {
+    const wrapper = await mountLedger([makeItem({ id: 3 })])
+    await wrapper.find('.r-btn').trigger('keydown.enter')
+    expect(h.push).not.toHaveBeenCalled()
+
+    await wrapper.find('.row').trigger('keydown.enter')
+    expect(h.push).toHaveBeenCalledWith('/orders/3?from=dashboard')
+    wrapper.unmount()
+  })
+})

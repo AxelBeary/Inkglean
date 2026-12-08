@@ -2,9 +2,11 @@
 // 覆盖纯逻辑（tagKey / normalizeActivity / relativeTime），不测 DOM 渲染
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import {
-  tagKey,
+  tagKey, KNOWN_TAG_KEYS,
   normalizeActivity, relativeTime
 } from '../../../../utils/dashboard-normalize'
+import en from '../../../../locales/en'
+import zhCN from '../../../../locales/zh-CN'
 
 afterEach(() => { vi.useRealTimers() })
 
@@ -80,5 +82,16 @@ describe('relativeTime', () => {
     const result = relativeTime('2026-05-01T12:00:00', t, 'zh-CN')
     expect(result).not.toContain('天前') // 超 30 天走日期格式
     expect(result).toBeTruthy()
+  })
+})
+
+describe('标签词条完整性（PR146 审计 V13）', () => {
+  it('每个已知标签键在中英 locale 都有 dashboard.tag_* 词条（漏词条会让界面直出裸键）', () => {
+    const enDash = (en as unknown as { dashboard: Record<string, unknown> }).dashboard
+    const zhDash = (zhCN as unknown as { dashboard: Record<string, unknown> }).dashboard
+    for (const k of KNOWN_TAG_KEYS) {
+      expect(typeof enDash[`tag_${k}`], `en dashboard.tag_${k}`).toBe('string')
+      expect(typeof zhDash[`tag_${k}`], `zh-CN dashboard.tag_${k}`).toBe('string')
+    }
   })
 })

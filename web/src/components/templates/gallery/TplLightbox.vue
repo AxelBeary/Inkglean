@@ -42,16 +42,15 @@
         <div class="tpl-lb-head">
           <p v-if="lightboxArt.title" class="tpl-lb-title">{{ lightboxArt.title }}</p>
           <!-- F0235: 回传点赞状态给父级，避免灯箱内点赞后父级覆盖表陈旧、关闭灯箱回退 -->
-          <!-- 不带 key：按钮内部按「入口快照的作品 id」记账，翻页后旧响应不会回写到新作品
-               （2026-12-08 深调 M-1；加 key 反而会让晚到的 emit 因实例已卸载被 Vue 丢弃） -->
+          <!-- 不带 key：按钮内部按「入口快照的作品 id」记账，翻页后旧响应不会回写到新作品（2026-12-08 深调 M-1）。
+               记账走 like-sync 回调而非按钮 emit：destroy-on-close 关窗会卸载按钮，晚到的 emit 会被 Vue 丢弃 -->
           <ArtworkLikeButton
             class="tpl-gallery-like"
             :artwork-id="lightboxArt.id"
             :initial-count="lightboxArt.like_count || 0"
             :liked="isLiked(lightboxArt.id)"
             :subdomain="subdomain"
-            @update:liked="(v: boolean, id: number) => emit('update:liked', { id, liked: v })"
-            @update:count="(v: number, id: number) => emit('update:count', { id, count: v })"
+            :like-sync="onLikeSync"
           />
         </div>
         <!-- v0.35 F6: 自由描述（画师在作品管理填写，gallery 端点带出；无则不显示） -->
@@ -117,6 +116,11 @@ const props = defineProps({
 
 const lightboxArt = computed(() => props.filteredArtworks[lightboxIndex.value] || null)
 const lightboxTags = computed(() => (lightboxArt.value ? props.tagsOf(lightboxArt.value) : []))
+/** 点赞记账回调（作品 id 来自按钮入口快照）：按钮被 destroy-on-close 卸载后仍可回传父页 */
+function onLikeSync(id: number, liked: boolean, count: number) {
+  emit('update:liked', { id, liked })
+  emit('update:count', { id, count })
+}
 
 // F0236: 灯箱打开时画册让出方向键，这里自己接管 ←/→ 翻页（与箭头按钮同口径）
 function onLightboxKeydown(e: KeyboardEvent) {
