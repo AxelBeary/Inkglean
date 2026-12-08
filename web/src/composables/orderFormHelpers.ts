@@ -84,6 +84,12 @@ export interface OrderFormDraftState {
 export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState) {
   const DRAFT_KEY = `orderForm_draft_${subdomain}`
 
+  /** 存储被禁用（隐私模式/全禁 cookie）时访问 sessionStorage 会抛 SecurityError：
+   *  与读写路径同口径静默降级，不让删键失败把已成功的提交变成错误提示（深调 m-10）。 */
+  function removeStoredDraft(): void {
+    try { sessionStorage.removeItem(DRAFT_KEY) } catch { /* 静默：草稿能力本就不可用 */ }
+  }
+
   /** 表单是否有内容（任一字段非空）——决定 beforeunload 拦截与草稿保存 */
   const hasDraftContent = computed(() =>
     // 多画风下"用户主动选了画风"即算；单画风自动选中不算（否则刚进页面就拦截离开+弹恢复框）
@@ -126,7 +132,7 @@ export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState)
     // F0243: 丢弃后（提交成功/用户选丢弃）不再落盘，防卸载 flush 把已删草稿写回
     if (draftDiscarded) return
     if (!hasDraftContent.value) {
-      sessionStorage.removeItem(DRAFT_KEY)
+      removeStoredDraft()
       return
     }
     try {
@@ -291,7 +297,7 @@ export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState)
     draftDiscarded = true
     if (draftTimer) clearTimeout(draftTimer)
     draftTimer = null
-    sessionStorage.removeItem(DRAFT_KEY)
+    removeStoredDraft()
   }
 
   /** beforeunload：表单有内容时拦截（浏览器原生确认弹窗） */
