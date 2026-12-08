@@ -197,7 +197,8 @@ async function doExport() {
     a.href = url
     a.download = filenameFromDisposition(res.headers.get('Content-Disposition'), `income-${from.replace(/-/g, '')}-${to.replace(/-/g, '')}.csv`)
     a.click()
-    URL.revokeObjectURL(url)
+    // 延迟注销（与 utils/download.ts 同口径）：非 Chromium 内核的下载导航异步消费 blob URL
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
     ElMessage.success(t('toolsExport.downloaded'))
   } catch (err) {
     // 05D-E1: AbortController 超时 → 专用提示

@@ -101,6 +101,7 @@
         <el-input
           v-model="discountCode"
           :placeholder="t('orderForm.discountPlaceholder')"
+          maxlength="20"
           size="small" class="discount-input"
           @keyup.enter="emit('validateDiscount')"
         />

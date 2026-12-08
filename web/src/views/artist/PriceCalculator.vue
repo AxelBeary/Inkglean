@@ -68,7 +68,7 @@
               />
               <el-input-number
                 v-else-if="a.control_type === 'quantity'" size="small"
-                :model-value="addonSel[a.id]?.quantity || 0" :min="0" :max="99" :step="1"
+                :model-value="addonSel[a.id]?.quantity || 0" :min="0" :max="a.max_quantity || 99" :step="1"
                 style="width: 112px"
                 @change="(val: number | undefined) => setAddon(a.id, { quantity: val ?? 0 })"
               />
@@ -118,7 +118,7 @@ import { useI18n } from 'vue-i18n'
 import { artistPublicApi, artistApi } from '../../api/index'
 import { useArtistStore } from '../../stores/artist'
 import { ElMessage } from 'element-plus'
-import { formatYuanTrimmed, formatYuanValue } from '../../utils/money'
+import { formatAddonPrice as formatAddonPriceText, formatYuanTrimmed, formatYuanValue } from '../../utils/money'
 
 // 数据：画风（含尺寸+增项）+ 倍率
 const store = useArtistStore()
@@ -180,6 +180,13 @@ function selectStyle(id: number) {
 }
 
 function selectSize(id: number) {
+  const size = selectedStyle.value?.sizes.find(sz => sz.id === id)
+  if (!size) return
+  // 展示态尺寸不可下单：后端算价必 400 STYLE_SIZE_NOT_AVAILABLE，前端就地拦下并说明（与下单页同口径）
+  if (size.display_status === 'showcase') {
+    ElMessage.info(t('orderForm.sizeShowcaseBlocked'))
+    return
+  }
   selectedSizeId.value = id
   clearAddons()
   preview.value = null
@@ -219,6 +226,9 @@ function buildAddons(): StyleAddonSelection[] {
 let calcTimer: ReturnType<typeof setTimeout> | null = null
 let calcSeq = 0
 function scheduleCalc() {
+  // 调度即作废旧在途请求（对齐 useManualOrderPricing 的 F0238 修法）：
+  // 只在 doCalc 入口自增的话，A 尺寸的慢响应会在切到 B 之后回写，预览显示 A 的价格。
+  calcSeq++
   if (calcTimer) clearTimeout(calcTimer)
   calcTimer = setTimeout(doCalc, 300)
 }
@@ -241,9 +251,12 @@ async function doCalc() {
   }
 }
 
-/** 增项价格文案（quantity 带单位） */
+/** 增项价格文案（¥50 / ¥80/位 / +50%；百分比必须显示 %，不能按元显示） */
 function formatAddonPrice(a: PublicStyleAddon) {
-  return formatYuanValue(a.price ?? 0) + (a.control_type === 'quantity' && a.unit_label ? '/' + a.unit_label : '')
+  return formatAddonPriceText(a.price, a.price_mode, {
+    controlType: a.control_type,
+    unitLabel: a.unit_label || t('styleManage.unitFallback')
+  })
 }
 
 async function load() {

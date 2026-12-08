@@ -259,7 +259,9 @@ async function downloadReport() {
       `health-report-${new Date().toISOString().slice(0, 10)}.json`
     )
     a.click()
-    URL.revokeObjectURL(url)
+    // 延迟注销（与 utils/download.ts 同口径）：非 Chromium 内核的下载导航异步消费 blob URL，
+    // 同步 revoke 可能让诊断包下载在消费前失去目标。
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
     ElMessage.success(t('admin.health.downloaded'))
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') {

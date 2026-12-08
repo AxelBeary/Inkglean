@@ -51,7 +51,8 @@ async function resetTemplate() {
     ElMessage.success(t('admin.resetDone'))
     editorRef.value?.load()
   } catch (err) {
-    if (err !== 'cancel') ElMessage.error((err as Error).message)
+    // ElMessageBox 取消/ESC 关闭分别以 'cancel' / 'close' 字符串 reject，二者都不是错误，不弹空 toast
+    if (err !== 'cancel' && err !== 'close') ElMessage.error((err as Error).message)
   } finally { resetting.value = false }
 }
 </script>

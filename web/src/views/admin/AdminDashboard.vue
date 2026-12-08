@@ -217,25 +217,33 @@ const filterArtistId = ref<number | null>(null)
 const filterStatus = ref<AdminMessageFilters['status'] | null>(null)
 const filterReplied = ref<AdminMessageFilters['replied'] | null>(null)
 
+// 留言筛选请求序号门闩（同 ReportManage.vue B7-F0288 范式）：快速切换筛选时，
+// 先发后到的旧响应不得覆盖新筛选的列表与 loading。
+let msgLoadSeq = 0
+
 async function loadAdminMessages() {
+  const seq = ++msgLoadSeq
   messagesPage.value = 1
   msgLoading.value = true
   msgLoadFailed.value = false
   try {
     // B7-F0283：服务端 limit 只拉最近一屏（仪表盘概览口径，对齐 AdminActions 留痕页 200 上限档）；
     // 此前全量拉回再客户端分页，大表时传输/内存无界
-    adminMessages.value = (await adminApi.getMessages({
+    const rows = await adminApi.getMessages({
       artistId: filterArtistId.value ?? undefined,
       status: filterStatus.value ?? undefined,
       replied: filterReplied.value ?? undefined,
       limit: adminMessagesLimit.value
-    })) || []
+    })
+    if (seq !== msgLoadSeq) return
+    adminMessages.value = rows || []
   } catch {
+    if (seq !== msgLoadSeq) return
     // P1-B：筛选/加载失败清旧数据（防张冠李戴），明示错误 + 重试
     adminMessages.value = []
     msgLoadFailed.value = true
   }
-  finally { msgLoading.value = false }
+  finally { if (seq === msgLoadSeq) msgLoading.value = false }
 }
 
 async function handleDeleteMessage(row: AdminGuestbookMessage) {

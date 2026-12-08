@@ -54,9 +54,9 @@ export function useOrderGallery({ routeId, onRefresh, applyOrder }: {
     return true
   }
 
-  /** 上传单张图并关联到订单（画师加图，后端自动标 source='artist'） */
-  async function uploadAndAttachReference(file: File) {
-    if (!validateImageFile(file)) return
+  /** 上传单张图并关联到订单（画师加图，后端自动标 source='artist'）；返回是否真的上传成功 */
+  async function uploadAndAttachReference(file: File): Promise<boolean> {
+    if (!validateImageFile(file)) return false
     // G-7（P2-13 前端侧）: 与下单/手动录单同口径——上传前 await 凭证，
     // 失效凭证由 anonUpload 换新重试一次（815 起参考图接口强制要求 x-anon-token）
     const { uploaded } = await uploadReferenceWithAnonToken(file)
@@ -65,17 +65,21 @@ export function useOrderGallery({ routeId, onRefresh, applyOrder }: {
       fileName: uploaded.originalName,
       fileSize: uploaded.size
     }))
+    return true
   }
 
   /** 批量上传（拖拽/多选/粘贴共用） */
   async function uploadGalleryFiles(files: File[]) {
     if (!files.length || galleryUploading.value) return // a3: busy 互斥——拖拽+粘贴并发时第二批直接忽略
     galleryUploading.value = true
+    let uploadedCount = 0
     try {
       for (const file of files) {
-        await uploadAndAttachReference(file)
+        // 单张被前端校验拦下时返回 false（错误已弹），不能累计成功数
+        if (await uploadAndAttachReference(file)) uploadedCount++
       }
-      ElMessage.success(t('orderDetail.galleryUploadSuccess'))
+      // 只有真的传上去至少一张才报成功：全被拦下时曾先弹「太大」再弹「上传成功」（深调 m-9）
+      if (uploadedCount > 0) ElMessage.success(t('orderDetail.galleryUploadSuccess'))
     } catch (err) {
       ElMessage.error(err instanceof AnonTokenUnavailableError ? t('orderDetail.anonTokenRequired') : (err as ApiError).message)
       await onRefresh() // 部分成功时刷新到最新状态

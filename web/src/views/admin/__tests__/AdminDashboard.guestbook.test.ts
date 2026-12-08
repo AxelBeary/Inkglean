@@ -168,6 +168,30 @@ describe('AdminDashboard 留言加载三态（P1-B）', () => {
     expect(wrapper.find('.load-truncated-hint').exists()).toBe(false)
   })
 
+  it('快速切换筛选：慢的旧响应不覆盖新筛选结果（请求序号门闩）', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    // 第一次筛选：请求挂起（慢）
+    let resolveOld!: (v: unknown) => void
+    h.getMessages.mockImplementationOnce(() => new Promise(r => { resolveOld = r }))
+    const artistSelect = wrapper.findAllComponents({ name: 'ElSelect' })[0]
+    await artistSelect.vm.$emit('change')
+    await flushPromises()
+
+    // 第二次筛选：立即返回新结果
+    h.getMessages.mockResolvedValueOnce([messageRow({ id: 2, content: '新筛选结果' })])
+    await artistSelect.vm.$emit('change')
+    await flushPromises()
+    expect(wrapper.text()).toContain('新筛选结果')
+
+    // 旧响应后到：不得覆盖，也不得提前清 loading
+    resolveOld([messageRow({ id: 3, content: '旧响应' })])
+    await flushPromises()
+    expect(wrapper.text()).not.toContain('旧响应')
+    expect(wrapper.text()).toContain('新筛选结果')
+  })
+
   it('筛选失败 → 清旧数据（不保留上一筛选结果）', async () => {
     const wrapper = mountPage()
     await flushPromises()

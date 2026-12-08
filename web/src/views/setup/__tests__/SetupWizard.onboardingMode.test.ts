@@ -223,6 +223,45 @@ describe('上一步链路闭环', () => {
   })
 })
 
+describe('在入驻方式步刷新：进度恢复不跳过该步', () => {
+  it('标记停在入驻方式步 → 刷新后回到本步并还原已选 manual（不再直跳扫码步）', async () => {
+    // 回归（2026-12-08 深调 m3）：旧恢复逻辑只要见到 pending 标记就 currentStep=扫码，
+    // onboarding_mode 从未 POST，且全仓没有第二处 UI 能改它。
+    window.sessionStorage.setItem('inkglean-setup-pending-totp', JSON.stringify({
+      totpSecret: 'SECRET',
+      otpauthUri: 'otpauth://totp/inkglean?secret=SECRET',
+      adminQq: '12345678',
+      step: 3,
+      onboardingMode: 'manual'
+    }))
+    const store = useSetupStore()
+    const wrapper = mountWizard('zh-CN')
+    await flushPromises()
+
+    expect(store.currentStep).toBe(3)
+    expect(wrapper.find('.panel-title').text()).toBe(copy.stepModeTitle)
+    const radios = wrapper.findAll('[name="setup-onboarding-mode"]')
+    expect((radios[1].element as HTMLInputElement).checked).toBe(true)
+    wrapper.unmount()
+  })
+
+  it('入驻方式已提交（标记推进到扫码步）→ 刷新后直达扫码步', async () => {
+    window.sessionStorage.setItem('inkglean-setup-pending-totp', JSON.stringify({
+      totpSecret: 'SECRET',
+      otpauthUri: 'otpauth://totp/inkglean?secret=SECRET',
+      adminQq: '12345678',
+      step: 4,
+      onboardingMode: 'invite'
+    }))
+    const store = useSetupStore()
+    const wrapper = mountWizard('zh-CN')
+    await flushPromises()
+
+    expect(store.currentStep).toBe(4)
+    wrapper.unmount()
+  })
+})
+
 describe('英文 locale 下新步词条成对', () => {
   it('入驻方式步渲染真实英文，不出现裸键', () => {
     useSetupStore().currentStep = 3

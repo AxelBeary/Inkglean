@@ -87,7 +87,10 @@ const store = useArtistStore()
 const ACTION_OPTIONS = [
   'report_resolve', 'content_remove', 'content_restore',
   'artist_ban', 'artist_unban', 'home_takedown', 'home_restore',
-  'artist_status_set', 'artist_remove', 'delivery_link_reissue',
+  'artist_status_set', 'artist_remove',
+  // GHSA-6pf3 S3：管理端代改画师资料也写留痕；后端白名单已登记，前端漏登就筛不到
+  'artist_profile_update',
+  'delivery_link_reissue',
   // B7-F0111：更换管理员留痕动作（对齐后端白名单新登记项）
   'admin_transfer',
   // R-2：导出动作自身的留痕（对齐后端白名单；不列出来就筛不到「谁导出过」）
@@ -176,7 +179,9 @@ async function doExport() {
       `admin-actions-${new Date().toISOString().slice(0, 10)}.csv`
     )
     a.click()
-    URL.revokeObjectURL(url)
+    // 延迟注销（与 utils/download.ts 同口径）：Firefox/旧 Safari/WKWebView 的下载导航异步消费 blob URL，
+    // 同步 revoke 可能让下载在消费前失去目标。Chromium 不受影响，但没必要为此分内核。
+    setTimeout(() => URL.revokeObjectURL(url), 60_000)
     ElMessage.success(t('compliance.admin.adminActionsExported'))
   } catch (err) {
     if ((err as Error)?.name === 'AbortError') {
