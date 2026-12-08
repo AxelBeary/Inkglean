@@ -60,6 +60,14 @@
         </button>
       </div>
       <p v-if="cancelNotice" class="sync-notice" role="status">{{ cancelNotice }}</p>
+
+      <LabSpeechCard
+        :stage-idx="curStage"
+        :stage-name="$t(STAGE_KEYS[curStage])"
+        :paid="tailPaid ? DEMO_TOTAL : DEMO_DEPOSIT"
+        :unpaid="tailPaid ? 0 : DEMO_TOTAL - DEMO_DEPOSIT"
+        :total="DEMO_TOTAL"
+      />
     </div>
 
     <div class="phone-mock" :class="{ 'is-flash': phoneFlash }">
@@ -107,6 +115,7 @@
 <script setup lang="ts">
 import { onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import LabSpeechCard from './LabSpeechCard.vue'
 
 const { t } = useI18n()
 
@@ -117,6 +126,9 @@ const STAGE_KEYS = [
   'forArtists.desk.stepPolish',
   'forArtists.lab.stepDeliver'
 ] as const
+/** 演示金额口径：与「收款节点」面板默认 30/70 × ¥800 一致（phonePaidPart 词条同数） */
+const DEMO_TOTAL = 800
+const DEMO_DEPOSIT = 300
 
 const curStage = ref(1)
 const tailPaid = ref(false)
@@ -242,7 +254,10 @@ onUnmounted(() => {
 .phone-progress { margin-top: 12px; height: 8px; border-radius: var(--r-pill); background: var(--portal-paper2); overflow: hidden; }
 .phone-progress i { display: block; height: 100%; background: var(--portal-jade); transition: width 0.4s var(--ease-out); }
 .phone-meta { margin-top: 12px; display: grid; gap: 8px; font-size: 12.5px; color: var(--portal-ink-soft); }
-.phone-meta-row { display: flex; justify-content: space-between; gap: 8px; padding-bottom: 8px; border-bottom: 1px dashed var(--portal-line); }
+/* 右值允许折行并右对齐：390 宽下「已写入订单，刷新即见最新状态」原先单行溢出被裁 */
+.phone-meta-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding-bottom: 8px; border-bottom: 1px dashed var(--portal-line); }
+.phone-meta-row > :first-child { flex: 0 0 auto; }
+.phone-meta-row > :last-child { min-width: 0; text-align: right; overflow-wrap: anywhere; }
 .txt-open { color: var(--color-success); }
 .txt-ochre { color: var(--color-warning); }
 .phone-dl-btn { margin-top: 12px; width: 100%; min-height: 44px; border: 0; border-radius: var(--r-ctl); background: var(--color-success); color: var(--portal-paper); font-family: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }

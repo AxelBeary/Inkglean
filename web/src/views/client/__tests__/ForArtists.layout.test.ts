@@ -2,7 +2,7 @@
 // 锁五条（对应卡面验收清单）：
 //   ① 页头 sticky 且始终含登录按钮；登录目标就是既有 /login（本卡不改它的逻辑）
 //   ② REQ-044:27 定稿话术逐字出现在首屏，且**引用** landing.artistBannerText 单一词条（不复制第二份）
-//   ③ 结构五段齐全：页头 / 首屏 / 三步 / 对比 / 结尾 CTA
+//   ③ 结构六段齐全：页头 / 首屏 / 三步 / 细节 / 对比 / 结尾 CTA（2026-12-08 P4 加「细节」陈列段，原五段→六段）
 //   ④ CTA 只出现两次（顶部 + 结尾），中间不插（制作人拍板「非注册漏斗」）
 //   ⑤ 标题两行各自成块（视觉稿第一版把「我们」拆到两行的回归点）
 // 2026-12-05（D-01 研判）：原⑤「界面」截图占位区已删除——每格净宽仅 296×185px 看不清，
@@ -103,17 +103,22 @@ describe('REQ-044:27 定稿话术：逐字 + 单一词条', () => {
   })
 })
 
-describe('结构五段与 CTA 次数', () => {
-  it('五段齐全：页头 / 首屏 / 三步 / 对比 / 结尾 CTA', () => {
+describe('结构六段与 CTA 次数', () => {
+  it('六段齐全：页头 / 首屏 / 三步 / 细节 / 对比 / 结尾 CTA', () => {
     const wrapper = mountPage()
     expect(wrapper.find('.fa-head').exists()).toBe(true)     // 页头
     expect(wrapper.find('.fa-hero').exists()).toBe(true)     // 首屏
     expect(wrapper.find('#steps').exists()).toBe(true)       // 三步（同时是「看看怎么用」锚点）
+    expect(wrapper.find('#details').exists()).toBe(true)     // 细节（P4 新增，纯陈列）
     expect(wrapper.find('.fa-compare').exists()).toBe(true)  // 对比
     expect(wrapper.find('.fa-endcta').exists()).toBe(true)   // 结尾 CTA
     // 三步是 3 条，对比是两栏
     expect(wrapper.findAll('.fa-step')).toHaveLength(3)
     expect(wrapper.findAll('.fa-cmp')).toHaveLength(2)
+    // 对比两栏条数必须相等（逐条配对高亮靠下标对齐）
+    const cols = wrapper.findAll('.fa-cmp')
+    expect(cols[0].findAll('li').length).toBe(cols[1].findAll('li').length)
+    expect(cols[0].findAll('li')).toHaveLength(6)
   })
 
   it('CTA 恰好两次：页头登录 + 首屏一对 + 结尾一对', () => {
@@ -128,6 +133,7 @@ describe('结构五段与 CTA 次数', () => {
     // 三步与对比区里不许插按钮（中间不插 CTA 的机械判据）
     expect(wrapper.find('#steps .fa-btn').exists()).toBe(false)
     expect(wrapper.find('.fa-compare .fa-btn').exists()).toBe(false)
+    expect(wrapper.find('#details .fa-btn').exists()).toBe(false)
   })
 
   it('结尾 CTA 指向 /login 与 /artists（先介绍再登录 / 先看别人的主页）', () => {
