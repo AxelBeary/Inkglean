@@ -104,7 +104,9 @@ export function useActivityFeed(options: { pollMs?: number } = {}) {
 
   function startTimer(): void {
     stopTimer()
-    if (!polling.value) return
+    // 卸载后一律不起表：onMounted / retry / togglePause 的 await 续体都可能在卸载后才恢复，
+    // 守卫放在这里一次覆盖全部入口（只守 onMounted 的话，点「重试」后切走仍会泄漏轮询）
+    if (disposed || !polling.value) return
     timer = setInterval(() => {
       // 页面隐藏时不发请求（visibilitychange 已停表，此处再兜一层防漏）
       if (typeof document !== 'undefined' && document.hidden) return
@@ -150,7 +152,7 @@ export function useActivityFeed(options: { pollMs?: number } = {}) {
 
   onMounted(async () => {
     await fetchPage('replace')
-    if (disposed) return // 首请求在飞时已卸载：清理入口已跑过，此处再起表/挂监听就再也无人回收
+    if (disposed) return // 首请求在飞时已卸载：清理入口已跑过，此处再挂监听就再也无人回收（起表由 startTimer 自守）
     startTimer()
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange)
   })

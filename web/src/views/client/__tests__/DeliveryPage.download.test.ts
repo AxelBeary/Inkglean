@@ -7,6 +7,7 @@ import zhCN from '../../../locales/zh-CN'
 import en from '../../../locales/en'
 
 const h = vi.hoisted(() => ({
+  routerReplace: vi.fn(() => Promise.resolve()),
   delivery: vi.fn(),
   downloadStart: vi.fn(),
   downloadConfirm: vi.fn(),
@@ -18,7 +19,8 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { subdomain: 'alice', orderNo: 'ALICE-001' }, query: { token: 'tok-123' } })
+  useRoute: () => ({ params: { subdomain: 'alice', orderNo: 'ALICE-001' }, query: { token: 'tok-123' } }),
+  useRouter: () => ({ replace: h.routerReplace })
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -169,6 +171,8 @@ describe('DeliveryPage 一次性下载', () => {
 
     // 回归：旧实现 query.token 优先，粘贴的新令牌根本不参与，失效链接无法在页内恢复
     expect(h.delivery).toHaveBeenLastCalledWith('ALICE-001', 'tok-new')
+    // PR146 审计 n2：地址栏失效的旧令牌换成新令牌，刷新不再拿旧令牌自动验证报错
+    expect(h.routerReplace).toHaveBeenCalledWith({ query: { token: 'tok-new' } })
     wrapper.unmount()
   })
 

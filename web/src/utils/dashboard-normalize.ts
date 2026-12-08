@@ -9,6 +9,12 @@
 export const TAG_KEY_MAP: Record<string, string> = { '逾期': 'overdue', '截稿': 'dueToday', '新单': 'pending', '修改': 'revision', '待交付': 'done', '进行中': 'inProgress' }
 
 /**
+ * 前端有词条的标签键（TAG_KEY_MAP 的值域）。不在其中的标签（后端日后新增的中文标签等）
+ * 渲染时按原文展示，不直出 dashboard.tag_xxx 裸键（PR146 审计 M-D）
+ */
+export const KNOWN_TAG_KEYS: ReadonlySet<string> = new Set(Object.values(TAG_KEY_MAP))
+
+/**
  * 标签键映射：后端返回中文标签时映射为英文 i18n 键；英文键直接透传
  * @param {string} tag
  * @returns {string}

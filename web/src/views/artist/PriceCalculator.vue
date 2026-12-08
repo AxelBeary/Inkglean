@@ -36,12 +36,17 @@
           <p class="calc-group-hint">{{ $t('priceCalc.stepSizeDesc') }}</p>
           <div v-if="selectedStyle.sizes.length === 0" class="calc-empty">{{ $t('priceCalc.noSizes') }}</div>
           <div v-else class="size-cards">
+            <!-- 展示态(showcase)尺寸不可下单：标 aria-disabled + 弱化样式 + 「展示中」标签（与下单页 SizePickStep 同口径）。
+                 不用原生 disabled：点击仍要进 selectSize 弹出不可约的原因说明，原生 disabled 会吞掉点击、用户不知为何点不动 -->
             <button
               v-for="sz in selectedStyle.sizes" :key="sz.id" type="button"
-              class="size-card" :class="{ 'size-card--active': selectedSizeId === sz.id }"
+              class="size-card"
+              :class="{ 'size-card--active': selectedSizeId === sz.id, 'size-card--showcase': sz.display_status === 'showcase' }"
+              :aria-disabled="sz.display_status === 'showcase'"
               @click="selectSize(sz.id)"
             >
               <span class="size-card-name">{{ sz.name }}</span>
+              <span v-if="sz.display_status === 'showcase'" class="size-card-showcase">{{ $t('orderForm.sizeShowcaseTag') }}</span>
               <span class="size-card-price">{{ formatYuanValue(sz.base_price) }}</span>
               <span v-if="sz.work_days" class="size-card-days">{{ $t('priceCalc.workDays', { n: sz.work_days }) }}</span>
             </button>
@@ -68,7 +73,7 @@
               />
               <el-input-number
                 v-else-if="a.control_type === 'quantity'" size="small"
-                :model-value="addonSel[a.id]?.quantity || 0" :min="0" :max="a.max_quantity || 99" :step="1"
+                :model-value="addonSel[a.id]?.quantity || 0" :min="0" :max="a.max_quantity ?? 99" :step="1"
                 style="width: 112px"
                 @change="(val: number | undefined) => setAddon(a.id, { quantity: val ?? 0 })"
               />
@@ -173,6 +178,8 @@ const availableAddons = computed(() => selectedSize.value?.addons || [])
 const selectedSize = computed(() => selectedStyle.value?.sizes.find(sz => sz.id === selectedSizeId.value) || null)
 
 function selectStyle(id: number) {
+  // 切画风即作废在途/待发算价：否则旧画风的晚到响应会把 A 的价格写进 B 画风下的结果卡
+  invalidateCalc()
   selectedStyleId.value = id
   selectedSizeId.value = null
   clearAddons()
@@ -225,6 +232,15 @@ function buildAddons(): StyleAddonSelection[] {
 /** 算价（防抖 300ms + 竞态保护），复用后端 calculate-style-price，前端不复制算价逻辑 */
 let calcTimer: ReturnType<typeof setTimeout> | null = null
 let calcSeq = 0
+/** 作废在途算价并撤掉待发的防抖计时器（切画风 / 卸载共用） */
+function invalidateCalc() {
+  calcSeq++
+  if (calcTimer) {
+    clearTimeout(calcTimer)
+    calcTimer = null
+  }
+}
+
 function scheduleCalc() {
   // 调度即作废旧在途请求（对齐 useManualOrderPricing 的 F0238 修法）：
   // 只在 doCalc 入口自增的话，A 尺寸的慢响应会在切到 B 之后回写，预览显示 A 的价格。
@@ -277,8 +293,10 @@ async function load() {
     // 单画风自动选中
     if (styles.value.length === 1) {
       selectedStyleId.value = styles.value[0].id
-      if (styles.value[0].sizes.length > 0) {
-        selectedSizeId.value = styles.value[0].sizes[0].id
+      // 自动选中跳过展示态尺寸：展示态不可下单，选中即算价必 400（全是展示态则不选，等用户看说明）
+      const firstBookable = styles.value[0].sizes.find(sz => sz.display_status !== 'showcase')
+      if (firstBookable) {
+        selectedSizeId.value = firstBookable.id
         initAddonDefaults()
         scheduleCalc()
       }
@@ -294,8 +312,7 @@ onMounted(load)
 
 onUnmounted(() => {
   // R-18: 卸载后 300ms 内 doCalc 仍会白发请求——清理防抖计时器（对齐 useManualOrderPricing.stopStyleCalc）
-  if (calcTimer) clearTimeout(calcTimer)
-  calcSeq++ // a1: 已在途的 doCalc 响应随卸载作废，不再写 preview
+  invalidateCalc() // a1: 已在途的 doCalc 响应随卸载作废，不再写 preview
 })
 </script>
 
@@ -356,6 +373,10 @@ onUnmounted(() => {
 .size-card-name { font-weight: 600; }
 .size-card-price { font-size: 13px; }
 .size-card-days { font-size: 12px; color: var(--ink3); }
+/* 展示态尺寸：弱化 + 不可约光标（点击只弹说明，不选中） */
+.size-card--showcase { opacity: 0.6; cursor: not-allowed; }
+.size-card--showcase:hover { border-color: var(--line2); color: var(--ink2); }
+.size-card-showcase { font-size: 12px; color: var(--ink3); }
 
 .addon-list { display: flex; flex-direction: column; gap: 12px; }
 .addon-item {

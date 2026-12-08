@@ -59,6 +59,15 @@ export async function setLocale(locale: string): Promise<void> {
 }
 
 // 英文用户首访：预载 en（不阻塞首屏，先中文回退再切英文）
-if (i18n.global.locale.value === 'en') ensureEn()
+// 预载失败（PR146 审计 M-C）：与 setLocale 同口径回落 zh-CN——否则 locale=en 却全走中文回退、html lang=en、
+// 金额按 CN¥。只改运行态不改存储：存储里的 'en' 是用户选择，下次访问会重试加载。
+// 仍停在 en 才回落：加载期间用户若已手动切走，不覆盖其选择。
+if (i18n.global.locale.value === 'en') {
+  void ensureEn().then((m) => {
+    if (m || i18n.global.locale.value !== 'en') return
+    i18n.global.locale.value = 'zh-CN'
+    document.documentElement.lang = 'zh-CN'
+  })
+}
 
 export default i18n

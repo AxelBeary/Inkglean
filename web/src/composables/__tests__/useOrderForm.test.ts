@@ -1021,6 +1021,31 @@ describe('提交', () => {
     expect(orderApi.create).toHaveBeenCalledTimes(1)
   })
 
+  it('存储被禁用时下单成功：清草稿删键抛 SecurityError 不得把成功单变成错误提示（深调 m-10 / PR146 审计 m4）', async () => {
+    const { of } = await createForm()
+    of.selectStyle(11)
+    of.selectSize(111)
+    await settlePrice()
+    of.form.clientQq = '12345678'
+    of.form.agreed = true
+    of.form.crossBorderAgreed = true
+
+    // 只在提交这一刻让删键失败（实例级 spy：happy-dom Storage 方法在实例上，原型 spy 依赖读取时序）
+    const spy = vi.spyOn(sessionStorage, 'removeItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError')
+    })
+    try {
+      await of.submit()
+      expect(spy).toHaveBeenCalledWith('orderForm_draft_alice')
+    } finally {
+      spy.mockRestore()
+    }
+    expect(orderApi.create).toHaveBeenCalledTimes(1)
+    expect(of.showSuccess.value).toBe(true)
+    expect(of.orderSubmitted.value).toBe(true)
+    expect(ElMessage.error).not.toHaveBeenCalled()
+  })
+
   it('v85：提交带服务端版本号（读 /api/legal/info）+ consentLocale 白名单', async () => {
     const { of } = await createForm()
     // 挂载期取到的是 null（setupMocks 默认），这里换成真实形状并清缓存，模拟「服务端版本号已下发」

@@ -1700,7 +1700,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     anotherOne: 'Another',
     plaqueHintOpen: 'Tap · Take a break',
     plaqueHintBreak: 'Tap · Open for commissions',
-    plaqueLockedHint: 'Manage availability in slots',
+    plaqueLockedHint: 'Change in Slot Settings',
     // E2: plaque full state — display variant of the open face
     plaqueFullChar: 'Full',
     ledgerEmpty: 'All settled for today',
@@ -3306,6 +3306,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         home_restore: 'Restore home',
         artist_status_set: 'Set artist status',
         artist_remove: 'Remove artist',
+        // GHSA-6pf3 S3: admin-side artist profile edit trail (listed in the filter dropdown, so it needs a label)
+        artist_profile_update: 'Update artist profile',
         delivery_link_reissue: 'Reissue delivery link',
         // B7-F0111: admin transfer audit action label
         admin_transfer: 'Transfer admin',

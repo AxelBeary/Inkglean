@@ -211,7 +211,8 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   const customerToken = ref('')
   const trackUrl = ref('')
   // D-2（R-9）: 下单幂等键——同一次提交意图（失败重试）复用同 key，
-  // 提交成功后置空（下一次提交 = 新意图，换新 key）。后端按 scope+key 去重，
+  // 提交成功后置空，同时 orderSubmitted 锁定表单（M-4：本页不再提交第二单；新单须回主页重新进入，
+  // 表单与幂等键一起重来）。后端按 scope+key 去重，
   // 防双标签页/慢渲染双击产生两个订单；服务端错误不缓存，重试不受影响。
   let submitIdemKey: string | null = null
 

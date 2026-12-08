@@ -8,7 +8,8 @@ import { artistPublicApi } from '../../../api/index'
 import { ElMessage } from 'element-plus'
 
 vi.mock('vue-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh-CN' } })
+  // locale 取非默认值 'en'：服务端缺省即 zh-CN，用 zh-CN 断言分不出「带上界面语言」与「写死 zh-CN」（审计 V4）
+  useI18n: () => ({ t: (key: string) => key, locale: { value: 'en' } })
 }))
 
 vi.mock('../../../api/index.js', () => ({
@@ -72,7 +73,7 @@ describe('TplGuestbook 主题变体', () => {
     await wrapper.get('textarea.gb-textarea').setValue('hello')
     await wrapper.get('.gb-form').trigger('submit')
     await flushPromises()
-    expect(artistPublicApi.postMessage as Mock).toHaveBeenCalledWith('alice', expect.objectContaining({ language: 'zh-CN' }))
+    expect(artistPublicApi.postMessage as Mock).toHaveBeenCalledWith('alice', expect.objectContaining({ language: 'en' }))
   })
 
   it('429 限流走专用提示（ApiError.status，而不是不存在的 axios e.response）', async () => {

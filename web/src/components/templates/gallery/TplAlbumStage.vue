@@ -65,8 +65,7 @@
               :initial-count="displayLikeCount(currentArt)"
               :liked="isLiked(currentArt.id)"
               :subdomain="subdomain"
-              @update:liked="(v: boolean, id: number) => onLikeToggle(id, v)"
-              @update:count="(v: number, id: number) => onLikeCount(id, v)"
+              :like-sync="onLikeSync"
             />
           </figcaption>
         </figure>
@@ -145,6 +144,15 @@ const currentArt = computed(() => props.filteredArtworks[index.value] || null)
 /** 侧露页数据（peek 模式）：越界返回 null → 模板侧不渲染 */
 const prevArt = computed(() => props.filteredArtworks[index.value - 1] || null)
 const nextArt = computed(() => props.filteredArtworks[index.value + 1] || null)
+
+/**
+ * 点赞记账走函数回调而不是按钮 emit：当前页 figure 带 key + out-in，翻页时按钮被同步卸载，
+ * 在途请求晚到的 emit 会被 Vue 丢弃 → 父页 likedIds 漏记，翻回显示未赞、再点重复点赞（PR146 审计 M-A）
+ */
+function onLikeSync(artworkId: number, liked: boolean, count: number) {
+  props.onLikeToggle(artworkId, liked)
+  props.onLikeCount(artworkId, count)
+}
 
 function goPrev() {
   if (index.value > 0) index.value -= 1

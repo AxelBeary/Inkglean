@@ -262,6 +262,74 @@ describe('在入驻方式步刷新：进度恢复不跳过该步', () => {
   })
 })
 
+describe('进度标记的写入（PR146 审计 m2：读侧之外，写侧也要锁）', () => {
+  const KEY = 'inkglean-setup-pending-totp'
+  const marker = () => JSON.parse(window.sessionStorage.getItem(KEY) || 'null') as { step?: number; onboardingMode?: string } | null
+
+  it('建管理员 → 标记停在入驻方式步；改选 manual → 标记随之更新；提交入驻方式 → 标记推进到扫码步', async () => {
+    const store = useSetupStore()
+    store.createStudio = false
+    store.currentStep = 2
+    const wrapper = mountWizard('zh-CN')
+
+    await wrapper.find('input[inputmode="numeric"]').setValue('12345678')
+    await wrapper.findAll('.field-input')[1].setValue('管理员甲')
+    await navButton(wrapper, copy.step2Submit).trigger('click')
+    await flushPromises()
+
+    // 写侧①：建好管理员即落「入驻方式步」——若写成扫码步，刷新会把本步静默跳过（原缺陷）
+    expect(store.currentStep).toBe(3)
+    expect(marker()).toMatchObject({ step: 3, onboardingMode: 'invite' })
+
+    // 写侧②：停在本步改选也落盘
+    await wrapper.findAll('[name="setup-onboarding-mode"]')[1].setValue(true)
+    await flushPromises()
+    expect(marker()).toMatchObject({ step: 3, onboardingMode: 'manual' })
+
+    // 写侧③：服务端确认后推进到扫码步，刷新不再重走本步
+    await navButton(wrapper, copy.stepModeSubmit).trigger('click')
+    await flushPromises()
+    expect(h.setOnboardingMode).toHaveBeenCalledWith('manual')
+    expect(store.currentStep).toBe(4)
+    expect(marker()).toMatchObject({ step: 4, onboardingMode: 'manual' })
+    wrapper.unmount()
+
+    // 模拟刷新：新 pinia + 重新挂载 → 直达扫码步
+    setActivePinia(createPinia())
+    const reloaded = mountWizard('zh-CN')
+    await flushPromises()
+    expect(useSetupStore().currentStep).toBe(4)
+    reloaded.unmount()
+  })
+
+  it('入驻方式写入失败：标记不推进（刷新后仍回到本步重试）', async () => {
+    const store = useSetupStore()
+    store.createStudio = false
+    store.currentStep = 2
+    const wrapper = mountWizard('zh-CN')
+    await wrapper.find('input[inputmode="numeric"]').setValue('12345678')
+    await wrapper.findAll('.field-input')[1].setValue('管理员甲')
+    await navButton(wrapper, copy.step2Submit).trigger('click')
+    await flushPromises()
+
+    h.setOnboardingMode.mockRejectedValueOnce(new Error('boom'))
+    await navButton(wrapper, copy.stepModeSubmit).trigger('click')
+    await flushPromises()
+    expect(store.currentStep).toBe(3)
+    expect(marker()).toMatchObject({ step: 3 })
+    wrapper.unmount()
+  })
+
+  it('管理员未建（无标记）时在入驻方式步改选不凭空写标记', async () => {
+    useSetupStore().currentStep = 3
+    const wrapper = mountWizard('zh-CN')
+    await wrapper.findAll('[name="setup-onboarding-mode"]')[1].setValue(true)
+    await flushPromises()
+    expect(window.sessionStorage.getItem(KEY)).toBeNull()
+    wrapper.unmount()
+  })
+})
+
 describe('英文 locale 下新步词条成对', () => {
   it('入驻方式步渲染真实英文，不出现裸键', () => {
     useSetupStore().currentStep = 3

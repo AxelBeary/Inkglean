@@ -33,7 +33,8 @@ const termsAgreed = defineModel<boolean>('termsAgreed', { default: false })
 .consent-adult { display: flex; flex-direction: column; }
 /* Element Plus 默认 .el-checkbox 与 __label 均 white-space: nowrap：长同意句在手机上被卡片裁掉
    （2026-12-08 实测 en 单行 520px > 375px 视口卡片 358px），合规文字不可读。只在本勾选框内放开换行。 */
-.consent-adult-check { line-height: 1.6; white-space: normal; align-items: flex-start; }
+/* height: auto —— .el-checkbox 自带固定 height: 32px，换行后多行文字会溢出盒子压到下方夹注（PR146 审计 M1）。 */
+.consent-adult-check { line-height: 1.6; white-space: normal; align-items: flex-start; height: auto; }
 .consent-adult-check :deep(.el-checkbox__label) { white-space: normal; line-height: 1.6; }
 .consent-adult-check :deep(.el-checkbox__input) { margin-top: 2px; }
 .consent-adult-line { margin: 0; }

@@ -218,7 +218,8 @@ function onExceed() {
 /* ─── 2026-11-29 B 出境同意（夹注：无底色/无圆角/无阴影；禁用 --zs） ─── */
 .ref-consent { display: flex; flex-direction: column; }
 /* 同 StepOneConsent：Element Plus 默认 nowrap 会把长句出境同意文字裁在卡片外，窄屏上放开换行。 */
-.ref-consent-check { line-height: 1.6; white-space: normal; align-items: flex-start; }
+/* height: auto —— .el-checkbox 自带固定 height: 32px，换行后多行文字会溢出盒子压到下方夹注（PR146 审计 M1）。 */
+.ref-consent-check { line-height: 1.6; white-space: normal; align-items: flex-start; height: auto; }
 .ref-consent-check :deep(.el-checkbox__label) { white-space: normal; line-height: 1.6; }
 .ref-consent-check :deep(.el-checkbox__input) { margin-top: 2px; }
 .note-summary {

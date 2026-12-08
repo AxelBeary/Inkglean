@@ -57,6 +57,11 @@ const EP_STUBS = {
   'el-option': { template: '<div />' }
 }
 
+const LOADING_DIRECTIVE = {
+  mounted(el: HTMLElement, binding: { value: unknown }) { el.dataset.loading = String(!!binding.value) },
+  updated(el: HTMLElement, binding: { value: unknown }) { el.dataset.loading = String(!!binding.value) }
+}
+
 const mountedWrappers: ReturnType<typeof mount>[] = []
 
 function mountPage() {
@@ -64,7 +69,8 @@ function mountPage() {
     global: {
       mocks: { $t: (key: string) => key },
       stubs: EP_STUBS,
-      directives: { loading: {} }
+      // v-loading 替身：把绑定值写到 data-loading 上，供序号门闩用例断言 loading 不被旧请求提前清掉
+      directives: { loading: LOADING_DIRECTIVE }
     }
   })
   mountedWrappers.push(wrapper)
@@ -189,6 +195,51 @@ describe('AdminDashboard 留言加载三态（P1-B）', () => {
     resolveOld([messageRow({ id: 3, content: '旧响应' })])
     await flushPromises()
     expect(wrapper.text()).not.toContain('旧响应')
+    expect(wrapper.text()).toContain('新筛选结果')
+  })
+
+  it('快速切换筛选：旧请求失败后到，不得清掉新结果、不得亮错误横幅（catch 分支门闩）', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    let rejectOld!: (e: unknown) => void
+    h.getMessages.mockImplementationOnce(() => new Promise((_r, j) => { rejectOld = j }))
+    const artistSelect = wrapper.findAllComponents({ name: 'ElSelect' })[0]
+    await artistSelect.vm.$emit('change')
+    await flushPromises()
+
+    h.getMessages.mockResolvedValueOnce([messageRow({ id: 2, content: '新筛选结果' })])
+    await artistSelect.vm.$emit('change')
+    await flushPromises()
+
+    rejectOld(new Error('old boom'))
+    await flushPromises()
+    expect(wrapper.find('.load-error-banner').exists()).toBe(false)
+    expect(wrapper.text()).toContain('新筛选结果')
+  })
+
+  it('快速切换筛选：旧响应先落地时新请求仍在飞，loading 不得被旧请求提前清掉（finally 门闩）', async () => {
+    const wrapper = mountPage()
+    await flushPromises()
+
+    let resolveOld!: (v: unknown) => void
+    let resolveNew!: (v: unknown) => void
+    h.getMessages
+      .mockImplementationOnce(() => new Promise(r => { resolveOld = r }))
+      .mockImplementationOnce(() => new Promise(r => { resolveNew = r }))
+    const artistSelect = wrapper.findAllComponents({ name: 'ElSelect' })[0]
+    await artistSelect.vm.$emit('change')
+    await artistSelect.vm.$emit('change')
+    await flushPromises()
+
+    resolveOld([messageRow({ id: 3, content: '旧响应' })])
+    await flushPromises()
+    expect(wrapper.find('.gb-list').attributes('data-loading')).toBe('true')
+    expect(wrapper.text()).not.toContain('旧响应')
+
+    resolveNew([messageRow({ id: 2, content: '新筛选结果' })])
+    await flushPromises()
+    expect(wrapper.find('.gb-list').attributes('data-loading')).toBe('false')
     expect(wrapper.text()).toContain('新筛选结果')
   })
 

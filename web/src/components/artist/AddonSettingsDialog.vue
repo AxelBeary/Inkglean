@@ -19,7 +19,6 @@
         <div class="inp-row">
           <el-input-number
             v-model="form.basePrice"
-            @change="basePriceDirty = true"
             :min="0"
             :max="isPercent ? ADDON_PERCENT_MAX : ADDON_FIXED_PRICE_MAX"
             :step="isPercent ? 5 : 10"
@@ -144,8 +143,9 @@ const props = defineProps({
 const emit = defineEmits(['update:modelValue', 'saved'])
 
 const saving = ref(false)
-/** 用户是否真的动过「本身价」输入框：仅本画风分支据此决定要不要写覆盖价（防无改动确认把已有覆盖清成 null） */
-const basePriceDirty = ref(false)
+/** 打开弹窗时「本身价」输入框的快照：仅本画风分支据此判断用户是否真的改了值（防无改动确认把已有覆盖清成 null）。
+ *  按值比对而非「碰过」标记——步进 +10 再 -10 回到原值不算改动（PR146 审计 m3）。 */
+let initialBasePrice: number | null = null
 const form = reactive({
   basePrice: 0,
   scope: 'style',
@@ -183,7 +183,7 @@ function initForm() {
   if (!sa) return
   // F0193: 表单价以模板本身价为基准（画风专属 override 只用于「仅本画风」分支的对比，不能当模板价回写）
   form.basePrice = sa.template_default_price ?? 0
-  basePriceDirty.value = false
+  initialBasePrice = form.basePrice
   form.scope = 'style'
   form.styleEnabled = !!sa.is_enabled
   form.sizeRows = (props.style!.sizes || []).map(size => {
@@ -248,7 +248,7 @@ async function save() {
       // 应用到所有画风：改模板本身价 + 本画风跟随模板价（清画风价覆盖）
       if (form.basePrice !== sa.template_default_price) payload.templateDefaultPrice = form.basePrice
       if (sa.price_override != null) payload.stylePriceOverride = null
-    } else if (basePriceDirty.value) {
+    } else if (form.basePrice !== initialBasePrice) {
       // 仅当前画风：改本身价输入 = 写画风价覆盖（与模板价一致时 = 沿用模板，置 null 继承）。
       // 输入框初始显示的是模板价而非当前覆盖价，未改动就写会把既有覆盖静默清成 null（2026-12-08 深调 M-2）。
       const newOverride = form.basePrice === sa.template_default_price ? null : form.basePrice

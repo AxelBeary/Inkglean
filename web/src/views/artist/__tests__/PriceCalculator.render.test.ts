@@ -1,10 +1,15 @@
 // PriceCalculator 结果卡渲染 + 算价交互回归
 // 覆盖：基础价 / 固定增项 / 百分比增项 / 倍率增量 / 合计均按 StylePriceResult（整数分）渲染；
-// 2026-12-08 深调新增：百分比增项按 % 显示、数量上限读后端 max_quantity、展示态尺寸拦截、切尺寸后旧响应不回写。
+// 2026-12-08 深调新增：百分比增项按 % 显示、数量上限读后端 max_quantity、展示态尺寸拦截、切尺寸后旧响应不回写；
+// PR #146 复审补：单画风自动选中跳过展示态、展示态卡标 aria-disabled、切画风后旧响应不回写。
 import { describe, it, expect, vi, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
-const h = vi.hoisted(() => ({ calculateStylePrice: vi.fn(), info: vi.fn(), error: vi.fn() }))
+const h = vi.hoisted(() => ({
+  calculateStylePrice: vi.fn(), info: vi.fn(), error: vi.fn(),
+  /** 用例级画风列表覆盖（null = 用下方默认单画风夹具） */
+  stylesOverride: null as unknown[] | null
+}))
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key })
@@ -14,7 +19,7 @@ vi.mock('element-plus', () => ({
 }))
 vi.mock('../../../api/index.js', () => ({
   artistPublicApi: {
-    getPublicStyles: () => Promise.resolve([
+    getPublicStyles: () => Promise.resolve(h.stylesOverride ?? [
       {
         id: 1,
         name: '厚涂',
@@ -89,6 +94,7 @@ afterEach(() => {
   h.calculateStylePrice.mockReset()
   h.info.mockReset()
   h.error.mockReset()
+  h.stylesOverride = null
 })
 
 describe('PriceCalculator 结果卡渲染', () => {
@@ -169,6 +175,88 @@ describe('PriceCalculator 算价交互（2026-12-08 深调）', () => {
     resolveFirst({ ...RESULT, totalCents: 11100 })
     await flushPromises()
 
+    expect(wrapper.text()).not.toContain('¥111')
+    wrapper.unmount()
+  })
+})
+
+describe('PriceCalculator 展示态与切画风（PR #146 复审）', () => {
+  it('展示态尺寸卡标 aria-disabled 并带「展示中」标签，可约尺寸不标', async () => {
+    h.calculateStylePrice.mockResolvedValue(RESULT)
+    const wrapper = mountCalc()
+    await flushPromises()
+
+    const cards = wrapper.findAll('.size-card')
+    const showcase = cards.find(c => c.text().includes('全身(展示)'))!
+    const bookable = cards.find(c => c.text().includes('半身'))!
+    expect(showcase.attributes('aria-disabled')).toBe('true')
+    expect(showcase.classes()).toContain('size-card--showcase')
+    expect(showcase.text()).toContain('orderForm.sizeShowcaseTag')
+    expect(bookable.attributes('aria-disabled')).toBe('false')
+    wrapper.unmount()
+  })
+
+  it('单画风自动选中跳过展示态尺寸（首个尺寸是展示态时选第一个可约尺寸）', async () => {
+    vi.useFakeTimers()
+    h.stylesOverride = [{
+      id: 1, name: '厚涂',
+      sizes: [
+        { id: 3, name: '全身(展示)', base_price: 200, display_status: 'showcase', addons: [], work_days: 7 },
+        { id: 4, name: '半身', base_price: 120, display_status: 'available', addons: [], work_days: 5 }
+      ]
+    }]
+    h.calculateStylePrice.mockResolvedValue(RESULT)
+    const wrapper = mountCalc()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(400)
+    await flushPromises()
+
+    expect(h.calculateStylePrice).toHaveBeenCalledTimes(1)
+    expect(h.calculateStylePrice.mock.calls[0][0]).toMatchObject({ styleSizeId: 4 })
+    expect(h.error).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('单画风且全部尺寸都是展示态：不自动选中、不发算价、不弹错误', async () => {
+    vi.useFakeTimers()
+    h.stylesOverride = [{
+      id: 1, name: '厚涂',
+      sizes: [{ id: 3, name: '全身(展示)', base_price: 200, display_status: 'showcase', addons: [], work_days: 7 }]
+    }]
+    const wrapper = mountCalc()
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(400)
+    await flushPromises()
+
+    expect(h.calculateStylePrice).not.toHaveBeenCalled()
+    expect(h.error).not.toHaveBeenCalled()
+    expect(wrapper.find('.size-card--active').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('切换画风后旧画风的在途算价响应不回写结果卡', async () => {
+    vi.useFakeTimers()
+    h.stylesOverride = [
+      { id: 1, name: '厚涂', sizes: [{ id: 2, name: '头像', base_price: 80, display_status: 'available', addons: [], work_days: 3 }] },
+      { id: 7, name: '平涂', sizes: [{ id: 9, name: '胸像', base_price: 60, display_status: 'available', addons: [], work_days: 2 }] }
+    ]
+    let resolveOld!: (v: unknown) => void
+    h.calculateStylePrice.mockImplementationOnce(() => new Promise(r => { resolveOld = r }))
+    const wrapper = mountCalc()
+    await flushPromises()
+
+    // 多画风不自动选：手动选「厚涂 · 头像」，让算价发出并悬挂
+    await wrapper.findAll('.style-card').find(c => c.text().includes('厚涂'))!.trigger('click')
+    await wrapper.findAll('.size-card').find(c => c.text().includes('头像'))!.trigger('click')
+    await vi.advanceTimersByTimeAsync(300)
+    expect(h.calculateStylePrice).toHaveBeenCalledTimes(1)
+
+    // 切到「平涂」（尚未选尺寸），旧响应此刻落地：必须被丢弃
+    await wrapper.findAll('.style-card').find(c => c.text().includes('平涂'))!.trigger('click')
+    resolveOld({ ...RESULT, totalCents: 11100 })
+    await flushPromises()
+
+    expect(wrapper.find('.calc-result').exists()).toBe(false)
     expect(wrapper.text()).not.toContain('¥111')
     wrapper.unmount()
   })
