@@ -36,16 +36,16 @@
     "isomorphic-dompurify": "^4.9.0",
     "nanoid": "^5.0.0",
     "qrcode": "^1.5.4",
-    "sharp": "^0.35.4",
+    "sharp": "^0.35.6",
     "tsx": "^4.23.15"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/qrcode": "^1.5.6",
-    "eslint": "^10.15.0",
-    "globals": "^17.14.0",
-    "oxlint": "^1.95.0",
+    "eslint": "^10.16.0",
+    "globals": "^17.15.0",
+    "oxlint": "^1.96.0",
     "typescript": "^7.0.2",
     "vitest": "^4.1.12"
   },
