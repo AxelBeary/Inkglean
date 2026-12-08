@@ -41,7 +41,7 @@
           role="button"
           tabindex="0"
           @click="goDetail(item)"
-          @keydown.enter="goDetail(item)"
+          @keydown.enter.self="goDetail(item)"
         >
           <span class="dot" :class="dotClass(item)" aria-hidden="true"></span>
           <span class="r-no">#{{ item.orderNo }}</span>
