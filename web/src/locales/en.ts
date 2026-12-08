@@ -1238,8 +1238,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       count3: '3 tools',
       playReceipt: 'Print a sample receipt',
       receiptLine1: '─── INKGLEAN RECEIPT ───',
-      receiptLine2: 'Artist: Songyan | Order #IG-089',
-      receiptLine3: 'Cel half-body + BG | ¥504 · Delivered ✓',
+      receiptLine2: 'Artist: Songyan ｜ Order #IG-089',
+      receiptLine3: 'Cel half-body + BG ｜ ¥504 · Delivered ✓',
       playFood: 'What to eat (roll)',
       foodResult: 'Today\'s studio pick: {food}',
       food1: 'Tonkotsu ramen with soft-boiled egg',
@@ -1540,7 +1540,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   delivery: {
     delivered: 'Artwork delivered', notDelivered: 'Artwork not yet delivered',
-    orderInfo: 'Order: {no} | Artist: {artist}', download: 'Download',
+    orderInfo: 'Order: {no} ｜ Artist: {artist}', download: 'Download',
     downloadFailed: 'Download failed, please retry or contact the artist', downloadTimeout: 'Download timed out, please retry', verifyFailed: 'Verification failed, please try again later',
     // 815 decision #4: one-time download
     downloadLocked: 'Downloaded',
@@ -1612,6 +1612,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     anotherOne: 'Another',
     plaqueHintOpen: 'Tap · Take a break',
     plaqueHintBreak: 'Tap · Open for commissions',
+    plaqueLockedHint: 'Manage availability in slots',
     // E2: plaque full state — display variant of the open face
     plaqueFullChar: 'Full',
     ledgerEmpty: 'All settled for today',
@@ -1665,7 +1666,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // v0.18 dashboard rebuild
     retry: 'Retry',
     todoTitle: "What's next",
-    tag_overdue: 'Overdue', tag_dueToday: 'Due today', tag_pending: 'New', tag_revision: 'Revision', tag_inProgress: 'In progress',
+    tag_overdue: 'Overdue', tag_dueToday: 'Due today', tag_pending: 'New', tag_revision: 'Revision', tag_done: 'To deliver', tag_inProgress: 'In progress',
     activityTitle: 'Recent activity', activityError: 'Failed to load activity', activityEmpty: 'No recent activity',
     timeJustNow: 'just now', timeMinutesAgo: '{n}m ago', timeHoursAgo: '{n}h ago', timeDaysAgo: '{n}d ago',
     // #4: slot overview revamp
