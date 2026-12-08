@@ -65,5 +65,5 @@ export function sanitizeStoredText(input: unknown): string {
     ALLOW_DATA_ATTR: false,
     RETURN_DOM: true
   })
-  return dom.textContent ?? ''
+  return dom?.textContent ?? ''
 }
