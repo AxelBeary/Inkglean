@@ -5,16 +5,37 @@
 - **本机根目录**：仓库已迁至 `D:\Inkglean\Inkglean-master`；旧 `D:\Hermes Agent CN Desktop\workspace\artist-commission` 仅作回滚备份
 - **HEAD 与推送**：`855e47a`（品牌 Logo 统一批）已推送 origin/master；新根远端已改回 `AxelBeary` + `Mistwhisker`
 - **线上**：✅ 本机容器已切十四批镜像（healthy / root 200 / schema v89）；⚠️ 服务器仍未拉取，需跑 `bash scripts/update.sh`
-- **基线**：迁移 **v89**；server **2554** / web **1834** / desktop **709**（Rust **39**）/ shared **74** / e2e 15
+- **基线**：迁移 **v89**；server **2554** / web **1867** / desktop **709**（Rust **39**）/ shared **74** / e2e 15
 - **门禁**：上一批 `accept.ps1` 二十二道全绿 @ `22748a79`（257s）；迁移后新根已跑桌面 3 门 + `tauri info` + `cargo test` 39
 - **安全告警**：dependabot open = **0**；open PR = **0**；open issue = **0**；镜像漏洞 **126→58、critical 6→0**（十四批，scout 实测）
 - **发版**：Release latest = **v1.2.0**；桌面端 U33 已于 11-28/29 跑通（`desktop-v0.2.0` / `desktop-latest`）
 - **镜像**：`ghcr.io/axelbeary/inkglean:latest`（sha256:96abdea3…，641 MB，0C/6H，run 47549990928 ✓ 1m21s）；服务器侧待 pull
-- **在途**：无。迁移批已收口；交接单 `docs/comms/handoff-20261207/HANDOFF-20261207.md`
+- **在途**：门户前端美化 + for-artists 能力展示批（12-08）已改未提交，见下条；迁移批已收口
 - **品牌 Logo（2026-12-07 拍板）**：全端图标、Favicon 与印章 Logo 统一为单个朱砂「绘」字（`#BC3A2B` / `#FBF7EC`）；品牌全称文字保留「拾绘」
 - 🔴 **公网部署注意**：`platform_config.admin_qq` 必须非空（否则全站无人是管理员，静默 403）
 
 **下一步**：① 服务器 `bash scripts/update.sh` 拉新镜像 ② 观察 03:30 日备份应为 `BACKUP_OK`+`VERIFY_OK` ③ 新根按旧值重建 `.env` 后跑 `npm run test:e2e` 复验 ④ GitHub 侧无值核对 4 个 secret/variable 名与 `desktop-v*` run
+
+## 2026-12-08（二）✨ 门户前端美化 + /for-artists 展示后台巧思（已改未提交）
+
+- **拍板（制作人 12-08）**：主页左侧主按钮「进入画师端」改为「登录 / 注册」直进 `/login`，与 /for-artists 同文案
+  - 「它是什么？」与面板空白点击仍进 `/for-artists`；推翻 B3 卡「两钮同进介绍页」旧口径，两处测试已同改
+- **预备动画**：`web/index.html` 旧三张画师卡骨架（对应已撤的目录区）换成朱砂「绘」印 + 品牌名 + 墨线扫动
+  - 内联脚本一字未动，CSP sha256 实算仍为 `jzYB8Dl3…`；亮色底改门户纸色 `#faf8f5`
+- **目录筛选抽搐根因**：auto-fit 让 2 张卡从 312px 撑到 476px + 离场卡占格 0.2s 后剩余卡瞬跳
+  - 改 auto-fill + before-leave 按 patch 前快照钉位 + FLIP 滑位；帧轨迹实测离场原地淡出、留场平滑滑入
+- **for-artists 试用台**：四面板高 345~518px，原硬切且下方整页跳；现外壳高度补间 + 面板淡切
+  - 窄屏标签条选中项自动滑入、隐藏滚动条与「全部已上线」小签；查单页长值可折行
+- **校验（前半）**：1836 tests 全绿；新增 2 例 + 改 2 例均做变异检查变红
+- **试用台第 02 台「自由收款节点」**：开关加一期、拖手柄改比例、弹性回弹/脱离并入尾款，客户手机同步 ¥800 分期
+  - 口径照搬 PaymentBar / WorkflowPaymentEditor，引用 `constants/workflow`；脱离线 150bp 由测试对账 PaymentBar 源码
+- **订单推进台加「节点话术」**：变量按后台同口径替换，复制恒为成品文本（不唤起 QQ）；中文 token 即后台契约
+- **算价器分客户/画师两视角**：增项胶囊拖放/菜单启停、尺寸可约/展示/关闭、本尺寸差异价；拆成 4 件
+- **新增「这些小事」12 条 + 对比表第 6 行**：只收 v1.2.0 已发布能力；过程稿双版对比未发布未写
+- **字库约束**：新中文须在文楷 00 包内（「鹿」「马」「碰」「悔」曾触发 font-wencai-layering 红，已换字）
+- **校验（终版）**：web lint 0 错（5 warning 存量）/ **1867** tests / i18n / build / file-size 全绿；新用例均做变异检查
+- **留痕**：`AGENTS/ui-polish-20261208/`（gates*.log、mutation.log、measure-p*.log、截图；施工图 plans/）
+- **待办**：STATUS 正文已 6 条，第 6 条起需单独一批归档
 
 ## 2026-12-08 📦 本机仓库迁移至 `D:\Inkglean\Inkglean-master` + 散落树回收（已收口）
 
