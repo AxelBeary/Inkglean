@@ -17,7 +17,8 @@ vi.mock('../../../../api/index.js', () => ({
 import TplLightbox from '../TplLightbox.vue'
 
 const A = { id: 1, title: 'A', image_path: 'a.png', like_count: 0 }
-const B = { id: 2, title: 'B', image_path: 'b.png', like_count: 0 }
+// B 与 A 刻意不对称（已赞 + 不同计数）：翻页后展示必须真跟随 B，而不是碰巧与 A 相同（审计 V1）
+const B = { id: 2, title: 'B', image_path: 'b.png', like_count: 7 }
 const likedIds = new Set<number>()
 
 function mountLb() {
@@ -57,6 +58,7 @@ describe('TplLightbox 点赞竞态', () => {
   it('点赞在途时翻页：响应按发起作品 A 记账，B 的展示与 localStorage 不被污染', async () => {
     let resolveLike!: (v: unknown) => void
     h.likeArtwork.mockImplementationOnce(() => new Promise(r => { resolveLike = r }))
+    likedIds.add(B.id)
     const wrapper = mountLb()
     await flushPromises()
 
@@ -65,10 +67,11 @@ describe('TplLightbox 点赞竞态', () => {
     expect(h.likeArtwork).toHaveBeenCalledWith(A.id)
 
     // 翻到 B：按钮刻意不带 key（见 TplLightbox.vue 的说明：带 key 会丢弃晚到 emit），
-    // 只要求展示的是 B 自己的状态（未点赞）
+    // 只要求展示的是 B 自己的状态（已赞、计数 7），即使 A 的请求仍在途
     await wrapper.setProps({ index: 1 })
     await flushPromises()
-    expect(wrapper.find('.like-btn').attributes('aria-pressed')).toBe('false')
+    expect(wrapper.find('.like-btn').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('.like-count').text()).toBe('7')
 
     // A 的响应晚到
     resolveLike({ likeCount: 3 })
@@ -79,9 +82,29 @@ describe('TplLightbox 点赞竞态', () => {
     const stored = JSON.parse(localStorage.getItem('huiyue_liked_alice') || '[]') as number[]
     expect(stored).toContain(A.id)
     expect(stored).not.toContain(B.id)
-    // B 的按钮仍显示未点赞
-    expect(wrapper.find('.like-btn').attributes('aria-pressed')).toBe('false')
+    // B 的按钮仍显示 B 自己的状态，且不在 B 上播放 A 的弹跳
+    expect(wrapper.find('.like-btn').attributes('aria-pressed')).toBe('true')
+    expect(wrapper.find('.like-count').text()).toBe('7')
+    expect(wrapper.find('.like-btn').classes()).not.toContain('like-btn--pop')
 
+    wrapper.unmount()
+  })
+
+  it('点赞在途时关灯箱（destroy-on-close 卸载按钮）：晚到响应仍回传父页', async () => {
+    let resolveLike!: (v: unknown) => void
+    h.likeArtwork.mockImplementationOnce(() => new Promise(r => { resolveLike = r }))
+    const wrapper = mountLb()
+    await flushPromises()
+    await wrapper.find('.like-btn').trigger('click')
+
+    await wrapper.setProps({ visible: false })
+    await flushPromises()
+    expect(wrapper.find('.like-btn').exists()).toBe(false)
+
+    resolveLike({ likeCount: 4 })
+    await flushPromises()
+    expect(wrapper.emitted('update:liked')?.at(-1)).toEqual([{ id: A.id, liked: true }])
+    expect(wrapper.emitted('update:count')?.at(-1)).toEqual([{ id: A.id, count: 4 }])
     wrapper.unmount()
   })
 })

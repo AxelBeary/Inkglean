@@ -45,7 +45,7 @@
         >
           <span class="dot" :class="dotClass(item)" aria-hidden="true"></span>
           <span class="r-no">#{{ item.orderNo }}</span>
-          <span v-if="item.tag" class="r-tag" :class="`tag-${item.tag}`">{{ t(`dashboard.tag_${item.tag}`) }}</span>
+          <span v-if="item.tag" class="r-tag" :class="`tag-${item.tag}`">{{ KNOWN_TAG_KEYS.has(item.tag) ? t(`dashboard.tag_${item.tag}`) : item.tag }}</span>
           <span class="r-name">{{ item.clientName || item.orderNo }}</span>
           <span class="r-chip">{{ t(`common.orderStatus.${item.status}`) }}</span>
           <span v-if="item.deadline" class="r-meta">{{ formatDate(item.deadline) }}</span>
@@ -95,7 +95,7 @@ import { ElMessage } from 'element-plus'
 import { artistApi } from '../../../api/index'
 import { formatCents } from '../../../utils/money'
 import { formatDateTime } from '../../../utils/datetime'
-import { tagKey } from '../../../utils/dashboard-normalize'
+import { tagKey, KNOWN_TAG_KEYS } from '../../../utils/dashboard-normalize'
 import type { TodoItem } from '../../../api/types'
 
 // monthCents 与 maxRows 经 props 消费：模板直接用 monthCents，maxRows 参与截断 computed
@@ -325,6 +325,7 @@ onUnmounted(() => {
 .tag-overdue, .tag-dueToday { color: #fff; background: var(--zs); }
 .tag-pending { color: var(--hq); background: var(--hq-t); }
 .tag-revision { color: var(--th); background: var(--th-t); }
+.tag-done { color: var(--sl); background: var(--sl-t); }
 .tag-inProgress { color: var(--ink2); background: var(--paper2); border: 1px solid var(--line); }
 .r-name { color: var(--ink2); flex: 1; min-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .row:hover .r-name { color: var(--ink); }

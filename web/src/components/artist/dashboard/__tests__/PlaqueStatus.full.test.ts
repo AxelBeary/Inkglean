@@ -127,6 +127,28 @@ describe('PlaqueStatus 非 open/break 状态不得被挂牌覆盖（深调 MAJOR
     await plaque.trigger('click')
     await flushPromises()
     expect(h.updateProfile).not.toHaveBeenCalled()
+
+    // 第二道防线：disabled 被绕过（VTU 不向 disabled 元素派发事件，手动摘掉属性）时，toggleStatus 自身也不写（审计 V6）
+    plaque.element.removeAttribute('disabled')
+    await plaque.trigger('click')
+    await flushPromises()
+    expect(h.updateProfile).not.toHaveBeenCalled()
+  })
+
+  it('profile 未载入（null）：挂牌禁用且点击不写 status，文案不显示锁定提示（审计 M-B）', async () => {
+    // 硬刷新时 prefs 可能先于 profile 到达，挂牌已渲染；按 open 放行会把 hidden/full 一键写成 break
+    h.profile = null
+    h.getQueue.mockResolvedValue([])
+    wrapper = mountPlaque()
+    await flushPromises()
+
+    const plaque = wrapper!.find('.plaque')
+    expect(plaque.attributes('disabled')).toBeDefined()
+    expect(wrapper!.find('.face-open').text()).not.toContain('dashboard.plaqueLockedHint')
+    plaque.element.removeAttribute('disabled')
+    await plaque.trigger('click')
+    await flushPromises()
+    expect(h.updateProfile).not.toHaveBeenCalled()
   })
 
   it('profile 异步到达后绳角跟随翻面（不再停在挂载时的角度）', async () => {
@@ -142,15 +164,15 @@ describe('PlaqueStatus 非 open/break 状态不得被挂牌覆盖（深调 MAJOR
     expect(wrapper!.find('.rope-l').attributes('style')).not.toBe(before)
   })
 
-  it('hidden：正面不画成「可约稿」，改用门户同源短标签', async () => {
-    h.profile!.status = 'hidden'
+  it.each(['full', 'hidden'])('%s：正面不画成「可约稿」，改用门户同源短标签', async (status) => {
+    h.profile!.status = status
     h.getQueue.mockResolvedValue([])
     wrapper = mountPlaque()
     await flushPromises()
 
     const faceOpen = wrapper!.find('.face-open')
     expect(faceOpen.text()).not.toContain('dashboard.statusOpen')
-    expect(faceOpen.text()).toContain('common.statusShort.hidden')
+    expect(faceOpen.text()).toContain(`common.statusShort.${status}`)
   })
 })
 

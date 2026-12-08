@@ -31,6 +31,7 @@
 
 <script setup lang="ts">
 import { ref, watch, computed, onUnmounted } from 'vue'
+import type { PropType } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { artistPublicApi } from '../../api/index'
 import { safeGetItem, safeSetItem } from '../../utils/storage'
@@ -41,7 +42,14 @@ const props = defineProps({
   artworkId: { type: Number, required: true },
   initialCount: { type: Number, default: 0 },
   liked: { type: Boolean, default: false },
-  subdomain: { type: String, default: '' }
+  subdomain: { type: String, default: '' },
+  /**
+   * 父级记账回调（id, liked, count）。宿主会在请求在途时卸载本按钮（画册 out-in 翻页带 key、
+   * 灯箱 destroy-on-close），Vue 对已卸载实例的 emit 直接丢弃（runtime-core emit: isUnmounted → return），
+   * 父级点赞表因此漏记 → 翻回显示未赞、再点重复点赞。函数 prop 是普通闭包，卸载后仍可调用。
+   * 传了它就只走回调、不再 emit；不传则保持 update:liked / update:count 事件契约。
+   */
+  likeSync: { type: Function as PropType<(artworkId: number, liked: boolean, count: number) => void>, default: null }
 })
 
 // WEB-07：新增 `update:liked` — toggle 成功后广播新状态，父级据此同步 likedIds 集合，
@@ -59,6 +67,8 @@ const busy = ref(false)
 const popping = ref(false)
 // L-5: 弹跳复位定时器句柄——卸载时清理，防组件销毁后仍回写已卸载组件状态
 let popTimer: number | null = null
+/** 已卸载：晚到的响应只记账（回调 + 持久化），不再写本地展示态/起弹跳定时器 */
+let disposed = false
 
 /** b3 猎杀：props 变化（父级切换作品/数据刷新）时同步本地状态，storage key 随 subdomain 响应式 */
 const storageKey = computed(() => `huiyue_liked_${props.subdomain}`)
@@ -94,33 +104,43 @@ async function toggle() {
   const targetId = props.artworkId
   const wasLiked = isLiked.value
   const prevCount = count.value
+  // 回调也在入口快照：响应回来时宿主可能已换了一份 props
+  const sync = props.likeSync
   busy.value = true
   try {
     const res = wasLiked
       ? await artistPublicApi.unlikeArtwork(targetId)
       : await artistPublicApi.likeArtwork(targetId)
     const nextLiked = !wasLiked
-    // 只有仍停在同一件作品时才回写展示态；已翻页则保持新作品自己的状态（由 artworkId watcher 同步）
-    if (targetId === props.artworkId) {
+    // 204 空体时用发起时的旧计数，不能用 count.value（翻页后它已是新作品的计数）
+    const nextCount = res?.likeCount ?? prevCount
+    // 只有仍停在同一件作品、且按钮还挂着时才回写展示态与弹跳；已翻页则保持新作品自己的状态
+    // （由 artworkId watcher 同步），不在新作品上播放弹跳
+    const stillShowing = !disposed && targetId === props.artworkId
+    if (stillShowing) {
       isLiked.value = nextLiked
       // F0228: 204 空体时 res 为 undefined，res.likeCount 会抛错中断后续 emit/persist（红心翻了但状态没落地）；安全取值
       count.value = res?.likeCount ?? count.value
     }
-    // WEB-07：先广播 liked 再广播 count，父级两个覆盖表都要更新（带作品 id，防翻页错记）
-    emit('update:liked', nextLiked, targetId)
-    // 204 空体时用发起时的旧计数，不能用 count.value（翻页后它已是新作品的计数）
-    emit('update:count', res?.likeCount ?? prevCount, targetId)
+    // WEB-07：父级两个覆盖表都要更新（带作品 id，防翻页错记）；有回调走回调（卸载后仍有效），否则先 liked 后 count 广播
+    if (sync) sync(targetId, nextLiked, nextCount)
+    else {
+      emit('update:liked', nextLiked, targetId)
+      emit('update:count', nextCount, targetId)
+    }
     persist(targetId, nextLiked)
-    // 弹跳微动画：加 class 触发 CSS animation，结束后移除
-    popping.value = true
-    if (popTimer) clearTimeout(popTimer)
-    popTimer = setTimeout(() => { popping.value = false }, 350)
+    if (stillShowing) {
+      // 弹跳微动画：加 class 触发 CSS animation，结束后移除
+      popping.value = true
+      if (popTimer) clearTimeout(popTimer)
+      popTimer = setTimeout(() => { popping.value = false }, 350)
+    }
   } catch { /* 网络失败静默，不打断浏览 */ }
   finally { busy.value = false }
 }
 
 // L-5: 卸载清理弹跳复位定时器（对齐生命周期钩子收口）
-onUnmounted(() => { if (popTimer) clearTimeout(popTimer) })
+onUnmounted(() => { disposed = true; if (popTimer) clearTimeout(popTimer) })
 </script>
 
 <style scoped>

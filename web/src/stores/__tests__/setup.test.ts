@@ -18,6 +18,30 @@ function htmlResponse(status: number): Response {
   })
 }
 
+/** 响应头已到、body 永远卡住（只在 abort 时 reject）的 fetch 替身：模拟半开连接 */
+function stubHangingBodyFetch() {
+  vi.stubGlobal('fetch', vi.fn((_url: string, init?: RequestInit) => {
+    const signal = init?.signal
+    const res = {
+      ok: true,
+      status: 200,
+      json: () => new Promise((_resolve, reject) => {
+        signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')))
+      })
+    } as unknown as Response
+    return Promise.resolve(res)
+  }))
+}
+
+/** 推进 15s 超时并排空微任务后读取 promise 的落定状态（未落定 = 'pending'，快速判红不等 vitest 超时） */
+async function settleAfterTimeout<T>(p: Promise<T>): Promise<{ state: 'pending' | 'resolved' | 'rejected', value?: T }> {
+  const box: { state: 'pending' | 'resolved' | 'rejected', value?: T } = { state: 'pending' }
+  p.then(v => { box.state = 'resolved'; box.value = v }, () => { box.state = 'rejected' })
+  await vi.advanceTimersByTimeAsync(15_000)
+  for (let i = 0; i < 20; i++) await Promise.resolve()
+  return box
+}
+
 describe('setup store 先判 ok 后解析（issue #52-7）', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
@@ -88,6 +112,32 @@ describe('setup store 先判 ok 后解析（issue #52-7）', () => {
       await vi.advanceTimersByTimeAsync(15_000)
       // 旧实现下 body 永远不 settle，race 立刻返回 'pending'（快速判红，不等 vitest 超时）
       expect(await Promise.race([pending, Promise.resolve('pending' as const)])).toBe('rejected')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('F0259：checkStatus 的 body 卡住 → 15s 后 fail-open 回 { initialized:false }，不让路由守卫永久挂起', async () => {
+    vi.useFakeTimers()
+    try {
+      stubHangingBodyFetch()
+      const store = useSetupStore()
+      const box = await settleAfterTimeout(store.checkStatus())
+      expect(box.state).toBe('resolved')
+      expect(box.value).toEqual({ initialized: false, tokenRequired: false })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('F0259：confirmTotp 的 body 卡住 → 15s 计时器中止并抛错，不把向导标成已完成', async () => {
+    vi.useFakeTimers()
+    try {
+      stubHangingBodyFetch()
+      const store = useSetupStore()
+      const box = await settleAfterTimeout(store.confirmTotp('123456'))
+      expect(box.state).toBe('rejected')
+      expect(store.initialized).toBe(false)
     } finally {
       vi.useRealTimers()
     }

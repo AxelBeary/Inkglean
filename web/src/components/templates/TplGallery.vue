@@ -109,8 +109,7 @@
               :initial-count="displayLikeCount(art)"
               :liked="isLiked(art.id)"
               :subdomain="subdomain"
-              @update:liked="(v: boolean, id: number) => onLikeToggle(id, v)"
-              @update:count="(v: number, id: number) => onLikeCount(id, v)"
+              :like-sync="onLikeSync"
             />
           </div>
         </div>
@@ -266,6 +265,11 @@ const { isLiked, displayLikeCount, onLikeToggle, onLikeCount, enrichedArtworks }
   () => props.subdomain,
   filteredArtworks
 )
+/** 瀑布流按钮的点赞记账回调（筛选切换会按 key 重建整列，回调在按钮卸载后仍有效；见 ArtworkLikeButton likeSync） */
+function onLikeSync(artworkId: number, liked: boolean, count: number) {
+  onLikeToggle(artworkId, liked)
+  onLikeCount(artworkId, count)
+}
 
 // ─── 瀑布流布局辅助（v0.36 恢复 v0.35 行为） ───
 /** hover 浮层只在有档位标签或描述时渲染（无元数据的卡片保持干净） */

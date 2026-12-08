@@ -155,7 +155,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSetupStore } from '../../stores/setup'
@@ -216,6 +216,11 @@ function savePendingTotp(step: number): void {
     onboardingMode: onboardingMode.value
   }))
 }
+// 停在入驻方式步时改选也落盘：刷新后还原的是用户刚选的方式，而不是建管理员那一刻的默认值（PR146 审计 m2）。
+// 仅当进度标记已存在（管理员已建）时写，避免未建管理员就留下半截标记。
+watch(onboardingMode, () => {
+  if (currentStep.value === STEP.mode && safeSessionGetItem('inkglean-setup-pending-totp')) savePendingTotp(STEP.mode)
+})
 const totpCode = ref('')
 const errCode = ref('')
 const totpError = ref('')

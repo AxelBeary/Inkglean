@@ -13,9 +13,9 @@
         :class="{ flipped: isBreak, sheen: sheenOn }"
         type="button"
         :aria-pressed="isBreak"
-        :aria-disabled="plaqueLocked || undefined"
+        :aria-disabled="plaqueLocked || !profileReady || undefined"
         :title="plaqueTitle"
-        :disabled="busy || plaqueLocked"
+        :disabled="busy || plaqueLocked || !profileReady"
         @click="toggleStatus"
       >
         <span class="plaque-3d">
@@ -85,6 +85,11 @@ const store = useArtistStore() as { profile: ArtistProfileLite | null }
 const artistStatus = computed(() => store.profile?.status ?? 'open')
 const isBreak = computed(() => artistStatus.value === 'break')
 const plaqueLocked = computed(() => artistStatus.value !== 'open' && artistStatus.value !== 'break')
+/**
+ * profile 未到（硬刷新时 prefs 先到、挂牌已渲染）：真实状态未知，按 'open' 放行会让一次点击把 hidden/full
+ * 写成 break（PR146 审计 M-B）。加载期间只禁用、不改文案（不显示「去开稿管理」提示）。
+ */
+const profileReady = computed(() => store.profile != null)
 const plaqueTitle = computed(() => {
   if (plaqueLocked.value) return t('dashboard.plaqueLockedHint')
   return isBreak.value ? t('dashboard.plaqueHintBreak') : t('dashboard.plaqueHintOpen')
@@ -211,7 +216,7 @@ watch(isBreak, () => { if (!ropeAnimating) syncRopesAt(1) })
 
 // ─── 开关稿：updateProfile({ status })，成功后翻牌 ───
 async function toggleStatus() {
-  if (busy.value || plaqueLocked.value) return
+  if (busy.value || plaqueLocked.value || !profileReady.value) return
   busy.value = true
   const next = isBreak.value ? 'open' : 'break'
   try {

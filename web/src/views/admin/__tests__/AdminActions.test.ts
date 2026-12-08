@@ -6,6 +6,8 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { h } from 'vue'
 import type { SetupContext } from 'vue'
 import AdminActions from '../AdminActions.vue'
+import zhCN from '../../../locales/zh-CN'
+import en from '../../../locales/en'
 
 const hoisted = vi.hoisted(() => ({
   getAdminActions: vi.fn(),
@@ -139,6 +141,18 @@ describe('AdminActions 处置留痕页（v75 W1）', () => {
     const wrapper = await mountPage()
     const [action] = wrapper.findAllComponents({ name: 'AuditSelectStub' })
     expect(action?.find('[data-option="artist_profile_update"]').exists()).toBe(true)
+  })
+
+  it('动作筛选下拉的每个选项在中英 compliance.admin.action 下都有词条（不直出原始动作名）', async () => {
+    // 回归（PR #146 复审 M4）：artist_profile_update 进了下拉却没词条，actionLabel 回退原值 → 中文界面出现 snake_case
+    const wrapper = await mountPage()
+    const [action] = wrapper.findAllComponents({ name: 'AuditSelectStub' })
+    const values = action!.findAll('[data-option]').map(o => o.attributes('data-option') as string).filter(Boolean) // '' = 「全部」
+    expect(values).toContain('artist_profile_update')
+    const zhActions = (zhCN as unknown as { compliance: { admin: { action: Record<string, string> } } }).compliance.admin.action
+    const enActions = (en as unknown as { compliance: { admin: { action: Record<string, string> } } }).compliance.admin.action
+    expect(values.filter(v => !zhActions[v])).toEqual([])
+    expect(values.filter(v => !enActions[v])).toEqual([])
   })
 
   it('加载失败 → 清空数据并回退到空态（非静默）', async () => {
