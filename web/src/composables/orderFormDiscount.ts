@@ -60,6 +60,10 @@ export function useOrderFormDiscount(state: OrderFormDiscountState) {
 
   /** 清除折扣码（修改码时调用） */
   function clearDiscount() {
+    // 输入已变：在途验证作废。只清结果不推序号的话，旧码的晚到响应会写回结果，
+    // 新码被当成已验证（算价用新码、门禁也被绕过）——2026-12-08 深调 M-3。
+    discountValidationSeq++
+    discountValidating.value = false
     discountResult.value = null
     discountError.value = ''
     if (selectedSizeId.value) scheduleStyleCalc()

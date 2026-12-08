@@ -109,8 +109,8 @@
               :initial-count="displayLikeCount(art)"
               :liked="isLiked(art.id)"
               :subdomain="subdomain"
-              @update:liked="(v: boolean) => onLikeToggle(art.id, v)"
-              @update:count="(v: number) => onLikeCount(art.id, v)"
+              @update:liked="(v: boolean, id: number) => onLikeToggle(id, v)"
+              @update:count="(v: number, id: number) => onLikeCount(id, v)"
             />
           </div>
         </div>

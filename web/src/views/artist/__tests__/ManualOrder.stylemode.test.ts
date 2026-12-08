@@ -81,6 +81,7 @@ vi.mock('../../../composables/useDropGuard.js', () => ({
 }))
 
 import ManualOrder from '../ManualOrder.vue'
+import ManualOrderRight from '../../../components/artist/order/ManualOrderRight.vue'
 
 // ─── 测试数据（SPEC-PRICE-2：getPublicStyles 含 category/price_mode；算价响应整数分） ───
 const MOCK_PROFILE = {
@@ -242,6 +243,25 @@ describe('ManualOrder 画风模式（SPEC-PRICE-2）', () => {
     expect(h.created!.styleSizeId).toBe(121)
     expect(h.created!.styleAddons).toEqual([])
     expect(h.created!.addons).toBeUndefined() // 旧 addons 字段已冻结停传
+
+    wrapper.unmount()
+  })
+
+  it('单画风 reset（继续录入/清草稿）后仍自动选中唯一画风，尺寸区不消失（深调 M-1）', async () => {
+    setupState({ styles: [MOCK_STYLES[1]] })
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(wrapper.text()).toContain('manualOrder.sizeTitle')
+
+    // 父页 resetForm 的真实入口：rightRef.value?.reset()
+    const right = wrapper.findComponent(ManualOrderRight)
+    expect(right.exists()).toBe(true)
+    ;(right.vm as unknown as { reset: () => void }).reset()
+    await flushPromises()
+
+    // 回归：旧实现清空 selectedStyleId 后 watch 不再触发，尺寸卡整段消失
+    expect(wrapper.text()).toContain('manualOrder.sizeTitle')
+    expect(wrapper.findAll('.mo-field .tier-card').length).toBeGreaterThan(0)
 
     wrapper.unmount()
   })

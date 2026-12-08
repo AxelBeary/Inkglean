@@ -46,9 +46,11 @@ const props = defineProps({
 
 // WEB-07：新增 `update:liked` — toggle 成功后广播新状态，父级据此同步 likedIds 集合，
 // 避免翻页/关灯箱后重建按钮读到陈旧的父级快照（红心变空心、再点多加一次）
+// 第二个参数是本次操作的作品 id（入口快照）：宿主可能在响应回来前已翻到别的作品，
+// 只回传布尔值会让父级按「当前作品」记账，把 A 的点赞态记到 B 头上。
 const emit = defineEmits<{
-  (e: 'update:count', count: number): void
-  (e: 'update:liked', liked: boolean): void
+  (e: 'update:count', count: number, artworkId: number): void
+  (e: 'update:liked', liked: boolean, artworkId: number): void
 }>()
 
 const isLiked = ref(props.liked)
@@ -62,6 +64,12 @@ let popTimer: number | null = null
 const storageKey = computed(() => `huiyue_liked_${props.subdomain}`)
 watch(() => props.liked, (v) => { if (!busy.value) isLiked.value = v })
 watch(() => props.initialCount, (v) => { if (!busy.value) count.value = v })
+// 翻到另一件作品：展示态立即跟随（即使上一件的请求还在途）。busy 期间上面两个 watcher 被门住，
+// 没有这条的话按钮会一直显示上一件作品的红心/计数（深调 M-1）。
+watch(() => props.artworkId, () => {
+  isLiked.value = props.liked
+  count.value = props.initialCount
+})
 
 function readIds(): number[] {
   // G-5: 裸读写换 safe 封装（存储禁用/损坏 JSON 均按未点赞降级）
@@ -73,27 +81,36 @@ function readIds(): number[] {
   } catch { return [] }
 }
 
-function persist() {
+function persist(targetId: number, liked: boolean) {
   const ids = new Set(readIds())
-  if (isLiked.value) ids.add(props.artworkId)
-  else ids.delete(props.artworkId)
+  if (liked) ids.add(targetId)
+  else ids.delete(targetId)
   safeSetItem(storageKey.value, JSON.stringify([...ids]))
 }
 
 async function toggle() {
   if (busy.value) return
+  // 入口快照：响应回来时 props 可能已指向另一件作品（灯箱翻页），记账/持久化/广播必须记在发起者头上
+  const targetId = props.artworkId
+  const wasLiked = isLiked.value
+  const prevCount = count.value
   busy.value = true
   try {
-    const res = isLiked.value
-      ? await artistPublicApi.unlikeArtwork(props.artworkId)
-      : await artistPublicApi.likeArtwork(props.artworkId)
-    isLiked.value = !isLiked.value
-    // F0228: 204 空体时 res 为 undefined，res.likeCount 会抛错中断后续 emit/persist（红心翻了但状态没落地）；安全取值
-    count.value = res?.likeCount ?? count.value
-    // WEB-07：先广播 liked 再广播 count，父级两个覆盖表都要更新
-    emit('update:liked', isLiked.value)
-    emit('update:count', count.value)
-    persist()
+    const res = wasLiked
+      ? await artistPublicApi.unlikeArtwork(targetId)
+      : await artistPublicApi.likeArtwork(targetId)
+    const nextLiked = !wasLiked
+    // 只有仍停在同一件作品时才回写展示态；已翻页则保持新作品自己的状态（由 artworkId watcher 同步）
+    if (targetId === props.artworkId) {
+      isLiked.value = nextLiked
+      // F0228: 204 空体时 res 为 undefined，res.likeCount 会抛错中断后续 emit/persist（红心翻了但状态没落地）；安全取值
+      count.value = res?.likeCount ?? count.value
+    }
+    // WEB-07：先广播 liked 再广播 count，父级两个覆盖表都要更新（带作品 id，防翻页错记）
+    emit('update:liked', nextLiked, targetId)
+    // 204 空体时用发起时的旧计数，不能用 count.value（翻页后它已是新作品的计数）
+    emit('update:count', res?.likeCount ?? prevCount, targetId)
+    persist(targetId, nextLiked)
     // 弹跳微动画：加 class 触发 CSS animation，结束后移除
     popping.value = true
     if (popTimer) clearTimeout(popTimer)

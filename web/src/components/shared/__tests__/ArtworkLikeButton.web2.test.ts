@@ -58,9 +58,10 @@ describe('ArtworkLikeButton WEB-07：toggle 后 emit 双事件', () => {
     const likedEvents = wrapper.emitted('update:liked')
     const countEvents = wrapper.emitted('update:count')
     expect(likedEvents).toBeTruthy()
-    expect(likedEvents![0]).toEqual([true])
+    // 第二个参数 = 入口快照的作品 id（翻页后仍按发起者记账）
+    expect(likedEvents![0]).toEqual([true, 42])
     expect(countEvents).toBeTruthy()
-    expect(countEvents![0]).toEqual([11])
+    expect(countEvents![0]).toEqual([11, 42])
     // localStorage 持久化仍工作（原语义未回归）
     expect(JSON.parse(h.storage.get('huiyue_liked_alice') || '[]')).toContain(42)
   })
@@ -73,8 +74,8 @@ describe('ArtworkLikeButton WEB-07：toggle 后 emit 双事件', () => {
     await flushPromises()
 
     expect(h.unlikeArtwork).toHaveBeenCalledWith(42)
-    expect(wrapper.emitted('update:liked')![0]).toEqual([false])
-    expect(wrapper.emitted('update:count')![0]).toEqual([9])
+    expect(wrapper.emitted('update:liked')![0]).toEqual([false, 42])
+    expect(wrapper.emitted('update:count')![0]).toEqual([9, 42])
     expect(JSON.parse(h.storage.get('huiyue_liked_alice') || '[]')).not.toContain(42)
   })
 
