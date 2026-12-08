@@ -1,11 +1,14 @@
 // P1-B 收敛（813-hunt）：TplGuestbook 主题变体关键断言
 // 覆盖：4 主题根类（card/plaque/inline/note）；默认无主题类；表单/列表语义结构保留
 import { describe, it, expect, vi } from 'vitest'
+import type { Mock } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import TplGuestbook from '../TplGuestbook.vue'
+import { artistPublicApi } from '../../../api/index'
+import { ElMessage } from 'element-plus'
 
 vi.mock('vue-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key })
+  useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh-CN' } })
 }))
 
 vi.mock('../../../api/index.js', () => ({
@@ -60,6 +63,27 @@ describe('TplGuestbook 主题变体', () => {
     expect(wrapper.find('textarea.gb-textarea').exists()).toBe(true)
     expect(wrapper.find('.gb-submit').exists()).toBe(true)
     expect(wrapper.find('.gb-empty').exists()).toBe(true)
+  })
+
+  it('提交留言带界面语言（英文访客的留言不被记成 zh-CN）', async () => {
+    const wrapper = mountGuestbook()
+    await flushPromises()
+    await wrapper.get('input.gb-input').setValue('访客')
+    await wrapper.get('textarea.gb-textarea').setValue('hello')
+    await wrapper.get('.gb-form').trigger('submit')
+    await flushPromises()
+    expect(artistPublicApi.postMessage as Mock).toHaveBeenCalledWith('alice', expect.objectContaining({ language: 'zh-CN' }))
+  })
+
+  it('429 限流走专用提示（ApiError.status，而不是不存在的 axios e.response）', async () => {
+    ;(artistPublicApi.postMessage as Mock).mockRejectedValueOnce(Object.assign(new Error('too many'), { status: 429 }))
+    const wrapper = mountGuestbook()
+    await flushPromises()
+    await wrapper.get('input.gb-input').setValue('访客')
+    await wrapper.get('textarea.gb-textarea').setValue('hi')
+    await wrapper.get('.gb-form').trigger('submit')
+    await flushPromises()
+    expect((ElMessage.warning as Mock)).toHaveBeenCalledWith('guestbook.rateLimited')
   })
 
   it('820-L：enabled=false 时整个板块不渲染（客户端隐藏留言）', async () => {
