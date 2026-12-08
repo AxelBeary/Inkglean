@@ -77,7 +77,7 @@ describe('① 两侧面板拆分与文案', () => {
     expect(wrapper.find('.display').text()).toBe('把接单、记账、排期，收进一个后台。')
     expect(wrapper.find('.lead').text()).toBe('客户自助下单、查进度；你只管画，以及收钱。')
     const btns = wrapper.findAll('.btn').map((b) => b.text())
-    expect(btns[0]).toContain('进入画师端')
+    expect(btns[0]).toContain('登录 / 注册')
     expect(btns[1]).toBe('它是什么？')
   })
 
@@ -92,13 +92,18 @@ describe('① 两侧面板拆分与文案', () => {
     expect(wrapper.find('.pane-foot').text()).toContain('12')
   })
 
-  it('左面板两个按钮都指向 /for-artists（卡面已拍板：先介绍再登录）', () => {
+  it('左面板主按钮「登录 / 注册」指向 /login 并发 login；「它是什么？」指向 /for-artists（2026-12-08 改口）', async () => {
     const wrapper = mount(SplitPaneArtist, { global: { plugins: [realI18n()] } })
-    // 「进入画师端」与「它是什么？」同目的地——这是产品决定，不是文案重复。
-    // 防回归：曾被误做成同页锚点 #portal-what。
-    expect(wrapper.find('.btn-ink').attributes('href')).toBe('/for-artists')
+    // 主按钮与 /for-artists 首屏 CTA 同文案同去向（forArtists.ctaLogin）；防回归：曾停在介绍页、进不了登录。
+    expect(wrapper.find('.btn-ink').attributes('href')).toBe('/login')
+    expect(wrapper.find('.btn-ink').text()).toContain(zhCN.forArtists.ctaLogin)
     expect(wrapper.find('.btn-ghost').attributes('href')).toBe('/for-artists')
     expect(wrapper.html()).not.toContain('#portal-what')
+    await wrapper.find('.btn-ink').trigger('click')
+    expect(wrapper.emitted('login')).toHaveLength(1)
+    expect(wrapper.emitted('enter')).toBeUndefined()
+    await wrapper.find('.btn-ghost').trigger('click')
+    expect(wrapper.emitted('enter')).toHaveLength(1)
   })
 
   it('「它是什么？」不再发出 what 事件（已随锚点方案一并移除，不留死代码）', () => {

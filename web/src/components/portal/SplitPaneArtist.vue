@@ -24,10 +24,11 @@
       </div>
 
       <div class="cta-row">
-        <a class="btn btn-ink" href="/for-artists" @click.prevent="$emit('enter')">
+        <!-- 2026-12-08 制作人改口：主按钮直接「登录 / 注册」进 /login，与 /for-artists 首屏 CTA 同文案同去向；
+             「它是什么？」仍进 /for-artists（先介绍），非同页锚点 -->
+        <a class="btn btn-ink" href="/login" @click.prevent="$emit('login')">
           {{ $t('portal.artistCtaPrimary') }}<span aria-hidden="true">→</span>
         </a>
-        <!-- 卡面已拍板：「它是什么？」也进 /for-artists（先介绍再登录），非同页锚点 -->
         <a class="btn btn-ghost" href="/for-artists" @click.prevent="$emit('enter')">
           {{ $t('portal.artistCtaSecondary') }}
         </a>
@@ -45,7 +46,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 
-defineEmits<{ (e: 'enter'): void }>()
+defineEmits<{ (e: 'enter'): void; (e: 'login'): void }>()
 
 const { t } = useI18n()
 
