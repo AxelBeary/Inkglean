@@ -50,7 +50,9 @@ function ensureEn(): Promise<LocaleMessage | null> {
 
 // async：切 'en' 时先确保消息载入再切 locale，调用点无需 await 也无竞态
 export async function setLocale(locale: string): Promise<void> {
-  if (locale === 'en') await ensureEn()
+  // 英文词条加载失败（ensureEn 返回 null）时不切：否则 locale=en 却全走中文回退、html lang=en，
+  // money.ts 还会按 lang 换成 CN¥；且失败态被持久化，刷新后仍是「假英文」。
+  if (locale === 'en' && !(await ensureEn())) return
   i18n.global.locale.value = locale
   safeSetItem(STORAGE_KEY, locale)
   document.documentElement.lang = locale === 'zh-CN' ? 'zh-CN' : 'en'

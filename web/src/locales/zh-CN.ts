@@ -1555,7 +1555,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   },
   delivery: {
     delivered: '作品已交付', notDelivered: '作品尚未交付',
-    orderInfo: '订单号：{no} | 画师：{artist}', download: '下载',
+    orderInfo: '订单号：{no} ｜ 画师：{artist}', download: '下载',
     downloadFailed: '下载失败，请重试或联系画师', downloadTimeout: '下载超时，请重试', verifyFailed: '验证失败，请稍后重试',
     // 815 拍板 #4：一次性下载
     downloadLocked: '已下载',
@@ -1628,6 +1628,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     anotherOne: '换一句',
     plaqueHintOpen: '点一下 · 休息中',
     plaqueHintBreak: '点一下 · 可约稿',
+    plaqueLockedHint: '接稿状态请到开稿管理调整',
     // E2: 挂牌满态——开稿面显示变体单字（藤黄点缀）
     plaqueFullChar: '满',
     ledgerEmpty: '今天账清了',
@@ -1681,7 +1682,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // v0.18 仪表盘重构
     retry: '重试',
     todoTitle: '现在要干什么',
-    tag_overdue: '逾期', tag_dueToday: '截稿', tag_pending: '新单', tag_revision: '修改', tag_inProgress: '进行中',
+    tag_overdue: '逾期', tag_dueToday: '截稿', tag_pending: '新单', tag_revision: '修改', tag_done: '待交付', tag_inProgress: '进行中',
     activityTitle: '最近活动', activityError: '活动记录加载失败', activityEmpty: '暂无最近活动',
     timeJustNow: '刚刚', timeMinutesAgo: '{n} 分钟前', timeHoursAgo: '{n} 小时前', timeDaysAgo: '{n} 天前',
     // #4: 名额概览改版
