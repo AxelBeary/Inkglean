@@ -49,6 +49,22 @@ export interface BackupPreview {
 
 // 与 Rust BACKUP_READ_LIMIT 对齐：导出使用 STORE，能读入的原生备份解包后仍在此限额内。
 const BACKUP_EXPANDED_LIMIT = 100 * 1024 * 1024
+// 备份包只应有 local.db / prefs.json / manifest.json 三件（加少量目录条目）；
+// 在 JSZip 解析中央目录前先数条目，避免百万空条目在预算生效前撑爆渲染进程。
+const MAX_BACKUP_ENTRIES = 16
+
+/** 只读 EOCD 的 total entries，不解析条目；找不到/zip64 交给 JSZip 按坏包处理。 */
+export function countZipEntries(bytes: Uint8Array): number {
+  const min = Math.max(0, bytes.length - 65_557)
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+  for (let i = bytes.length - 22; i >= min; i--) {
+    if (view.getUint32(i, true) !== 0x06054b50) continue
+    const count = view.getUint16(i + 10, true)
+    // 0xFFFF 表示 zip64 或条目溢出；备份包不该出现，按超限拒绝。
+    return count === 0xffff ? Number.MAX_SAFE_INTEGER : count
+  }
+  return 0
+}
 
 export function failedBackupPreview(reason: string): BackupPreview {
   return { ok: false, reason, dbB64: null, prefs: null, manifestCount: null }
@@ -125,8 +141,13 @@ async function readOptionalJson(entry: JSZip.JSZipObject | null, budget: { remai
 /** 替换前预检：只读取已知条目，按实际解压字节共用同一份预算。 */
 export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPANDED_LIMIT): Promise<BackupPreview> {
   try {
+    const bytes = b64ToBytes(zipB64)
+    const entryCount = countZipEntries(bytes)
+    if (entryCount > MAX_BACKUP_ENTRIES) {
+      return failedBackupPreview(`备份包条目过多（${entryCount} > ${MAX_BACKUP_ENTRIES}），已拒绝导入`)
+    }
     // 不启用 checkCRC32：它会在预算生效前解压所有条目。
-    const zip = await JSZip.loadAsync(b64ToBytes(zipB64))
+    const zip = await JSZip.loadAsync(bytes)
     const dbFile = zip.file('local.db')
     if (!dbFile) return failedBackupPreview('不是有效的拾绘备份包（缺少 local.db）')
 

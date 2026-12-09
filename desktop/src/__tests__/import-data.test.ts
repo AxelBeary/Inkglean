@@ -3,7 +3,7 @@
 // 波2 DSK-09：跨窗广播关连接 + 边车清理桥的纯浏览器逃生门。
 import { describe, it, expect, beforeEach } from 'vitest'
 import JSZip from 'jszip'
-import { b64ToBytes, hasLocalData, hasSqliteHeader, restorePrefs, runImport } from '../tools/importData'
+import { b64ToBytes, hasLocalData, hasSqliteHeader, parseBackup, restorePrefs, runImport } from '../tools/importData'
 import { inspectBackup } from '../tools/backupPreview'
 import type { LocalDataParts } from '../tools/importData'
 import { backupFileName } from '../tools/exportData'
@@ -69,6 +69,24 @@ describe('restorePrefs（替换口径：先清后写）', () => {
 })
 
 describe('inspectBackup（解包预检）', () => {
+  it('条目数超过上限时在解析前拒绝（防百万空条目撑爆内存）', async () => {
+    const zip = new JSZip()
+    zip.file('local.db', SQLITE_DB_TEXT)
+    for (let i = 0; i < 20; i++) zip.file(`extra-${i}.txt`, 'x')
+    const b64 = await zip.generateAsync({ type: 'base64' })
+    const r = await inspectBackup(b64)
+    expect(r.ok).toBe(false)
+    expect(r.reason).toContain('条目过多')
+  })
+
+  it('Worker 不可用时回退主线程预检（不把整个导入功能锁死）', async () => {
+    const zip = new JSZip()
+    zip.file('local.db', SQLITE_DB_TEXT)
+    const b64 = await zip.generateAsync({ type: 'base64' })
+    const r = await parseBackup(b64)
+    expect(r.ok).toBe(true)
+  })
+
   it('缺 local.db 判非法并给原因', async () => {
     const zip = new JSZip()
     zip.file('prefs.json', '{}')

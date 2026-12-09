@@ -59,7 +59,8 @@ ENV_FILE=".env"
 if [ ! -f "$ENV_FILE" ]; then
   (umask 077; echo "# 拾绘 Inkglean 环境配置（由 setup.sh 自动生成）" > "$ENV_FILE")
 fi
-chmod 600 "$ENV_FILE"
+# 已有 .env 可能由别的账户创建；chmod 失败不应打断安装（root 检查在后面）。
+chmod 600 "$ENV_FILE" 2>/dev/null || echo -e "${YELLOW}  ⚠ 无法收紧 .env 权限，请手动检查 $ENV_FILE${NC}"
 
 set_env_if_missing() {
   local key="$1" value="${2//&/\\&}"
