@@ -8,21 +8,23 @@
 # ============================================
 set -uo pipefail
 
+ok()   { echo "  ✓ $1"; }
+warn() { echo "  ⚠ $1"; }
+fail() { echo "  ✗ $1"; exit 1; }
+
 # ── 关键：本脚本要搬的正是自己所在的目录。bash 是边读边执行，
 #    先把整个脚本复制到 /tmp 再从副本运行，搬到一半才不会断。 ──
 SELF_REAL="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 SOURCE_DIR="$(cd "$(dirname "$SELF_REAL")/.." && pwd)"   # 脚本在 scripts/ 下，上一级=项目根
 if [ "${MOVE_TO_OPT_REEXEC:-}" != "1" ]; then
-  COPY="/tmp/move-to-opt.$$.sh"
-  cp "$SELF_REAL" "$COPY"
-  # 导出副本路径：重执行后 $$ 会变，结尾清理靠它才能删对文件
-  export MOVE_TO_OPT_REEXEC=1 MOVE_SRC="$SOURCE_DIR" MOVE_COPY="$COPY"
-  exec bash "$COPY" "$@"
+  COPY_DIR=$(mktemp -d /tmp/move-to-opt.XXXXXXXXXX) || fail "无法创建临时目录"
+  COPY="$COPY_DIR/move-to-opt.sh"
+  # 由原进程清理副本：复制失败、取消或子进程退出时都会执行。
+  trap 'rm -f -- "$COPY"; rmdir -- "$COPY_DIR"' EXIT
+  cp -- "$SELF_REAL" "$COPY" || fail "无法复制脚本"
+  MOVE_TO_OPT_REEXEC=1 MOVE_SRC="$SOURCE_DIR" bash "$COPY" "$@"
+  exit "$?"
 fi
-
-ok()   { echo "  ✓ $1"; }
-warn() { echo "  ⚠ $1"; }
-fail() { echo "  ✗ $1"; exit 1; }
 
 SOURCE_DIR="${MOVE_SRC:-$SOURCE_DIR}"
 TARGET_DIR="${1:-/opt/inkglean}"
@@ -112,5 +114,3 @@ echo "══ 搬家完成 ══"
 echo "  新家：$TARGET_DIR ｜ 数据库迁移：v$DBVER"
 echo "  以后更新：cd $TARGET_DIR && bash scripts/update.sh"
 echo "  旧位置 $SOURCE_DIR 已整个搬走，无残留。"
-# 清理 /tmp 副本（用导出的路径，$$ 重执行后已变）
-[ -n "${MOVE_COPY:-}" ] && rm -f "$MOVE_COPY" 2>/dev/null || true
