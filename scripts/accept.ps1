@@ -92,6 +92,12 @@ if ($branch -eq 'master') {
     if ($ahead -gt 0) {
       $diffBase = 'origin/master'
       $preCheckNotes += "ℹ️ HEAD 领先 origin/master $ahead 个提交——diff 类防阀基线扩展为 origin/master，覆盖未推送范围 origin/master..HEAD 全部批次"
+    } elseif (@(git -C $repo rev-list --parents -n 1 HEAD).Split(' ').Count -gt 2) {
+      # 2026-12-10：master 已同步且 HEAD 是 merge commit 时，HEAD~1 是第一父（合入前 master），
+      # diff 会等于整批 PR 内容——批内删除用例在上 PR 前已裁决过，这里必然误报。
+      # 合并提交本身引入的改动 = HEAD 相对第二父（PR 尖端）的 diff，取 HEAD^2。
+      $diffBase = 'HEAD^2'
+      $preCheckNotes += "ℹ️ HEAD 是 merge commit（已与 origin/master 同步）——diff 类防阀基线取 HEAD^2（PR 尖端），只判合并本身引入的改动"
     }
   }
 }
