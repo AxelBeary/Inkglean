@@ -852,6 +852,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     uploading: '发布中…',
     published: '作品已发布',
     publishFailed: '发布失败',
+    // #145-15: 多图发布中途失败时已建作品撤回不净的如实提示
+    publishCleanupFailed: '发布中断：已建 {n} 件作品未能撤回，请到作品管理处理',
     notImage: '仅支持图片',
     copied: '接稿页链接已复制',
     noSubdomain: '未设置主页标识，去设置'

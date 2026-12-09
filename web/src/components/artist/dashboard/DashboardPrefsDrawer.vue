@@ -21,11 +21,11 @@
       <p class="dp-tip">{{ t('dashboardPrefs.tip') }}</p>
 
       <!-- 822 批：首页布局微缩预览——顺序/半行整行实时跟随列表操作；点方块定位到对应条目 -->
-      <div v-if="prefs && visibleOrder.length" class="dp-preview" :aria-label="t('dashboardPrefs.previewTitle')">
+      <div v-if="prefs && previewOrder.length" class="dp-preview" :aria-label="t('dashboardPrefs.previewTitle')">
         <div class="dp-preview-head">{{ t('dashboardPrefs.previewTitle') }}</div>
         <div class="dp-preview-grid">
           <button
-            v-for="id in visibleOrder" :key="id" type="button"
+            v-for="id in previewOrder" :key="id" type="button"
             class="dpv-block" :class="{ full: widthOf(id) === 'full', hl: highlightId === id }"
             :title="t(nameKey(id))"
             @click="locateItem(id)"
@@ -168,6 +168,10 @@ const visibleOrder = computed(() => (prefs.value?.order ?? []).filter(id => {
   const meta = getDashboardModuleMeta(id)
   return !!meta && !(meta.optional && isHidden(id))
 }))
+
+/** #145-16: 布局预览要画「首页实际有什么」——主列表还得留着已关闭的基础板块（好让用户重新打开），
+ *  预览不能跟着画，否则关掉的基础板块在预览里仍是可见块（假象） */
+const previewOrder = computed(() => visibleOrder.value.filter(id => !isHidden(id)))
 
 /** 板块库：DASHBOARD_MODULE_METAS 中 optional 且当前 hidden 的板块（库序 = 登记表序） */
 const catalogItems = computed<DashboardModuleMeta[]>(() => {
