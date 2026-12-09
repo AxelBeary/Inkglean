@@ -199,7 +199,7 @@ act_verify_backup() {
   info "校验：$(basename "$latest")"
   # 优先用宿主机 node 直读文件（不需要 docker，也不动容器）；宿主机没有 node 才退到容器内。
   if command -v node >/dev/null 2>&1; then
-    node server/scripts/verify-backup.mjs "$latest"
+    node scripts/verify-backup.mjs "$latest"
   elif has_docker; then
     warn "宿主机没有 node，改用容器内 node 校验"
     # ⚠️ 不能用 scripts/verify-backup.mjs：新镜像只带编译产物，没有 /app/server/scripts/（实测 2026-12-03）。
@@ -442,6 +442,6 @@ case "${1:-}" in
     echo '  bash scripts/menu.sh backup          立即备份（非交互）'
     echo ''
     echo '  想少打字？装个全局命令：sudo bash scripts/install-shortcut.sh'
-    exit 2
+    case "${1:-}" in -h|--help) exit 0 ;; *) exit 2 ;; esac
     ;;
 esac

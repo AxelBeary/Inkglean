@@ -28,22 +28,29 @@ Add-Type -AssemblyName System.IO.Compression.FileSystem
 $rootFiles = @(
   '.dockerignore', '.env.example', '启动网站.bat', 'Caddyfile', 'docker-compose.yml',
   'Dockerfile', 'entrypoint.sh', 'install.bat', 'install.mjs', 'LICENSE',
-  'package.json', 'README.md', 'setup.sh', 'daily-backup.bat', 'THIRD-PARTY-NOTICES.md'
+  'package.json', 'README.md', 'docs/release-guide.md', 'setup.sh', 'daily-backup.bat', 'THIRD-PARTY-NOTICES.md'
 )
-# ── scripts/ 白名单（三个运营脚本，b3 同口径）──
-$opsScripts = @('scripts/move-to-opt.sh', 'scripts/server-backup.sh', 'scripts/update.sh')
+# ── scripts/ 白名单（运营脚本及 daily-backup.bat 的直接依赖）──
+$opsScripts = @(
+  'scripts/move-to-opt.sh', 'scripts/server-backup.sh', 'scripts/update.sh',
+  'scripts/backup-log.ps1', 'scripts/rotate-log.ps1', 'scripts/verify-backup.mjs',
+  'scripts/U01-backup-freshness.mjs', 'scripts/menu.sh',
+  'scripts/install-shortcut.sh', 'scripts/server-swap.sh'
+)
 
-# ── server/ web/ 整树收录 + 排除段 ──
+# ── server/ web/ shared/ 整树收录 + 排除段 ──
 function Get-TreeFiles($dir, $excludes) {
   Get-ChildItem -Path (Join-Path $root $dir) -Recurse -File |
     Where-Object {
       $rel = $_.FullName.Substring($root.Length + 1) -replace '\\', '/'
-      -not ($excludes | Where-Object { $rel -like $_ })
+      $rel -notmatch '(?:^|/)(?:tests|__tests__|__fixtures__|fixtures)(?:/|$)|\.(?:spec|test)\.[^/]+$|/test-setup\.ts$' -and
+        -not ($excludes | Where-Object { $rel -like $_ })
     } |
     ForEach-Object { $_.FullName.Substring($root.Length + 1) -replace '\\', '/' }
 }
 $serverExcludes = @('server/node_modules/*', 'server/data/*', 'server/uploads/*', 'server/stderr.log')
-$webExcludes = @('web/node_modules/*', 'web/dist/*', 'web/temp-vuetsc-baseline.txt')
+$webExcludes = @('web/node_modules/*', 'web/dist/*', 'web/temp-vuetsc-baseline.txt', 'web/scripts/compress-paper-tex.ts')
+$sharedExcludes = @('shared/node_modules/*')
 
 $files = @()
 foreach ($f in $rootFiles) {
@@ -54,6 +61,7 @@ foreach ($f in $opsScripts) {
 }
 $files += Get-TreeFiles 'server' $serverExcludes
 $files += Get-TreeFiles 'web' $webExcludes
+$files += Get-TreeFiles 'shared' $sharedExcludes
 $files = $files | Sort-Object -Unique
 
 Write-Host "版本: $version -> $tag | 收录文件数: $($files.Count)"

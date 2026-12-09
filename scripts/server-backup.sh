@@ -7,7 +7,7 @@
 #   RCLONE_KEEP_DAYS=30                远端只留 N 天内（需 ≥1；默认一份不删）
 #   HEALTHCHECK_PING_URL=https://hc-ping.com/<uuid>   死人开关：本次成败 ping 一次
 # crontab 示例（每天 03:30）：
-#   30 3 * * * /root/inkglean-git/scripts/server-backup.sh >> /root/inkglean-git/data/backups/cron.log 2>&1
+#   30 3 * * * cd "<INSTALL_DIR>" && bash scripts/server-backup.sh >> "<LOG_FILE>" 2>&1
 # ============================================
 set -uo pipefail
 
