@@ -13,8 +13,6 @@ import { buildPackZip, readPackZip } from './packZip'
 
 /** 读包体积上限：合法包是「两份小文本 + 一份清单」，8MB 已是宽松天花板 */
 const MAX_PACK_ZIP_BYTES = 8 * 1024 * 1024
-/** 包内条目数上限：只认三件，多出来的直接判多余（不逐个解压，防压缩炸弹） */
-const MAX_PACK_ENTRIES = 6
 
 function bytesFromBase64(b64: string): Uint8Array {
   const bin = atob(b64)
@@ -38,10 +36,7 @@ export async function pickPackFile(): Promise<LoadedPack | null> {
   }
   const bytes = bytesFromBase64(picked.dataB64)
   if (bytes.length > MAX_PACK_ZIP_BYTES) throw new Error('模块包超过 8MB 上限')
-  const { files, names } = await readPackZip(bytes)
-  if (names.length > MAX_PACK_ENTRIES) {
-    throw new Error('模块包条目过多（只允许 manifest.json / panel.js / pack.json 三件）')
-  }
+  const { files } = await readPackZip(bytes)
   return { fileName: picked.path.split(/[\\/]/).pop() ?? '模块包.zip', files }
 }
 

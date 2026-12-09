@@ -5,6 +5,7 @@ import {
   PACK_MAX_MANIFEST_BYTES, PACK_MAX_ENTRY_BYTES, PACK_MAX_META_BYTES
 } from './pack'
 import type { PackMeta } from './pack'
+import type { Entry, FileEntry } from '@zip.js/zip.js'
 
 /** F0019: 逐件体积上限（与 pack.ts/验包同口径）。F0019 复核返工：上限必须在**解压前**按 zip 中央目录
  *  声明的 uncompressedSize 判，否则压缩炸弹已解压进内存/OOM 后才抛，检查形同虚设。 */
@@ -14,15 +15,7 @@ const UNPACKED_CAPS: Record<string, number> = {
   [PACK_META_NAME]: PACK_MAX_META_BYTES
 }
 
-interface ZipEntryLike {
-  dir: boolean
-  async: (type: 'uint8array') => Promise<Uint8Array>
-  /** F0019 复核返工：JSZip 从中央目录读出的声明解压后字节数（私有 _data，d.ts 已说明其形状） */
-  _data?: { uncompressedSize?: number }
-}
-interface ZipLike {
-  files: Record<string, ZipEntryLike>
-}
+const MAX_PACK_ENTRIES = 6
 
 export interface ReadPackZipResult {
   files: Record<string, Uint8Array>
@@ -44,35 +37,63 @@ export async function buildPackZip(
   return await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
 }
 
-/** 解 zip：只解白名单三件；多余条目不解压（防压缩炸弹），以空字节占位交给验包判「多余」 */
+/** 先预检目录，再按条目限制流式解压并校验 CRC。 */
 export async function readPackZip(bytes: Uint8Array): Promise<ReadPackZipResult> {
-  const { default: JSZip } = await import('jszip')
-  const zip = (await JSZip.loadAsync(bytes, { checkCRC32: true })) as unknown as ZipLike
-  const names = Object.keys(zip.files)
-  const files: Record<string, Uint8Array> = {}
-  for (const name of names) {
-    const entry = zip.files[name]
-    if (entry.dir) continue
-    if (!PACK_ALLOWED_NAMES.includes(name)) {
-      files[name] = new Uint8Array(0)
-      continue
+  const { configure, Uint8ArrayReader, ZipReader } = await import('@zip.js/zip.js/lib/zip-core-native.js')
+  // 每次只给解压器少量压缩数据，限制流取消前的额外工作。
+  configure({ chunkSize: 1024 })
+  const reader = new ZipReader(new Uint8ArrayReader(bytes), { strictness: 'strict', useWebWorkers: false })
+  try {
+    const entries: Entry[] = []
+    for await (const entry of reader.getEntriesGenerator()) {
+      if (entries.length >= MAX_PACK_ENTRIES) {
+        throw new Error('模块包条目过多（只允许 manifest.json / panel.js / pack.json 三件）')
+      }
+      entries.push(entry)
     }
-    const cap = UNPACKED_CAPS[name] ?? 0
-    // F0019 复核返工：解压**前**先读中央目录声明的 uncompressedSize 卡上限——
-    // 8MB 压缩炸弹声明膨胀到百 MB 时在此就拒，不调用 entry.async，避免先把炸弹解压进内存再 OOM。
-    // 声明值缺失（JSZip 版本差异/构造路径）时 defensive 回落到解压后复核，不因读不到声明就放行。
-    const declared = entry._data?.uncompressedSize
-    if (typeof declared === 'number' && declared > cap) {
-      throw new Error(`${name} 声明解压后体积超限（${declared} 字节），疑似压缩炸弹，已在解压前拒绝`)
+    const names = entries.map(entry => entry.filename)
+    const files: Record<string, Uint8Array> = Object.create(null)
+    const allowed: FileEntry[] = []
+    for (const entry of entries) {
+      if (entry.directory) continue
+      if (!PACK_ALLOWED_NAMES.includes(entry.filename)) {
+        files[entry.filename] = new Uint8Array(0)
+      } else {
+        allowed.push(entry)
+      }
     }
-    const bytes = await entry.async('uint8array')
-    // F0019: 解压后再核一次实际字节——防声明值被伪造（头里写小、实际炸开），双保险
-    if (bytes.length > cap) {
-      throw new Error(`${name} 解压后实际体积超限（${bytes.length} 字节），疑似压缩炸弹，已拒绝`)
+    // 保留多余条目的占位，交给 verifyPack 报错；整个包都不需要解压。
+    if (Object.keys(files).length > 0) return { files, names }
+
+    for (const entry of allowed) {
+      const size = entry.uncompressedSize
+      if (!Number.isSafeInteger(size) || size < 0 || size > UNPACKED_CAPS[entry.filename]) {
+        throw new Error(`${entry.filename} 声明解压后体积异常（${size} 字节），已在解压前拒绝`)
+      }
+      // 模块包原先只支持 STORE 和 DEFLATE，且不加密。
+      if (entry.encrypted || (entry.compressionMethod !== 0 && entry.compressionMethod !== 8)) {
+        throw new Error(`${entry.filename} 使用了不支持的 ZIP 压缩或加密格式`)
+      }
+      await entry.getData(new WritableStream(), { checkOverlappingEntryOnly: true })
     }
-    files[name] = bytes
+
+    for (const entry of allowed) {
+      const output = new Uint8Array(entry.uncompressedSize)
+      let offset = 0
+      await entry.getData(new WritableStream<Uint8Array>({
+        write(chunk) {
+          if (chunk.length > output.length - offset) throw new Error('ZIP 实际解压后体积超限')
+          output.set(chunk, offset)
+          offset += chunk.length
+        }
+      }), { checkCrc32: true })
+      if (offset !== output.length) throw new Error('ZIP 实际解压后体积与声明不符')
+      files[entry.filename] = output
+    }
+    return { files, names }
+  } finally {
+    await reader.close()
   }
-  return { files, names }
 }
 
 /** 诊断用：包内 pack.json 原文（读不到返 null），仅在排障文案里用 */
