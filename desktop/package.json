@@ -20,7 +20,7 @@
     "@tauri-apps/plugin-dialog": "2.9.0",
     "@tauri-apps/plugin-notification": "2.5.1",
     "@tauri-apps/plugin-opener": "2.7.0",
-    "@tauri-apps/plugin-sql": "2.5.0",
+    "@tauri-apps/plugin-sql": "2.7.0",
     "@tauri-apps/plugin-updater": "2.14.1",
     "@zip.js/zip.js": "2.25.1",
     "jszip": "^3.10.2",
