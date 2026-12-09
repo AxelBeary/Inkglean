@@ -59,7 +59,7 @@
           {{ $t('forArtists.lab.slideKbConfirm') }}
         </button>
       </div>
-      <p v-if="cancelNotice" class="sync-notice" role="status">{{ cancelNotice }}</p>
+      <p v-if="noticeKey" class="sync-notice" role="status">{{ $t(noticeKey) }}</p>
 
       <LabSpeechCard
         :stage-idx="curStage"
@@ -114,10 +114,7 @@
 
 <script setup lang="ts">
 import { onUnmounted, ref } from 'vue'
-import { useI18n } from 'vue-i18n'
 import LabSpeechCard from './LabSpeechCard.vue'
-
-const { t } = useI18n()
 
 const STAGE_KEYS = [
   'forArtists.desk.stepDraft',
@@ -136,7 +133,8 @@ const dlLocked = ref(false)
 const phoneFlash = ref(false)
 const slideCancelOpen = ref(false)
 const slideVal = ref(0)
-const cancelNotice = ref('')
+/** #145-29: 只存 i18n 键，渲染时翻译——避免切语言后提示行停在旧语言 */
+const noticeKey = ref('')
 
 let pulseRaf = 0
 let pulseTimer: number | undefined
@@ -169,7 +167,7 @@ function pulsePhone(): void {
 }
 
 function advanceStage(): void {
-  cancelNotice.value = ''
+  noticeKey.value = ''
   curStage.value = curStage.value < STAGE_KEYS.length - 1 ? curStage.value + 1 : 1
   if (curStage.value < STAGE_KEYS.length - 1) dlLocked.value = false
   pulsePhone()
@@ -177,7 +175,7 @@ function advanceStage(): void {
 
 function backStage(): void {
   if (curStage.value > 0 && curStage.value < STAGE_KEYS.length - 1) {
-    cancelNotice.value = ''
+    noticeKey.value = ''
     curStage.value -= 1
     dlLocked.value = false
     pulsePhone()
@@ -185,7 +183,7 @@ function backStage(): void {
 }
 
 function togglePayTail(): void {
-  cancelNotice.value = ''
+  noticeKey.value = ''
   tailPaid.value = !tailPaid.value
   pulsePhone()
 }
@@ -203,7 +201,7 @@ function toggleSlideCancel(): void {
 }
 
 function confirmSlideCancel(): void {
-  cancelNotice.value = t('forArtists.lab.slideConfirmed')
+  noticeKey.value = 'forArtists.lab.slideConfirmed'
   slideVal.value = 0
   slideCancelOpen.value = false
 }

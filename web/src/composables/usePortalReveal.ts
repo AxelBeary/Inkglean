@@ -133,6 +133,10 @@ export function usePortalReveal(containerRef?: Ref<HTMLElement | null | undefine
 
     // 兜底：若页面极短或后台标签切回导致未触发交集，确保视口内节点可见
     fallbackTimer = window.setTimeout(() => {
+      fallbackTimer = undefined
+      // #145-22: 回调可能晚于组件销毁 / 测试环境拆除才触发——此时既不补 reveal，
+      // 也不能再碰 window（happy-dom 拆除后访问 window 会 ReferenceError）。
+      if (disposed || typeof window === 'undefined') return
       revealVisibleInViewport()
     }, 1200)
   })

@@ -9,9 +9,9 @@
       <el-input v-model="clientQq" maxlength="20" inputmode="numeric" :placeholder="t('orderForm.qqPlaceholder')" />
     </el-form-item>
 
-    <!-- 昵称 -->
+    <!-- 昵称（issue #145-23：与服务端 maxLength 50 对齐，避免能输入却在提交时被裁掉） -->
     <el-form-item :label="t('orderForm.nameLabel')">
-      <el-input v-model="clientName" :placeholder="t('orderForm.namePlaceholder')" />
+      <el-input v-model="clientName" maxlength="50" :placeholder="t('orderForm.namePlaceholder')" />
     </el-form-item>
 
     <!-- QQ通知（REQ-028 过渡期：通知通道未接通 → 灰置 + 默认不勾 + 明示「开发中」，说明文案与画师录单页同键） -->

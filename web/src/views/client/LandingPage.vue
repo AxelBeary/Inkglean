@@ -11,12 +11,12 @@
          JS 一到就画出来；右面板那句「此刻 N 位画师接稿中」是唯一的数据依赖，失败即隐藏。 -->
     <PortalSplit @enter="onEnter">
       <template #artist>
-        <SplitPaneArtist @enter="go('/for-artists')" @login="go('/login')" />
+        <SplitPaneArtist @enter="onEnter('artist')" @login="go('/login')" />
       </template>
       <template #client>
         <SplitPaneClient
           :open-count="paneOpenCount"
-          @enter="go('/artists')"
+          @enter="onEnter('client')"
           @showcase="scrollToShowcase"
         />
       </template>
@@ -79,7 +79,8 @@ import ComplianceFooterLinks from '../../components/client/ComplianceFooterLinks
 import PortalSplit from '../../components/portal/PortalSplit.vue'
 import SplitPaneArtist from '../../components/portal/SplitPaneArtist.vue'
 import SplitPaneClient from '../../components/portal/SplitPaneClient.vue'
-import { type PortalSide } from '../../components/portal/types'
+import { PORTAL_MEMORY_KEY, type PortalSide } from '../../components/portal/types'
+import { safeSetItem } from '../../utils/storage'
 
 const landingRef = ref<HTMLElement | null>(null)
 usePortalReveal(landingRef)
@@ -115,6 +116,10 @@ function go(path: string): void {
 
 /** PortalSplit 的「进某侧」统一出口：面板空白处点击与整块键盘 Enter 都走这里 */
 function onEnter(side: PortalSide): void {
+  // #145-21: SplitPane 内部主 CTA 走自己的 emit('enter')，不经过 PortalSplit 的 enter 分支；
+  // 记忆统一在这一层补写，否则从 CTA 进入后「上次选择」仍是旧值 / 从未写入。
+  // 复用 PortalSplit 同一个 safeSetItem 封装（存储禁用时静默降级）。
+  safeSetItem(PORTAL_MEMORY_KEY, side)
   go(side === 'artist' ? '/for-artists' : '/artists')
 }
 

@@ -160,6 +160,39 @@ describe('usePasteUpload', () => {
     expect(pu.pasteError.value).toBe('upload.pasteTooBig')
   })
 
+  it('#145-17：上传在途时粘纯文本 → 不拦截默认行为（输入框照常粘贴文字）', async () => {
+    let finish!: () => void
+    const onFiles = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+    const { pu } = setup({ onFiles })
+
+    // 第一张图进入在途（onFiles 挂起，isPasteUploading=true）
+    firePaste([imageItem(makeImageFile('busy.png'))])
+    expect(pu.isPasteUploading.value).toBe(true)
+
+    const textEvent = firePaste([textItem()])
+    expect(textEvent.defaultPrevented).toBe(false)
+    expect(onFiles).toHaveBeenCalledTimes(1) // 文本不触发上传
+
+    finish()
+    await flushPromises()
+  })
+
+  it('#145-17：上传在途时再粘图片 → 仍拦截默认行为且不并发进 onFiles', async () => {
+    let finish!: () => void
+    const onFiles = vi.fn(() => new Promise<void>((resolve) => { finish = resolve }))
+    const { pu } = setup({ onFiles })
+
+    firePaste([imageItem(makeImageFile('busy.png'))])
+    expect(pu.isPasteUploading.value).toBe(true)
+
+    const imageEvent = firePaste([imageItem(makeImageFile('again.png'))])
+    expect(imageEvent.defaultPrevented).toBe(true)
+    expect(onFiles).toHaveBeenCalledTimes(1)
+
+    finish()
+    await flushPromises()
+  })
+
   it('enabled=false → 不响应粘贴', () => {
     const enabled = ref(false)
     const { onFiles } = setup({ enabled })
