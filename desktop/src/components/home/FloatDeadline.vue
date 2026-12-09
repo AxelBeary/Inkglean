@@ -30,7 +30,7 @@ async function load(forceReload = false): Promise<void> {
   }
   // 本地模式：读本地记账的未完成单截稿（双模式纪律：不调云端接口）
   try {
-    // 只读投影窗无 execute 权限：必须走不建表的只读通道（建表被 ACL 拒只会静默失败）
+    // 截稿投影走固定原生命令，不打开 SQL 插件连接
     if (forceReload || !ledger.loaded) await ledger.loadAll(true)
     // store 的 catch 吞异常只置 unavailable（不外抛），组件须自己说真话——含同窗重挂载的已加载态
     if (ledger.unavailable) {

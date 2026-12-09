@@ -1,11 +1,16 @@
 # GHSA-6pf3-g4xq-854w Claim6 · 本地数据与自检类权限分组（中低敏）
 #
-# 拆组原则：只回路径字符串/只读机器态的可以和悬浮投影窗共享；会动库文件、会读活动态的只给主窗。
+# 拆组原则：悬浮截稿窗只取投影字段；库路径和维护操作留给主窗。
 
 [[set]]
 identifier = "db-path"
-description = "取本地 SQLite 库绝对路径（desktop_local_db_path，顺带确保 app_data_dir 存在）。撕悬浮三件的只读投影开库也要它，故随 floating.json 授给悬浮窗；本命令不收前端入参，无路径注入面"
+description = "取本地 SQLite 库绝对路径（desktop_local_db_path，顺带确保 app_data_dir 存在），仅主窗"
 permissions = ["allow-desktop-local-db-path"]
+
+[[set]]
+identifier = "deadline-orders-read"
+description = "读取本地截稿投影所需的账目字段，不接收数据库路径或 SQL"
+permissions = ["allow-desktop-local-deadline-orders"]
 
 [[set]]
 identifier = "db-sidecar"
