@@ -1,7 +1,9 @@
+import db from '../../db/connection.js'
+import { authorizeArtistReference } from './order-reference-ownership.js'
 import * as orderService from './order.service.js'
 import * as orderGalleryService from './order-gallery.service.js'
 import * as orderWorkflowService from './order-workflow.service.js'
-import { assertReferenceFileExists, enrichOrderForArtist, parseOptionalVersion, requireOwnOrder } from './order-route-utils.js'
+import { assertReferenceFileExists, enrichOrderForArtist, parseOptionalVersion, requireOwnOrder, resolveReferenceUploadOwner } from './order-route-utils.js'
 import { requireAuth } from '../../shared/middleware/auth.js'
 import { AppError, E } from '../../shared/errors.js'
 import { collectSensitiveHits } from '../../shared/sensitive-words.js'
@@ -130,11 +132,14 @@ export async function orderDeliveryRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest) => {
     const { filePath, fileName, fileSize } = request.body as { filePath: string; fileName?: string | null; fileSize?: number | null }
 
-    // 安全：路径归属校验 — 参考图只允许 references/ 目录，拒绝路径穿越；P2-12 追加存在性校验
     assertReferenceFileExists(filePath)
 
-    // R18: 画师加图标记 source='artist'（显式传值，不依赖 DEFAULT）
-    orderGalleryService.addReference(request.order.id, filePath, fileName ?? null, fileSize ?? null, 'artist')
+    const anonId = resolveReferenceUploadOwner(request)
+    db.transaction(() => {
+      authorizeArtistReference(filePath, request.order.id, request.artist.id, anonId)
+      // R18: 画师加图标记 source='artist'（显式传值，不依赖 DEFAULT）
+      orderGalleryService.addReference(request.order.id, filePath, fileName ?? null, fileSize ?? null, 'artist')
+    })()
     return enrichOrderForArtist(orderService.getOrder(request.order.id) as OrderDetail, request.artist.id)
   })
 

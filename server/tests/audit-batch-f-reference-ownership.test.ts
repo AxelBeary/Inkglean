@@ -1,6 +1,8 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist, type ArtistRow, CONSENT_FIELDS } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, CONSENT_FIELDS } from './setup.js'
+import { resetRateLimitBuckets } from '../src/shared/middleware/rate-limit.js'
+import { createSession } from '../src/features/auth/auth.service.js'
 import { buildApp } from '../src/app.js'
 import { mkdirSync, writeFileSync } from 'fs'
 import { join, resolve } from 'path'
@@ -8,7 +10,7 @@ import { join, resolve } from 'path'
 // ============================================
 // 审计批 F-10（P2-13 后端侧）: 参考图归属凭据
 // 迁移 v55 reference_uploads 登记表 + 上传登记 + 下单归属校验/绑定
-// A token 上传的文件 B token 挂不上；绑定后不可二次使用；存量未登记路径放行
+// A token 上传的文件 B token 挂不上；绑定后客户不可二次使用；画师可复用本画师订单中的参考图
 // ============================================
 
 /** 构造 multipart/form-data 请求体（Buffer 拼装：d3 图片魔数校验要求真实文件头） */
@@ -58,6 +60,7 @@ describe('审计批 F-10 参考图归属凭据', () => {
 
   beforeEach(async () => {
     cleanDb()
+    resetRateLimitBuckets()
     app = await buildApp({ logger: false })
     await app.ready()
     artist = seedArtist({ qq_number: '88440', subdomain: 'f10-ref' })
@@ -188,7 +191,7 @@ describe('审计批 F-10 参考图归属凭据', () => {
     expect((db.prepare('SELECT COUNT(*) AS c FROM orders').get() as { c: number }).c).toBe(0)
   })
 
-  it('TC-F10-08: 存量未登记路径（v55 前文件）放行，不要求登记记录', async () => {
+  it('TC-F10-08: 存量未登记路径不能用于客户下单', async () => {
     const legacyPath = 'references/legacy-before-v55.png'
     createLegacyReferenceFile(legacyPath)
     const token = await issueAnonToken(app)
@@ -199,9 +202,9 @@ describe('审计批 F-10 参考图归属凭据', () => {
       headers: { 'x-anon-token': token },
       payload: orderPayload(legacyPath)
     })
-    expect(res.statusCode).toBe(200)
-    // 存量豁免：不写入登记记录（随 GC 自然淘汰后全部走登记路径）
-    expect((db.prepare('SELECT COUNT(*) AS c FROM reference_uploads WHERE file_path = ?').get(legacyPath) as { c: number }).c).toBe(0)
+    expect(res.statusCode).toBe(400)
+    expect(res.json().code).toBe('ILLEGAL_PATH')
+    expect(db.prepare('SELECT 1 FROM order_references').get()).toBeUndefined()
   })
 
   it('TC-F10-09: 不存在的路径 + 有效 token 仍被存在性校验拒绝', async () => {
@@ -216,18 +219,93 @@ describe('审计批 F-10 参考图归属凭据', () => {
     expect(res.json().code).toBe('ILLEGAL_PATH')
   })
 
-  it('TC-F10-10: 画师手动录单带参考图不要求匿名 token（归属校验仅限客户自助下单）', async () => {
-    const legacyPath = 'references/manual-legacy.png'
-    createLegacyReferenceFile(legacyPath)
-    const { createSession } = await import('../src/features/auth/auth.service.js')
-    const token = createSession(artist.id, artist.token_version)
-    const res = await app.inject({
+  describe.each(['append', 'manual'] as const)('artist reference authorization: %s', (mode) => {
+    let orderId: number
+    let auth: string
+
+    beforeEach(() => {
+      orderId = seedOrder(artist.id, { order_no: 'TARGET' }).id
+      auth = 'Bearer ' + createSession(artist.id, artist.token_version)
+    })
+
+    function attach(filePath: string, anonToken?: string) {
+      return app.inject({
+        method: 'POST',
+        url: mode === 'append' ? `/api/artist/orders/${orderId}/references` : '/api/artist/orders/manual',
+        headers: { Authorization: auth, ...(anonToken ? { 'x-anon-token': anonToken } : {}) },
+        payload: mode === 'append' ? { filePath } : { clientQq: '88443', references: [filePath] }
+      })
+    }
+
+    it('requires the matching credential for a fresh upload and binds it to the resulting order', async () => {
+      const token = await issueAnonToken(app)
+      const otherToken = await issueAnonToken(app)
+      const upload = await uploadReference(app, token)
+      expect(upload.statusCode).toBe(200)
+      const { filePath } = upload.json()
+
+      for (const proof of [undefined, otherToken]) {
+        const res = await attach(filePath, proof)
+        expect(res.statusCode).toBe(400)
+        expect(res.json().code).toBe('ILLEGAL_PATH')
+      }
+      expect(db.prepare('SELECT 1 FROM order_references').get()).toBeUndefined()
+      expect(db.prepare('SELECT id FROM orders').all()).toEqual([{ id: orderId }])
+
+      const attached = await attach(filePath, token)
+      expect(attached.statusCode).toBe(200)
+      const id = attached.json().id as number
+      expect(db.prepare('SELECT order_id FROM reference_uploads WHERE file_path = ?').get(filePath)).toEqual({ order_id: id })
+      const detail = await app.inject({ method: 'GET', url: `/api/artist/orders/${id}`, headers: { Authorization: auth } })
+      const url = detail.json().references[0].url as string
+      const image = await app.inject({ method: 'GET', url })
+      expect(image.statusCode).toBe(200)
+      expect(image.rawPayload).toEqual(PNG_1X1)
+    })
+
+    it('allows reuse from an owned order and rejects a legacy file linked to another artist', async () => {
+      const other = seedArtist({ qq_number: '88449', subdomain: 'other-f10' })
+      const ownOrder = seedOrder(artist.id, { order_no: 'OWN-SOURCE' })
+      const otherOrder = seedOrder(other.id, { order_no: 'FOREIGN-SOURCE' })
+      const ownPath = 'references/owned-legacy.png'
+      const foreignPath = 'references/foreign-legacy.png'
+      const orphanPath = 'references/orphan-legacy.png'
+      for (const path of [ownPath, foreignPath, orphanPath]) createLegacyReferenceFile(path)
+      const link = db.prepare('INSERT INTO order_references (order_id, file_path) VALUES (?, ?)')
+      link.run(ownOrder.id, ownPath)
+      link.run(otherOrder.id, foreignPath)
+
+      for (const path of [foreignPath, orphanPath]) {
+        const rejected = await attach(path)
+        expect(rejected.statusCode).toBe(400)
+        expect(rejected.json().code).toBe('ILLEGAL_PATH')
+      }
+      expect(db.prepare('SELECT id FROM orders ORDER BY id').all()).toEqual([
+        { id: orderId }, { id: ownOrder.id }, { id: otherOrder.id }
+      ])
+      expect(db.prepare('SELECT order_id FROM order_references WHERE file_path = ?').all(foreignPath)).toEqual([{ order_id: otherOrder.id }])
+      expect((await attach(ownPath)).statusCode).toBe(200)
+    })
+  })
+
+  it('rolls back an earlier upload claim if any reference in a manual order is unauthorized', async () => {
+    const token = await issueAnonToken(app)
+    const upload = await uploadReference(app, token)
+    expect(upload.statusCode).toBe(200)
+    const { filePath } = upload.json()
+    const unregisteredPath = 'references/mixed-legacy.png'
+    createLegacyReferenceFile(unregisteredPath)
+
+    const response = await app.inject({
       method: 'POST',
       url: '/api/artist/orders/manual',
-      headers: { Authorization: `Bearer ${token}` },
-      payload: { clientQq: '88443', references: [legacyPath] }
+      headers: { Authorization: 'Bearer ' + createSession(artist.id, artist.token_version), 'x-anon-token': token },
+      payload: { clientQq: '88443', references: [filePath, unregisteredPath] }
     })
-    expect(res.statusCode).toBe(200)
-    expect(res.json().order_no).toBeTruthy()
+    expect(response.statusCode).toBe(400)
+    expect(response.json().code).toBe('ILLEGAL_PATH')
+    expect(db.prepare('SELECT 1 FROM orders').get()).toBeUndefined()
+    expect(db.prepare('SELECT 1 FROM order_references').get()).toBeUndefined()
+    expect(db.prepare('SELECT order_id FROM reference_uploads WHERE file_path = ?').get(filePath)).toEqual({ order_id: null })
   })
 })

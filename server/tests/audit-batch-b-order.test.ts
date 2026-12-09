@@ -8,7 +8,6 @@ import { join } from 'path'
 
 /**
  * audit-batch-b P2-12：下单参考图存在性校验 + 字段长度上限
- * 客户 A 不能挂客户 B 上传的文件——存在性校验是当前归属校验的最小替代
  */
 
 /** 在测试 uploads 目录造一个真实参考图文件 */
@@ -44,9 +43,10 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
 
   it('TC-P2-12-02: 客户下单引用真实存在的参考图 → 200 且订单带参考图', async () => {
     seedArtist({ qq_number: '88002', subdomain: 'p212-ok' })
-    // F-10（P2-13 后端侧）: references 非空需 x-anon-token；未登记存量路径放行（存在性校验兜底）
     const anon = await app.inject({ method: 'POST', url: '/api/anon-token' })
     const ref = createReferenceFile('references/p2-12-ok.png')
+    db.prepare('INSERT INTO reference_uploads (anon_id, file_path) SELECT id, ? FROM anon_tokens WHERE token = ?')
+      .run(ref, anon.json().token)
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
@@ -70,6 +70,7 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
     expect(bad.json().code).toBe('ILLEGAL_PATH')
 
     const ref = createReferenceFile('references/manual.png')
+    db.prepare('INSERT INTO order_references (order_id, file_path) VALUES (?, ?)').run(seedOrder(artist.id, { order_no: 'SOURCE' }).id, ref)
     const ok = await app.inject({
       method: 'POST', url: '/api/artist/orders/manual', headers: auth,
       payload: { clientQq: '123456', references: [ref] }
@@ -90,6 +91,7 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
     expect(bad.json().code).toBe('ILLEGAL_PATH')
 
     const ref = createReferenceFile('references/addref.png')
+    db.prepare('INSERT INTO order_references (order_id, file_path) VALUES (?, ?)').run(seedOrder(artist.id, { order_no: 'SOURCE' }).id, ref)
     const ok = await app.inject({
       method: 'POST', url: `/api/artist/orders/${order.id}/references`, headers: auth,
       payload: { filePath: ref }
