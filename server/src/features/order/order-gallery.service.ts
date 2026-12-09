@@ -10,7 +10,7 @@ import { resolvePriceCents } from '../../utils/price.js'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync } from 'fs'
 import { join, resolve, sep, extname, basename } from 'path'
 import { nanoid } from 'nanoid'
-import { sanitizePublishedCopy } from '../../shared/image-metadata.js'
+import { stagePublishedCopy } from './order-gallery.publish.js'
 import { FILE_TTL_MS, signedUrl } from '../../shared/file-sign.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
 
@@ -319,7 +319,6 @@ export async function publishArtwork(
   }
 
   const uploadDir = resolve(process.env.UPLOAD_DIR || './uploads')
-  const publicDir = join(uploadDir, 'images', String(artistId))
   const results: PublishedArtwork[] = []       // 本次发布返回（既有命中 + 新建）
   const insertedIds: number[] = []             // 本次调用新建的 artworks 行（回滚用）
   const copiedAbs: string[] = []               // 本次调用已复制的文件（回滚/冲突清理用）
@@ -334,34 +333,8 @@ export async function publishArtwork(
         continue
       }
 
-      const srcAbs = resolve(join(uploadDir, d.file_path))
-      // P0-B 纵深防御：源/目标必须都在 uploads 子树内
-      if (!srcAbs.startsWith(uploadDir + sep)) throw new AppError(E.ILLEGAL_PATH)
-      if (!existsSync(srcAbs)) throw new AppError(E.MISSING_FILE)
-      const ext = extname(basename(d.file_path)).toLowerCase()
-      const destRel = `images/${artistId}/${nanoid(12)}${ext}`
-      const destAbs = resolve(join(uploadDir, destRel))
-      if (!destAbs.startsWith(uploadDir + sep)) throw new AppError(E.ILLEGAL_PATH)
-      // 暂存与公开目录位于同一上传卷；任何未处理的副本都不能进入 images/。
-      const stagingDir = mkdtempSync(join(uploadDir, '.publish-'))
-      try {
-        const stagedAbs = join(stagingDir, `image${ext}`)
-        copyFileSync(srcAbs, stagedAbs)
-        try {
-          await sanitizePublishedCopy(stagedAbs, ext)
-        } catch (err) {
-          console.warn(`[publishArtwork] 交付图元数据处理失败：deliverableId=${d.id}`, err)
-          throw new AppError(E.ILLEGAL_FILE_TYPE, 400, { deliverableId: d.id })
-        }
-        // GC 会清理空目录；创建目录与移入文件之间不能让出事件循环。
-        mkdirSync(publicDir, { recursive: true })
-        renameSync(stagedAbs, destAbs)
-        copiedAbs.push(destAbs)
-      } finally {
-        try { rmSync(stagingDir, { recursive: true, force: true }) } catch (err) {
-          console.warn('[publishArtwork] 无法清理私有暂存目录', err)
-        }
-      }
+      const { destRel, destAbs } = await stagePublishedCopy(uploadDir, artistId, d.file_path, d.id)
+      copiedAbs.push(destAbs)
       // createArtwork 内 sharp 读宽高，故为 async，不走 db.transaction
       try {
         const artwork = await createArtwork(artistId, {

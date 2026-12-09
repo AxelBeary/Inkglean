@@ -204,12 +204,12 @@ describe('公开作品 EXIF 剥离', () => {
     const artist = seedArtist({ qq_number: '69007', subdomain: 'exif-budget' })
     const token = createSession(artist.id, artist.token_version)
     const order = seedOrder(artist.id, { order_no: 'EXIF-002', status: 'delivered' })
-    // Exercise the configured limit without decoding a large image in the test.
-    vi.stubEnv('UPLOAD_MAX_INPUT_PIXELS', '500')
     const source = await jpegWithExif(20, 30)
     expect((await sharp(source).metadata()).exif).toBeTruthy()
     const delivery = await upload(token, 'final.jpg', 'image/jpeg', source, '/api/upload/deliverable')
     expect(delivery.statusCode).toBe(200)
+    // Upload passes at the default budget; lower it only for the publish path.
+    vi.stubEnv('UPLOAD_MAX_INPUT_PIXELS', '500')
     const { filePath } = delivery.json() as { filePath: string }
     const inserted = db.prepare(
       'INSERT INTO deliverables (order_id, file_path, original_name, file_size) VALUES (?, ?, ?, ?)'
@@ -222,7 +222,7 @@ describe('公开作品 EXIF 剥离', () => {
       payload: { deliverableIds: [Number(inserted.lastInsertRowid)], title: '发布作品' }
     })
     expect(res.statusCode).toBe(400)
-    expect(res.json().code).toBe('ILLEGAL_FILE_TYPE')
+    expect(res.json().code).toBe('IMAGE_TOO_LARGE')
     expect(db.prepare('SELECT id FROM artworks WHERE source_deliverable_id = ?')
       .get(inserted.lastInsertRowid)).toBeUndefined()
 
