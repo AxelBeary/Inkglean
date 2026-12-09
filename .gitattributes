@@ -9,6 +9,8 @@
 *.yml text eol=lf
 *.html text eol=lf
 *.sh text eol=lf
+# SQLite stores the DDL text in backups; keep it identical on Windows.
+/desktop/src/bridge/local-schema.sql text eol=lf
 Dockerfile text eol=lf
 Caddyfile text eol=lf
 .gitignore text eol=lf

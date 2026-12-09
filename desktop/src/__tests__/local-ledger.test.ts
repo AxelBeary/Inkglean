@@ -82,14 +82,13 @@ describe('记账 store 的连接通道选择（U45）', () => {
 
   /** 替掉 bridge/db 后重新取一份 store 模块（顶层 import 已被缓存，须 resetModules 才吃 mock） */
   async function storeWithDbStubs() {
-    const roDb = { select: vi.fn(async () => [RO_ROW]) }
     const rwDb = { select: vi.fn(async () => [RO_ROW]) }
-    const openLocalDbReadOnly = vi.fn(async () => roDb)
+    const readLocalDeadlineOrders = vi.fn(async () => [RO_ROW])
     const openLocalDb = vi.fn(async () => rwDb)
     vi.resetModules()
     vi.doMock('../bridge/db', () => ({
       openLocalDb,
-      openLocalDbReadOnly,
+      readLocalDeadlineOrders,
       closeLocalDb: vi.fn(async () => {}),
       localDbPath: vi.fn(async () => '/appdata/local.db'),
       broadcastCloseAllDb: vi.fn(async () => ({ missing: [] })),
@@ -98,17 +97,16 @@ describe('记账 store 的连接通道选择（U45）', () => {
     }))
     const mod = await import('../stores/localLedger')
     win.__TAURI_INTERNALS__ = {} // store 的桌面分支门槛
-    return { ledger: mod.useLocalLedgerStore(createPinia()), openLocalDb, openLocalDbReadOnly, roDb, rwDb }
+    return { ledger: mod.useLocalLedgerStore(createPinia()), openLocalDb, readLocalDeadlineOrders, rwDb }
   }
 
   it('loadAll(true) 只调只读入口，读出的行照常归一入账', async () => {
-    const { ledger, openLocalDb, openLocalDbReadOnly, roDb, rwDb } = await storeWithDbStubs()
+    const { ledger, openLocalDb, readLocalDeadlineOrders, rwDb } = await storeWithDbStubs()
 
     await ledger.loadAll(true)
 
-    expect(openLocalDbReadOnly).toHaveBeenCalledTimes(1)
+    expect(readLocalDeadlineOrders).toHaveBeenCalledTimes(1)
     expect(openLocalDb).not.toHaveBeenCalled()
-    expect(roDb.select).toHaveBeenCalledWith('SELECT * FROM local_orders ORDER BY id DESC')
     expect(rwDb.select).not.toHaveBeenCalled()
     expect(ledger.orders.map(o => o.client_name)).toEqual(['只读客户'])
     expect(ledger.unavailable).toBe(false)
@@ -116,14 +114,13 @@ describe('记账 store 的连接通道选择（U45）', () => {
   })
 
   it('loadAll() 不传参仍走读写入口（既有调用点行为不变）', async () => {
-    const { ledger, openLocalDb, openLocalDbReadOnly, roDb, rwDb } = await storeWithDbStubs()
+    const { ledger, openLocalDb, readLocalDeadlineOrders, rwDb } = await storeWithDbStubs()
 
     await ledger.loadAll()
 
     expect(openLocalDb).toHaveBeenCalledTimes(1)
-    expect(openLocalDbReadOnly).not.toHaveBeenCalled()
+    expect(readLocalDeadlineOrders).not.toHaveBeenCalled()
     expect(rwDb.select).toHaveBeenCalledTimes(1)
-    expect(roDb.select).not.toHaveBeenCalled()
   })
 })
 

@@ -106,12 +106,10 @@ fn canonicalize_existing(path: &Path) -> Option<PathBuf> {
     None
 }
 
-/// verbatim / device 命名空间（`\\?\C:\…`、`\\.\PhysicalDrive0`、`\\?\UNC\…`）：这类写法
-/// 跳过 Win32 的路径规范化，是短名/符号链接之外的第三条绕过路，一律拒。
-/// UNC（`\\server\share`）不在此列：它落在白名单根之外，containment 同样会拒，不必额外发明口径。
-fn is_verbatim_or_device(raw: &str) -> bool {
-    let unified = raw.replace('/', "\\");
-    unified.starts_with("\\\\?\\") || unified.starts_with("\\\\.\\")
+/// 调用者不得传入 UNC 或 verbatim/device 路径。Windows 将正斜杠也视为分隔符。
+/// 必须在 canonicalize 前拒绝：打开 UNC 路径（包括回退时探测祖先）可先触发 SMB 认证。
+fn has_disallowed_prefix(raw: &str) -> bool {
+    matches!(raw.as_bytes(), [b'\\' | b'/', b'\\' | b'/', ..])
 }
 
 /// 核心闸：规范成真实路径并校验落在 roots 内。越界/非法 → Err(拒因)。
@@ -126,7 +124,7 @@ pub(crate) fn resolve_within_roots(raw: &str, roots: &[PathBuf]) -> Result<PathB
     if path.components().any(|c| c.as_os_str() == "..") {
         return Err(ERR_TRAVERSAL.to_string());
     }
-    if is_verbatim_or_device(raw) {
+    if has_disallowed_prefix(raw) {
         return Err(ERR_VERBATIM.to_string());
     }
     if !path.is_absolute() {
@@ -170,7 +168,7 @@ fn resolve_within_dir(raw: &str, dir: &Path) -> Result<PathBuf, String> {
 ///
 /// 目标被其他进程占用（悬浮窗仍持 SQLite 句柄）时 rename 会失败，这正是想要的失败方向：
 /// 报错、原文件保留，绝不「截断一半」。fsync 在 rename 之前，掉电时不会出现「名字换了但内容是空的」。
-fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = target
         .parent()
         .ok_or_else(|| "目标路径缺少父目录".to_string())?;
@@ -262,7 +260,7 @@ pub fn desktop_read_file_b64(app: AppHandle, path: String) -> Result<String, Str
 /// 读备份包转 base64（波10 导入用）：数据包口径几 MB，放宽到 100MB 仍防失控。
 /// 波2 DSK-02：导出/导入前自动备份打包 local.db 也走本命令（库含头像 base64 可超 5MB），
 /// 不再走 5MB 的 desktop_read_file_b64——后者本为头像单件设，撑大库后导出/备份双双失效。
-const BACKUP_READ_LIMIT: u64 = 100 * 1024 * 1024;
+pub(super) const BACKUP_READ_LIMIT: u64 = 100 * 1024 * 1024;
 
 #[tauri::command]
 pub fn desktop_read_backup_b64(app: AppHandle, path: String) -> Result<String, String> {
@@ -636,6 +634,24 @@ mod tests {
             assert!(err.contains("非法前缀"), "{raw} → 实际: {err}");
         }
         tree.cleanup();
+    }
+
+    #[test]
+    fn unc_input_rejected_before_canonicalization() {
+        for raw in [
+            r"\\server.invalid\share\file",
+            "//server.invalid/share/file",
+            r"\/server.invalid/share/file",
+            r"/\server.invalid/share/file",
+            r"\\?\UNC\server.invalid\share\file",
+            r"\\.\UNC\server.invalid\share\file",
+        ] {
+            assert_eq!(
+                resolve_within_roots(raw, &[]),
+                Err(ERR_VERBATIM.to_string()),
+                "{raw}"
+            );
+        }
     }
 
     #[test]

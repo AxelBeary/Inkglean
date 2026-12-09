@@ -16,5 +16,5 @@ permissions = [
 
 [[set]]
 identifier = "modules-install"
-description = "一键安装示例模块（desktop_install_sample_module）：往 modules 目录写 manifest.json + panel.js，等于投放将来会被执行的第三方内容，仅主窗"
-permissions = ["allow-desktop-install-sample-module"]
+description = "安装示例或导入模块包：写入新模块目录，仅主窗"
+permissions = ["allow-desktop-install-sample-module", "allow-desktop-install-module-pack"]

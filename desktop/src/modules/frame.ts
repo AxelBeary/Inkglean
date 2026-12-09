@@ -3,7 +3,8 @@
 // 比 asset.localhost 更强的隔离：origin 完全不透明（连本地文件站点的同源身份都没有），
 // 模块内容全部由壳内联注入（CSP + 握手脚本 + panel.js），物理上无任何可借道的同源资源。
 // 硬契约六条落点：§六-1 opaque origin iframe / §六-2 帧内无 __TAURI__（不注入即无）/
-// §六-3 帧级 CSP connect-src 'none' 物理断网 / §六-4 postMessage+握手口令（信封 {id,type,payload,token}）/
+// §六-3 帧级 CSP 禁止联网加载资源；壳入口 index.html 的 frame-src data: 限制模块帧自身导航。
+// §六-4 postMessage+握手口令（信封 {id,type,payload,token}）/
 // §六-5 心跳保险丝（5s×3 杀帧置灰）/ §六-6 无 allow-same-origin → 无 localStorage/cookie。
 export const MODULE_CSP =
   "default-src 'none'; script-src 'unsafe-inline'; connect-src 'none'; " +
@@ -41,10 +42,13 @@ function handshakeScript(): string {
     'var TOKEN=null;var listeners=[];var pend=[];',
     'function flush(){pend.forEach(function(m){m.token=TOKEN;parent.postMessage(m,"*")});pend=[]}',
     'window.addEventListener("message",function(e){',
+    'if(e.source!==parent)return;',
     'var d=e.data;if(!d||typeof d!=="object")return;',
-    'if(d.type==="shihui/handshake"&&d.payload&&typeof d.payload.token==="string"){TOKEN=d.payload.token;flush();',
+    'if(d.type==="shihui/handshake"){',
+    'if(TOKEN!==null||!d.payload||typeof d.payload.token!=="string")return;',
+    'TOKEN=d.payload.token;flush();',
     'listeners.forEach(function(l){try{l({type:"shihui/ready-shell"})}catch(_){}});return}',
-    'if(d.token!==TOKEN)return;',
+    'if(TOKEN===null||d.token!==TOKEN)return;',
     'listeners.forEach(function(l){try{l(d)}catch(_){}})',
     '});',
     'var seq=0;',

@@ -27,6 +27,7 @@
     "secure-store-write",
     "db-path",
     "db-sidecar",
+    "db-backup-validate",
     "activity-monitor",
     "bridge-diagnostics",
     "window-controls",

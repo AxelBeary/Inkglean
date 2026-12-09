@@ -124,6 +124,8 @@ pub fn run() {
             bridge::autostart::desktop_autostart_set,
             bridge::autostart::desktop_autostart_get,
             bridge::db::desktop_local_db_path,
+            bridge::db::desktop_local_deadline_orders,
+            bridge::backup_db::desktop_validate_backup_db,
             bridge::files::desktop_save_file,
             bridge::files::desktop_check_files,
             bridge::files::desktop_file_sizes,
@@ -142,6 +144,7 @@ pub fn run() {
             bridge::modules::desktop_read_module_manifest,
             bridge::modules::desktop_read_module_entry,
             bridge::modules::desktop_install_sample_module,
+            bridge::modules::desktop_install_module_pack,
             crate::tray::desktop_tray_set_tooltip
         ])
         .run(tauri::generate_context!())

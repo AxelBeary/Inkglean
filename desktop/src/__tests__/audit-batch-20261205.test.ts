@@ -34,8 +34,8 @@ const hoisted = vi.hoisted(() => {
   const dbExecute = vi.fn(async () => ({ lastInsertId: 42 }))
   const dbSelect = vi.fn(async (): Promise<Record<string, unknown>[]> => [])
   const openLocalDb = vi.fn(async () => ({ select: dbSelect, execute: dbExecute }))
-  const openLocalDbReadOnly = vi.fn(async () => ({ select: dbSelect }))
-  return { listeners, emitMock, listenMock, dbExecute, dbSelect, openLocalDb, openLocalDbReadOnly }
+  const readLocalDeadlineOrders = vi.fn(async (): Promise<Record<string, unknown>[]> => [])
+  return { listeners, emitMock, listenMock, dbExecute, dbSelect, openLocalDb, readLocalDeadlineOrders }
 })
 
 vi.mock('@tauri-apps/api/event', () => ({
@@ -49,7 +49,7 @@ vi.mock('../api/artist', () => ({
 
 vi.mock('../bridge/db', () => ({
   openLocalDb: hoisted.openLocalDb,
-  openLocalDbReadOnly: hoisted.openLocalDbReadOnly,
+  readLocalDeadlineOrders: hoisted.readLocalDeadlineOrders,
   closeLocalDb: vi.fn(async () => {}),
   localDbPath: vi.fn(async () => '/appdata/local.db')
 }))
@@ -91,7 +91,7 @@ beforeEach(() => {
   hoisted.dbSelect.mockReset()
   hoisted.dbSelect.mockResolvedValue([])
   hoisted.openLocalDb.mockClear()
-  hoisted.openLocalDbReadOnly.mockClear()
+  hoisted.readLocalDeadlineOrders.mockClear()
   hoisted.listenMock.mockImplementation(async (event: string, cb: EventHandler) => {
     const arr = hoisted.listeners.get(event) ?? []
     arr.push(cb)

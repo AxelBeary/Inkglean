@@ -3,6 +3,8 @@
 // 保险箱/环境桥全部 mock，只测 store 自身的时序，不依赖 Tauri 运行时。
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
+import { createApp } from 'vue'
+import { createMemoryHistory, createRouter } from 'vue-router'
 
 const h = vi.hoisted(() => ({
   token: 'tok-1' as string | null,
@@ -30,16 +32,120 @@ vi.mock('../api/desktop', () => ({
 }))
 
 import { useAuthStore } from '../stores/auth'
+import InkPenMenu from '../components/home/InkPenMenu.vue'
 
 const ARTIST_JSON = JSON.stringify({ id: 1, name: '墨笔', subdomain: 'mob', qqNumber: '10001' })
 
 beforeEach(() => {
+  localStorage.clear()
   setActivePinia(createPinia())
   h.token = 'tok-1'
   h.artist = ARTIST_JSON
   h.loadError = null
   h.saveSecret.mockClear()
   h.deleteSecret.mockClear()
+})
+
+describe('logout() 切出后不可恢复旧会话', () => {
+  const localModeKey = 'shihui-desktop-local-mode-v1'
+
+  beforeEach(() => {
+    h.desktopLogout.mockReset().mockRejectedValue(new Error('offline'))
+    h.deleteSecret.mockReset().mockRejectedValue(new Error('delete blocked'))
+    h.saveSecret.mockReset().mockRejectedValue(new Error('write blocked'))
+  })
+
+  it('token 删除失败仍删除 artist；不依赖本地偏好阻止恢复', async () => {
+    h.deleteSecret.mockImplementation(async (key: string) => {
+      if (key === 'session-token') throw new Error('delete blocked')
+      h.artist = null
+    })
+    const store = useAuthStore()
+    await store.restore()
+    await store.logout()
+    expect(h.desktopLogout).toHaveBeenCalledWith('tok-1')
+    expect(h.artist).toBeNull()
+    expect(store.localMode).toBe(true)
+
+    localStorage.clear() // 单独验证保险箱防线
+    setActivePinia(createPinia())
+    const restarted = useAuthStore()
+    await restarted.restore()
+    expect(restarted.loggedIn).toBe(false)
+  })
+
+  it('保险箱删除失败时，覆盖标记阻止恢复', async () => {
+    h.saveSecret.mockImplementation(async (key: string, value: string) => {
+      if (key === 'session-artist') throw new Error('write blocked')
+      h.token = value
+    })
+    const store = useAuthStore()
+    await store.restore()
+    await store.logout()
+
+    localStorage.clear() // 单独验证保险箱防线
+    setActivePinia(createPinia())
+    const restarted = useAuthStore()
+    await restarted.restore()
+    expect(restarted.loggedIn).toBe(false)
+    expect(restarted.artist).toBeNull()
+  })
+
+  it('保险箱仍有旧凭证时按落盘选择恢复本地模式；重新登录后可恢复新会话', async () => {
+    const store = useAuthStore()
+    await store.restore()
+    store.enterLocalMode()
+    expect(h.token).toBe('tok-1')
+    expect(localStorage.getItem(localModeKey)).toBe('1')
+
+    setActivePinia(createPinia())
+    const restarted = useAuthStore()
+    await restarted.restore()
+    expect(restarted.localMode).toBe(true)
+    expect(restarted.artist).toBeNull()
+
+    const newArtist = { id: 2, name: '新画师' }
+    h.desktopLogin.mockReset().mockResolvedValue({ token: 'new-token', artist: newArtist })
+    h.deleteSecret.mockResolvedValue(undefined)
+    h.saveSecret.mockImplementation(async (key: string, value: string) => {
+      if (key === 'session-token') h.token = value
+      else h.artist = value
+    })
+    await restarted.login('20002', '123456')
+    setActivePinia(createPinia())
+    const relaunch = useAuthStore()
+    await relaunch.restore()
+    expect(relaunch.token).toBe('new-token')
+    expect(relaunch.localMode).toBe(false)
+  })
+
+  it.each([false, true])('无法阻止本机恢复时菜单提示重试（服务端注销成功：%s）', async (revoked) => {
+    if (revoked) h.desktopLogout.mockResolvedValue(undefined)
+    const pinia = createPinia()
+    const store = useAuthStore(pinia)
+    await store.restore()
+    const router = createRouter({
+      history: createMemoryHistory(),
+      routes: [
+        { path: '/', component: { render: () => null } },
+        { path: '/home', name: 'home', component: { render: () => null } }
+      ]
+    })
+    await router.push('/')
+    const app = createApp(InkPenMenu).use(pinia).use(router)
+    const root = document.createElement('div')
+    app.mount(root)
+    try {
+      root.querySelector<HTMLButtonElement>('.pen')!.click()
+      root.querySelector<HTMLButtonElement>('.out')!.click()
+      await vi.waitFor(() => expect(root.querySelector('[role="alert"]')?.textContent).toBe('切出未完成，请重试。'))
+      expect(router.currentRoute.value.path).toBe('/')
+      expect(store.loggedIn).toBe(true)
+      expect(root.querySelector<HTMLButtonElement>('.out')?.disabled).toBe(false)
+    } finally {
+      app.unmount()
+    }
+  })
 })
 
 describe('restore() 会话恢复（F0031 半态守卫）', () => {

@@ -4,6 +4,7 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import JSZip from 'jszip'
 import { b64ToBytes, hasLocalData, hasSqliteHeader, parseBackup, restorePrefs, runImport } from '../tools/importData'
+import { inspectBackup } from '../tools/backupPreview'
 import type { LocalDataParts } from '../tools/importData'
 import { backupFileName } from '../tools/exportData'
 import { broadcastCloseAllDb, deleteDbSidecar, DB_CLOSE_ALL_EVENT } from '../bridge/db'
@@ -67,18 +68,36 @@ describe('restorePrefs（替换口径：先清后写）', () => {
   })
 })
 
-describe('parseBackup（解包预检）', () => {
+describe('inspectBackup（解包预检）', () => {
+  it('条目数超过上限时在解析前拒绝（防百万空条目撑爆内存）', async () => {
+    const zip = new JSZip()
+    zip.file('local.db', SQLITE_DB_TEXT)
+    for (let i = 0; i < 20; i++) zip.file(`extra-${i}.txt`, 'x')
+    const b64 = await zip.generateAsync({ type: 'base64' })
+    const r = await inspectBackup(b64)
+    expect(r.ok).toBe(false)
+    expect(r.reason).toContain('条目过多')
+  })
+
+  it('Worker 不可用时回退主线程预检（不把整个导入功能锁死）', async () => {
+    const zip = new JSZip()
+    zip.file('local.db', SQLITE_DB_TEXT)
+    const b64 = await zip.generateAsync({ type: 'base64' })
+    const r = await parseBackup(b64)
+    expect(r.ok).toBe(true)
+  })
+
   it('缺 local.db 判非法并给原因', async () => {
     const zip = new JSZip()
     zip.file('prefs.json', '{}')
     const b64 = await zip.generateAsync({ type: 'base64' })
-    const r = await parseBackup(b64)
+    const r = await inspectBackup(b64)
     expect(r.ok).toBe(false)
     expect(r.reason).toContain('local.db')
   })
 
   it('坏 zip 判非法不抛', async () => {
-    const r = await parseBackup(btoa('not-a-zip'))
+    const r = await inspectBackup(btoa('not-a-zip'))
     expect(r.ok).toBe(false)
     expect(r.reason.length).toBeGreaterThan(0)
   })
@@ -88,7 +107,7 @@ describe('parseBackup（解包预检）', () => {
     zip.file('local.db', '这张图片被我改名成了 local.db')
     const b64 = await zip.generateAsync({ type: 'base64' })
 
-    const r = await parseBackup(b64)
+    const r = await inspectBackup(b64)
     expect(r.ok).toBe(false)
     expect(r.reason).toContain('文件头不符')
     expect(r.dbB64).toBeNull()
@@ -100,11 +119,52 @@ describe('parseBackup（解包预检）', () => {
     zip.file('prefs.json', JSON.stringify({ 'shihui-desktop-prefs-v1': '{}' }))
     zip.file('manifest.json', JSON.stringify([{ path: 'a' }, { path: 'b' }]))
     const b64 = await zip.generateAsync({ type: 'base64' })
-    const r = await parseBackup(b64)
+    const r = await inspectBackup(b64)
     expect(r.ok).toBe(true)
     expect(r.dbB64).toBeTruthy()
     expect(r.prefs?.['shihui-desktop-prefs-v1']).toBe('{}')
     expect(r.manifestCount).toBe(2)
+  })
+
+  it.each(['local.db', 'prefs.json', 'manifest.json'])('按实际解压字节限制 %s', async (entry) => {
+    const zip = new JSZip()
+    zip.file('local.db', SQLITE_DB_TEXT)
+    zip.file(entry, (entry === 'local.db' ? SQLITE_DB_TEXT : '') + ' '.repeat(2048))
+    const b64 = await zip.generateAsync({ type: 'base64', compression: 'DEFLATE' })
+
+    expect(b64ToBytes(b64).byteLength).toBeLessThan(1024)
+    expect(await inspectBackup(b64, 1024)).toMatchObject({
+      ok: false, reason: `备份包解压后超过大小上限（${entry}）`,
+      dbB64: null, prefs: null, manifestCount: null
+    })
+  })
+
+  it('三件共用解压预算，恰好用完可导入，未知条目不计入', async () => {
+    const zip = new JSZip()
+    const prefs = '{"shihui-pref":"绘"}'
+    const manifest = '[{"path":"工程"}]'
+    zip.file('local.db', SQLITE_DB_TEXT)
+    zip.file('prefs.json', prefs)
+    zip.file('manifest.json', manifest)
+    zip.file('other.txt', ' '.repeat(2048))
+    const b64 = await zip.generateAsync({ type: 'base64', compression: 'DEFLATE' })
+    const limit = new TextEncoder().encode(SQLITE_DB_TEXT + prefs + manifest).byteLength
+
+    expect(await inspectBackup(b64, limit)).toEqual({
+      ok: true, reason: '', dbB64: btoa(SQLITE_DB_TEXT), prefs: { 'shihui-pref': '绘' }, manifestCount: 1
+    })
+    expect(await inspectBackup(b64, limit - 1)).toMatchObject({
+      ok: false, reason: '备份包解压后超过大小上限（manifest.json）'
+    })
+  })
+
+  it('预算内的坏 JSON 仍可跳过', async () => {
+    const zip = new JSZip()
+    zip.file('local.db', SQLITE_DB_TEXT)
+    zip.file('prefs.json', '{')
+    zip.file('manifest.json', '[')
+    const b64 = await zip.generateAsync({ type: 'base64' })
+    expect(await inspectBackup(b64)).toMatchObject({ ok: true, prefs: null, manifestCount: null })
   })
 })
 

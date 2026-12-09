@@ -7,7 +7,7 @@
 // ============================================
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, constants, existsSync, fchmodSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -155,7 +155,32 @@ function ensureEnv(updates) {
     content += `${key}=${value}\n`
     added.push(key)
   }
-  writeFileSync(ENV_FILE, content)
+  const fd = openSync(ENV_FILE, constants.O_WRONLY | constants.O_CREAT, 0o600)
+  try {
+    // 创建模式不影响已有文件；写入密钥前先收紧权限。Windows 使用 ACL。
+    if (!IS_WIN) fchmodSync(fd, 0o600)
+    ftruncateSync(fd, 0)
+    writeFileSync(fd, content)
+  } finally {
+    closeSync(fd)
+  }
+  // Windows 没有 POSIX mode：openSync 的 0o600 只映射只读位，必须显式收紧 ACL。
+  // 只保留当前用户 / SYSTEM / Administrators，去掉继承，避免共享目录下密钥被其他账户读取。
+  if (IS_WIN) {
+    const user = process.env.USERDOMAIN
+      ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+      : process.env.USERNAME
+    const acl = spawnSync('icacls', [
+      ENV_FILE,
+      '/inheritance:r',
+      '/grant:r', `${user}:F`,
+      '/grant:r', 'SYSTEM:F',
+      '/grant:r', 'Administrators:F'
+    ], { encoding: 'utf8' })
+    if (acl.status !== 0) {
+      console.warn(yellow(`  ⚠ 无法收紧 .env ACL（icacls 退出码 ${acl.status}）；请手动检查 ${ENV_FILE} 权限`))
+    }
+  }
   return added
 }
 function envValue(key) {
