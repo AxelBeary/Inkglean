@@ -46,7 +46,9 @@ tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 # 本地数据层（本地核心环波1）：SQLite 存本地记账等仅存本机数据
 tauri-plugin-sql = { version = "2.7", features = ["sqlite"] }
+# Reuse the SQLx and tempfile versions already resolved in Cargo.lock.
 sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio"] }
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 # serde_json：tauri::generate_context! 宏展开需要直接依赖（见上方 [dev-dependencies] 注释）
 serde_json = "1.0.157"

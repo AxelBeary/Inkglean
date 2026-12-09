@@ -260,7 +260,7 @@ pub fn desktop_read_file_b64(app: AppHandle, path: String) -> Result<String, Str
 /// 读备份包转 base64（波10 导入用）：数据包口径几 MB，放宽到 100MB 仍防失控。
 /// 波2 DSK-02：导出/导入前自动备份打包 local.db 也走本命令（库含头像 base64 可超 5MB），
 /// 不再走 5MB 的 desktop_read_file_b64——后者本为头像单件设，撑大库后导出/备份双双失效。
-const BACKUP_READ_LIMIT: u64 = 100 * 1024 * 1024;
+pub(super) const BACKUP_READ_LIMIT: u64 = 100 * 1024 * 1024;
 
 #[tauri::command]
 pub fn desktop_read_backup_b64(app: AppHandle, path: String) -> Result<String, String> {

@@ -125,6 +125,7 @@ pub fn run() {
             bridge::autostart::desktop_autostart_get,
             bridge::db::desktop_local_db_path,
             bridge::db::desktop_local_deadline_orders,
+            bridge::backup_db::desktop_validate_backup_db,
             bridge::files::desktop_save_file,
             bridge::files::desktop_check_files,
             bridge::files::desktop_file_sizes,
