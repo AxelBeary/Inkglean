@@ -10,6 +10,7 @@ use super::files::BACKUP_READ_LIMIT;
 
 const SCHEMA: &str = include_str!("../../../src/bridge/local-schema.sql");
 const CATALOG: &str = "SELECT type, name, tbl_name, sql FROM main.sqlite_schema";
+const CATALOG_LIMITED: &str = "SELECT type, name, tbl_name, sql FROM main.sqlite_schema LIMIT ?";
 type SchemaEntry = (String, String, String, Option<String>);
 
 #[tauri::command]
@@ -83,7 +84,7 @@ async fn check_catalog_and_integrity(
         .lock_handle()
         .await?
         .set_progress_handler(1_000, move || start.elapsed() < Duration::from_secs(10));
-    let mut actual: Vec<SchemaEntry> = sqlx::query_as(&format!("{CATALOG} LIMIT ?"))
+    let mut actual: Vec<SchemaEntry> = sqlx::query_as(CATALOG_LIMITED)
         .bind(expected.len() as i64 + 1)
         .fetch_all(&mut *candidate)
         .await?;
@@ -112,7 +113,7 @@ async fn check_catalog_and_integrity(
 mod tests {
     use super::*;
 
-    async fn backup(schema: &str, after_schema: &str) -> String {
+    async fn backup(schema: &'static str, after_schema: &'static str) -> String {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("fixture.db");
         let mut conn = SqliteConnectOptions::new()
@@ -159,6 +160,39 @@ mod tests {
             assert!(desktop_validate_backup_db(STANDARD.encode(bytes))
                 .await
                 .is_err());
+        });
+    }
+
+    #[test]
+    fn rejects_corrupted_data_page_with_valid_schema_and_length() {
+        tauri::async_runtime::block_on(async {
+            // Allocate multiple leaf pages so page 2+ is real table data, not freelist.
+            let b64 = backup(
+                SCHEMA,
+                "WITH RECURSIVE cnt(x) AS (SELECT 1 UNION ALL SELECT x + 1 FROM cnt WHERE x < 500) \
+                 INSERT INTO local_orders (client_name, title, created_at, updated_at) \
+                 SELECT 'test', hex(randomblob(64)), '', '' FROM cnt;",
+            )
+            .await;
+            let mut bytes = STANDARD.decode(b64).unwrap();
+            let page_size = match u16::from_be_bytes([bytes[16], bytes[17]]) {
+                1 => 65_536,
+                size => usize::from(size),
+            };
+            let mut corrupted = false;
+            for offset in (page_size..bytes.len()).step_by(page_size) {
+                // table/index b-tree page types; corrupt the type byte only.
+                if matches!(bytes[offset], 0x02 | 0x05 | 0x0A | 0x0D) {
+                    bytes[offset] = 0xFF;
+                    corrupted = true;
+                    break;
+                }
+            }
+            assert!(corrupted, "fixture should allocate at least one b-tree page");
+            let err = desktop_validate_backup_db(STANDARD.encode(bytes))
+                .await
+                .unwrap_err();
+            assert!(err.contains("integrity"), "expected integrity error, got: {err}");
         });
     }
 

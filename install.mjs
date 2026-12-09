@@ -164,6 +164,23 @@ function ensureEnv(updates) {
   } finally {
     closeSync(fd)
   }
+  // Windows 没有 POSIX mode：openSync 的 0o600 只映射只读位，必须显式收紧 ACL。
+  // 只保留当前用户 / SYSTEM / Administrators，去掉继承，避免共享目录下密钥被其他账户读取。
+  if (IS_WIN) {
+    const user = process.env.USERDOMAIN
+      ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
+      : process.env.USERNAME
+    const acl = spawnSync('icacls', [
+      ENV_FILE,
+      '/inheritance:r',
+      '/grant:r', `${user}:F`,
+      '/grant:r', 'SYSTEM:F',
+      '/grant:r', 'Administrators:F'
+    ], { encoding: 'utf8' })
+    if (acl.status !== 0) {
+      console.warn(yellow(`  ⚠ 无法收紧 .env ACL（icacls 退出码 ${acl.status}）；请手动检查 ${ENV_FILE} 权限`))
+    }
+  }
   return added
 }
 function envValue(key) {

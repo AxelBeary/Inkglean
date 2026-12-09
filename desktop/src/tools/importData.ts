@@ -10,7 +10,7 @@ import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
 import { buildBackupBlob, importBackupFileName } from './exportData'
 
-import { b64ToBytes, failedBackupPreview, hasSqliteHeader } from './backupPreview'
+import { b64ToBytes, failedBackupPreview, hasSqliteHeader, inspectBackup } from './backupPreview'
 import type { BackupPreview } from './backupPreview'
 
 export { b64ToBytes, hasSqliteHeader }
@@ -22,16 +22,27 @@ export async function parseBackup(zipB64: string): Promise<BackupPreview> {
     const worker = new Worker(new URL('./backupPreview.worker.ts', import.meta.url))
     try {
       return await new Promise<BackupPreview>((resolve, reject) => {
-        worker.onmessage = (event: MessageEvent<BackupPreview>) => resolve(event.data)
-        worker.onerror = reject
-        worker.onmessageerror = reject
+        const timer = setTimeout(() => reject(new Error('backup preview timeout')), 30_000)
+        const finish = <T>(fn: (value: T) => void) => (value: T) => {
+          clearTimeout(timer)
+          fn(value)
+        }
+        worker.onmessage = (event: MessageEvent<BackupPreview>) => finish(resolve)(event.data)
+        worker.onerror = (event) => finish(reject)(event)
+        worker.onmessageerror = (event) => finish(reject)(event)
         worker.postMessage(zipB64)
       })
     } finally {
       worker.terminate()
     }
   } catch {
-    return failedBackupPreview('无法读取备份包，请重试')
+    // Worker 构造失败/被 CSP 拦/超时：回退主线程预检。inspectBackup 仍有条目数、
+    // 解压预算与 SQLite 头校验，不会因为回退而放宽安全边界。
+    try {
+      return await inspectBackup(zipB64)
+    } catch {
+      return failedBackupPreview('无法读取备份包，请重试')
+    }
   }
 }
 
