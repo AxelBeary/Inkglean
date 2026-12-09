@@ -117,6 +117,7 @@ export default {
     // Upload
     ILLEGAL_FILE_TYPE: 'Unsupported file type',
     UNSUPPORTED_FORMAT: 'Unsupported file format',
+    IMAGE_TOO_LARGE: 'Image dimensions exceed the safety limit; compress it before uploading or publishing',
 
     // Admin
     ADMIN_VERIFY_FAILED: 'Admin verification failed',

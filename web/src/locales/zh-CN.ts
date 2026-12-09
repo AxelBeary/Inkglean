@@ -117,6 +117,7 @@ export default {
     // 上传
     ILLEGAL_FILE_TYPE: '不支持的文件类型',
     UNSUPPORTED_FORMAT: '不支持此文件格式',
+    IMAGE_TOO_LARGE: '图片像素过大（超过安全上限），请压缩后再上传/发布',
 
     // 管理员
     ADMIN_VERIFY_FAILED: '管理员验证失败',

@@ -1,6 +1,6 @@
 import { renameSync, unlinkSync } from 'fs'
 // A1（P0 像素炸弹）：sharp 调用统一走 safeSharp（限像素 + 损坏即报错），禁止本文件直连 sharp
-import { safeSharp } from './sharp-safe.js'
+import { isPixelLimitError, safeSharp } from './sharp-safe.js'
 
 // ============================================
 // 公开图片元数据剥离（合规整改 legal-audit-20261128 · 裁决书 §4.5）
@@ -83,5 +83,18 @@ async function stripMetadata(absPath: string, ext: string, validateFormat: boole
 
 /** 仅用于私有暂存副本；调用者必须等处理成功后才能移入公开目录。 */
 export async function sanitizePublishedCopy(absPath: string, ext: string): Promise<void> {
-  await stripMetadata(absPath, ext, true)
+  try {
+    await stripMetadata(absPath, ext, true)
+  } catch (err) {
+    // 像素超预算不是「格式不支持」：保留可区分的错误，路由层给 IMAGE_TOO_LARGE。
+    if (isPixelLimitError(err)) throw new ImagePixelLimitError()
+    throw err
+  }
+}
+
+export class ImagePixelLimitError extends Error {
+  constructor() {
+    super('image exceeds pixel limit')
+    this.name = 'ImagePixelLimitError'
+  }
 }

@@ -149,6 +149,8 @@ export const E = {
   // 上传
   ILLEGAL_FILE_TYPE: 'ILLEGAL_FILE_TYPE',
   UNSUPPORTED_FORMAT: 'UNSUPPORTED_FORMAT',
+  // 交付图/作品图声明像素超过 UPLOAD_MAX_INPUT_PIXELS；与「格式不支持」分开，便于前端给可操作提示
+  IMAGE_TOO_LARGE: 'IMAGE_TOO_LARGE',
 
   // 埋点（REQ-033）
   INVALID_EVENT_PAYLOAD: 'INVALID_EVENT_PAYLOAD',
@@ -407,6 +409,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   // 上传
   ILLEGAL_FILE_TYPE: '不支持的文件类型',
   UNSUPPORTED_FORMAT: '不支持的文件格式',
+  IMAGE_TOO_LARGE: '图片像素过大（超过安全上限），请压缩后再上传/发布',
   ILLEGAL_PATH: '非法的文件路径',
   MISSING_FILE: '缺少文件',
   // REQ-022 F1: 发布为作品
