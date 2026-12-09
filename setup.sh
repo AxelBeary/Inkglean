@@ -55,6 +55,12 @@ SETUP_TOKEN=$(openssl rand -hex 16)
 SETUP_TOKEN_IS_NEW=""
 
 ENV_FILE=".env"
+# 仅限制 .env 的创建权限，不改变后续 Docker 挂载目录的权限。
+if [ ! -f "$ENV_FILE" ]; then
+  (umask 077; echo "# 拾绘 Inkglean 环境配置（由 setup.sh 自动生成）" > "$ENV_FILE")
+fi
+chmod 600 "$ENV_FILE"
+
 set_env_if_missing() {
   local key="$1" value="${2//&/\\&}"
   if grep -q "^${key}=." "$ENV_FILE" 2>/dev/null; then
@@ -65,7 +71,6 @@ set_env_if_missing() {
     sed -i "s|^${key}=$|${key}=${value}|" "$ENV_FILE"
     echo -e "  ${GREEN}${key} 原为空值，已自动填入${NC}"
   else
-    [ -f "$ENV_FILE" ] || echo "# 拾绘 Inkglean 环境配置（由 setup.sh 自动生成）" > "$ENV_FILE"
     echo "${key}=${value}" >> "$ENV_FILE"
     echo -e "  ${GREEN}${key} 已写入${NC}"
   fi

@@ -7,7 +7,7 @@
 // ============================================
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, existsSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, constants, existsSync, fchmodSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
 import { join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
@@ -155,7 +155,15 @@ function ensureEnv(updates) {
     content += `${key}=${value}\n`
     added.push(key)
   }
-  writeFileSync(ENV_FILE, content)
+  const fd = openSync(ENV_FILE, constants.O_WRONLY | constants.O_CREAT, 0o600)
+  try {
+    // 创建模式不影响已有文件；写入密钥前先收紧权限。Windows 使用 ACL。
+    if (!IS_WIN) fchmodSync(fd, 0o600)
+    ftruncateSync(fd, 0)
+    writeFileSync(fd, content)
+  } finally {
+    closeSync(fd)
+  }
   return added
 }
 function envValue(key) {
