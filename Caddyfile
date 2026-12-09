@@ -15,16 +15,21 @@
 		max_size 55MB
 	}
 
-	# CF 代理场景：仅在 CF-Connecting-IP 存在时才用它覆盖 X-Forwarded-For（限流按人计，防边缘节点共享配额误伤）；
-	# 无此头（非 CF 直连）保留 Caddy 自动写入的 XFF=真实客户端 IP——若无条件覆盖，空值会删掉该头，
-	# 后端只能回退 socket peer（Caddy 容器 IP），限流合并成一份、登录 IP 全记成容器 IP。
-	# 配套：开启 CF Authenticated Origin Pulls 防源站 IP 泄露后被绕 CF 伪造此头（见 OPS §12）。
-	@cf header CF-Connecting-IP *
+	# 只信 Cloudflare 的直接连接（remote_ip 不读转发头）。网段变更时同步 https://www.cloudflare.com/ips/。
+	@cf {
+		remote_ip 173.245.48.0/20 103.21.244.0/22 103.22.200.0/22 103.31.4.0/22 141.101.64.0/18
+		remote_ip 108.162.192.0/18 190.93.240.0/20 188.114.96.0/20 197.234.240.0/22 198.41.128.0/17
+		remote_ip 162.158.0.0/15 104.16.0.0/13 104.24.0.0/14 172.64.0.0/13 131.0.72.0/22
+		remote_ip 2400:cb00::/32 2606:4700::/32 2803:f800::/32 2405:b500::/32 2405:8100::/32 2a06:98c0::/29 2c0f:f248::/32
+		header_regexp CF-Connecting-IP .+
+	}
 	reverse_proxy @cf web:3000 {
 		header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
 	}
-	# 非 CF 直连：不设 header_up，保留 Caddy 默认 XFF（勿在此覆盖）
-	reverse_proxy web:3000
+	# 非 CF 连接或缺少 CF 头：丢弃该头，保留 Caddy 按连接来源生成的 XFF。
+	reverse_proxy web:3000 {
+		header_up -CF-Connecting-IP
+	}
 
 	# 桌面端更新通道（825 施工批）：只读静态托管，只放流水线签名后经《更新通道执行手册》投递的成品；
 	# latest.json 禁缓存保证客户端每次拿到最新清单，更新包本身可缓存；目录由 compose 只读挂载。
