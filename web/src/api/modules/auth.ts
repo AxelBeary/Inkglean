@@ -70,7 +70,17 @@ export const authApi = {
     } catch (err) {
       const { status, code } = err as { status?: number; code?: string }
       // 首次撤销已生效但响应丢失时，重试可能收到 TOKEN_REVOKED。
-      if (status === 401 && (code === 'TOKEN_REVOKED' || code === 'NOT_LOGGED_IN' || code === 'SESSION_EXPIRED')) return
+      // 封禁/停用/删号/待绑 TOTP 的 401 同样说明该会话已不可用于任何受保护接口，
+      // 继续重试只会把用户永久锁在「无法确认退出」屏；按已登出处理不损失安全性。
+      if (status === 401 && (
+        code === 'TOKEN_REVOKED' ||
+        code === 'NOT_LOGGED_IN' ||
+        code === 'SESSION_EXPIRED' ||
+        code === 'ACCOUNT_NOT_FOUND' ||
+        code === 'ACCOUNT_DISABLED' ||
+        code === 'ARTIST_BANNED' ||
+        code === 'TOTP_BIND_REQUIRED'
+      )) return
       throw err
     }
   }

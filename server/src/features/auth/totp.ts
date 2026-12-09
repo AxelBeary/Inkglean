@@ -191,6 +191,16 @@ export function buildOtpAuthUri(secretBase32: string, account: string, issuer = 
  * 已用动态码哈希：同一画师同一时间步同一码 → 同一哈希
  * 用于 totp_used_codes 唯一索引防并发重放（插入冲突 = 已用过 = 拒绝）
  */
-export function hashTotpCode(artistId: number, code: string, counter: number): string {
-  return crypto.createHash('sha256').update(`${artistId}:${code}:${counter}`).digest('hex')
+export function hashTotpCode(
+  artistId: number,
+  code: string,
+  counter: number,
+  purpose: 'login' | 'register' = 'login'
+): string {
+  // 登录沿用旧口径（不加 purpose），避免升级瞬间已有的已用码记录失效；
+  // 通行密钥注册用独立命名空间，允许同一 30s 时间步内「先登录、再注册」。
+  const payload = purpose === 'login'
+    ? `${artistId}:${code}:${counter}`
+    : `${artistId}:${purpose}:${code}:${counter}`
+  return crypto.createHash('sha256').update(payload).digest('hex')
 }
