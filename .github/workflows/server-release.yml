@@ -54,7 +54,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          WORK="$RUNNER_TEMP/server-build"
+          WORK="$(cygpath -u "$RUNNER_TEMP")/server-build"
           rm -rf "$WORK"
           mkdir -p "$WORK/src"
           git archive HEAD server web shared LICENSE THIRD-PARTY-NOTICES.md | tar -x -C "$WORK/src"
