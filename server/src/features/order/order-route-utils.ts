@@ -1,3 +1,4 @@
+import { resolveAnonToken } from '../tracking/tracking.service.js'
 import { existsSync, statSync } from 'fs'
 import { resolve, sep } from 'path'
 import { AppError, E } from '../../shared/errors.js'
@@ -15,12 +16,12 @@ import type { FastifyRequest } from 'fastify'
 
 export const UPLOAD_ROOT = resolve(process.env.UPLOAD_DIR || './uploads')
 
-/**
- * P2-12: 参考图路径存在性校验（客户下单/手动录单/画师追加共用）
- * 存在性校验是当前归属校验的最小替代——客户 A 拿不到客户 B 上传文件的随机文件名
- * （uploads 不列目录），挂不存在的路径没有意义；真正的归属凭据体系（上传即绑定
- * 上传者）另立。与上传钩子一致：resolve 到 uploads 根下 + 拒绝穿越。
- */
+export function resolveReferenceUploader(request: FastifyRequest): number | null {
+  const token = request.headers['x-anon-token']
+  return typeof token === 'string' ? resolveAnonToken(token) : null
+}
+
+/** Check path and existence. Attachment authorization runs separately in the write transaction. */
 export function assertReferenceFileExists(ref: string): void {
   if (ref.includes('..') || !ref.startsWith('references/')) {
     throw new AppError(E.ILLEGAL_PATH)

@@ -73,7 +73,14 @@ export interface TrackedEvent {
  */
 export function issueAnonToken(): string {
   const token = randomBytes(32).toString('hex')
-  db.prepare('INSERT INTO anon_tokens (token) VALUES (?)').run(token)
+  // GC can remove a token while its upload records still refer to its ID.
+  db.prepare(`
+    INSERT INTO anon_tokens (id, token)
+    VALUES (MAX(
+      COALESCE((SELECT MAX(id) FROM anon_tokens), 0),
+      COALESCE((SELECT MAX(anon_id) FROM reference_uploads), 0)
+    ) + 1, ?)
+  `).run(token)
   return token
 }
 

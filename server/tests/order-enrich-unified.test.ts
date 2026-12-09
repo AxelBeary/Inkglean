@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, type OrderRow } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, seedReferenceUpload, type ArtistRow, type OrderRow } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { seedArtistStages } from '../src/features/artist/workflow.service.js'
 import { buildApp } from '../src/app.js'
@@ -127,10 +127,6 @@ describe('B1 订单响应增强统一 (enrichOrderForArtist)', () => {
     const artist = makeArtist()
     const order = makePaidOrder(artist)
     const h = authH(artist)
-
-    // P2-12: 参考图存在性校验——先造真实文件（测试 uploads 目录）
-    mkdirSync(join(process.env.UPLOAD_DIR as string, 'references'), { recursive: true })
-    writeFileSync(join(process.env.UPLOAD_DIR as string, 'references', 'test-a.png'), 'fake-image')
 
     const addRes = await app.inject({
       method: 'POST',
@@ -308,10 +304,15 @@ describe('B1 订单响应增强统一 (enrichOrderForArtist)', () => {
     const order = makePaidOrder(artist)
     const h = authH(artist)
 
+    // P2-12: 参考图存在性校验——先造真实文件（测试 uploads 目录）
+    mkdirSync(join(process.env.UPLOAD_DIR as string, 'references'), { recursive: true })
+    writeFileSync(join(process.env.UPLOAD_DIR as string, 'references', 'test-a.png'), 'fake-image')
+
+    const { token } = seedReferenceUpload('references/test-a.png')
     const addRes = await app.inject({
       method: 'POST',
       url: `/api/artist/orders/${order.id}/references`,
-      headers: h,
+      headers: { ...h, 'x-anon-token': token },
       payload: { filePath: 'references/test-a.png', fileName: 'a.png', fileSize: 100 }
     })
     expect(addRes.statusCode).toBe(200)

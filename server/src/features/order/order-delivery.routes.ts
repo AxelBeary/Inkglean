@@ -1,7 +1,7 @@
 import * as orderService from './order.service.js'
 import * as orderGalleryService from './order-gallery.service.js'
 import * as orderWorkflowService from './order-workflow.service.js'
-import { assertReferenceFileExists, enrichOrderForArtist, parseOptionalVersion, requireOwnOrder } from './order-route-utils.js'
+import { assertReferenceFileExists, enrichOrderForArtist, parseOptionalVersion, requireOwnOrder, resolveReferenceUploader } from './order-route-utils.js'
 import { requireAuth } from '../../shared/middleware/auth.js'
 import { AppError, E } from '../../shared/errors.js'
 import { collectSensitiveHits } from '../../shared/sensitive-words.js'
@@ -134,7 +134,7 @@ export async function orderDeliveryRoutes(fastify: FastifyInstance) {
     assertReferenceFileExists(filePath)
 
     // R18: 画师加图标记 source='artist'（显式传值，不依赖 DEFAULT）
-    orderGalleryService.addReference(request.order.id, filePath, fileName ?? null, fileSize ?? null, 'artist')
+    orderGalleryService.attachArtistReference(request.order.id, request.artist.id, filePath, fileName ?? null, fileSize ?? null, resolveReferenceUploader(request))
     return enrichOrderForArtist(orderService.getOrder(request.order.id) as OrderDetail, request.artist.id)
   })
 

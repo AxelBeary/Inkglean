@@ -1,7 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { Writable } from 'stream'
-import { db, cleanDb, seedArtist, seedOrder, CONSENT_FIELDS } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, seedReferenceUpload, CONSENT_FIELDS } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { seedArtistStages } from '../src/features/artist/workflow.service.js'
 import { buildApp } from '../src/app.js'
@@ -316,12 +316,13 @@ describe('路由层测试 (Route Integration)', () => {
       const artist = seedArtist({ qq_number: '12345', subdomain: 'alice' })
       const token = createSession(artist.id, artist.token_version)
       const order = seedOrder(artist.id)
-      createReferenceFile('references/1/test.png')
+      const ref = createReferenceFile('references/1/test.png')
+      const { token: uploadToken } = seedReferenceUpload(ref)
 
       const res = await app.inject({
         method: 'POST',
         url: `/api/artist/orders/${order.id}/references`,
-        headers: { Authorization: `Bearer ${token}` },
+        headers: { Authorization: `Bearer ${token}`, 'x-anon-token': uploadToken },
         payload: { filePath: 'references/1/test.png', fileName: 'test.png', fileSize: 1024 }
       })
       expect(res.statusCode).toBe(200)
@@ -336,16 +337,17 @@ describe('路由层测试 (Route Integration)', () => {
       const artist = seedArtist({ qq_number: '12345', subdomain: 'alice' })
       const token = createSession(artist.id, artist.token_version)
       const order = seedOrder(artist.id)
-      createReferenceFile('references/1/test.png')
+      const ref = createReferenceFile('references/1/signed.png')
+      const { token: uploadToken } = seedReferenceUpload(ref)
 
       const res = await app.inject({
         method: 'POST',
         url: `/api/artist/orders/${order.id}/references`,
-        headers: { Authorization: `Bearer ${token}` },
-        payload: { filePath: 'references/1/test.png' }
+        headers: { Authorization: `Bearer ${token}`, 'x-anon-token': uploadToken },
+        payload: { filePath: 'references/1/signed.png' }
       })
       const body = res.json()
-      expect(body.references[0].url).toContain('/uploads/references/1/test.png?sig=')
+      expect(body.references[0].url).toContain('/uploads/references/1/signed.png?sig=')
     })
   })
 

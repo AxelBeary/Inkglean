@@ -42,8 +42,15 @@ let flushBusy = false
 // G-5: 裸读换 safeGetItem（存储禁用时按无凭证降级，不抛错）
 let anonToken: string | null = safeGetItem(ANON_TOKEN_KEY) || null
 
-async function ensureAnonToken(force = false): Promise<string | null | typeof TOKEN_NETWORK_FAIL> {
-  if (!force && anonToken) return anonToken
+let anonTokenRequest: ReturnType<typeof requestAnonToken> | null = null
+
+async function ensureAnonToken(): ReturnType<typeof requestAnonToken> {
+  if (anonToken) return anonToken
+  anonTokenRequest ??= requestAnonToken().finally(() => { anonTokenRequest = null })
+  return anonTokenRequest
+}
+
+async function requestAnonToken(): Promise<string | null | typeof TOKEN_NETWORK_FAIL> {
   try {
     const res = await fetch('/api/anon-token', { method: 'POST' })
     if (!res.ok) {
@@ -55,6 +62,11 @@ async function ensureAnonToken(force = false): Promise<string | null | typeof TO
     anonToken = data.token
     safeSetItem(ANON_TOKEN_KEY, anonToken)
   } catch { /* 网络失败：静默，不打断用户 */ return TOKEN_NETWORK_FAIL }
+  return anonToken
+}
+
+/** Read the current upload credential without issuing a new one. */
+export function getCachedAnonToken(): string | null {
   return anonToken
 }
 
@@ -76,7 +88,7 @@ export function getFreshAnonToken(): Promise<string | null> {
   if (!freshTokenInFlight) {
     anonToken = null
     safeRemoveItem(ANON_TOKEN_KEY)
-    freshTokenInFlight = ensureAnonToken(true)
+    freshTokenInFlight = ensureAnonToken()
       .then(token => (token === TOKEN_NETWORK_FAIL ? null : token))
       .finally(() => { freshTokenInFlight = null })
   }

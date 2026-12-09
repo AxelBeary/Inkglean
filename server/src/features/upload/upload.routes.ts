@@ -424,6 +424,12 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
 
       const typeCheck = checkFileType(data.mimetype, data.filename)
 
+      // The token may have been collected while the file was being streamed.
+      if (typeof anonToken !== 'string' || trackingService.resolveAnonToken(anonToken) !== anonId) {
+        unlinkSync(resolve(UPLOAD_DIR, result.filePath))
+        return reply.code(400).send({ code: 'INVALID_ANON_TOKEN', error: '缺少有效匿名凭证（x-anon-token）' })
+      }
+
       // F-10: 登记归属（文件名为随机 nanoid，同路径重复登记实际不会发生；
       // file_path UNIQUE 兜底防手写路径投毒，冲突即 500 由全局兜底）
       // v77（GHSA-6pf3-g4xq-854w）：一并登记 request.ip 与落盘真实字节数，供配额 SUM 使用

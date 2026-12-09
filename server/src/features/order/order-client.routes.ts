@@ -3,7 +3,7 @@ import { resolve, sep } from 'path'
 import * as orderService from './order.service.js'
 import * as orderWorkflowService from './order-workflow.service.js'
 import * as orderGalleryService from './order-gallery.service.js'
-import { assertReferenceFileExists, guardRateLimit, UPLOAD_ROOT } from './order-route-utils.js'
+import { assertReferenceFileExists, guardRateLimit, resolveReferenceUploader, UPLOAD_ROOT } from './order-route-utils.js'
 import { getNextDueCents } from './order-pricing.js'
 import { getRules, requireVisibleArtist, isArtistVisibleById } from '../artist/artist.service.js'
 import { getWorkflow } from '../artist/workflow.service.js'
@@ -14,7 +14,6 @@ import { withIdempotency, readIdempotencyKey } from '../../shared/idempotency.js
 // 合规整改（legal-audit-20261128 · v85）: 同意语义校验（严格 boolean / 版本漂移 / 语种白名单）
 import { assertConsent } from '../legal/consent.js'
 import { CONSENT_LOCALES } from '../../shared/legal-versions.js'
-import { resolveAnonToken } from '../tracking/tracking.service.js'
 import db from '../../db/connection.js'
 import type { OrderDetail } from '../../types/entities.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
@@ -162,8 +161,7 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
     // 校验/绑定由 createOrder 事务内完成；缺失/无效一律 ILLEGAL_PATH（不泄露归属细节）
     let anonId: number | null = null
     if (references && references.length > 0) {
-      const anonToken = request.headers['x-anon-token']
-      anonId = typeof anonToken === 'string' ? resolveAnonToken(anonToken) : null
+      anonId = resolveReferenceUploader(request)
       if (anonId == null) {
         throw new AppError(E.ILLEGAL_PATH, 400)
       }

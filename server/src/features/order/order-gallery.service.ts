@@ -1,3 +1,4 @@
+import { authorizeReferenceAttachment } from './reference-attachment.js'
 import crypto from 'crypto'
 import type { ServerResponse } from 'http'
 import db from '../../db/connection.js'
@@ -144,6 +145,16 @@ export function addReference(orderId: number, filePath: string, fileName: string
   }
   db.prepare('INSERT INTO order_references (order_id, file_path, original_name, file_size, source) VALUES (?, ?, ?, ?, ?)')
     .run(orderId, filePath, fileName || '参考图', fileSize || 0, source)
+}
+
+/** Authorize the source and insert the association atomically. */
+export function attachArtistReference(
+  orderId: number, artistId: number, filePath: string, fileName: string | null, fileSize: number | null, anonId: number | null
+): void {
+  db.transaction(() => {
+    authorizeReferenceAttachment(orderId, filePath, anonId, artistId)
+    addReference(orderId, filePath, fileName, fileSize, 'artist')
+  })()
 }
 
 // ─── 焦点图 ───

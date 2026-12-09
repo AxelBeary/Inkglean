@@ -136,6 +136,14 @@ export function cleanDb(): void {
   `)
 }
 
+/** Register an on-disk fixture as an unbound reference upload. */
+export function seedReferenceUpload(filePath: string): { token: string; anonId: number } {
+  const token = randomBytes(32).toString('hex')
+  const anonId = Number(db.prepare('INSERT INTO anon_tokens (token) VALUES (?)').run(token).lastInsertRowid)
+  db.prepare('INSERT INTO reference_uploads (anon_id, file_path) VALUES (?, ?)').run(anonId, filePath)
+  return { token, anonId }
+}
+
 /** seedArtist 默认列（overrides 按列名覆盖） */
 const ARTIST_DEFAULTS = {
   qq_number: '12345',

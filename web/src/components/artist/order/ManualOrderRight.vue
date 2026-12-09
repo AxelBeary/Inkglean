@@ -217,6 +217,7 @@
 </template>
 
 <script setup lang="ts">
+import { getCachedAnonToken } from '../../../utils/track'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import type { PropType } from 'vue'
 import { artistApi } from '../../../api/index'
@@ -464,6 +465,7 @@ async function submit() {
     // 未选尺寸 = 自定义单（手输价路径）
     const isStyleSubmit = selectedSizeId.value != null
 
+    const anonToken = props.uploadedRefs.length ? getCachedAnonToken() : null
     const order = await artistApi.createManualOrder(
       {
         clientQq: clientQq.value.trim(),
@@ -478,7 +480,7 @@ async function submit() {
           styleAddons: buildStyleAddons()
         } : {})
       },
-      { headers: { 'idempotency-key': idemKey } }
+      { headers: { 'idempotency-key': idemKey, ...(anonToken ? { 'x-anon-token': anonToken } : {}) } }
     )
 
     // 后置写阶段：任一失败即「部分完成」——保留 key、不报成功，交父页提示并支持重试

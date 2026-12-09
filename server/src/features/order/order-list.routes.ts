@@ -1,7 +1,7 @@
 import * as orderService from './order.service.js'
 import * as orderStatsService from './order-stats.service.js'
 import * as orderQueueService from './order-queue.service.js'
-import { assertReferenceFileExists, enrichOrderForArtist, guardRateLimit, requireOwnOrder } from './order-route-utils.js'
+import { assertReferenceFileExists, enrichOrderForArtist, guardRateLimit, requireOwnOrder, resolveReferenceUploader } from './order-route-utils.js'
 import { requireAuth } from '../../shared/middleware/auth.js'
 import { clamp } from '../../shared/validate.js'
 import { signedUrl } from '../../shared/file-sign.js'
@@ -172,7 +172,11 @@ export async function orderListRoutes(fastify: FastifyInstance) {
     }
     // 审计 #21 条目 3: 同一幂等键换录单内容 → 409，不静默回放首单（指纹即建单入参）
     const result = withIdempotency(`manual-order:${request.artist.id}`, idempotencyKey, () => {
-      const order = orderService.createOrder(createInput)
+      const order = orderService.createOrder({
+        ...createInput,
+        // Credentials are not part of the idempotency fingerprint.
+        anonId: createInput.references.length ? resolveReferenceUploader(request) : null
+      })
       // F1 围剿：手动录单同样生成令牌；响应一次下发明文 + 完整追踪 URL 片段
       // （画师可立即复制链接发给客户）。customer_token_hash 不外泄（非明文但无需下发）。
       const orderBody = { ...order }

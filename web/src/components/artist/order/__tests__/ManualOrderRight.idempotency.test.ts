@@ -27,14 +27,18 @@ vi.mock('vue-i18n', async (importOriginal) => {
 
 const h = vi.hoisted(() => ({
   createKeys: [] as string[],
+  uploadTokens: [] as Array<string | undefined>,
   createImpl: null as ((...args: unknown[]) => unknown) | null,
   styleCalc: null as Record<string, unknown> | null
 }))
+
+vi.mock('../../../../utils/track', () => ({ getCachedAnonToken: () => 'upload-token' }))
 
 vi.mock('../../../../api/index.js', () => ({
   artistApi: {
     createManualOrder: (_data: unknown, opts: { headers: Record<string, string> }) => {
       h.createKeys.push(opts.headers['idempotency-key'])
+      h.uploadTokens.push(opts.headers['x-anon-token'])
       return (h.createImpl ?? (() => Promise.resolve({ id: 1, order_no: 'TEST-001', quote_snapshot: null })))()
     },
     updatePrice: () => Promise.resolve({}),
@@ -66,13 +70,14 @@ const MOCK_STYLES = [
   }
 ]
 
-function mountComp() {
+function mountComp(uploadedRefs: string[] = []) {
   return mount(ManualOrderRight, {
     props: {
       styles: MOCK_STYLES as never[],
       subdomain: 'alice',
       validateForm: () => Promise.resolve(true),
-      clientQq: '123456789'
+      clientQq: '123456789',
+      uploadedRefs
     },
     global: {
       plugins: [ElementPlus],
@@ -113,12 +118,23 @@ describe('ManualOrderRight 幂等键 409 换 key 回归（PR #27 补口）', () 
   beforeEach(() => {
     vi.useFakeTimers()
     h.createKeys = []
+    h.uploadTokens = []
     h.createImpl = null
     h.styleCalc = MOCK_STYLE_CALC
   })
   afterEach(() => {
     vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it('sends the upload credential alongside the idempotency key when attaching references', async () => {
+    const wrapper = mountComp(['references/manual.png'])
+    await flushPromises()
+    await selectSizeAndWaitCalc(wrapper)
+    await submitOnce(wrapper)
+    expect(h.uploadTokens).toEqual(['upload-token'])
+    expect(h.createKeys[0]).toBeTruthy()
+    wrapper.unmount()
   })
 
   it('撞 409 IDEMPOTENCY_CONFLICT 后重提 → 换新 key（不再一直撞同一个 409）', async () => {

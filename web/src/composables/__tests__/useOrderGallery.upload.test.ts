@@ -38,7 +38,7 @@ function setup() {
 describe('useOrderGallery 批量上传成功提示（PR146 审计 m5）', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    h.upload.mockImplementation(async (file: File) => ({ uploaded: { filePath: '/u/' + file.name, originalName: file.name, size: file.size } }))
+    h.upload.mockImplementation(async (file: File) => ({ token: 'upload-token', uploaded: { filePath: '/u/' + file.name, originalName: file.name, size: file.size } }))
     h.addReference.mockResolvedValue({ id: 1 })
   })
 
@@ -59,7 +59,11 @@ describe('useOrderGallery 批量上传成功提示（PR146 审计 m5）', () => 
     await g.uploadGalleryFiles([img('big.png', MAX_IMAGE_BYTES + 1), img('ok.png')])
 
     expect(h.upload).toHaveBeenCalledTimes(1)
-    expect(h.addReference).toHaveBeenCalledWith(1, { filePath: '/u/ok.png', fileName: 'ok.png', fileSize: 1024 })
+    expect(h.addReference).toHaveBeenCalledWith(
+      1,
+      { filePath: '/u/ok.png', fileName: 'ok.png', fileSize: 1024 },
+      { headers: { 'x-anon-token': 'upload-token' } }
+    )
     expect(applyOrder).toHaveBeenCalledTimes(1)
     expect(h.success).toHaveBeenCalledTimes(1)
     expect(h.success).toHaveBeenCalledWith('orderDetail.galleryUploadSuccess')

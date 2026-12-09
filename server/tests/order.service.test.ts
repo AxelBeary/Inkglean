@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { db, cleanDb, seedArtist, type ArtistRow } from './setup.js'
+import { db, seedReferenceUpload, cleanDb, seedArtist, type ArtistRow } from './setup.js'
 import * as orderService from '../src/features/order/order.service.js'
 import * as orderStatsService from '../src/features/order/order-stats.service.js'
 import * as orderQueueService from '../src/features/order/order-queue.service.js'
@@ -439,10 +439,13 @@ describe('订单服务 (Order Service)', () => {
 
   // TC-O-26b: createOrder 的参考图 source='client'（显式传值，不依赖 DEFAULT）
   it('TC-O-26b: createOrder 参考图 source 为 client', () => {
+    const { anonId } = seedReferenceUpload('references/1/a.png')
+    db.prepare('INSERT INTO reference_uploads (anon_id, file_path) VALUES (?, ?)').run(anonId, 'references/1/b.png')
     const order = orderService.createOrder({
       artistId: artist.id,
       clientQq: '111',
-      references: ['references/1/a.png', 'references/1/b.png']
+      references: ['references/1/a.png', 'references/1/b.png'],
+      anonId
     })
 
     const refs = db.prepare('SELECT * FROM order_references WHERE order_id = ?').all(order.id) as Array<{ source: string }>
