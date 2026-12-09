@@ -34,6 +34,14 @@ function localDateStr(days: number) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+/** 某时刻所在的本地日历日在 7 日窗口里的索引（窗口起点 = 昨日，今日 = 1） */
+function windowIndexOf(d: Date): number {
+  const dayKeyOf = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime()
+  const base = new Date()
+  base.setDate(base.getDate() - 1)
+  return Math.round((dayKeyOf(d) - dayKeyOf(base)) / 86400000)
+}
+
 let wrapper: ReturnType<typeof mount> | null = null
 
 async function mountScroll(bars: ReadonlyArray<Record<string, unknown>>) {
@@ -105,6 +113,31 @@ describe('ScheduleScroll 案头横格', () => {
     expect(cls('PEND')).toContain('tl-pend')
     expect(cls('CONF')).toContain('tl-wip2')
     expect(cls('WIP')).toContain('tl-wip')
+  })
+
+  // #145-10: 截稿是 SQLite UTC 存值，bars 款必须与其余三款同走 parseDeadlineDate（F0277 口径）；
+  // 旧实现裸 new Date 当本地时间解析，落格整体偏一天
+  it('截稿按 UTC 口径落格（与 schedule-day-aggregate 同口径）', async () => {
+    const now = new Date()
+    const offsetMin = -now.getTimezoneOffset() // 东侧为正（东八区 = 480）
+    if (offsetMin === 0) return // UTC 机器上两种解析同结果，本用例无判别力
+
+    // 构造「两种解析必然差一天」的 UTC 存值：东侧取当日 23:30 UTC（本地已跨日），西侧取 00:30 UTC（本地还在前一日）
+    const timeStr = offsetMin > 0 ? '23:30:00' : '00:30:00'
+    const utcDay = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+    const datePart = `${utcDay.getUTCFullYear()}-${String(utcDay.getUTCMonth() + 1).padStart(2, '0')}-${String(utcDay.getUTCDate()).padStart(2, '0')}`
+    const stored = `${datePart} ${timeStr}`
+
+    const expectedIdx = windowIndexOf(new Date(`${datePart}T${timeStr}Z`)) // 正确口径：空格补 T+Z 按 UTC
+    const naiveIdx = windowIndexOf(new Date(`${datePart}T${timeStr}`))      // 旧实现：当本地时间
+    expect(naiveIdx).not.toBe(expectedIdx)
+
+    await mountScroll([{ id: 1, orderNo: 'UTC-DL', status: 'wip', startDate: null, deadline: stored }])
+
+    const bar = wrapper!.findAll('.tl-bar').find(b => b.text().includes('UTC-DL'))!
+    expect((bar.element as HTMLElement).style.gridColumn).toMatch(
+      new RegExp(`^${expectedIdx + 1}\\s*/\\s*${expectedIdx + 2}$`)
+    )
   })
 
   it('空态不渲染轨道', async () => {
