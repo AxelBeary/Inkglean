@@ -34,6 +34,8 @@
 
 ## 快速开始
 
+只下载发布版？先看[发布版使用指南](docs/release-guide.md)：选择下载项、配置 HTTPS 反代或 frp，以及使用 Linux 运维命令 `ink`。
+
 ### 方式一：一键安装（推荐，全平台）
 
 需要先装好 [Node.js](https://nodejs.org) **22~26 版**（推荐 22 版，与 Docker 生产环境一致；下载地址 https://nodejs.org/dist/latest-v22.x/，选 x64 的 .msi/.pkg 一路下一步即可）。

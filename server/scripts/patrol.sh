@@ -2,7 +2,7 @@
 # ============================================
 # patrol.sh —— 服务器每日巡检（纯脚本，零 AI，供 cron 调用）
 # 部署到海外服务器后：crontab 加一行
-#   30 3 * * * /opt/inkglean/server/scripts/patrol.sh >> /opt/inkglean/data/backups/patrol.log 2>&1
+#   30 3 * * * cd "<INSTALL_DIR>" && bash server/scripts/patrol.sh >> "<LOG_FILE>" 2>&1
 # 检查六件事：容器健康 / 备份新鲜度 / 磁盘余量 / 登录页可达 / uploads 目录存在性 / 迁移自动备份计数
 # 任何一项异常写 PATROL_ALERT 行（将来接通知渠道时 grep 这一行即可）
 # 可选：HEALTHCHECK_PING_URL=https://hc-ping.com/<uuid> 接死人开关（见文末；不配则完全静默）

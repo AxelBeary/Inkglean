@@ -34,7 +34,7 @@ import { fileURLToPath } from 'url'
 import { spawnSync } from 'child_process'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const DEFAULT_REPO = process.env.U01_REPO || 'D:\\Hermes Agent CN Desktop\\workspace\\artist-commission'
+const DEFAULT_REPO = process.env.U01_REPO || resolve(HERE, '..')
 
 // —— 命名口径（与 backup-db.ts / restore-db.ts / verify-backup.mjs / patrol.sh 等价）——
 const RE_DAILY = /^commission\.db\.bak-(\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3})Z$/

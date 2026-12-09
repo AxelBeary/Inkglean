@@ -605,6 +605,13 @@ async function main() {
     }
     ok('后端依赖下载完成')
 
+    // file:../shared 链接到源码目录，shared 自身需要可解析的 Vue 依赖。
+    if (!runStream('npm', ['ci'], { cwd: join(ROOT, 'shared') })) {
+      fail('共享组件依赖下载失败，请检查网络后重试')
+      process.exit(1)
+    }
+    ok('共享组件依赖下载完成')
+
     if (!runStream('npm', ['ci'], { cwd: join(ROOT, 'web') })) {
       fail('前端依赖下载失败，请检查网络后重试')
       process.exit(1)
