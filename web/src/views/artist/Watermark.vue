@@ -491,6 +491,21 @@ function currentOptions(logo: HTMLImageElement | null) {
   }
 }
 
+/**
+ * #145 条目 7：合成参数快照 key（logo 用长度+首尾片段，避免把 MB 级 dataURL 反复整串比较）。
+ * 防抖窗口内参数变了但新合成还没开始时，旧参数的在途结果若先返回，凭 key 不等直接丢弃。
+ */
+function previewParamsKey(): string {
+  const text = wmText.value.trim() || store.artistName
+  const logoSig = wmType.value === 'logo'
+    ? `${logoDataUrl.value.length}:${logoDataUrl.value.slice(0, 32)}:${logoDataUrl.value.slice(-32)}`
+    : ''
+  return JSON.stringify([
+    src.value, wmType.value, text, fontSize.value, logoScale.value, opacity.value,
+    mode.value, position.value, margin.value, spacing.value, logoSig
+  ])
+}
+
 /** b1: 加载 logo 位图（renderPreview/exportImage 共用；非 logo 模式或未设图返回 null） */
 async function loadLogoForRender() {
   if (wmType.value !== 'logo') return null
@@ -501,6 +516,8 @@ async function loadLogoForRender() {
 async function renderPreview() {
   // 围剿 a1-9: 预览合成取号——慢合成不得覆盖新预览
   const mySeq = ++previewSeq
+  // #145 条目 7：同时快照参数——防抖窗口内参数已变时，旧参数结果即使先返回也不得回写
+  const myKey = previewParamsKey()
   if (!src.value) return
   try {
     const logo = wmType.value === 'logo' ? await loadLogoForRender() : null
@@ -518,10 +535,10 @@ async function renderPreview() {
       return
     }
     const dataUrl = await composeWatermarked(src.value, currentOptions(logo))
-    if (mySeq !== previewSeq) return
+    if (mySeq !== previewSeq || myKey !== previewParamsKey()) return
     previewDataUrl.value = dataUrl
   } catch {
-    if (mySeq !== previewSeq) return
+    if (mySeq !== previewSeq || myKey !== previewParamsKey()) return
     // 合成失败（如画布被污染/图片加载失败）：清空预览并提示，不静默
     previewDataUrl.value = ''
     ElMessage.error(t('watermark.renderError'))
@@ -533,6 +550,7 @@ watch(
   [src, wmType, wmText, fontSize, logoScale, opacity, mode, position, margin, spacing, logoDataUrl],
   () => {
     clearTimeout(previewTimer ?? undefined)
+    // #145 条目 7：参数已在防抖窗口内变更，旧参数的在途合成由 renderPreview 里的参数快照 key 作废
     // 源图被清空/切换时旧预览必须先失效，否则会显示上一单的成品
     if (!src.value) previewDataUrl.value = ''
     previewTimer = setTimeout(renderPreview, 300)
