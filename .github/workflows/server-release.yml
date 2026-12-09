@@ -15,9 +15,6 @@ on:
   push:
     tags:
       - 'server-v*'
-    # 临时：仅在验证分支上跑一次，合并前删除
-    branches:
-      - 'ci/server-exe-20261210'
 
 permissions:
   contents: read
