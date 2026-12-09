@@ -26,7 +26,7 @@ import { useTimerStore } from '../../stores/timer'
 
 const emit = defineEmits<{ (_e: 'open-about'): void; (_e: 'open-more'): void }>()
 
-const VERSION = '0.2.0'
+import { version as VERSION } from '../../../package.json'
 
 const router = useRouter()
 const auth = useAuthStore()
