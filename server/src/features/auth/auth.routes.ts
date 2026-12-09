@@ -416,7 +416,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
   }, async (request) => {
     guardRateLimit(`webauthn-register-options:${request.ip}`, 10, 5 * 60_000)
     const { code } = request.body as { code: string }
-    const result = verifyTotpLogin(request.artist.qq_number, code, request.ip)
+    const result = verifyTotpLogin(request.artist.qq_number, code, request.ip, 'register')
     if (!result.valid) {
       throw new AppError(result.reason === 'locked' ? E.TOTP_LOCKED : E.TOTP_INVALID, 401)
     }

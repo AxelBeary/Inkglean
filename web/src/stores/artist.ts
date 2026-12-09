@@ -64,6 +64,10 @@ export const useArtistStore = defineStore('artist', {
       this.loggedIn = true
       this.isAdmin = !!isAdmin
       this.profile = profile || null
+      // 新会话必须清掉上一轮未确认登出的持久旗标，否则刷新后会被误判为「登出失败」，
+      // 唯一按钮「重试退出」会把刚拿到的新会话真的撤销。
+      safeRemoveItem(LOGOUT_UNCONFIRMED_KEY)
+      this.logoutStatus = null
       safeSetItem('artist_logged_in', '1')
       safeSetItem('artist_is_admin', this.isAdmin ? '1' : '0')
     },

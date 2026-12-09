@@ -248,7 +248,12 @@ function denyLogin(reason: TotpLoginDenyReason, extra?: { remainingLockMs?: numb
  * 锁定期内任何尝试（含正确码）都拒绝；单 IP 无法再锁死任意账号（见 loginAttemptStore 注释）。
  * @param ip 请求来源 IP（匿名路由必传；缺省退化为账号维度内存计数）
  */
-export function verifyTotpLogin(qqNumber: string, code: string, ip?: string): TotpLoginResult {
+export function verifyTotpLogin(
+  qqNumber: string,
+  code: string,
+  ip?: string,
+  purpose: 'login' | 'register' = 'login'
+): TotpLoginResult {
   const artist = getArtistByQq(qqNumber) as Artist | undefined
   if (!artist) {
     // 防枚举：与码错误同响应，不暴露注册状态
@@ -288,7 +293,7 @@ export function verifyTotpLogin(qqNumber: string, code: string, ip?: string): To
     // 先插入已用码，唯一约束冲突 = 该码已用过 = 拒绝。
     // 重放不计入防爆破失败计数（避免用户重复点登录误触发锁定）。
     // GHSA-6pf3 枚举面：「已使用」专属文案会泄露「该码对本账号有效」，匿名侧统一收编（reason 仅内部）
-    const codeHash = hashTotpCode(artist.id, code, hitCounter)
+    const codeHash = hashTotpCode(artist.id, code, hitCounter, purpose)
     try {
       db.prepare('INSERT INTO totp_used_codes (artist_id, code_hash) VALUES (?, ?)').run(artist.id, codeHash)
     } catch {

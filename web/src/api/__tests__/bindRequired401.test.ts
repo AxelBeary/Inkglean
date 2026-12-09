@@ -116,9 +116,11 @@ describe('logout confirmation', () => {
     expect(h.reset).not.toHaveBeenCalled()
   })
 
-  it('does not treat a temporary auth restriction as confirmed logout', async () => {
+  it('treats a banned/disabled account as confirmed logout', async () => {
+    // 封禁/停用/删号/待绑 TOTP 的 401 下会话已不可用于任何受保护接口；
+    // 继续抛错只会把用户永久锁在「无法确认退出」屏，按已登出处理不损失安全性。
     h.fetch.mockResolvedValue(make401('ARTIST_BANNED'))
-    await expect(authApi.logout()).rejects.toMatchObject({ status: 401, code: 'ARTIST_BANNED' })
+    await expect(authApi.logout()).resolves.toBeUndefined()
     expect(h.push).not.toHaveBeenCalled()
     expect(h.reset).not.toHaveBeenCalled()
   })
