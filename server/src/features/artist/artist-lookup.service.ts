@@ -1,6 +1,7 @@
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
-import { revokeAllDesktopDevices } from '../auth/devices.service.js'
+import { evictDesktopDeviceCacheForArtist } from '../auth/devices.service.js'
+import { revokeAccountSessions } from '../auth/session-revocation.js'
 import { isArtistHomeInvisible } from './artist-visibility.service.js'
 import type { Artist } from '../../types/entities.js'
 
@@ -113,10 +114,8 @@ export function isArtistReady(artistId: number): boolean {
  * 单台踢出走 revokeDesktopDevice（见 devices.service），不经此处。
  */
 export function bumpTokenVersion(artistId: number): void {
-  db.prepare(
-    'UPDATE artists SET token_version = COALESCE(token_version, 1) + 1 WHERE id = ?'
-  ).run(artistId)
-  revokeAllDesktopDevices(artistId)
+  revokeAccountSessions(db, artistId)
+  evictDesktopDeviceCacheForArtist(artistId)
 }
 
 /**

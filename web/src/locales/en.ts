@@ -117,6 +117,7 @@ export default {
     // Upload
     ILLEGAL_FILE_TYPE: 'Unsupported file type',
     UNSUPPORTED_FORMAT: 'Unsupported file format',
+    IMAGE_TOO_LARGE: 'Image dimensions exceed the safety limit; compress it before uploading or publishing',
 
     // Admin
     ADMIN_VERIFY_FAILED: 'Admin verification failed',
@@ -319,6 +320,11 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     healthCheck: 'System Health',
     notFound: 'Page Not Found'
   },
+  logout: {
+    pending: 'Logging out. Waiting for the server…',
+    failed: 'Logout could not be confirmed. Your browser may still be signed in. Retry before leaving a shared device.',
+    retry: 'Retry logout'
+  },
   menu: {
     // REQ-040: Account & Security menu item
     account: 'Account & Security',
@@ -468,6 +474,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     totpRowDesc: 'Login requires a 6-digit code from your authenticator once bound; bound devices can be re-bound anytime.',
     // 824: extra hint for the unbound state (guidance after a reset/re-bind; neutral wording)
     totpResetHint: 'If an admin has just reset or re-bound your authenticator, log in again and follow the guide to complete the binding. Artists with a Passkey also cannot sign in until the binding is complete.',
+    passkeyCodeLabel: 'Current authenticator code',
     passkeyRowDesc: 'Registered devices can sign in without a code; rename or remove them here.',
     // Wave 3-2: credential/rebind failure feedback (was silent)
     passkeyLoadFailed: 'Failed to load passkey credentials. Please retry.',

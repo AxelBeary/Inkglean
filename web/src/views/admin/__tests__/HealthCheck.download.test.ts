@@ -9,13 +9,13 @@ const hoisted = vi.hoisted(() => ({
   getSystemVersion: vi.fn(),
   msgSuccess: vi.fn(),
   msgError: vi.fn(),
-  logout: vi.fn()
+  resetSession: vi.fn()
 }))
 
 vi.mock('../../../api/index.js', () => ({
   adminApi: { getHealth: hoisted.getHealth, getSystemVersion: hoisted.getSystemVersion }
 }))
-vi.mock('../../../stores/artist.js', () => ({ useArtistStore: () => ({ logout: hoisted.logout }) }))
+vi.mock('../../../stores/artist.js', () => ({ useArtistStore: () => ({ resetSession: hoisted.resetSession }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('element-plus', () => ({ ElMessage: { success: hoisted.msgSuccess, error: hoisted.msgError } }))
 

@@ -124,13 +124,19 @@ export async function refreshArtistTokenCache(
   let crossStepWaited = false
   let failedLogins = 0 // PR114 MINOR-5：本链路累计失败次数，硬上限 TOTP_LOGIN_FAILURE_BUDGET
   let baseStep = Math.floor(timing.now() / TOTP_STEP_MS)
+  // 2026-12-10：跨步重试时不得重发本轮已试过的时间步。global-setup 的预登录发生在主进程、
+  // worker 进程看不到它消费过哪一步；若 ±1 候选里恰好有旧步已用码，重发只会拿到 replay，
+  // 还会把客户端失败预算（4）耗在同一个旧码上，导致新步的码永远轮不到。
+  const triedCounters = new Set<number>()
 
   const attempt = async (round: number): Promise<string> => {
     // F0052: 上限检查放在每轮尝试之前——超限抛最后一次真实错误（不吞），由调用方决定失败语义
     if (round >= TOKEN_REFRESH_MAX_ROUNDS) {
       throw lastError ?? new Error(`TOTP 刷新登录重试 ${TOKEN_REFRESH_MAX_ROUNDS} 轮后仍未成功 (QQ: ${qqNumber})`)
     }
-    for (const { counter, code } of nextLoginTotp(qqNumber)) {
+    for (const { counter, code } of nextLoginTotp(qqNumber, timing.now())) {
+      if (triedCounters.has(counter)) continue
+      triedCounters.add(counter)
       try {
         const token = await apiLogin(baseURL, qqNumber, code)
         noteTotpLogin(qqNumber, counter)

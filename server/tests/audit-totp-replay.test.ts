@@ -64,6 +64,19 @@ describe('TOTP 重放防护 (P1-1)', () => {
     expect(verifyTotpLogin('20003', nextCode).valid).toBe(true)
   })
 
+  it('TC-REPLAY-05: 登录与通行密钥注册使用独立重放命名空间（同一码可先登录再注册）', () => {
+    bindArtist('20006')
+    const code = computeTotp(TEST_SECRET, Date.now())
+
+    expect(verifyTotpLogin('20006', code).valid).toBe(true)
+    // 同一 30 秒步内用同一正确码注册 Passkey，不应被登录已用记录误判 replay
+    expect(verifyTotpLogin('20006', code, undefined, 'register').valid).toBe(true)
+    // 注册命名空间自身仍防重放
+    const again = verifyTotpLogin('20006', code, undefined, 'register') as { valid: boolean; reason?: string }
+    expect(again.valid).toBe(false)
+    expect(again.reason).toBe('replay')
+  })
+
   it('TC-REPLAY-04: 不同画师同一时间窗口同一验证码互不影响', () => {
     bindArtist('20004')
     bindArtist('20005')

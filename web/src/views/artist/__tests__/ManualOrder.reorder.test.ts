@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   sourceOrder: null as SourceOrder | null,
   getOrder: vi.fn(() => Promise.resolve(h.sourceOrder)),
   created: null as Record<string, unknown> | null,
+  createdHeaders: null as Record<string, string> | null,
+  currentAnonToken: null as string | null,
   noteCalls: [] as { id: number; data: { content: string } }[],
   deadlineCalls: 0,
   startDateCalls: 0,
@@ -53,6 +55,11 @@ vi.mock('element-plus', async () => {
   }
 })
 
+vi.mock('../../../utils/track', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../utils/track')>(),
+  getCurrentAnonToken: () => h.currentAnonToken
+}))
+
 vi.mock('../../../api/index.js', () => ({
   artistApi: {
     getProfile: () => Promise.resolve(h.profile),
@@ -60,7 +67,11 @@ vi.mock('../../../api/index.js', () => ({
     getOrders: () => Promise.resolve({ items: [] }),
     getToolsClient: () => Promise.resolve(null),
     getOrder: h.getOrder,
-    createManualOrder: (data: Record<string, unknown>) => { h.created = data; return Promise.resolve({ id: 1, order_no: 'TEST-001', quote_snapshot: null as string | null }) },
+    createManualOrder: (data: Record<string, unknown>, options: { headers: Record<string, string> }) => {
+      h.created = data
+      h.createdHeaders = options.headers
+      return Promise.resolve({ id: 1, order_no: 'TEST-001', quote_snapshot: null as string | null })
+    },
     updatePrice: () => Promise.resolve({}),
     addExtraItem: () => Promise.resolve({}),
     addNote: (id: number, data: { content: string }) => { h.noteCalls.push({ id, data }); return Promise.resolve({}) },
@@ -138,6 +149,8 @@ function setup({ styles = MOCK_STYLES, sourceOrder = SOURCE_ORDER, query = { fro
   h.sourceOrder = sourceOrder
   h.routeQuery = query
   h.created = null
+  h.createdHeaders = null
+  h.currentAnonToken = null
   h.noteCalls = []
   h.deadlineCalls = 0
   h.startDateCalls = 0
@@ -263,6 +276,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
     await flushPromises()
 
     // 参考图走既有 references 提交链路（路径引用，非重复上传产物）
+    expect(h.createdHeaders).not.toHaveProperty('x-anon-token')
     expect(h.created!.references).toEqual([
       'references/alice/a.png',
       'references/alice/b.png'
@@ -279,6 +293,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
       url: `/signed/f${i}`
     }))
     setup({ query: { from: '806', fill: 'desc,style,refs' }, sourceOrder: { ...SOURCE_ORDER, references: manyRefs } })
+    h.currentAnonToken = 'current-upload-credential'
     const wrapper = mountPage()
     await flushPromises()
 
@@ -286,6 +301,10 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
 
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
+
+    // #178：复刻参考图没有本批新上传，按服务端契约不应携带任何上传凭证；
+    // 带上「提交时缓存值」会在凭证轮换后让整单 400。
+    expect(h.createdHeaders?.['x-anon-token']).toBeUndefined()
 
     expect(h.created!.references).toEqual([
       'references/alice/f0.png',

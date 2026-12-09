@@ -1,11 +1,17 @@
 <template>
   <el-config-provider :locale="elLocale">
+    <main v-if="store.logoutStatus" class="logout-status">
+      <p role="status">{{ $t(store.logoutStatus === 'pending' ? 'logout.pending' : 'logout.failed') }}</p>
+      <el-button v-if="store.logoutStatus === 'failed'" type="primary" @click="retryLogout">
+        {{ $t('logout.retry') }}
+      </el-button>
+    </main>
     <!-- 点名2: 路由切换 fade-slide（--dur-fast 淡入 + 8px 上移，克制；out-in 避免新旧同帧）
          02C: 后台路由（requiresAuth）整页不过渡——布局含侧边栏保持稳定，内容区过渡由 ArtistLayout 内部处理；
          客户端路由保留 fade-slide 整页过渡
          login-cross: 登录页↔后台专属过渡（纯透明度长缓动，不位移）——登录成功进后台「渡过去」而非硬切；
          不带 path-key：后台页间同组件不触发过渡，ArtistLayout 全会话单挂载（REQ-037 A1）不破 -->
-    <router-view v-slot="{ Component }">
+    <router-view v-else-if="store.loggedIn || !loginCross || route.name === 'ArtistLogin'" v-slot="{ Component }">
       <transition v-if="loginCross" name="login-cross" mode="out-in">
         <component :is="Component" />
       </transition>
@@ -18,7 +24,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import { useArtistStore } from './stores/artist'
 import { useI18n } from 'vue-i18n'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
 import en from 'element-plus/es/locale/lang/en'
@@ -64,6 +71,12 @@ watch(locale, async () => {
 // 登录页↔后台（requiresAuth/requiresAdmin）单独走 login-cross：登录成功进后台是一趟「渡过去」的
 // 仪式，纯透明度 0.5s 缓动不位移（translateY 会把 100vh 登录页推出视口闪滚动条，v0.46 教训）。
 const route = useRoute()
+const router = useRouter()
+const store = useArtistStore()
+async function retryLogout() {
+  if (await store.logout()) await router.replace({ name: 'ArtistLogin' })
+}
+
 const loginCross = computed(() => route.name === 'ArtistLogin' || !!route.meta.requiresAuth || !!route.meta.requiresAdmin)
 </script>
 
@@ -74,6 +87,16 @@ const loginCross = computed(() => route.name === 'ArtistLogin' || !!route.meta.r
 /* B2: 门户双主题 token（scoped html[data-portal]，仅门户路由挂载属性；
    亮/暗两套值 + 暗色四件事 + 季节皮肤接口，见文件头注释） */
 @import './styles/portal-tokens.css';
+
+.logout-status {
+  min-height: 100dvh;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1rem;
+  padding: 1.5rem;
+  text-align: center;
+}
 
 /* ===== 全局基础样式 ===== */
 * { margin: 0; padding: 0; box-sizing: border-box; }

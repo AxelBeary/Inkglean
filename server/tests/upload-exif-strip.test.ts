@@ -1,5 +1,5 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { writeFileSync, readFileSync, mkdirSync } from 'fs'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { writeFileSync, readFileSync, mkdirSync, readdirSync, existsSync } from 'fs'
 import { resolve, join } from 'path'
 import sharp from 'sharp'
 import { db, cleanDb, seedArtist, seedOrder } from './setup.js'
@@ -72,6 +72,7 @@ describe('公开作品 EXIF 剥离', () => {
   })
 
   afterEach(async () => {
+    vi.unstubAllEnvs()
     await app.close()
   })
 
@@ -198,4 +199,38 @@ describe('公开作品 EXIF 剥离', () => {
     expect(readFileSync(delivAbs).equals(source)).toBe(true)
     expect((await readMeta(delivAbs)).exif).toBeTruthy()
   })
+
+  it('rejects publication when metadata reading exceeds the pixel budget', async () => {
+    const artist = seedArtist({ qq_number: '69007', subdomain: 'exif-budget' })
+    const token = createSession(artist.id, artist.token_version)
+    const order = seedOrder(artist.id, { order_no: 'EXIF-002', status: 'delivered' })
+    const source = await jpegWithExif(20, 30)
+    expect((await sharp(source).metadata()).exif).toBeTruthy()
+    const delivery = await upload(token, 'final.jpg', 'image/jpeg', source, '/api/upload/deliverable')
+    expect(delivery.statusCode).toBe(200)
+    // Upload passes at the default budget; lower it only for the publish path.
+    vi.stubEnv('UPLOAD_MAX_INPUT_PIXELS', '500')
+    const { filePath } = delivery.json() as { filePath: string }
+    const inserted = db.prepare(
+      'INSERT INTO deliverables (order_id, file_path, original_name, file_size) VALUES (?, ?, ?, ?)'
+    ).run(order.id, filePath, 'final.jpg', source.length)
+
+    const res = await app.inject({
+      method: 'POST',
+      url: `/api/artist/orders/${order.id}/publish-artwork`,
+      headers: { authorization: `Bearer ${token}` },
+      payload: { deliverableIds: [Number(inserted.lastInsertRowid)], title: '发布作品' }
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().code).toBe('IMAGE_TOO_LARGE')
+    expect(db.prepare('SELECT id FROM artworks WHERE source_deliverable_id = ?')
+      .get(inserted.lastInsertRowid)).toBeUndefined()
+
+    const publicDir = join(UPLOAD_DIR, 'images', String(artist.id))
+    expect(existsSync(publicDir) ? readdirSync(publicDir) : []).toEqual([])
+    expect(readdirSync(UPLOAD_DIR).filter(name => name.startsWith('.publish-'))).toEqual([])
+    expect(readFileSync(join(UPLOAD_DIR, filePath))).toEqual(source)
+    expect((await app.inject({ method: 'GET', url: `/uploads/${filePath}` })).statusCode).toBe(403)
+  })
+
 })

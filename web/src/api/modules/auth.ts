@@ -7,8 +7,8 @@ import type { AuthVerifyResult, AuthMeResult, LogoutResult, OnboardingMode, SetO
 
 // ─── REQ-040: WebAuthn Passkey + TOTP 重绑 ───
 export const webauthnApi = {
-  registerOptions: (): Promise<import('../types').WebAuthnRegisterOptions> =>
-    postJson('/auth/webauthn/register-options'),
+  registerOptions: (code: string): Promise<import('../types').WebAuthnRegisterOptions> =>
+    postJson('/auth/webauthn/register-options', { code }),
   registerVerify: (credential: unknown): Promise<import('../types').WebAuthnRegisterVerifyResult> =>
     postJson('/auth/webauthn/register-verify', credential),
   loginOptions: (qqNumber: string): Promise<import('../types').WebAuthnLoginOptions> =>
@@ -63,5 +63,25 @@ export const authApi = {
     postJson('/auth/verify', { qqNumber, code }),
   me: (): Promise<AuthMeResult> => getJson('/auth/me'),
   // H-2 修复：补全登出接口，清除 httpOnly cookie
-  logout: (): Promise<LogoutResult> => postJson('/auth/logout')
+  logout: async (): Promise<void> => {
+    try {
+      const result = await postJson<LogoutResult>('/auth/logout', undefined, { redirectOnUnauthorized: false })
+      if (typeof result?.message !== 'string') throw new Error('Unexpected logout response')
+    } catch (err) {
+      const { status, code } = err as { status?: number; code?: string }
+      // 首次撤销已生效但响应丢失时，重试可能收到 TOKEN_REVOKED。
+      // 封禁/停用/删号/待绑 TOTP 的 401 同样说明该会话已不可用于任何受保护接口，
+      // 继续重试只会把用户永久锁在「无法确认退出」屏；按已登出处理不损失安全性。
+      if (status === 401 && (
+        code === 'TOKEN_REVOKED' ||
+        code === 'NOT_LOGGED_IN' ||
+        code === 'SESSION_EXPIRED' ||
+        code === 'ACCOUNT_NOT_FOUND' ||
+        code === 'ACCOUNT_DISABLED' ||
+        code === 'ARTIST_BANNED' ||
+        code === 'TOTP_BIND_REQUIRED'
+      )) return
+      throw err
+    }
+  }
 }

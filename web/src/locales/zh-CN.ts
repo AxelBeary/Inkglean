@@ -117,6 +117,7 @@ export default {
     // 上传
     ILLEGAL_FILE_TYPE: '不支持的文件类型',
     UNSUPPORTED_FORMAT: '不支持此文件格式',
+    IMAGE_TOO_LARGE: '图片像素过大（超过安全上限），请压缩后再上传/发布',
 
     // 管理员
     ADMIN_VERIFY_FAILED: '管理员验证失败',
@@ -319,6 +320,11 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     healthCheck: '系统自检',
     notFound: '页面不存在'
   },
+  logout: {
+    pending: '正在退出，等待服务器确认…',
+    failed: '无法确认退出。此浏览器可能仍处于登录状态。离开共享设备前，请重试。',
+    retry: '重试退出'
+  },
   menu: {
     // REQ-040: 账号与安全菜单项
     account: '账号与安全',
@@ -468,6 +474,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     totpRowDesc: '绑定后登录需输入验证器上的 6 位动态口令；已绑定可随时自助重绑。',
     // 824: 未绑定状态辅助说明（重置/重绑后的后续指引，措辞中性不吓人）
     totpResetHint: '如果你刚被管理员重置或重绑了动态口令，请重新登录后按指引完成绑定；持有 Passkey 的画师在绑定完成前同样无法登录。',
+    passkeyCodeLabel: '当前验证器动态口令',
     passkeyRowDesc: '已注册设备可免输口令登录；可在此重命名或删除。',
     // 波3-2: 凭据/重绑失败反馈（原静默失败补 ElMessage）
     passkeyLoadFailed: 'Passkey 凭据加载失败，请重试',

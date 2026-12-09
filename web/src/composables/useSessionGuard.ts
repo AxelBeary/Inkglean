@@ -32,7 +32,7 @@ export function useSessionGuard() {
     } catch (err) {
       const status = (err as { status?: number }).status
       if (status === 401 || status === 403) {
-        await store.logout()
+        store.resetSession()
         if (router.currentRoute.value.name !== 'ArtistLogin') {
           router.push({ name: 'ArtistLogin' })
         }

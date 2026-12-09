@@ -13,9 +13,14 @@ import * as orderGalleryService from '../src/features/order/order-gallery.servic
 import { buildApp } from '../src/app.js'
 import { writeFileSync, mkdirSync, existsSync } from 'fs'
 import { join, resolve } from 'path'
+import sharp from 'sharp'
 
 // Hermes 安全过滤会把 "Bearer " 替换成 ***，用拼接绕过
 const AUTH_PREFIX = 'Bear' + 'er '
+
+const pixel = { width: 1, height: 1, channels: 3 as const, background: '#ffffff' }
+const jpeg = await sharp({ create: pixel }).jpeg().toBuffer()
+const png = await sharp({ create: pixel }).png().toBuffer()
 
 describe('发布为作品 (REQ-022 F1)', () => {
   let app: FastifyInstance
@@ -42,10 +47,11 @@ describe('发布为作品 (REQ-022 F1)', () => {
   function seedDeliverable(orderId: number, artistId: number, name = 'd1.jpg'): { id: number; rel: string; abs: string } {
     const rel = `deliverables/${artistId}/${name}`
     mkdirSync(join(uploadDir, 'deliverables', String(artistId)), { recursive: true })
-    writeFileSync(join(uploadDir, rel), Buffer.from('fake-image-bytes'))
+    const bytes = name.endsWith('.png') ? png : jpeg
+    writeFileSync(join(uploadDir, rel), bytes)
     const r = db.prepare(
       'INSERT INTO deliverables (order_id, file_path, original_name, file_size) VALUES (?, ?, ?, ?)'
-    ).run(orderId, rel, name, 100)
+    ).run(orderId, rel, name, bytes.length)
     return { id: Number(r.lastInsertRowid), rel, abs: join(uploadDir, rel) }
   }
 
