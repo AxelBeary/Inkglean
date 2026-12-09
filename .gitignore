@@ -53,8 +53,21 @@ data/
 
 # AI 代理中间产物统一归口（2026-09-27 新建）：原根 temp/ 与 workspace/ 已整体迁入
 # README.md 例外入库（说明目录用途与子目录约定）；temp/、workspace/temp/、artifacts/ 全部不入库
-AGENTS/*
-!AGENTS/README.md
+# 施工台账不进入公开仓（2026-12-09 分仓批）
+# 真源：私有仓 Inkglean-ledger。本仓只放产品与用户文档。
+# 这些路径曾在公开树里越积越多（docs/comms 一度 244 个文件），故一并挡住并挂 CI 守卫
+# scripts/check-no-internal-docs.mjs（读 git index，git add -f 绕不过）。
+/docs/comms/
+/docs/soul/
+/docs/requirements/
+/docs/specs/
+/desktop/docs/
+/docs/changelog.md
+/docs/changelog-archive/
+/docs/开发自参考.md
+/docs/安全-密码学清单与升级预案.md
+/AGENTS.md
+/AGENTS/
 
 # 临时参考素材（用户设计参考，不入版本库）
 # 2026-09-27：根 temp/ 已迁入 AGENTS/temp/，本行保留作防回退（勿再往仓库根写）

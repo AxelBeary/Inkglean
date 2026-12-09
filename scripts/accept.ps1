@@ -182,11 +182,10 @@ $gates += @{ id = 'test-tamper'; label = "测试同改标红（check-test-tamper
 # 巨型文件防阀（T-08，2026-08-20 深度分析报告拍板）：800 行上限 + 历史巨型冻结名单
 $gates += @{ id = 'file-size'; label = '巨型文件防阀（check-file-size）'; dir = ''; cmd = 'node'; npmArgs = @('scripts/check-file-size.mjs', '.') }
 
-# STATUS 单行长度防阀（2026-09-20 better-harness 修复批，用户裁决选项①）：
-# AGENTS.md 体例第 2 条「单行不超 200 字」落成机械检查，只判本次变更新增行，存量长行不报。
-# 基线策略同 test-tamper（见上方 v4 前置段）：master 自检取 origin/master 或 HEAD~1，分支验收取 master。
-$statusLineBase = if ($branch -eq 'master') { $diffBase } else { 'master' }
-$gates += @{ id = 'status-line'; label = "STATUS 单行长度防阀（check-status-line，基线 $statusLineBase）"; dir = ''; cmd = 'node'; npmArgs = @('scripts/check-status-line.mjs', '--base', $statusLineBase) }
+# 台账类门禁（STATUS 单行长度、changelog 体积）已于 2026-12-09 随台账迁至私有仓 Inkglean-ledger，
+# 本仓不再保留这两道：对应文件不在公开树里，留着只会恒红。台账仓自行跑同两件脚本。
+# 新增：内部文档回流守卫——公开仓一旦重新跟踪台账路径即判红（比 .gitignore 硬，git add -f 绕不过）。
+$gates += @{ id = 'no-internal-docs'; label = '内部文档回流守卫（check-no-internal-docs）'; dir = ''; cmd = 'node'; npmArgs = @('scripts/check-no-internal-docs.mjs') }
 
 # 路由归属守卫静态检查（R-1「防腐栏」，2026-11-28 制作人拍板方案 ①）：扫 server/src/features/**/*.routes.ts，
 # 找「含路径参数的写路由（POST/PUT/PATCH/DELETE）没挂归属守卫」。纯静态文本扫描、零依赖。
@@ -198,10 +197,6 @@ $gates += @{ id = 'route-guards'; label = '路由归属守卫防阀（check-rout
 # 生产报「找不到可执行的 /opt/inkglean/scripts/menu.sh」。Windows 开发机上文件恒为 777，
 # 这类问题在本机完全测不出来，只能靠 git index 这个唯一事实源兜住。
 $gates += @{ id = 'script-perms'; label = '脚本可执行位防阀（check-script-perms）'; dir = ''; cmd = 'node'; npmArgs = @('scripts/check-script-perms.mjs') }
-
-# changelog 活档体积防阀（2026-09-27 A+B+D 拍板批）：≤40KB/≤450 行 + 新增/改动 H2 段 ≤4KB（存量段 HEAD 基线豁免）。
-# 撞线处置唯一：按 STATUS 惯例滚动分册搬 docs/changelog-archive/ 新卷（逐行哈希零丢失）；禁调高阈值续命（同 F-44 口径）。
-$gates += @{ id = 'changelog-size'; label = 'changelog 活档体积防阀（check-changelog-size）'; dir = ''; cmd = 'node'; npmArgs = @('scripts/check-changelog-size.mjs') }
 
 # ---------- 基线（用例数只增不减；增长后同步更新本文件） ----------
 $baselinePath = Join-Path $repo 'scripts/accept-baseline.json'

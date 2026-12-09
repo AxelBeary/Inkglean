@@ -49,7 +49,7 @@ web
 - 设计语言事实源：`docs/纸墨设计语言提案-v1.md`；token 全量：`desktop/src/styles/paper-ink.css`。
 - 三版被打回的原型（反面教材，勿重蹈）：`AGENTS/workspace/temp/proto-desktop-home-825.html`（9/27 前缀订正）（v1，卡片长短参差）/ `-v2.html`（v2，平面毛坯无质感）/ `-v3.html`（v3，小心思堆砌更乱）。用户历史痛点原话：「又方又圆」「大片空间浪费」「一条条像蛆」「长长短短的好丑」「丑加敷衍」。
 - 可参考开源实现（已克隆）：`temp/oss-desktop-research/{motrix-next, YesPlayMusic, clash-verge-rev}`。
-- 调研交接材料：`docs/comms/archive-20260927/桌面首页视觉改造调研-20260825-交接材料.md`。
+- 调研交接材料随内部台账管理，不随公开仓分发。
 
 ## Product Principles
 

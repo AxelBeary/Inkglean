@@ -73,7 +73,7 @@ npm run dev        # http://localhost:3000
 cd web && npm install
 npm run dev        # http://localhost:5173
 
-# 测试（用例数以 docs/comms/STATUS.md 最新条目的基线为准，不写死易变数字）
+# 测试（用例数会随版本变化，以实际输出为准）
 cd server && npm test          # 后端 Vitest
 cd server && npm run lint
 cd web && npm run lint
@@ -103,8 +103,7 @@ web/                    # 前端（Vue 3）
     api/                # 接口封装
     stores/             # Pinia
     locales/            # 中英文语言包
-docs/                   # 文档（含 soul 角色定义）
-AGENTS/                 # AI 代理中间产物归口（除 README 外全部 gitignore，详见其 README）
+docs/                   # 用户与运维文档
 ```
 
 ## 技术栈（维护者向）
@@ -115,7 +114,7 @@ AGENTS/                 # AI 代理中间产物归口（除 README 外全部 git
 | 后端 | Fastify 5 + better-sqlite3 |
 | 部署 | Docker Compose + Caddy（自动 HTTPS） |
 | 登录 | TOTP 动态口令（RFC 6238）+ Passkey |
-| 测试 | Vitest（后端 `cd server && npm test`、前端 `cd web && npm run test:web`）+ Playwright E2E（根目录 `npm run test:e2e`）；**用例数以 `docs/comms/STATUS.md` 最新条目的基线为准，不在此写死易变数字** |
+| 测试 | Vitest（后端 `cd server && npm test`、前端 `cd web && npm run test:web`）+ Playwright E2E（根目录 `npm run test:e2e`）（用例数随版本变化，以实际输出为准） |
 | 类型 | TypeScript（2026-08-19 起全仓 TS：后端/前端/测试/脚本/配置全部 strict 受检，零 any） |
 | 监控 | Sentry |
 
@@ -127,11 +126,9 @@ AGENTS/                 # AI 代理中间产物归口（除 README 外全部 git
 - [运维手册](docs/运维手册-日常与故障.md) — 日志、重启、更新、备份、故障排查
 - [贡献指南](CONTRIBUTING.md) — 报 bug / 提建议 / 贡献代码
 - [安全策略](SECURITY.md) — 发现安全漏洞怎么私密报告
-- [开发自参考](docs/开发自参考.md) — 架构决策、坑位与注意事项（目录树/API/表结构为 v0.19 归档快照）
 - [开发→生产切换指南](docs/开发→生产切换指南.md)
-- [变更日志](docs/changelog.md) — 1.0 时代工程台账（v0.x 全量台账见 `docs/changelog-archive/`；对外版本说明以 GitHub Releases 为准）
-- [全局状态与待办](docs/comms/STATUS.md) — 当前状态、遗留项与待办
-- [Soul 角色定义](docs/soul/) — 多角色协作的五个角色定义
+
+> 版本说明以 [GitHub Releases](https://github.com/AxelBeary/Inkglean/releases) 为准。
 
 ## 安全说明
 

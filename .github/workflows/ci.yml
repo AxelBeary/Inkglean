@@ -57,6 +57,20 @@ jobs:
       - name: Route guard check（check-route-guards）
         run: node scripts/check-route-guards.mjs .
 
+  # 内部文档回流守卫（2026-12-09 台账分仓批）进 CI：
+  # 台账（STATUS/ledger/需求书/岗位书/changelog）已迁私有仓 Inkglean-ledger，公开仓只放产品与用户文档。
+  # 本守卫读 git index（不是文件系统），git add -f 绕不过。与 accept.ps1 的 no-internal-docs 闸同一脚本。
+  no-internal-docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Internal docs guard（check-no-internal-docs）
+        run: node scripts/check-no-internal-docs.mjs
+
   server:
     runs-on: ubuntu-latest
     timeout-minutes: 15
