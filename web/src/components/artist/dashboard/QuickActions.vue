@@ -203,11 +203,19 @@ async function doPublish(files: File[]) {
     return
   }
   publishUploading.value = true
+  // #145-15: 记录本次已创建的作品 id——逐张创建时中途失败（第 N 张报错）前面几张已落库，
+  // 直接重试就会产生重复作品；失败时按这份清单 best-effort 撤回
+  const createdIds: number[] = []
   try {
     // F0209: 先把所有图片上传成功，再逐张创建作品——上传失败时不会留下前面已建的作品（重试不再重复）
     const uploadedPaths = await Promise.all(files.map(f => uploadApi.image(f)))
     for (const uploaded of uploadedPaths) {
-      await artistApi.createArtwork({ imagePath: uploaded.filePath, title: uploaded.originalName })
+      const created = await artistApi.createArtwork({ imagePath: uploaded.filePath, title: uploaded.originalName })
+      if (created?.id != null) createdIds.push(created.id)
+      // #145-14: 命中敏感词 → 提示（不硬拦，先发后审）；与作品管理页 ArtworkManage 同口径，不吞掉 warning
+      if (created?.warning?.sensitiveWords?.length) {
+        ElMessage.warning(t('compliance.warning.hit', { words: created.warning.sensitiveWords.join('、') }))
+      }
     }
     ElMessage.success(t('quickAction.published'))
     // 保持 profile 最新（quick_actions 等可能变化），失败静默
@@ -215,11 +223,27 @@ async function doPublish(files: File[]) {
       console.warn('[QuickActions] 发布后补拉 profile 失败', err) // eslint-disable-line no-console -- 审计 F-1：失败留痕，回落逻辑不变
     })
   } catch (err) {
-    ElMessage.error((err as Error).message || t('quickAction.publishFailed'))
+    // #145-15: 先撤回本次已建作品，撤回不掉的（网络/权限）如实报数，不许静默留重复
+    const remained = await rollbackCreated(createdIds)
+    if (remained > 0) ElMessage.warning(t('quickAction.publishCleanupFailed', { n: remained }))
+    else ElMessage.error((err as Error).message || t('quickAction.publishFailed'))
   } finally {
     publishUploading.value = false
     publishActive.value = false
   }
+}
+
+/** #145-15: best-effort 撤回本次发布已创建的作品；返回撤回失败、仍留在服务端的件数 */
+async function rollbackCreated(ids: number[]): Promise<number> {
+  let remained = 0
+  for (const id of ids) {
+    try {
+      await artistApi.deleteArtwork(id)
+    } catch {
+      remained += 1
+    }
+  }
+  return remained
 }
 
 // ─── go() 分发：route/action/link 三型 ───

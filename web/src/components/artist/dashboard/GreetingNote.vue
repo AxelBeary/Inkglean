@@ -151,16 +151,23 @@ async function swapGreeting() {
 
 // ─── 公告已拆独立板块（自定义首页批一）：逻辑迁至 DashboardAnnouncementCard.vue ───
 
+// #145-12: 卸载标志——首请求未返回就离页时，续体不得再排定时器 / 写 localStorage
+let disposed = false
+
 onMounted(async () => {
   await fetchGreeting()
-  if (!greeting.value.text) return
+  if (disposed) return
+  // #145-12: 请求失败（文案为空）也要落地正常态——否则 metaOn 永远 false，
+  // 日期/今日统计/落款全部不可见，整张卡只剩空白纸
+  if (!greeting.value.text) { settleNow(); return }
   const today = new Date().toDateString()
   if (safeGetItem(PLAYED_KEY) === today) settleNow()   // 当日已演过 → 正常态
   else playSequence()                                  // 每天第一次 → 演绎态
 })
 
 // a1 猎杀修复：离页清理演绎序列定时器，防卸载后仍写 ref/localStorage
-onUnmounted(() => clearTimers())
+// #145-12: 同时置 disposed，挡住还在 await 的挂载续体
+onUnmounted(() => { disposed = true; clearTimers() })
 </script>
 
 <style scoped>

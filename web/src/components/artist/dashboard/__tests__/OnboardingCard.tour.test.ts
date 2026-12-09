@@ -116,3 +116,31 @@ describe('OnboardingCard 导览入口（818-E）', () => {
     expect(h.start).not.toHaveBeenCalled()
   })
 })
+
+// #145-13: 开张卡卸载后，仍在 await 的 load() 续体不得再启动全局导览（会把用户拉回仪表盘）
+describe('#145-13 卸载与首请求竞态', () => {
+  beforeEach(() => {
+    h.getOnboarding.mockReset()
+    h.track.mockClear()
+    h.start.mockClear()
+    h.hasSeen.mockReset()
+    h.hasSeen.mockReturnValue(false) // 未看过 → 请求若真回来就会自动启动导览（判别力靠这条）
+    h.active.value = false
+  })
+
+  it('首请求未返回就卸载：请求回来后既不启动导览也不埋点', async () => {
+    let resolveState: (v: unknown) => void = () => {}
+    h.getOnboarding.mockImplementation(() => new Promise(res => { resolveState = res }))
+
+    const wrapper = mountCard()
+    await flushPromises()
+    wrapper.unmount()
+
+    resolveState(OPEN_STATE)
+    await flushPromises()
+
+    expect(h.start).not.toHaveBeenCalled()
+    expect(h.track).not.toHaveBeenCalledWith('onboarding_view')
+    expect(h.track).not.toHaveBeenCalled()
+  })
+})

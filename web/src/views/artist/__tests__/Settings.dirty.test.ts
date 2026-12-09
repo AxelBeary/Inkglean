@@ -75,6 +75,11 @@ interface SettingsVM {
   isTabDirty: (tab: string) => boolean
   save: () => Promise<void>
   saveRules: () => Promise<void>
+  form: {
+    customLinks: { url: string; platformId: number | null }[]
+    inspirationTags: string[]
+    announcement: string
+  }
 }
 
 function mountSettings() {
@@ -124,6 +129,56 @@ describe('Settings 规则脏标记隔离（a1-10）', () => {
     await vm.saveRules()
     expect(h.updateRules).toHaveBeenCalledWith('未保存的规则')
     expect(vm.isTabDirty('showcase')).toBe(false)
+  })
+})
+
+describe('#145-9 规则加载完成不得吞掉在途期间的未保存改动', () => {
+  beforeEach(() => {
+    h.getProfile.mockReset()
+    h.getRules.mockReset()
+    h.getPlatforms.mockReset()
+    h.updateProfile.mockReset()
+    h.updateRules.mockReset()
+  })
+
+  it('规则响应在途时改了公告/标签/链接：响应回来后仍判脏（旧实现重设整条基线）', async () => {
+    h.getProfile.mockResolvedValue(h.profile)
+    h.getPlatforms.mockResolvedValue([])
+    // 规则请求挂起，模拟「加载中」
+    let resolveRules: (v: unknown) => void = () => {}
+    h.getRules.mockImplementation(() => new Promise(res => { resolveRules = res }))
+
+    const vm = mountSettings()
+    await flushPromises()
+    expect(vm.isTabDirty('showcase')).toBe(false)
+
+    // 加载完成前用户动了链接/标签/公告
+    vm.form.customLinks.push({ url: 'https://example.com/alice', platformId: null })
+    vm.form.inspirationTags.push('水彩')
+    vm.form.announcement = '在途期间写的公告'
+    expect(vm.isTabDirty('showcase')).toBe(true)
+
+    // 规则请求回来 → 只应刷新规则基线，字段基线保持加载时那份
+    resolveRules({ content: '初始规则' })
+    await flushPromises()
+    expect(vm.rulesLoaded).toBe(true)
+    expect(vm.rulesContent).toBe('初始规则')
+    expect(vm.isTabDirty('showcase')).toBe(true)
+  })
+
+  it('profile 加载失败（字段基线永不建立）时，规则自身的脏标记仍生效', async () => {
+    h.getProfile.mockRejectedValue(new Error('profile boom'))
+    h.getPlatforms.mockResolvedValue([])
+    h.getRules.mockResolvedValue({ content: '初始规则' })
+
+    const vm = mountSettings()
+    await flushPromises()
+    expect(vm.rulesLoaded).toBe(true)
+    expect(vm.isTabDirty('showcase')).toBe(false)
+
+    // 规则是独立写路径：字段基线缺失不该让规则脏标记一起失效
+    vm.rulesContent = '改过的规则'
+    expect(vm.isTabDirty('showcase')).toBe(true)
   })
 })
 

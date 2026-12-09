@@ -136,7 +136,9 @@ async function loadRules() {
     const rules = await artistApi.getRules()
     rulesContent.value = rules?.content || ''
     rulesLoaded.value = true
-    markTabSaved('showcase')
+    // #145-9: 只刷「规则基线」——规则响应在途期间用户可能改了链接/标签/公告，
+    // 走 markTabSaved('showcase') 会把那份未保存改动一起写进字段基线，离开页签就不再提示。
+    rulesBaseline.value = rulesContent.value
   } catch {
     rulesLoadFailed.value = true
   } finally { rulesLoading.value = false }
@@ -393,9 +395,12 @@ function markTabSaved(tab: SettingsTab, includeRules = true) {
   if (tab === 'showcase' && includeRules) rulesBaseline.value = rulesContent.value
 }
 function isTabDirty(tab: SettingsTab) {
-  if (tabBaseline[tab] === null) return false
+  // #145-9: 规则基线独立于字段基线——loadRules 只刷规则基线后，字段基线可能还没建立
+  // （profile 加载失败时永远不建立），此时规则自身的脏标记仍须生效，不能一起失效
+  const rulesDirty = tab === 'showcase' && rulesBaseline.value !== null && rulesContent.value !== rulesBaseline.value
+  if (tabBaseline[tab] === null) return rulesDirty
   if (snapshotTab(tab) !== tabBaseline[tab]) return true
-  return tab === 'showcase' && rulesBaseline.value !== null && rulesContent.value !== rulesBaseline.value
+  return rulesDirty
 }
 async function beforeTabLeave(_newName: string, oldName: string) {
   if (!isTabDirty(oldName as SettingsTab)) return true

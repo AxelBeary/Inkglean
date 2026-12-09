@@ -853,6 +853,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     uploading: 'Uploading…',
     published: 'Artwork published',
     publishFailed: 'Publish failed',
+    publishCleanupFailed: 'Publish interrupted: {n} artwork(s) could not be rolled back — please check Artwork Management',
     notImage: 'Images only',
     copied: 'Page link copied',
     noSubdomain: 'No home ID set — go to settings'
