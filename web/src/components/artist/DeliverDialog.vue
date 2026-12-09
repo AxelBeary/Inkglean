@@ -124,14 +124,21 @@ watch(() => props.modelValue, (open) => {
   }
 })
 
-function handleDeliverFile(file: UploadFile) {
+/** #145 条目 8：校验失败的文件必须移出列表——el-upload :limit=1 下它会占位，再选文件只会触发无处理器的 onExceed（静默无反应） */
+function rejectDeliverFile(file: UploadFile, fileList: UploadUserFile[] | undefined, message: string) {
+  ElMessage.error(message)
+  deliverFileList.value = (fileList ?? deliverFileList.value).filter((f) => f.uid !== file.uid)
+  if (deliverFile.value === (file.raw ?? null)) deliverFile.value = null
+}
+
+function handleDeliverFile(file: UploadFile, fileList?: UploadUserFile[]) {
   const ext = '.' + (file.name.split('.').pop() || '').toLowerCase()
   if (!DELIVER_ALLOWED_EXT.includes(ext)) {
-    ElMessage.error(t('orderDetail.invalidFileType'))
+    rejectDeliverFile(file, fileList, t('orderDetail.invalidFileType'))
     return
   }
   if ((file.size ?? 0) > DELIVER_MAX_SIZE) {
-    ElMessage.error(t('orderDetail.fileTooLarge'))
+    rejectDeliverFile(file, fileList, t('orderDetail.fileTooLarge'))
     return
   }
   deliverFile.value = file.raw ?? null

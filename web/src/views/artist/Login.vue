@@ -100,7 +100,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { ref, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -215,7 +215,8 @@ function openInvite() {
 function closeInvite() {
   inviteView.value = false
   // 回焦：关闭叠加层后焦点还给「邀请码入驻」入口按钮（防刷新状态由组件在关闭时自行清理）
-  inviteEntryRef.value?.focus()
+  // #145 条目 6：入口按钮随 v-if 重新渲染，同步 focus 时 ref 还是 null —— 等下一帧再聚焦
+  void nextTick(() => inviteEntryRef.value?.focus())
 }
 
 async function passkeyLogin() {

@@ -54,7 +54,7 @@ const props = defineProps({
   /** 编辑对象；null = 新建 */
   style: { type: Object as PropType<EditStyleLite | null>, default: null }
 })
-const emit = defineEmits(['update:modelValue', 'saved'])
+const emit = defineEmits(['update:modelValue', 'saved', 'cover-saved'])
 const { t } = useI18n()
 
 const visible = computed({
@@ -93,6 +93,8 @@ async function uploadCover({ file }: UploadRequestOptions) {
     if (editingStyleId.value) {
       try {
         await artistApi.updateArtStyle(editingStyleId.value, { cover_image: uploaded.filePath })
+        // #145 条目 2：回写父级行（否则重开弹窗按旧 props 初始化，下一次保存把旧封面写回，新文件成孤儿）
+        emit('cover-saved', { id: editingStyleId.value, cover: uploaded.filePath })
         ElMessage.success(t('common.saved'))
       } catch (putErr) {
         styleForm.cover_image = prevCover // 回滚：预览与实际存储保持一致
@@ -123,6 +125,7 @@ async function removeCover() {
   try {
     await artistApi.updateArtStyle(editingStyleId.value, { cover_image: null })
     styleForm.cover_image = ''
+    emit('cover-saved', { id: editingStyleId.value, cover: null }) // 同上：移除也回写父级行
     ElMessage.success(t('common.saved'))
   } catch (err) {
     styleForm.cover_image = prevCover // 回滚：预览与实际存储保持一致

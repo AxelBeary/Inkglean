@@ -3416,6 +3416,10 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     step2Desc: '用验证器 App 扫描下方二维码，然后输入 6 位动态码完成绑定。还没装 App？点下方「还没装验证器 App？」。',
     appHelpToggle: '还没装验证器 App？看推荐',
     qrAlt: 'TOTP 二维码',
+    // #145 条目 5：二维码生成失败兜底（账号已建、邀请码已消耗，必须留手动绑定路径）
+    qrFailed: '二维码生成失败，暂时无法扫码。可复制下方密钥手动添加到验证器，或重试生成。',
+    qrSecretLabel: '手动添加密钥',
+    qrRetry: '重试生成二维码',
     totpCodeLabel: '6 位动态码',
     totpCodePlaceholder: '输入验证器上显示的 6 位数字',
     totpConfirm: '验证并进入后台',
