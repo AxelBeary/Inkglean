@@ -14,6 +14,7 @@
 #   pwsh scripts/accept.ps1                        # 验收当前仓库（master 自检）
 #   pwsh scripts/accept.ps1 -Worktree <worktree路径>   # 验收某个 worktree
 #   pwsh scripts/accept.ps1 -SkipE2E               # 跳过 E2E（不推荐，仅排障用）
+#   pwsh scripts/accept.ps1 -MaxParallel 1          # 退回串行（默认并发 min(8, 逻辑核数)）
 #
 # 产出：AGENTS/workspace/temp/accept-<分支>-<时间戳>.md（门禁报告）
 #       AGENTS/workspace/temp/accept-logs/<时间戳>/<门禁>.log（每道门禁完整输出）
@@ -26,7 +27,9 @@ param(
   [string]$Worktree = '',
   [switch]$SkipE2E,
   # test-tamper 闸门裁决理由：业务代码与测试同改时必须显式给出，否则该道门禁失败
-  [string]$TestTamperAck = ''
+  [string]$TestTamperAck = '',
+  # v5（2026-12-10）：非 E2E 门禁并发上限；默认 min(8, 逻辑核数)，-MaxParallel 1 可退回串行
+  [ValidateRange(1, 32)][int]$MaxParallel = [Math]::Max(2, [Math]::Min(4, [Environment]::ProcessorCount))
 )
 
 $ErrorActionPreference = 'Stop'
@@ -47,7 +50,8 @@ $head = (git -C $repo rev-parse --short HEAD).Trim()
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $logDir = Join-Path $repo "AGENTS/workspace/temp/accept-logs/$stamp"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-$reportPath = Join-Path $repo "AGENTS/workspace/temp/accept-$branch-$stamp.md"
+$branchSafe = $branch -replace '[\\/:*?"<>|]', '-'
+$reportPath = Join-Path $repo "AGENTS/workspace/temp/accept-$branchSafe-$stamp.md"
 
 Write-Host "=== 验收流水线 ===" -ForegroundColor Cyan
 Write-Host "目标：$repo （分支 $branch @ $head）"
@@ -96,8 +100,19 @@ if ($branch -eq 'master') {
 # 看板滞后 = 上次收口没刷新的信号，提醒按 STATUS 体例用 git rev-parse / accept-baseline.json / 实跑结果机械推出新读数。
 # 解析口径：看板标题形如「**HEAD 与推送**：…收口 HEAD `<sha>`」，粗体标题带后缀、哈希在句子后半段；
 # 故匹配「以 **HEAD 开头的粗体标题」+ 该行第一个反引号短哈希（旧口径要求字面 **HEAD** 紧跟哈希，看板格式演进后恒不匹配、监测静默失效）。
-$statusPath = Join-Path $repo 'docs/comms/STATUS.md'
-if (Test-Path $statusPath) {
+# 2026-12-09 台账分仓后，STATUS.md 已移出公开树；本仓验收时按「同目录 docs/（旧布局）→
+# 同级 ledger/docs/（本机分仓布局）」依次探测，都没有就跳过并提示，不静默失效。
+$statusCandidates = @(
+  (Join-Path $repo 'docs/comms/STATUS.md'),
+  (Join-Path (Split-Path $repo -Parent) 'ledger/docs/comms/STATUS.md')
+)
+$statusPath = $statusCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $statusPath) {
+  $msg = "ℹ️ 未找到 STATUS.md（公开仓已按分仓规则移除台账；同级 ledger/ 也不存在）——看板 HEAD 比对跳过"
+  Write-Host $msg -ForegroundColor DarkGray
+  $preCheckNotes += $msg
+}
+if ($statusPath -and (Test-Path $statusPath)) {
   $dashboardHead = $null
   foreach ($line in (Get-Content $statusPath -TotalCount 40)) {
     if ($line -match '\*\*HEAD.*?`([0-9a-f]{7,40})`') { $dashboardHead = $Matches[1]; break }
@@ -200,25 +215,35 @@ $gates += @{ id = 'script-perms'; label = '脚本可执行位防阀（check-scri
 
 # ---------- 基线（用例数只增不减；增长后同步更新本文件） ----------
 $baselinePath = Join-Path $repo 'scripts/accept-baseline.json'
-$baseline = if (Test-Path $baselinePath) { Get-Content $baselinePath -Raw | ConvertFrom-Json } else { $null }
 
 $results = [System.Collections.Generic.List[object]]::new()
 $totalSw = [System.Diagnostics.Stopwatch]::StartNew()
 
-foreach ($gate in $gates) {
-  $workDir = if ($gate.dir) { Join-Path $repo $gate.dir } else { $repo }
-  $logFile = Join-Path $logDir "$($gate.id).log"
-  Write-Host "▶ $($gate.label) ..." -NoNewline
+# v5（2026-12-10）门禁并行化：原实现逐道串行，28 核机器上只有单核在跑，server vitest
+# 40s 期间其余门禁全部排队。现在非 E2E 门禁走 ForEach-Object -Parallel（默认并发
+# min(8, 核数)，-MaxParallel 1 可退回串行）；E2E 三道共享 5099 单服务器 + 单数据库，
+# 必须串行且依赖 web build 产物，排在并行段之后。结果按门禁清单顺序重排，报告格式不变。
+$e2eIds = @('e2e', 'e2e-locators', 'e2e-regressions')
+$parallelGates = @($gates | Where-Object { $e2eIds -notcontains $_.id })
+$serialGates = @($gates | Where-Object { $e2eIds -contains $_.id })
+
+$gateBlock = {
+  $gate = $_
+  $workDir = if ($gate.dir) { Join-Path $using:repo $gate.dir } else { $using:repo }
+  $logFile = Join-Path $using:logDir "$($gate.id).log"
+  Write-Host "▶ $($gate.label) ..."
   $sw = [System.Diagnostics.Stopwatch]::StartNew()
   Push-Location $workDir
   try {
-    $npmArgs = $gate.npmArgs
     $exe = if ($gate.cmd) { $gate.cmd } else { 'npm' }
-    # 大输出（server vitest 约 12MB）走管道 + Out-String 会填满 OS 管道缓冲，
-    # 子进程阻塞、父进程等不到退出；直接流式落盘再读回，日志仍是完整原始输出。
-    & $exe @npmArgs *> $logFile
+    # 大输出（server vitest 约 12MB）直接流式落盘再读回，避免管道缓冲把子进程卡死。
+    & $exe @($gate.npmArgs) *> $logFile
     $code = $LASTEXITCODE
     $output = Get-Content -Path $logFile -Raw -Encoding utf8
+  } catch {
+    $code = 900
+    $output = "$_"
+    Add-Content -Path $logFile -Value "$_" -Encoding utf8
   } finally {
     Pop-Location
   }
@@ -232,14 +257,15 @@ foreach ($gate in $gates) {
   elseif ($gate.countKey -eq 'e2e' -and $plain -match '(\d+)\s+passed\s*\(') { $detail = "$($Matches[1]) passed" }
 
   # 基线对比：用例数少于基线 = 红色告警（防删测试凑绿）
-  if ($gate.countKey -and $baseline) {
+  if ($gate.countKey -and (Test-Path $using:baselinePath)) {
+    $baseline = Get-Content $using:baselinePath -Raw | ConvertFrom-Json
     $base = $baseline.($gate.countKey)
-    if ($detail -match '^(\d+)') {
+    if ($base -and $detail -match '^(\d+)') {
       $actual = [int]$Matches[1]
-      if ($base -and $actual -lt [int]$base) {
+      if ($actual -lt [int]$base) {
         $detail += "  🔴 低于基线 $base"
         $ok = $false  # 用例数倒退视同门禁失败，须一号裁决
-      } elseif ($base -and $actual -gt [int]$base) {
+      } elseif ($actual -gt [int]$base) {
         $detail += "  （基线 $base，增长待更新 accept-baseline.json）"
       }
     }
@@ -247,13 +273,35 @@ foreach ($gate in $gates) {
 
   $mark = if ($ok) { '✅' } else { '❌' }
   Write-Host " $mark $([math]::Round($sw.Elapsed.TotalSeconds))s $detail"
-  $results.Add([pscustomobject]@{
-      id = $gate.id; label = $gate.label; ok = $ok
-      seconds = [math]::Round($sw.Elapsed.TotalSeconds)
-      detail = $detail; log = $logFile; output = $output
-    })
+  [pscustomobject]@{
+    id = $gate.id; label = $gate.label; ok = $ok
+    seconds = [math]::Round($sw.Elapsed.TotalSeconds)
+    detail = $detail; log = $logFile; code = $code
+  }
+}
+
+$byId = @{}
+if ($parallelGates.Count -gt 0) {
+  Write-Host "并行段：$($parallelGates.Count) 道门禁，并发上限 $MaxParallel（逻辑核 $([Environment]::ProcessorCount)）" -ForegroundColor DarkGray
+  $parallelGates | ForEach-Object -Parallel $gateBlock -ThrottleLimit $MaxParallel | ForEach-Object { $byId[$_.id] = $_ }
+}
+if ($serialGates.Count -gt 0) {
+  Write-Host "串行段：$($serialGates.Count) 道 E2E 门禁（单服务器/单库，禁止并行）" -ForegroundColor DarkGray
+  $serialGates | ForEach-Object -Parallel $gateBlock -ThrottleLimit 1 | ForEach-Object { $byId[$_.id] = $_ }
+}
+
+foreach ($gate in $gates) {
+  $r = $byId[$gate.id]
+  if (-not $r) {
+    $r = [pscustomobject]@{
+      id = $gate.id; label = $gate.label; ok = $false; seconds = 0
+      detail = '未执行（并行调度缺失）'; log = (Join-Path $logDir "$($gate.id).log"); code = 901
+    }
+  }
+  $results.Add($r)
 }
 $totalSw.Stop()
+
 
 # ---------- 报告 ----------
 $failed = @($results | Where-Object { -not $_.ok })
@@ -303,7 +351,8 @@ if ($failed.Count -gt 0) {
     [void]$report.AppendLine("### ❌ $($f.label)")
     [void]$report.AppendLine('')
     [void]$report.AppendLine('```')
-    $tail = ($f.output -split "`n") | Select-Object -Last 40
+    $failOut = if ($f.log -and (Test-Path $f.log)) { Get-Content $f.log -Raw -Encoding utf8 } else { '' }
+    $tail = ($failOut -split "`n") | Select-Object -Last 40
     [void]$report.AppendLine(($tail -join "`n"))
     [void]$report.AppendLine('```')
     [void]$report.AppendLine('')
