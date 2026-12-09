@@ -173,8 +173,8 @@ export const artistApi = {
   /** 815 拍板 #4：画师再许可交付文件下载（清零锁定与防护计数） */
   repermitDeliverable: (id: number, fileId: number): Promise<EnrichedOrderDetail> =>
     postJson(`/artist/orders/${id}/deliverables/${fileId}/repermit`),
-  addReference: (id: number, data: AddReferenceRequest): Promise<EnrichedOrderDetail> =>
-    postJson(`/artist/orders/${id}/references`, data),
+  addReference: (id: number, data: AddReferenceRequest, options: RequestConfig = {}): Promise<EnrichedOrderDetail> =>
+    postJson(`/artist/orders/${id}/references`, data, options),
   deleteReference: (id: number, refId: number): Promise<EnrichedOrderDetail> =>
     deleteJson(`/artist/orders/${id}/references/${refId}`),
   // 迁移 v81 过程稿（契约 _CONTRACT.md §三）：上传走 uploadApi.preview 拿 filePath，再在这里登记；
