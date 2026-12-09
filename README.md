@@ -140,17 +140,7 @@ docs/                   # 用户与运维文档
 - 后端统一错误码，不把内部信息透给用户
 - 生产部署务必改 `SESSION_SECRET`、`COOKIE_SECRET`
 - 发现安全漏洞？请勿公开，见 [安全策略](SECURITY.md)
-
-## Code signing policy
-
-Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).
-
-- **What is signed**: Windows release binaries only — `Inkglean-Windows-Server-x64-v*.exe` and `Inkglean-SoloArtist-Desktop-v*-Windows-x64-Setup.exe`.
-- **How they are built**: every release binary is built by GitHub Actions on GitHub-hosted runners from a tagged commit of this repository; builds from developer machines are not published.
-- **When**: signing happens after the CI build completes, and the maintainer reviews and approves every signing request.
-- **Updater**: the desktop updater package (`.nsis.zip`) is Authenticode-signed *before* the bundle is created, so the Tauri updater signature stays valid.
-- **Who**: the project maintainer ([AxelBeary](https://github.com/AxelBeary)) submits and approves signing requests; review roles are described in [CONTRIBUTING.md](CONTRIBUTING.md).
-- **Privacy**: see [docs/PRIVACY.md](docs/PRIVACY.md).
+- **发布包未做 Authenticode 代码签名**（2026-12-10 拍板）：Windows 首次运行可能提示“未知发布者”，请先核对 Release 页的 `SHA256SUMS` 再运行，详见[发布版使用指南](docs/release-guide.md)
 
 ## 许可
 
