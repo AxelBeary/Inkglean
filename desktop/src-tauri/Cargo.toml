@@ -22,7 +22,7 @@ embed-resource = "3"
 
 [dev-dependencies]
 # U46：真 IPC/ACL 回归测试需要 tauri::test 的 mock runtime（不启动 GUI）
-tauri = { version = "2", features = ["test"] }
+tauri = { version = "2.13", features = ["test"] }
 # 注：serde_json 看似「仅 tests 用」，但 tauri::generate_context!（lib.rs 构建期宏）会以
 # `serde_json::...` 展开到用户 crate 作用域，必须留在 [dependencies]（PR #121 CI 实证
 # E0433: cannot find `serde_json` in the list of imported crates；挪 dev-dependencies 的
@@ -32,9 +32,9 @@ tauri = { version = "2", features = ["test"] }
 # tray-icon feature：壳层商业化批托盘常驻必需（tauri::tray 模块由该 feature 门控）
 # protocol-asset：图缓存经 convertFileSrc 的 asset:// 地址加载（#22-7；与 tauri.conf.json
 #   security.assetProtocol.enable 成对，缺一侧发布包里 <img> 静默不显示）
-tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
+tauri = { version = "2.13", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = "2.9"
 tauri-plugin-updater = "2"
 # 窗口几何记忆（重启还原主窗口尺寸/位置；撕悬浮三件进 deny list，见 lib.rs）
 tauri-plugin-window-state = "2"
