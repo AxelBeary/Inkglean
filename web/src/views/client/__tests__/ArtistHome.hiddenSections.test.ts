@@ -4,6 +4,7 @@
 // 修复口径：ArtistHome onMounted 在 status==='hidden' 时提前 return（仍走 finally 收 loading）。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
+import { nextTick } from 'vue'
 import ElementPlus from 'element-plus'
 import { createI18n } from 'vue-i18n'
 import zhCN from '../../../locales/zh-CN'
@@ -39,13 +40,15 @@ vi.mock('element-plus', async (importOriginal) => {
 
 import ArtistHome from '../ArtistHome.vue'
 import { ElMessage } from 'element-plus'
+import { createPinia } from 'pinia'
+import { useThemeStore } from '../../../stores/theme'
 
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', fallbackLocale: 'zh-CN', messages: { 'zh-CN': zhCN } })
 
-function mountHome() {
+function mountHome(pinia = createPinia()) {
   return mount(ArtistHome, {
     global: {
-      plugins: [ElementPlus, i18n],
+      plugins: [ElementPlus, i18n, pinia],
       stubs: {
         // 四模板为 defineAsyncComponent 懒加载，本测试只关心 hidden 分支，统一打桩
         ArtistHomeClassic: true, ArtistHomeGallery: true, ArtistHomeFolio: true, ArtistHomeAtelier: true,
@@ -169,5 +172,35 @@ describe('ArtistHome 预览横幅层级挂钩（issue #57）', () => {
     expect((wrapper.element as HTMLElement).style.getPropertyValue('--preview-banner-h')).toBe('57px')
     wrapper.unmount()
     vi.unstubAllGlobals()
+  })
+})
+
+describe('画师主色覆盖与访客选择（#145-24）', () => {
+  it('卸载时按 theme store 当前 accent 恢复，不用进入时的快照', async () => {
+    // 色值单源在 theme.css：测试里直接把 --accent-3 设成与画师 accentColor 相同
+    document.documentElement.style.setProperty('--accent-3', 'rgb(3, 4, 5)')
+    document.documentElement.removeAttribute('data-accent')
+    localStorage.clear()
+    // 用 hidden 态：渲染分支不碰异步模板，焦点只在 accent；artist 数据照常落下
+    fetchArtistPublicProfile.mockResolvedValue({
+      id: 1, name: 'Alice', subdomain: 'alice', status: 'hidden', accentColor: 'rgb(3, 4, 5)'
+    })
+
+    const pinia = createPinia()
+    const wrapper = mountHome(pinia)
+    await flushPromises()
+    // 进入主页：画师主色覆盖生效（3）
+    expect(document.documentElement.dataset.accent).toBe('3')
+
+    // 访客在浏览期间换了主色 → store 写 4
+    const theme = useThemeStore(pinia)
+    theme.setAccent('4')
+    await nextTick()
+    expect(document.documentElement.dataset.accent).toBe('4')
+
+    wrapper.unmount()
+    // 关键回归：恢复的是访客「现在」的选择 4，而不是进入时的快照
+    expect(document.documentElement.dataset.accent).toBe('4')
+    document.documentElement.style.removeProperty('--accent-3')
   })
 })

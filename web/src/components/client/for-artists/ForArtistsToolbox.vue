@@ -68,7 +68,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 
 const { t } = useI18n()
@@ -111,11 +111,11 @@ const FOOD_KEYS = [
 
 const showReceipt = ref(false)
 const foodIdx = ref(-1)
-const pickedFood = ref('')
+/** #145-29: 只存索引，译文在渲染时取——切语言后彩蛋结果跟着变 */
+const pickedFood = computed(() => (foodIdx.value >= 0 ? t(FOOD_KEYS[foodIdx.value]) : ''))
 
 function rollFood(): void {
   foodIdx.value = (foodIdx.value + 1) % FOOD_KEYS.length
-  pickedFood.value = t(FOOD_KEYS[foodIdx.value])
 }
 </script>
 

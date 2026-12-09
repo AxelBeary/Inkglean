@@ -51,6 +51,7 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { sanitizeHtml } from '../../utils/sanitize'
 import { usePalette } from '../../composables/usePalette'
+import { useThemeStore } from '../../stores/theme'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import ArtistBackToDirectory from '../../components/client/ArtistBackToDirectory.vue'
 
@@ -148,23 +149,27 @@ const accentOverride = computed(() => {
   const raw = previewAccent.value || (artist.value as VisibleArtistProfile | null)?.accentColor
   return raw ? (accentIndex()[String(raw).toLowerCase()] || null) : null
 })
-let savedAccent: string | null = null
+const themeStore = useThemeStore()
 let accentApplied = false
+/**
+ * #145-24: 还原访客主色。不能用在进入画师主页时的 dataset 快照——访客可能在浏览期间
+ * （ThemePicker / 其它入口）刚换了主色，快照会把新选择覆盖回旧值。
+ * theme store 的 accent 是访客选择的唯一事实源，按它当前值重新 apply。
+ */
+function restoreVisitorAccent() {
+  document.documentElement.setAttribute('data-accent', themeStore.accent)
+}
 watch(accentOverride, (idx) => {
   if (idx) {
-    if (!accentApplied) { savedAccent = document.documentElement.dataset.accent || null; accentApplied = true }
+    accentApplied = true
     document.documentElement.dataset.accent = idx
   } else if (accentApplied) {
-    if (savedAccent) document.documentElement.dataset.accent = savedAccent
-    else delete document.documentElement.dataset.accent
+    restoreVisitorAccent()
     accentApplied = false
   }
 }, { immediate: true })
 onUnmounted(() => {
-  if (accentApplied) {
-    if (savedAccent) document.documentElement.dataset.accent = savedAccent
-    else delete document.documentElement.dataset.accent
-  }
+  if (accentApplied) restoreVisitorAccent()
 })
 
 // ─── 模板注册表（defineAsyncComponent 自动处理懒加载）───

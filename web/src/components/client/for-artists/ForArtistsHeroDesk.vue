@@ -81,7 +81,11 @@ const STEP_KEYS = [
 
 const plaqueIdx = ref(0)
 const selectedOrderIdx = ref<number | null>(null)
-const customTip = ref('')
+/**
+ * #145-29: 提示行只存「来源」（默认 / 挂牌 / 某条订单），译后字符串在渲染时计算。
+ * 旧实现把 t() 结果存进 state，切语言后这句会停在旧语言。
+ */
+const tipSource = ref<'plaque' | number | null>(null)
 
 const orders = reactive([
   { id: 1, nameKey: 'forArtists.desk.order1', step: 3, tone: 'jade', due: '12-14' },
@@ -90,23 +94,32 @@ const orders = reactive([
 ])
 
 const currentPlaque = computed(() => PLAQUES[plaqueIdx.value])
-const syncTip = computed(() => customTip.value || t('forArtists.desk.defaultTip'))
+const syncTip = computed(() => {
+  if (tipSource.value === 'plaque') return t(PLAQUES[plaqueIdx.value].tipKey)
+  if (typeof tipSource.value === 'number') {
+    const o = orders[tipSource.value]
+    if (o) {
+      return t('forArtists.desk.orderSummaryTip', {
+        name: t(o.nameKey),
+        stage: t(STEP_KEYS[o.step]),
+        due: o.due
+      })
+    }
+  }
+  return t('forArtists.desk.defaultTip')
+})
 
 function cyclePlaque(): void {
   plaqueIdx.value = (plaqueIdx.value + 1) % PLAQUES.length
   selectedOrderIdx.value = null
-  customTip.value = t(PLAQUES[plaqueIdx.value].tipKey)
+  tipSource.value = 'plaque'
 }
 
 function selectOrder(idx: number): void {
   const o = orders[idx]
   if (!o) return
   selectedOrderIdx.value = idx
-  customTip.value = t('forArtists.desk.orderSummaryTip', {
-    name: t(o.nameKey),
-    stage: t(STEP_KEYS[o.step]),
-    due: o.due
-  })
+  tipSource.value = idx
 }
 </script>
 

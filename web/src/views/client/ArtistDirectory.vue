@@ -392,6 +392,8 @@ function goArtist(subdomain: string): void {
 // ─── 滚动位置：离开时记，回来时按列表 URL 命中后恢复 ───
 
 let lastScrollY = 0
+/** #145-26: 组件已卸载——晚到的异步回调（load 后的 restoreScroll）据此跳过 */
+let disposed = false
 
 function onScroll(): void {
   lastScrollY = window.scrollY || window.pageYOffset || 0
@@ -401,6 +403,8 @@ function rememberScroll(): void {
   rememberListScroll(listKey, lastScrollY)
 }
 function restoreScroll(): void {
+  // #145-26: 请求在途时离开页面，晚到的 restoreScroll 不能滚新页面、更不能消费滚动记录
+  if (disposed) return
   const y = consumeListScroll(listKey)
   if (y == null) return
   // 等列表真正渲染出来再滚：文档还没高时 scrollTo 会被夹回 0
@@ -461,6 +465,7 @@ onMounted(async () => {
 })
 
 onUnmounted(() => {
+  disposed = true
   window.removeEventListener('scroll', onScroll)
   window.removeEventListener('pagehide', rememberScroll)
   rememberScroll()

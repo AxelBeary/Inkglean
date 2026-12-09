@@ -1610,6 +1610,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   guestbook: {
     title: '留言板',
     empty: '还没有留言，来说点什么吧',
+    // #145-18: 首屏加载失败（与空态分开；按钮文案复用 common.loadRetry）
+    loadFailed: '留言加载失败',
     nickname: '昵称', nicknamePlaceholder: '怎么称呼你',
     content: '留言内容', contentPlaceholder: '想对画师说的话…',
     nicknameRequired: '请填写昵称', contentRequired: '请填写留言内容',

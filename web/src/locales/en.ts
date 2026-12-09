@@ -1594,6 +1594,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   guestbook: {
     title: 'Guestbook',
     empty: 'No messages yet — say something',
+    // #145-18: first-page load failure (distinct from the empty state; button reuses common.loadRetry)
+    loadFailed: 'Could not load messages',
     nickname: 'Nickname', nicknamePlaceholder: 'What should we call you',
     content: 'Message', contentPlaceholder: 'Say something to the artist…',
     nicknameRequired: 'Please enter a nickname', contentRequired: 'Please enter your message',

@@ -82,6 +82,10 @@ export function useOrderFormRefUpload() {
         item.url = uploaded.url
       }
     } catch (err) {
+      // #145-19: 上传失败时 EP 会把条目从列表移除，但不会释放 EP 挂上的 blob: 本地预览 URL。
+      // 失败分支按 uid 找回条目并 revoke（与 #61-③ 成功覆写前同一口径），否则每次失败都漏一枚句柄。
+      const failed = refFileList.value.find(f => String(f.uid) === String(file.uid))
+      if (failed && typeof failed.url === 'string' && failed.url.startsWith('blob:')) URL.revokeObjectURL(failed.url)
       if (err instanceof AnonTokenUnavailableError) {
         ElMessage.error(t('orderForm.anonTokenRequired'))
         throw new Error(t('orderForm.anonTokenRequired'), { cause: err })

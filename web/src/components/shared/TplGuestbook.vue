@@ -53,6 +53,11 @@
         </div>
       </div>
     </div>
+    <!-- #145-18: 首屏加载失败不得伪装成「暂无留言」——给独立失败态 + 重试，空态只在真拿到 0 条时显示 -->
+    <div class="gb-error" v-else-if="loadFailed" role="alert">
+      <p class="gb-error-text">{{ $t('guestbook.loadFailed') }}</p>
+      <button type="button" class="gb-retry" @click="loadFirstPage">{{ $t('common.loadRetry') }}</button>
+    </div>
     <p class="gb-empty" v-else-if="!loading">{{ $t('guestbook.empty') }}</p>
 
     <!-- 加载更多 -->
@@ -87,6 +92,8 @@ const messages = ref<PublicGuestbookMessage[]>([])
 const total = ref(0)
 const page = ref(1)
 const loading = ref(true)
+/** #145-18: 首屏失败态——与空态分开，失败时给重试而不是「还没有留言」 */
+const loadFailed = ref(false)
 const loadingMore = ref(false)
 const submitting = ref(false)
 const justSubmitted = ref(false)
@@ -113,14 +120,25 @@ async function fetchPage(p: number) {
   return res
 }
 
-onMounted(async () => {
+/** 首屏加载（失败态可重试）：失败只影响留言板自身，不阻塞主页 */
+async function loadFirstPage() {
+  loading.value = true
+  loadFailed.value = false
   try {
     const res = await fetchPage(1)
     messages.value = res.messages || []
     total.value = res.total || 0
-  } catch { /* 留言板加载失败不阻塞主页 */ }
-  finally { loading.value = false }
-})
+  } catch {
+    // #145-18: 失败不能落成空列表——清掉可能残留的旧数据，改显失败态
+    messages.value = []
+    total.value = 0
+    loadFailed.value = true
+  } finally {
+    loading.value = false
+  }
+}
+
+onMounted(loadFirstPage)
 
 async function loadMore() {
   if (loadingMore.value || !hasMore.value) return
@@ -172,6 +190,34 @@ onUnmounted(() => {
 </script>
 
 <style scoped>
+/* #145-18: 首屏失败态（与「暂无留言」空态分开；未传主题时也要可读） */
+.gb-error {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 0;
+  text-align: center;
+}
+.gb-error-text {
+  margin: 0;
+  font-size: 13px;
+  color: var(--pal-text-dim, var(--text-secondary, #666));
+}
+.gb-retry {
+  padding: 6px 18px;
+  border: 1px solid currentColor;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+.gb-retry:hover {
+  color: var(--color-primary);
+}
+
 /* ============================================================
    P1-B：四模板主题变体（原 4 模板 :deep 覆盖等价迁移，值不变）
    ============================================================ */
