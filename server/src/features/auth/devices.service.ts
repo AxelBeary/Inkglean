@@ -117,12 +117,8 @@ export function evictExpiredDesktopDeviceCache(artistId: number, deviceId: numbe
   touchCache.delete(touchCacheKey(artistId, deviceId))
 }
 
-/**
- * 撕光该画师全部桌面账目（bumpTokenVersion 全端踢人联动）
- * L-7：按前缀清该画师全部缓存条目（同撕账防脏读）
- */
-export function revokeAllDesktopDevices(artistId: number): void {
-  db.prepare('DELETE FROM desktop_devices WHERE artist_id = ?').run(artistId)
+/** 全端会话作废后清理该画师的桌面设备缓存（L-7）。 */
+export function evictDesktopDeviceCacheForArtist(artistId: number): void {
   const prefix = `${artistId}:`
   for (const key of touchCache.keys()) {
     if (key.startsWith(prefix)) touchCache.delete(key)
