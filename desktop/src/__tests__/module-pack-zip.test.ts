@@ -40,6 +40,7 @@ describe('模块包 zip 往返', () => {
     zip.file('evil.js', 'steal()')
     const bytes = await zip.generateAsync({ type: 'uint8array' })
     const { files } = await readPackZip(bytes)
+    expect(files['panel.js']).toBeUndefined()
     const verdict = verifyPack(null, files)
     expect(verdict.ok).toBe(false)
     expect(verdict.reasons.some(r => r.includes('多余条目'))).toBe(true)
@@ -57,6 +58,27 @@ describe('模块包 zip 往返', () => {
     const verdict = verifyPack(null, files)
     expect(verdict.ok).toBe(false)
     expect(verdict.reasons.some(r => r.includes('panel.js 摘要不符'))).toBe(true)
+  })
+
+  it('超过六个目录记录（含文件夹）→ 拒绝模块包', async () => {
+    const { default: JSZip } = await import('jszip')
+    const zip = new JSZip()
+    zip.file('panel.js', ENTRY)
+    for (let i = 0; i < 6; i++) zip.folder(`folder-${i}`)
+    const bytes = await zip.generateAsync({ type: 'uint8array' })
+    await expect(readPackZip(bytes)).rejects.toThrow(/条目过多/)
+  })
+
+  it('ZIP 中未压缩的 panel.js 字节损坏 → CRC 校验失败', async () => {
+    const { default: JSZip } = await import('jszip')
+    const zip = new JSZip()
+    zip.file('panel.js', ENTRY)
+    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' })
+    // 第一项的内容紧跟本地文件头、文件名与扩展字段。
+    const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
+    const dataOffset = 30 + header.getUint16(26, true) + header.getUint16(28, true)
+    bytes[dataOffset] ^= 1
+    await expect(readPackZip(bytes)).rejects.toThrow(/CRC/i)
   })
 
   it('坏 zip → 抛错（由页面接住落 toast）', async () => {
@@ -84,7 +106,7 @@ describe('模块包 zip 往返', () => {
   it('F0019 复核返工：解压后体积未超限的高度可压缩条目正常解开', async () => {
     const { default: JSZip } = await import('jszip')
     const zip = new JSZip()
-    const ok = 'B'.repeat(1024)
+    const ok = 'B'.repeat(PACK_MAX_ENTRY_BYTES)
     zip.file('panel.js', ok)
     const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
     const { files } = await readPackZip(bytes)
