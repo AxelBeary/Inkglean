@@ -34,6 +34,21 @@ function writeLocalModePref(on: boolean): void {
   }
 }
 
+/** 任一凭证被删除或覆盖后，旧会话就不能再从保险箱恢复。 */
+async function invalidateSecret(key: string): Promise<boolean> {
+  try {
+    await deleteSecret(key)
+    return true
+  } catch {
+    try {
+      await saveSecret(key, FORCE_REAUTH_TOMBSTONE)
+      return true
+    } catch {
+      return false
+    }
+  }
+}
+
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(null)
   const artist = ref<DesktopArtist | null>(null)
@@ -70,6 +85,11 @@ export const useAuthStore = defineStore('auth', () => {
       // （调用方路由守卫据此走重新登录 / 本地模式），绝不拼出一个错账号会话。
       const t = await loadSecret(KEY_TOKEN)
       const a = await loadSecret(KEY_ARTIST)
+      // 读取当前落盘选择，避免另一窗口在读取保险箱期间切到本地模式后又恢复旧会话。
+      if (readLocalModePref()) {
+        localMode.value = true
+        return
+      }
       if (t === FORCE_REAUTH_TOMBSTONE || a === FORCE_REAUTH_TOMBSTONE) return
       if (t && a) {
         // F0031（B6）: 档案先解析成功再落 token+artist——若先写 token 再 parse，
@@ -152,16 +172,18 @@ export const useAuthStore = defineStore('auth', () => {
         /* 离线/断网：继续本地清理 */
       }
     }
+    const [tokenInvalidated, artistInvalidated] = await Promise.all([
+      invalidateSecret(KEY_TOKEN),
+      invalidateSecret(KEY_ARTIST)
+    ])
+    // 服务端注销也无法阻止离线恢复；没有任何持久化保护时，保留当前会话供用户重试。
+    if (!tokenInvalidated && !artistInvalidated) {
+      throw new Error('无法清除本机登录状态，请重试切出。')
+    }
     token.value = null
     artist.value = null
     localMode.value = true
     writeLocalModePref(true)
-    try {
-      await deleteSecret(KEY_TOKEN)
-      await deleteSecret(KEY_ARTIST)
-    } catch {
-      // 保险箱删除失败不阻塞登出（内存态已清）
-    }
   }
 
   return { token, artist, loggedIn, localMode, mode, enterLocalMode, restore, login, logout }
