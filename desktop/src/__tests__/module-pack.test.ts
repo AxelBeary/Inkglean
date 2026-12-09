@@ -207,6 +207,16 @@ describe('verifyPack（验包）', () => {
     expect(v.warnings.length).toBeGreaterThan(0)
   })
 
+  it('导入体检保留重复命中，跨空行计数且同行按名称排序', () => {
+    const entry = 'fetch; eval; fetch;\r\n\r\n/* ignored\nfetch */ eval;\nfetch;'
+    const v = verifyPack(null, fileSet(MANIFEST_TEXT, entry))
+    expect(v.ok).toBe(true)
+    expect(v.findings.map(({ line, token }) => [line, token])).toEqual([
+      [1, 'eval'], [1, 'fetch'], [1, 'fetch'], [4, 'eval'], [5, 'fetch']
+    ])
+    expect(v.warnings).toHaveLength(5)
+  })
+
   it('安装口径：dirName 传 null 时按 manifest id 定目录名', () => {
     const v = verifyPack(null, fileSet())
     expect(v.ok).toBe(true)
