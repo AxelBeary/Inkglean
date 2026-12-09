@@ -2,6 +2,16 @@
 
 自己在电脑上管理约稿，选单画师桌面端 0.3.0，不需要域名。要让客户用浏览器访问网站，选 Windows 服务器端 1.3.0；熟悉 Node 或 Docker 的管理员也可以选含脚本安装包。
 
+## 下载后先做两件事
+
+**1. 核对 SHA256。** 每个 Release 都带 `SHA256SUMS-v<版本>.txt`。在 PowerShell 里运行：
+
+    Get-FileHash .\Inkglean-Windows-Server-x64-v1.3.0.exe -Algorithm SHA256
+
+把输出和清单里同一行的值对比，一致再运行。
+
+**2. 认得“未知发布者”提示。** 本项目不做 Authenticode 代码签名，Windows 首次运行会提示“Windows 已保护你的电脑”或“未知发布者”。确认文件来自本仓库 Release、且 SHA256 一致后，点“更多信息 → 仍要运行”。Windows 11 若启用了 Smart App Control，可能直接拦截未签名程序——不要为此关闭系统防护，可改用 Docker / 脚本安装包，或按仓库源码自行构建。
+
 ## Windows 网站：先在本机完成设置
 
 双击 `Inkglean-Windows-Server-x64-v1.3.0.exe`。它自带运行时，不需要安装 Node.js 或 npm，也不会注册为 Windows 服务。首次启动后打开 `http://localhost:3000/setup`；在资源管理器地址栏输入 `%LOCALAPPDATA%\InkgleanServer`，用记事本打开其中的 `server.env`，取 `SETUP_TOKEN` 完成向导。这个文件还存有会话密钥，不要分享或截图。
