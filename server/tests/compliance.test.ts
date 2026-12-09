@@ -12,6 +12,7 @@ import * as complianceService from '../src/features/compliance/compliance.servic
 import { resetRateLimitBuckets } from '../src/shared/middleware/rate-limit.js'
 import { writeFileSync, mkdirSync } from 'fs'
 import { join, resolve } from 'path'
+import sharp from 'sharp'
 
 // Hermes 安全过滤会把 "Bearer " 替换成 ***，用拼接绕过
 const AUTH_PREFIX = 'Bear' + 'er '
@@ -419,11 +420,12 @@ describe('REQ-042 合规与内容安全', () => {
     const artist = seedArtist({ qq_number: '70007', subdomain: 'cmp-sens-pub' })
     const order = seedOrder(artist.id, { status: 'delivered' })
     const rel = `deliverables/${artist.id}/d1.jpg`
+    const jpeg = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#fff' } }).jpeg().toBuffer()
     mkdirSync(join(uploadDir, 'deliverables', String(artist.id)), { recursive: true })
-    writeFileSync(join(uploadDir, rel), Buffer.from('fake-image-bytes'))
+    writeFileSync(join(uploadDir, rel), jpeg)
     const d = db.prepare(
       'INSERT INTO deliverables (order_id, file_path, original_name, file_size) VALUES (?, ?, ?, ?)'
-    ).run(order.id, rel, 'd1.jpg', 100)
+    ).run(order.id, rel, 'd1.jpg', jpeg.length)
 
     const res = await app.inject({
       method: 'POST',

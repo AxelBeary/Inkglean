@@ -24,7 +24,7 @@ import { safeSharp } from './sharp-safe.js'
 // - **GIF 跳过**：sharp 重编码会毁动画帧（裁决书 §五 风险 6，已接受）；
 // - **多帧 PNG/WebP 一并跳过**：同一技术原因（不传 animated:true 时 sharp 只取首帧），
 //   静默把动图压成单帧比留元数据更糟；
-// - 失败保留原图 + 由调用方记日志（宁可漏剥一张，不能丢画师的作品）；
+// - 普通上传沿用尽力剥离；交付物发布在私有暂存区剥离，失败时拒绝发布。
 // - 写入临时文件再 rename 原子替换，任何中途失败原图都还在。
 // ============================================
 
@@ -41,13 +41,25 @@ export async function stripPublicImageMetadata(
   ext: string,
   onWarn?: (err: unknown) => void
 ): Promise<boolean> {
-  if (ext === '.gif') return false
+  try {
+    return await stripMetadata(absPath, ext, false)
+  } catch (err) {
+    onWarn?.(err)
+    return false
+  }
+}
+
+async function stripMetadata(absPath: string, ext: string, validateFormat: boolean): Promise<boolean> {
+  if (!validateFormat && ext === '.gif') return false
   let tmpPath = ''
   try {
-    // 先只读文件头：口径与重编码同源（safeSharp），声明尺寸超预算时这里就抛错，
-    // 由下方 catch 保留原图——不做「按声明尺寸铺像素」的无谓尝试
     const meta = await safeSharp(absPath).metadata()
-    if (!meta.exif && !meta.iptc && !meta.xmp) return false
+    // 交付上传不校验图片格式，不能仅凭扩展名应用 GIF 豁免。
+    const expectedFormat = ext === '.jpg' ? 'jpeg' : ext.slice(1)
+    if (validateFormat && meta.format !== expectedFormat) {
+      throw new Error('Delivery image format does not match its extension')
+    }
+    if (ext === '.gif' || (!meta.exif && !meta.iptc && !meta.xmp)) return false
     // pages > 1：动图（APNG / 动画 WebP）——同 GIF 理由跳过
     if (meta.pages != null && meta.pages > 1) return false
     // 输出文件必须保留扩展名：sharp 按输出路径扩展名选编码器
@@ -65,17 +77,11 @@ export async function stripPublicImageMetadata(
     if (tmpPath) {
       try { unlinkSync(tmpPath) } catch { /* 临时文件可能未创建 */ }
     }
-    if (onWarn) onWarn(err)
-    return false
+    throw err
   }
 }
 
-/**
- * 「发布为作品」复制进公开目录后的剥离收口：日志内聚在此，调用方一行即可。
- * 失败保留原图（宁可漏剥一张，不能丢作品）。
- */
-export async function stripPublishedCopy(absPath: string, ext: string, label: string): Promise<void> {
-  await stripPublicImageMetadata(absPath, ext, err => {
-    console.warn(`[publishArtwork] 公开作品元数据剥离失败，保留原图：${label}`, err)
-  })
+/** 仅用于私有暂存副本；调用者必须等处理成功后才能移入公开目录。 */
+export async function sanitizePublishedCopy(absPath: string, ext: string): Promise<void> {
+  await stripMetadata(absPath, ext, true)
 }
