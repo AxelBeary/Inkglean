@@ -6,9 +6,11 @@ name: Docker Image
 #   CI 在 ubuntu runner 上构建并推到 GHCR → 服务器只 pull（拉取几百 MB，不吃内存）。
 #
 # 用法（服务器侧，可选）：
-#   docker login ghcr.io -u <你的 GitHub 用户名>   # PAT 勾 read:packages
+#   docker login ghcr.io -u <你的 GitHub 用户名>   # PAT 勾 read:packages（包为公开时不需要）
 #   echo "INKGLEAN_IMAGE=ghcr.io/axelbeary/inkglean:latest" >> .env
 #   bash scripts/update.sh          # 脚本检测到 INKGLEAN_IMAGE 即走 pull 而不是 --build
+#   发版镜像另带同名版本标签（v1.3.0 → :v1.3.0），按版本钉比按 sha 好回滚：
+#   echo "INKGLEAN_IMAGE=ghcr.io/axelbeary/inkglean:v1.3.0" >> .env
 #
 # 不配置 INKGLEAN_IMAGE 时行为完全不变（仍是本机构建），旧部署零影响。
 #
@@ -33,6 +35,10 @@ on:
         description: '为什么要构建（写一句，留在 run 名字里便于审计）'
         required: false
         default: 'manual'
+      extra_tag:
+        description: '额外推送的版本标签（如 v1.3.0；留空则只用触发 ref 推导）'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -52,7 +58,31 @@ jobs:
       # 镜像名必须全小写（首跑实测：ghcr.io/AxelBeary/... → "repository name must be lowercase"）。
       # 用 bash 的 ${VAR,,} 转小写再写进 GITHUB_ENV，后面所有步骤共享 $IMAGE。
       - name: Resolve image name
-        run: echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/inkglean" >> "$GITHUB_ENV"
+        env:
+          # 手动补打历史版本标签用；tag 触发时为空
+          EXTRA_TAG: ${{ inputs.extra_tag }}
+        run: |
+          echo "IMAGE=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/inkglean" >> "$GITHUB_ENV"
+          # 版本号标签（2026-12-09 用户拍板）：v* tag 触发的构建除 sha 外再推同名版本标签（:v1.3.0）——
+          # 服务器据此按版本钉镜像，比按 sha 手抄可读、可复现、可回滚。
+          # 为什么还要 extra_tag：workflow 改动只对之后推的 tag 生效，本仓 v1.3.0 在改动前就发了，
+          # 只能靠 dispatch 补打（不重写 tag，只是多推一个镜像标签）。
+          VER_TAG=""
+          case "$GITHUB_REF" in
+            refs/tags/v*) VER_TAG="${GITHUB_REF#refs/tags/}" ;;
+          esac
+          if [ -z "$VER_TAG" ] && [ -n "$EXTRA_TAG" ]; then VER_TAG="$EXTRA_TAG"; fi
+          if [ -n "$VER_TAG" ]; then
+            # docker tag 只允许 [A-Za-z0-9_][A-Za-z0-9._-]*；非法值当场红，别等 push 才报错
+            if ! printf '%s' "$VER_TAG" | grep -Eq '^[A-Za-z0-9_][A-Za-z0-9._-]*$'; then
+              echo "::error::非法版本标签 '$VER_TAG'（只允许字母数字与 _ . -，且不能以符号开头）"
+              exit 1
+            fi
+            echo "VERSION_TAG=$VER_TAG" >> "$GITHUB_ENV"
+            echo "版本标签：$VER_TAG"
+          else
+            echo "本次不带版本标签（非 v* tag 触发，且未指定 extra_tag）"
+          fi
 
       - name: Log in to GHCR
         run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
@@ -65,6 +95,9 @@ jobs:
           # 用 GitHub Actions 自带的 cache 存 layer（自由额度内的 10GB 上限，只影响 speed 不影响计费小时数）。
           # 这里刻意**不开** type=gha,mode=max：那会把每个中间层都存一遍，吃满缓存配额且收益很低。
           docker buildx create --use --driver docker-container --name ci-builder >/dev/null
+          # 本地标签：sha 恒有；latest 恒打但只在 master 触发时推送；版本标签按 VERSION_TAG 追加
+          TAG_ARGS="-t ${IMAGE}:sha-${GITHUB_SHA::7} -t ${IMAGE}:latest"
+          if [ -n "$VERSION_TAG" ]; then TAG_ARGS="$TAG_ARGS -t ${IMAGE}:$VERSION_TAG"; fi
           # 每次都拉最新基础镜像（2026-12-05 漏洞扫描批）：不 --pull 就会复用 runner 缓存里
           # 几个月前的 node:22-slim，把它的 Debian CVE 一起烤进发行镜像（实测 11-18 镜像 126 条里 79 条来自旧 base）
           docker buildx build \
@@ -75,8 +108,7 @@ jobs:
             --cache-from type=gha \
             --cache-to type=gha,mode=min \
             --load \
-            -t "$IMAGE:sha-${GITHUB_SHA::7}" \
-            -t "$IMAGE:latest" \
+            $TAG_ARGS \
             .
 
       # 漏洞门禁（2026-12-05 十四批）：镜像必须先过扫描才允许推送。
@@ -101,6 +133,10 @@ jobs:
           else
             echo "非 master 触发（${{ github.ref }}），只推 sha 标签，不覆盖 latest"
           fi
+          # 版本号标签：v* tag 构建自动带；dispatch 带 extra_tag 时补打历史版本
+          if [ -n "$VERSION_TAG" ]; then
+            docker push "$IMAGE:$VERSION_TAG"
+          fi
 
       - name: Summary
         run: |
@@ -108,4 +144,7 @@ jobs:
           echo "- \`$IMAGE:sha-${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"
           if [ "${{ github.ref }}" = "refs/heads/master" ]; then
             echo "- \`$IMAGE:latest\`" >> "$GITHUB_STEP_SUMMARY"
+          fi
+          if [ -n "$VERSION_TAG" ]; then
+            echo "- \`$IMAGE:$VERSION_TAG\`" >> "$GITHUB_STEP_SUMMARY"
           fi
