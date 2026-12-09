@@ -15,7 +15,8 @@
 //
 // 保留策略：备份目录内只保留最近 2 份（按文件名排序，删最旧），防磁盘撑爆（2026-08-11 用户拍板：uploads 2 份 / DB 3 份）。
 // ============================================
-import { createReadStream, createWriteStream, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs'
+import { createWriteStream, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs'
+import { mkdtemp, open, rename, rm } from 'fs/promises'
 import { createGzip } from 'zlib'
 import { pipeline } from 'stream/promises'
 import { Readable } from 'stream'
@@ -96,25 +97,37 @@ function tarHeader(name: string, prefix: string, size: number, mtimeSec: number)
   return buf
 }
 
-/** 流式读文件内容（大交付文件不整块进内存） */
-async function* readFileChunks(absPath: string): AsyncGenerator<Buffer> {
-  const stream = createReadStream(absPath)
-  for await (const chunk of stream) {
-    yield chunk as Buffer
-  }
-}
-
 /** 逐个文件产出 tar 条目 + 结尾两个全零块（tar 结束标记） */
 async function* generateTarEntries(uploadDir: string, fileList: string[]): AsyncGenerator<Buffer> {
   for (const rel of fileList) {
     const abs = join(uploadDir, rel)
-    const st = statSync(abs)
-    if (!st.isFile()) continue
-    const { name, prefix } = tarNameFields(rel)
-    yield tarHeader(name, prefix, st.size, Math.floor(st.mtimeMs / 1000))
-    if (st.size > 0) yield* readFileChunks(abs)
-    const pad = (512 - (st.size % 512)) % 512
-    if (pad > 0) yield Buffer.alloc(pad)
+    if (!statSync(abs).isFile()) continue
+    const file = await open(abs, 'r')
+    try {
+      // Use the same descriptor for metadata and content. Bytes appended during
+      // backup must never spill past the entry size declared in the tar header.
+      const st = await file.stat({ bigint: true })
+      if (!st.isFile()) throw new Error(`Backup source is no longer a regular file: ${rel}`)
+      if (st.size > 0o77777777777n) throw new Error(`Backup source exceeds ustar size limit: ${rel}`)
+      const size = Number(st.size)
+      const { name, prefix } = tarNameFields(rel)
+      yield tarHeader(name, prefix, size, Math.floor(Number(st.mtimeMs) / 1000))
+      for (let offset = 0; offset < size;) {
+        const chunk = Buffer.allocUnsafe(Math.min(64 * 1024, size - offset))
+        const { bytesRead } = await file.read(chunk, 0, chunk.length, offset)
+        if (bytesRead === 0) throw new Error(`Backup source was truncated: ${rel}`)
+        offset += bytesRead
+        yield chunk.subarray(0, bytesRead)
+      }
+      const after = await file.stat({ bigint: true })
+      if (after.size !== st.size || after.mtimeNs !== st.mtimeNs || after.ctimeNs !== st.ctimeNs) {
+        throw new Error(`Backup source changed while being archived: ${rel}`)
+      }
+      const pad = (512 - (size % 512)) % 512
+      if (pad > 0) yield Buffer.alloc(pad)
+    } finally {
+      await file.close()
+    }
   }
   yield Buffer.alloc(1024)
 }
@@ -122,12 +135,21 @@ async function* generateTarEntries(uploadDir: string, fileList: string[]): Async
 /** 生成 uploads tar.gz 归档，返回文件数与归档字节数 */
 export async function createUploadsArchive(uploadDir: string, dstPath: string): Promise<{ files: number; bytes: number }> {
   const fileList = listUploadFiles(uploadDir)
-  await pipeline(
-    Readable.from(generateTarEntries(uploadDir, fileList)),
-    createGzip(),
-    createWriteStream(dstPath)
-  )
-  return { files: fileList.length, bytes: statSync(dstPath).size }
+  // Keep incomplete output off the restore and retention file lists.
+  const tempDir = await mkdtemp(join(dirname(dstPath), '.uploads-backup-'))
+  const tempPath = join(tempDir, 'archive.tar.gz')
+  try {
+    await pipeline(
+      Readable.from(generateTarEntries(uploadDir, fileList)),
+      createGzip(),
+      createWriteStream(tempPath)
+    )
+    const bytes = statSync(tempPath).size
+    await rename(tempPath, dstPath)
+    return { files: fileList.length, bytes }
+  } finally {
+    await rm(tempDir, { recursive: true, force: true })
+  }
 }
 
 /** 保留策略：只留最近 KEEP 份 uploads 归档（文件名 ISO 时间序 = 字典序） */
