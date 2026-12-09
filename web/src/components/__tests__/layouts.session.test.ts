@@ -24,7 +24,7 @@ interface ArtistStoreStub {
   profile: ArtistProfileStub | null
   loggedIn: boolean
   isAdmin: boolean
-  logout: () => void
+  resetSession: () => void
   setAdminFlag: (isAdmin: boolean) => void
   fetchProfile: () => Promise<unknown>
 }
@@ -48,7 +48,7 @@ const h = vi.hoisted(() => ({
   getMessages: vi.fn(),
   getStats: vi.fn(),
   fetchProfile: vi.fn(),
-  logout: vi.fn(),
+  resetSession: vi.fn(),
   setAdminFlag: vi.fn(),
   push: vi.fn(),
   routeName: 'ArtistDashboard',
@@ -131,7 +131,7 @@ function freshStores() {
     profile: null,
     loggedIn: true,
     isAdmin: false,
-    logout: h.logout,
+    resetSession: h.resetSession,
     // issue #52-3：服务端修正 isAdmin 必须走 store action（内存 + 持久标记同源）
     setAdminFlag: h.setAdminFlag,
     // 0817：布局 onMounted 预拉 profile（导航开关判定依赖）
@@ -162,7 +162,7 @@ beforeEach(() => {
   h.getMessages.mockReset().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 100 })
   h.getStats.mockReset().mockResolvedValue({ pendingCount: 0 })
   h.fetchProfile.mockReset().mockResolvedValue(undefined)
-  h.logout.mockReset()
+  h.resetSession.mockReset()
   h.setAdminFlag.mockReset()
   h.push.mockReset()
   h.routeName = 'ArtistDashboard'
@@ -183,7 +183,7 @@ describe('ArtistLayout 会话强校验（G-1）', () => {
     await mountLayout(ArtistLayout)
     await flushPromises()
 
-    expect(h.logout).toHaveBeenCalledTimes(1)
+    expect(h.resetSession).toHaveBeenCalledTimes(1)
     expect(h.push).toHaveBeenCalledWith({ name: 'ArtistLogin' })
     expect(h.artistStore!.isAdmin).toBe(false)
   })
@@ -195,7 +195,7 @@ describe('ArtistLayout 会话强校验（G-1）', () => {
     await mountLayout(ArtistLayout)
     await flushPromises()
 
-    expect(h.logout).toHaveBeenCalledTimes(1)
+    expect(h.resetSession).toHaveBeenCalledTimes(1)
     expect(h.push).toHaveBeenCalledWith({ name: 'ArtistLogin' })
   })
 
@@ -223,7 +223,7 @@ describe('ArtistLayout 会话强校验（G-1）', () => {
     expect(h.artistStore!.isAdmin).toBe(false)
     expect(h.setAdminFlag).not.toHaveBeenCalled()
     expect(localStorage.getItem('artist_is_admin')).toBe('0')
-    expect(h.logout).not.toHaveBeenCalled()
+    expect(h.resetSession).not.toHaveBeenCalled()
     expect(h.push).not.toHaveBeenCalled()
   })
 
@@ -338,7 +338,7 @@ describe('AdminLayout 会话强校验（G-1）', () => {
     await mountLayout(AdminLayout)
     await flushPromises()
 
-    expect(h.logout).toHaveBeenCalledTimes(1)
+    expect(h.resetSession).toHaveBeenCalledTimes(1)
     expect(h.push).toHaveBeenCalledWith({ name: 'ArtistLogin' })
   })
 
@@ -352,6 +352,6 @@ describe('AdminLayout 会话强校验（G-1）', () => {
     await flushPromises()
 
     expect(h.setAdminFlag).toHaveBeenCalledWith(false)
-    expect(h.logout).not.toHaveBeenCalled()
+    expect(h.resetSession).not.toHaveBeenCalled()
   })
 })

@@ -159,7 +159,7 @@ async function doExport() {
     if (!res.ok) {
       if (res.status === 401) {
         // REQ-043 I6-e: 清会话统一走 store action（store 为准，localStorage 由 action 清理）
-        store.logout()
+        store.resetSession()
         window.location.href = '/login'
         return
       }

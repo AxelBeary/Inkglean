@@ -239,7 +239,7 @@ async function downloadReport() {
     if (!res.ok) {
       // 401 → 与 api 请求核（web/src/api/modules/http.ts）一致：清会话并跳登录
       if (res.status === 401) {
-        store.logout()
+        store.resetSession()
         window.location.href = '/login'
         return
       }

@@ -51,14 +51,33 @@ test('TC-PK-01/02 Passkey 注册 → 登出 → 免密登录（counter 恒 0 豁
   await expect(credTable.getByText(/Chrome/)).toBeVisible()
 
   // ── TC-PK-02 登出（真实 UI 退出登录）→ Passkey 登录 ──
-  const logoutDone = page.waitForResponse(
-    res => res.url().includes('/api/auth/logout') && res.request().method() === 'POST',
-    { timeout: 10_000 }
-  ).catch(() => {})
-  await page.getByRole('button', { name: '退出登录' }).click()
-  // 先等服务端登出响应落库（bumpTokenVersion 完成），再用真实 TOTP 登录重签并写回共享缓存，
-  // 保证本用例失败重试及后续复用 tokens.artist 的用例不再 401
-  await logoutDone
+  let releaseLogout!: () => void
+  const release = new Promise<void>(resolve => { releaseLogout = resolve })
+  await page.route('**/api/auth/logout', async route => {
+    await release
+    await route.abort()
+  }, { times: 1 })
+  const retryLogout = page.getByRole('button', { name: '重试退出' })
+  try {
+    await page.getByRole('button', { name: '退出登录' }).click()
+    await expect(page.getByRole('status').filter({ hasText: '正在退出，等待服务器确认…' })).toBeVisible()
+    await expect(page.locator('#login-qq')).toBeHidden()
+    await expect(page.getByRole('heading', { name: '账号与安全' })).toBeHidden()
+  } finally {
+    releaseLogout()
+  }
+  await expect(retryLogout).toBeVisible()
+  await page.reload()
+  await expect(retryLogout).toBeVisible()
+  await expect(page.locator('#login-qq')).toBeHidden()
+
+  const logoutDone = page.waitForResponse(res =>
+    res.url().endsWith('/api/auth/logout') && res.request().method() === 'POST'
+  )
+  await retryLogout.click()
+  expect((await logoutDone).ok()).toBe(true)
+  expect((await context.cookies()).some(cookie => cookie.name === 'artist_token')).toBe(false)
+  // 撤销会使共享登录夹具的旧 token 失效，先用 TOTP 重签。
   await refreshArtistTokenCache(E2E_BASE_URL)
   await expect(page).toHaveURL(/\/login/, { timeout: 10_000 })
 

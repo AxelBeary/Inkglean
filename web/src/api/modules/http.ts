@@ -45,6 +45,8 @@ export interface RequestConfig {
   headers?: Record<string, string>
   /** 单次请求超时（毫秒），缺省 15s；上传类走 120s */
   timeout?: number
+  /** 由调用方处理 401（例如未确认登出），不自动跳登录页 */
+  redirectOnUnauthorized?: boolean
   /** 外部中止信号（调用方主动取消时一并中止内部计时器控制的请求） */
   signal?: AbortSignal
 }
@@ -99,7 +101,7 @@ async function readErrorBody(res: Response): Promise<ApiErrorBody | undefined> {
 // ─── 错误归一化（原 axios 响应拦截器的错误分支，逐字搬移） ───
 
 /** 统一抛出带 status/code/detail 的 ApiError；网络错误与超时（status 未知）走 i18n 兜底文案 */
-async function fail(status?: number, data?: ApiErrorBody): Promise<never> {
+async function fail(status?: number, data?: ApiErrorBody, redirectOnUnauthorized = true): Promise<never> {
   const code = data?.code
   let msg = data?.error || ''
 
@@ -163,7 +165,7 @@ async function fail(status?: number, data?: ApiErrorBody): Promise<never> {
   // REQ-041: STEP_UP_REQUIRED（入口/动作级需二次验证）与 Passkey 认证失败不应踢出登录态——
   // 验证对话框内失败只提示，用户仍可重试；其余 401 维持既有登出语义
   const NO_LOGOUT_CODES = new Set([...LOGIN_CODES, 'STEP_UP_REQUIRED', 'WEBAUTHN_AUTHENTICATION_FAILED', 'WEBAUTHN_CHALLENGE_INVALID'])
-  if (status === 401 && !(code !== undefined && NO_LOGOUT_CODES.has(code))) {
+  if (redirectOnUnauthorized && status === 401 && !(code !== undefined && NO_LOGOUT_CODES.has(code))) {
     // 824: TOTP_BIND_REQUIRED（绑定失效/未完成）必须触发登出，但提示文案要带到登录页——
     // 跳登录页前写非敏感会话旗标，Login.vue 挂载时消费并以醒目样式展示后清除；
     // 已在登录页（如 Passkey 入口）时不写旗标，由调用方就地展示同一文案，避免重复噪音。
@@ -234,7 +236,7 @@ async function request<T>(method: string, url: string, data?: unknown, config: R
       body,
       signal: controller.signal
     })
-    if (!res.ok) return await fail(res.status, await readErrorBody(res))
+    if (!res.ok) return await fail(res.status, await readErrorBody(res), config.redirectOnUnauthorized)
     return await readSuccess<T>(res)
   } catch (err) {
     // fail() 抛出的 ApiError 原样上抛，避免被当成网络错误二次包装
