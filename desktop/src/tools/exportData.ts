@@ -7,7 +7,8 @@ import { isDesktop } from '../bridge'
 import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
 
-export const APP_VERSION = '0.2.0'
+import { version as APP_VERSION } from '../../package.json'
+export { APP_VERSION }
 
 /** manifest 文件条目（路径/大小/所属委托） */
 export interface ManifestFile {
