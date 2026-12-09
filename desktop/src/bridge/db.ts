@@ -7,6 +7,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isDesktop } from './env'
 import { BridgeUnavailableError } from './errors'
 import { fileSizes } from './files'
+import schemaSql from './local-schema.sql?raw'
 
 /** @tauri-apps/plugin-sql 的 Database 类型（动态 import，避免纯浏览器环境解析失败） */
 export type LocalDatabase = Awaited<ReturnType<typeof loadDatabase>>
@@ -22,55 +23,12 @@ async function loadDatabase(path: string) {
  *  / local_img_cache ＝ F5 图缓存登记（url → 本地文件，首拉后免流量）
  *  / local_time_log ＝ F8 自动识别按日累计（在画/离开/其他，仅存本机永不上传）
  *  / local_order_time ＝ F8 归属匹配（波11）：窗口标题↔委托，工时归单累计 */
-const SCHEMA_STATEMENTS = [
-  `CREATE TABLE IF NOT EXISTS local_orders (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    client_name TEXT NOT NULL,
-    title TEXT NOT NULL DEFAULT '',
-    price REAL NOT NULL DEFAULT 0,
-    deadline TEXT,
-    status TEXT NOT NULL DEFAULT 'draft',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_files (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_id INTEGER NOT NULL,
-    file_name TEXT NOT NULL,
-    file_path TEXT NOT NULL,
-    added_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_profile (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    nickname TEXT NOT NULL DEFAULT '',
-    avatar_b64 TEXT NOT NULL DEFAULT '',
-    intro TEXT NOT NULL DEFAULT '',
-    tags TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL DEFAULT ''
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_templates (
-    title TEXT PRIMARY KEY,
-    template_path TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_img_cache (
-    url TEXT PRIMARY KEY,
-    file_path TEXT NOT NULL,
-    fetched_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_time_log (
-    date TEXT PRIMARY KEY,
-    paint_secs INTEGER NOT NULL DEFAULT 0,
-    idle_secs INTEGER NOT NULL DEFAULT 0,
-    other_secs INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL DEFAULT ''
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_order_time (
-    order_id INTEGER PRIMARY KEY,
-    total_secs INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL DEFAULT ''
-  );`
-]
+const SCHEMA_STATEMENTS = schemaSql.split(';').map(stmt => stmt.trim()).filter(Boolean).map(stmt => stmt + ';')
+
+export async function validateBackupDb(dataB64: string): Promise<void> {
+  if (!isDesktop()) throw new BridgeUnavailableError('validateBackupDb')
+  await invoke('desktop_validate_backup_db', { dataB64 })
+}
 
 let dbPromise: Promise<LocalDatabase> | null = null
 /** 只读投影窗（撕悬浮）专用单例：与读写单例互不污染（U45） */

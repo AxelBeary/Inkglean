@@ -5,7 +5,7 @@
 import { closeLocalDb, localDbPath, saveFile, shihuiHome, importReadB64, fileSizes } from '../bridge'
 import type { ImportReadOutcome } from '../bridge'
 import { isDesktop } from '../bridge'
-import { broadcastCloseAllDb, deleteDbSidecar } from '../bridge/db'
+import { broadcastCloseAllDb, deleteDbSidecar, validateBackupDb } from '../bridge/db'
 import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
 import { buildBackupBlob, importBackupFileName } from './exportData'
@@ -147,13 +147,21 @@ export async function runImport(
   hasLocal?: boolean
 ): Promise<ImportResult> {
   // 入参校验先行（坏包在哪都报坏包，不被环境检查吞原因）
-  if (!preview.ok || !preview.dbB64) return { ok: false, reason: preview.reason || '备份包无效', backupPath: '' }
+  const dbB64 = preview.dbB64
+  if (!preview.ok || !dbB64) return { ok: false, reason: preview.reason || '备份包无效', backupPath: '' }
   // 审计 #22 条目 2：runImport 可被直接调用（preview 由调用方构造），覆写前再自证一次文件头——
   // 校验必须在「自动备份 + 关连接 + 清边车 + 覆写」之前，坏包一个字节都不该碰本地库
-  if (!hasSqliteHeader(preview.dbB64)) {
+  if (!hasSqliteHeader(dbB64)) {
     return { ok: false, reason: '包内 local.db 不是有效的 SQLite 数据库（文件头不符），已拒绝导入', backupPath: '' }
   }
   if (!isDesktop()) return { ok: false, reason: '导入仅在桌面壳内可用', backupPath: '' }
+
+  // Validate the exact payload we will write, before touching the live DB or its sidecars.
+  try {
+    await validateBackupDb(dbB64)
+  } catch {
+    return { ok: false, reason: '无法验证备份数据库：结构不兼容、文件损坏或校验超时，已取消导入', backupPath: '' }
+  }
 
   // ② 替换库（DSK-09 / #22-2）：先跨窗广播关所有连接并要求逐窗回执。
   //    F0039: 握手必须排在自动备份之前——备份走 checkpointWalForBackup 要 PRAGMA checkpoint，
@@ -206,7 +214,7 @@ export async function runImport(
       backupPath
     }
   }
-  await saveFile(dbPath, b64ToBytes(preview.dbB64))
+  await saveFile(dbPath, b64ToBytes(dbB64))
 
   // ④ 恢复设置（替换口径：先清后写）
   if (preview.prefs) restorePrefs(preview.prefs, localStorage)

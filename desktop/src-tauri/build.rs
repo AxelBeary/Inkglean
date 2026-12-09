@@ -36,6 +36,7 @@ const APP_COMMANDS: &[&str] = &[
     // bridge/db.rs：本地库路径与 WAL 边车
     "desktop_local_db_path",
     "desktop_delete_db_sidecar",
+    "desktop_validate_backup_db",
     // bridge/files.rs：文件读写（高敏）
     "desktop_save_file",
     "desktop_check_files",
