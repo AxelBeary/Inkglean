@@ -1,9 +1,9 @@
 name: server-release
 
 # 服务端 Windows EXE 的 CI 构建。
-# 目的：满足 SignPath OSS 签名的硬前提——待签二进制必须由 GitHub 托管 runner 从仓库源码构建。
-# 本 workflow 只做「构建 + 冒烟 + 上传 artifact」，不签名、不发布；
-# SignPath 相关步骤等 Actions 白名单与申请批准后再加（见 AGENTS/signpath-prep.md）。
+# 用途：在 GitHub 托管 runner 上从仓库源码构建发布用 Windows EXE，产出未签名 artifact。
+# 2026-12-10 拍板不购买代码签名证书，因此本 workflow 不含签名步骤；
+# 未来若改变决定，再按 AGENTS/signpath-prep.md 加签名作业。
 
 on:
   workflow_dispatch:
@@ -90,7 +90,7 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw "smoke test 失败：exit $LASTEXITCODE" }
           Get-FileHash $exe.FullName -Algorithm SHA256 | Format-List
 
-      - name: 上传未签名 EXE（SignPath 前置：必须走 workflow artifact）
+      - name: 上传未签名 EXE
         uses: actions/upload-artifact@v6
         with:
           name: inkglean-server-unsigned
