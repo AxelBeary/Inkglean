@@ -2,7 +2,7 @@ import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
 import { safeSharp } from '../../shared/sharp-safe.js'
-import { resolve, join } from 'path'
+import { resolve, sep } from 'path'
 import { isArtistVisibleById } from './artist-lookup.service.js'
 import { isArtworkVisible } from './artist-visibility.service.js'
 
@@ -108,13 +108,18 @@ export async function createArtwork(artistId: number, { imagePath, title, descri
   let height: number | null = null
   try {
     const uploadDir = resolve(process.env.UPLOAD_DIR || './uploads')
-    const absPath = join(uploadDir, imagePath)
-    // A1（P0 像素炸弹）：读宽高也按声明尺寸走 libvips，故与剥 EXIF 同口径走 safeSharp；
-    // 超预算/损坏时抛错由下方 catch 接住，width/height 留 null（不阻塞作品创建）
-    const meta = await safeSharp(absPath).metadata()
-    if (meta.width && meta.height) {
-      width = meta.width
-      height = meta.height
+    const absPath = resolve(uploadDir, imagePath)
+    // P3 加固：image_path 由调用方传入，resolve 后必须仍在 uploads 根内，
+    // 与 upload.routes.resolveReferencePath / order-route-utils.assertReferenceFileExists 同口径。
+    // 越界等同于「读不到」——width/height 留 null，不阻塞作品创建。
+    if (absPath.startsWith(uploadDir + sep)) {
+      // A1（P0 像素炸弹）：读宽高也按声明尺寸走 libvips，故与剥 EXIF 同口径走 safeSharp；
+      // 超预算/损坏时抛错由下方 catch 接住，width/height 留 null（不阻塞作品创建）
+      const meta = await safeSharp(absPath).metadata()
+      if (meta.width && meta.height) {
+        width = meta.width
+        height = meta.height
+      }
     }
   } catch { /* 读取失败不阻塞创建，width/height 留 null */ }
 
