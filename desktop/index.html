@@ -2,6 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- 限制模块帧自身的导航；Vite 开发页与 Tauri 发布包共用此入口。 -->
+    <meta http-equiv="Content-Security-Policy" content="frame-src data:" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>拾绘</title>
