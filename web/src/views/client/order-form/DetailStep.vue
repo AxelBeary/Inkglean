@@ -176,6 +176,11 @@ function notifyUploadLocked() {
 function onUploadKeydownCapture(e: KeyboardEvent) {
   if (crossBorderAgreed.value) return
   if (e.key !== 'Enter' && e.key !== ' ') return
+  // #145-25: 只拦上传触发瓦片。文件列表里的 × 键盘删除按钮（EP 给 close 图标挂了
+  // role=button + keydown）也在本捕获范围内，无差别拦截会让未勾同意时连删掉已选文件都做不到。
+  // 注意「触发瓦片」本身是列表的 append 槽（也在 .el-upload-list 内），只能按列表项精确放行。
+  const target = e.target as HTMLElement | null
+  if (target?.closest('.el-upload-list__item')) return
   e.preventDefault()
   e.stopPropagation()
   notifyUploadLocked()

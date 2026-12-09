@@ -109,8 +109,15 @@ const { t } = useI18n()
 /* ─── R58-2: 移动端——指示器单栏化 ─── */
 @media (max-width: 860px) {
   .step-label { display: none; }
-  .step-label--on { display: inline; }
+  /* #145-30: 当前步标签允许任意断行，避免长词把整行最小宽顶到视口之外 */
+  .step-label--on { display: inline; overflow-wrap: anywhere; }
+  /* #145-27: 当前步骤 order:-1 提到最前，但连接线是同级兄弟不会跟着重排，
+     会插到错误的两步之间——移动端只显示圆点序列，隐藏连接线 */
   .step-item:has(.step-label--on) { order: -1; }
-  .step-connector { width: 32px; }
+  .step-connector { display: none; }
+  /* #145-30: 320px 极端窄屏下原最小内容宽 318px 会撑宽表单容器；去连接线后
+     再允许折行 / 收缩，保证指示器不把 .form-container 顶出视口 */
+  .step-indicator { flex-wrap: wrap; row-gap: 8px; min-width: 0; max-width: 100%; }
+  .step-item { min-width: 0; }
 }
 </style>

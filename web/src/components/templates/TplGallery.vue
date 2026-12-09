@@ -91,10 +91,14 @@
             <div v-if="hasGalleryMeta(art)" class="tpl-gallery-hover" @click.stop="openLightbox(index)">
               <p v-if="art.description" class="tpl-gallery-hover-desc">{{ art.description }}</p>
               <div v-if="tagsOf(art).length" class="tpl-gallery-hover-tags">
+                <!-- #145-28: 外层 .tpl-gallery-img-wrap 是 role=button（Enter/Space 开灯箱），
+                     档位按钮的键盘事件必须就地停住，否则 Enter 会被外层截去开灯箱而不是下单 -->
                 <button
                   v-for="tag in tagsOf(art)" :key="tag.sizeId"
                   type="button" class="tpl-gallery-tag"
                   @click.stop="orderByTag(tag)"
+                  @keydown.enter.stop
+                  @keydown.space.stop
                 >
                   {{ tag.label }}
                 </button>

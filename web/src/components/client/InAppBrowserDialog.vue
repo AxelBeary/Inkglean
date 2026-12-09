@@ -27,7 +27,7 @@
       </ol>
 
       <div class="iab-actions">
-        <button type="button" class="iab-btn iab-btn--primary" @click="copyCurrentUrl">
+        <button ref="primaryBtn" type="button" class="iab-btn iab-btn--primary" @click="copyCurrentUrl">
           {{ $t('inAppBrowser.copyLink') }}
         </button>
         <button type="button" class="iab-btn iab-btn--secondary" @click="close">
@@ -39,7 +39,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { copyText } from '../../utils/clipboard'
@@ -54,6 +54,26 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+
+const primaryBtn = ref<HTMLButtonElement | null>(null)
+/** 打开前的焦点落点（触发元素），关闭时归还 */
+let lastActive: HTMLElement | null = null
+
+/**
+ * #145-20: 焦点管理。打开时把焦点送进弹窗主按钮，否则键盘/读屏用户仍停在背后页面；
+ * 关闭时归还给触发元素（仍在文档上才还，避免把焦点丢到 body）。
+ */
+watch(() => props.modelValue, async (open) => {
+  if (open) {
+    lastActive = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    await nextTick()
+    primaryBtn.value?.focus()
+  } else {
+    const target = lastActive
+    lastActive = null
+    if (target?.isConnected) target.focus()
+  }
+}, { immediate: true })
 
 function close() {
   emit('update:modelValue', false)

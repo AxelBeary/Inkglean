@@ -40,9 +40,6 @@ export function usePasteUpload({ onFiles, maxCount = MAX_IMAGE_COUNT, maxSizeMB 
   async function handlePaste(event: ClipboardEvent) {
     // enabled 为 false 时不响应（如对话框未打开）
     if (!unref(enabled)) return
-    // a3: busy 互斥——上传在途时再次粘贴直接忽略，防止并发进入 onFiles 超限重复上传
-    // F0245: 必须 preventDefault，否则浏览器默认行为仍会插入图片，绕过下面的数量/尺寸校验入口
-    if (isPasteUploading.value) { event.preventDefault(); return }
 
     const items = event.clipboardData?.items
     if (!items) return
@@ -62,6 +59,12 @@ export function usePasteUpload({ onFiles, maxCount = MAX_IMAGE_COUNT, maxSizeMB 
 
     // 剪贴板无文件类内容 → 普通文本粘贴，不拦截
     if (imageFiles.length === 0 && !hasNonImageFile) return
+
+    // #145-17: 在途互斥只拦「含文件」的粘贴。先识别剪贴板内容再判 busy——纯文本粘贴
+    // 与上传无关，若一并 preventDefault，上传期间输入框就粘贴不了文字。
+    // a3: busy 互斥——上传在途时再次粘贴文件直接忽略，防止并发进入 onFiles 超限重复上传
+    // F0245: 含文件时必须 preventDefault，否则浏览器默认行为仍会插入图片，绕过下面的数量/尺寸校验入口
+    if (isPasteUploading.value) { event.preventDefault(); return }
 
     // 有文件类内容 → 拦截默认行为（防止浏览器打开图片等）
     event.preventDefault()

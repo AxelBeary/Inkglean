@@ -53,7 +53,7 @@ vi.mock('element-plus', async (importOriginal) => {
 
 import ArtistDirectory from '../ArtistDirectory.vue'
 import { clearArtistListCache } from '../../../utils/artist-list-cache'
-import { lastList, consumeLeave } from '../../../utils/navMemory'
+import { lastList, consumeLeave, consumeListScroll, rememberListScroll } from '../../../utils/navMemory'
 
 function realI18n(locale: 'zh-CN' | 'en' = 'zh-CN') {
   return createI18n({ legacy: false, locale, fallbackLocale: 'zh-CN', messages: { 'zh-CN': zhCN, en } })
@@ -114,6 +114,25 @@ describe('列表渲染与 hidden 过滤', () => {
     const w = mountDir()
     expect(w.findAll('.dir-skeleton')).toHaveLength(6)
     expect(w.find('.state-panel').exists()).toBe(false)
+  })
+
+  it('#145-26 请求在途时卸载：晚到的 restoreScroll 不滚新页面、不消费滚动记录', async () => {
+    rememberListScroll('/artists', 480)
+    let resolveList!: (v: unknown) => void
+    getAll.mockReturnValue(new Promise((resolve) => { resolveList = resolve }))
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+    const w = mountDir()
+    await flushPromises()
+
+    w.unmount()
+    resolveList(ARTISTS)
+    await flushPromises()
+    await Promise.resolve()
+
+    expect(scrollTo).not.toHaveBeenCalled()
+    // 记录仍在（未被晚到的 restoreScroll 消费）
+    expect(consumeListScroll('/artists')).not.toBeNull()
+    scrollTo.mockRestore()
   })
 })
 
