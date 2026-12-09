@@ -57,6 +57,7 @@ const APP_COMMANDS: &[&str] = &[
     "desktop_read_module_manifest",
     "desktop_read_module_entry",
     "desktop_install_sample_module",
+    "desktop_install_module_pack",
     // tray.rs：托盘 tooltip
     "desktop_tray_set_tooltip",
 ];
