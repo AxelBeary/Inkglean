@@ -1,6 +1,7 @@
 import { test, expect } from '../fixtures/auth.js'
 import { refreshArtistTokenCache } from '../global-setup.js'
 import { writeArtistToken } from '../token-store.js'
+import { nextLoginTotp, noteTotpLogin } from '../totp-util.js'
 import { E2E_BASE_URL } from '../../playwright.config.js'
 
 // F-02/SCR-03：与 refreshArtistTokenCache 的重试预算对账——
@@ -41,7 +42,25 @@ test('TC-PK-01/02 Passkey 注册 → 登出 → 免密登录（counter 恒 0 豁
 
   const registerBtn = page.getByRole('button', { name: '注册本设备' })
   await expect(registerBtn).toBeVisible()
-  await registerBtn.click()
+  await expect(registerBtn).toBeDisabled()
+  const codeInput = page.getByRole('textbox', { name: '当前验证器动态口令' })
+  // 登录和注册共享防重放表：优先用之前未被登录用例消费的时间步。
+  let authorized = false
+  for (const { code, counter } of nextLoginTotp('10001')) {
+    await codeInput.fill(code)
+    const [response] = await Promise.all([
+      page.waitForResponse(res => res.url().endsWith('/api/auth/webauthn/register-options')),
+      registerBtn.click()
+    ])
+    if (response.ok()) {
+      noteTotpLogin('10001', counter)
+      authorized = true
+      break
+    }
+    expect(response.status()).toBe(401)
+    expect((await response.json()).code).toBe('TOTP_INVALID')
+  }
+  expect(authorized).toBe(true)
 
   // 成功反馈：registerPasskey 成功后 loadCredentials 刷新，凭据表格出现条目
   const credTable = page.locator('.cred-table')

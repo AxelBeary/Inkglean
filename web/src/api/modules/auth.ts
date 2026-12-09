@@ -7,8 +7,8 @@ import type { AuthVerifyResult, AuthMeResult, LogoutResult, OnboardingMode, SetO
 
 // ─── REQ-040: WebAuthn Passkey + TOTP 重绑 ───
 export const webauthnApi = {
-  registerOptions: (): Promise<import('../types').WebAuthnRegisterOptions> =>
-    postJson('/auth/webauthn/register-options'),
+  registerOptions: (code: string): Promise<import('../types').WebAuthnRegisterOptions> =>
+    postJson('/auth/webauthn/register-options', { code }),
   registerVerify: (credential: unknown): Promise<import('../types').WebAuthnRegisterVerifyResult> =>
     postJson('/auth/webauthn/register-verify', credential),
   loginOptions: (qqNumber: string): Promise<import('../types').WebAuthnLoginOptions> =>

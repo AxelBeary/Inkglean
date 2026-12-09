@@ -109,7 +109,18 @@
           </div>
 
           <template v-else>
-            <el-button type="primary" size="small" @click="registerPasskey" :loading="registering" :disabled="registering">
+            <el-input
+              v-model="enrollmentCode"
+              :aria-label="t('account.passkeyCodeLabel')"
+              :placeholder="t('account.passkeyCodeLabel')"
+              autocomplete="one-time-code"
+              inputmode="numeric"
+              maxlength="6"
+              class="code-input"
+              :disabled="registering"
+              @keyup.enter="registerPasskey"
+            />
+            <el-button type="primary" size="small" @click="registerPasskey" :loading="registering" :disabled="!canRegisterPasskey">
               {{ registering ? t('account.passkeyRegistering') : t('account.passkeyRegister') }}
             </el-button>
 
@@ -268,6 +279,8 @@ const passkeySupported = ref(window.PublicKeyCredential !== undefined && window.
 const credentials = ref<WebAuthnCredential[]>([])
 const loading = ref(false)
 const registering = ref(false)
+const enrollmentCode = ref('')
+const canRegisterPasskey = computed(() => !registering.value && /^[0-9]{6}$/.test(enrollmentCode.value))
 const editingId = ref<number | null>(null)
 /** a1: 改名/删除在途标记——双击/连点防重复请求 */
 const savingNameId = ref<number | null>(null)
@@ -301,8 +314,16 @@ function rejectIfRpIdProblem(rpId: string | undefined): boolean {
 }
 
 async function registerPasskey() {
+  if (!canRegisterPasskey.value) return
+  const code = enrollmentCode.value
+  enrollmentCode.value = ''
   await passkeyCreateFlow(async () => {
-    const options = await webauthnApi.registerOptions()
+    const options = await webauthnApi.registerOptions(code).catch((err: unknown) => {
+      if (!isBackendError(err) || !err.message) throw err
+      ElMessage.error(err.message)
+      return null
+    })
+    if (!options) return PASSKEY_FLOW_HANDLED
     if (rejectIfRpIdProblem(options.rp.id)) return PASSKEY_FLOW_HANDLED
     const credential = await navigator.credentials.create({ publicKey: toCredentialCreationOptions(options) })
     if (!credential) return null
