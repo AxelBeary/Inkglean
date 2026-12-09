@@ -24,7 +24,13 @@ fn ipc(webview: &WebviewWindow<MockRuntime>, cmd: &str, body: serde_json::Value)
             cmd: cmd.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
-            url: "http://tauri.localhost".parse().unwrap(),
+            url: if cfg!(windows) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
             body: InvokeBody::Json(body),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
@@ -245,6 +251,10 @@ fn floating_capabilities_list_no_sensitive_permissions() {
         "allow-desktop-install-sample-module",
         "allow-desktop-read-module-entry",
         "db-sidecar",
+        "db-path",
+        "allow-desktop-local-db-path",
+        "db-backup-validate",
+        "allow-desktop-validate-backup-db",
         "window-controls",
         "window-float-open",
         // #22-2：点名现存悬浮窗（含 label）属主窗编排面，投影窗不该看到别的窗
@@ -259,6 +269,10 @@ fn floating_capabilities_list_no_sensitive_permissions() {
             .as_array()
             .unwrap_or_else(|| panic!("{file} 应有 permissions 数组"));
         let ids: Vec<&str> = list.iter().filter_map(serde_json::Value::as_str).collect();
+        assert!(
+            !ids.iter().any(|id| id.starts_with("sql:")),
+            "{file} 不该授予 SQL 插件权限，实际 permissions: {ids:?}"
+        );
         for forbidden in FORBIDDEN {
             assert!(
                 !ids.contains(forbidden),
@@ -267,7 +281,7 @@ fn floating_capabilities_list_no_sensitive_permissions() {
         }
     }
 
-    // 反向钉住「悬浮窗确实拿到那三项投影必需权限」，免得哪天被当成多余权限删掉后静默坏功能
+    // 反向钉住「悬浮窗确实拿到必需的投影必需权限」，免得哪天被当成多余权限删掉后静默坏功能
     let floating: serde_json::Value =
         serde_json::from_str(&read("capabilities/floating.json")).expect("floating.json");
     let ids: Vec<&str> = floating["permissions"]
@@ -276,7 +290,7 @@ fn floating_capabilities_list_no_sensitive_permissions() {
         .iter()
         .filter_map(serde_json::Value::as_str)
         .collect();
-    for needed in ["window-float-close", "secure-store-read", "db-path"] {
+    for needed in ["window-float-close", "secure-store-read"] {
         assert!(
             ids.contains(&needed),
             "floating.json 应保留投影窗必需的 {needed}，实际: {ids:?}"
@@ -316,9 +330,11 @@ fn floating_windows_cannot_reach_file_credential_or_module_commands() {
         ("desktop_shihui_home", json!({})),
         ("desktop_cache_dir", json!({})),
         ("desktop_delete_db_sidecar", json!({})),
+        ("desktop_validate_backup_db", json!({ "dataB64": "" })),
         ("secure_save", json!({ "key": "session-token", "value": "x" })),
         ("secure_delete", json!({ "key": "session-token" })),
         ("desktop_install_sample_module", json!({})),
+        ("desktop_install_module_pack", json!({ "dirName": "test-module", "manifestText": "{}", "entryCode": "", "packText": "{}" })),
         ("desktop_read_module_entry", json!({ "dirName": "mood-weather" })),
         ("desktop_window_close", json!({})),
         ("desktop_floating_open", json!({ "kind": "timer" })),
@@ -347,14 +363,14 @@ fn floating_windows_cannot_reach_file_credential_or_module_commands() {
     );
 }
 
-/// 反向对照（真 IPC）：悬浮窗被授的三项投影必需命令要能过 ACL 闸（不出现 not allowed）。
-/// 这三条一旦被删，撕悬浮窗会在守卫/贴回按钮上静默坏掉——本用例就是那条防线。
+/// 反向对照（真 IPC）：投影必需命令要能过 ACL 闸（不出现 not allowed）。
+/// 这些权限一旦被删，撕悬浮窗会在守卫/贴回按钮上静默坏掉——本用例就是那条防线。
 #[test]
 fn floating_windows_keep_only_the_granted_projection_commands() {
     let harness = harness();
 
     for webview in [&harness.timer, &harness.deadline] {
-        // 三条放行路径的样例（应见 not found 而非 not allowed：ACL 闸过了，只是 mock 没挂 handler）
+        // 共享放行路径的样例（应见 not found 而非 not allowed：ACL 闸过了，只是 mock 没挂 handler）
         let load_out = ipc(webview, "secure_load", json!({ "key": "device-uuid" }));
         let path_out = ipc(webview, "desktop_local_db_path", json!({}));
         let close_out = ipc(webview, "desktop_floating_close", json!({ "kind": "timer" }));
@@ -366,9 +382,14 @@ fn floating_windows_keep_only_the_granted_projection_commands() {
             close_out
         );
         assert_granted(&load_out, "secure_load", webview.label());
-        assert_granted(&path_out, "desktop_local_db_path", webview.label());
+        assert_denied(&path_out, "desktop_local_db_path", webview.label());
         assert_granted(&close_out, "desktop_floating_close", webview.label());
     }
+
+    let cmd = "desktop_local_deadline_orders";
+    assert_granted(&ipc(&harness.deadline, cmd, json!({})), cmd, harness.deadline.label());
+    assert_denied(&ipc(&harness.timer, cmd, json!({})), cmd, harness.timer.label());
+    assert_denied(&ipc(&harness.main, cmd, json!({})), cmd, harness.main.label());
 }
 
 /// 主窗对照：文件读写、凭据、模块面在主窗都过得了 ACL 闸（拒的是 confinement 而不是 ACL）。
@@ -384,11 +405,13 @@ fn main_window_keeps_file_credential_and_module_access() {
         "desktop_export_save_b64",
         "desktop_import_read_b64",
         "desktop_shihui_home",
+        "desktop_validate_backup_db",
         "secure_load",
         "secure_save",
         "secure_delete",
         "desktop_read_module_entry",
         "desktop_install_sample_module",
+        "desktop_install_module_pack",
         "desktop_floating_open",
         "desktop_floating_window_labels",
         "desktop_close_behavior_set",

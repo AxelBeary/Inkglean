@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-install-module-pack"
+description = "Enables the desktop_install_module_pack command without any pre-configured scope."
+commands.allow = ["desktop_install_module_pack"]
+
+[[permission]]
+identifier = "deny-desktop-install-module-pack"
+description = "Denies the desktop_install_module_pack command without any pre-configured scope."
+commands.deny = ["desktop_install_module_pack"]

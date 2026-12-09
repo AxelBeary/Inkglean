@@ -243,11 +243,15 @@ function formatCentsYuan(cents: number | null): string {
   return Number.isInteger(yuan) ? `¥${yuan}` : `¥${yuan.toFixed(2)}`
 }
 
+// 允许 500 字模板在现有字段长度内展开，同时约束历史数据产生的响应大小（UTF-16）。
+const MAX_SPEECH_LENGTH = 32_768
+const SPEECH_VAR_PATTERN = /\{(?:客户名|客户QQ|订单号|档位名|节点名|截稿日|总价|已付|待付)\}/g
+
 /**
  * 替换话术模板中的 9 个变量
- * 无对应数据时替换为空字符串
+ * 无对应数据时替换为空字符串；展开超限时返回 null
  */
-export function replaceSpeechVars(template: string | null, order: OrderDetail, stageName: string | null): string {
+export function replaceSpeechVars(template: string | null, order: OrderDetail, stageName: string | null): string | null {
   if (!template) return ''
 
   // B7: 已付金额改读 paid_total_cents（修复 T3 BUG：旧实现 SUM status='paid' 永远返回 0）
@@ -268,11 +272,20 @@ export function replaceSpeechVars(template: string | null, order: OrderDetail, s
     '{待付}': formatCentsYuan(unpaidCents)
   }
 
-  let result = template
-  for (const [key, val] of Object.entries(vars)) {
-    result = result.replaceAll(key, val)
+  // 仅扫描原模板，按字面拼接字段值，并在构建结果前检查长度。
+  const parts: string[] = []
+  let length = 0
+  let cursor = 0
+  for (const { 0: token, index } of template.matchAll(SPEECH_VAR_PATTERN)) {
+    const value = vars[token]
+    length += index - cursor + value.length
+    if (length > MAX_SPEECH_LENGTH) return null
+    parts.push(template.slice(cursor, index), value)
+    cursor = index + token.length
   }
-  return result
+  if (length + (template.length - cursor) > MAX_SPEECH_LENGTH) return null
+  parts.push(template.slice(cursor))
+  return parts.join('')
 }
 
 /** 话术 + 客户沟通数据返回类型 */

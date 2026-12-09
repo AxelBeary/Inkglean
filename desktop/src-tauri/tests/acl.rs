@@ -1,5 +1,5 @@
 // U46：真 IPC/ACL 回归——mock runtime 走与真机相同的 on_message/ACL 路径。
-// 断言悬浮窗的只读权限足够、写权限确实被 ACL 拒绝，而不是靠静态 JSON 自证。
+// 断言所有悬浮窗都不能触达原始 SQL，主窗仍可正常读写。
 use serde_json::json;
 use tauri::ipc::{CallbackFn, InvokeBody};
 use tauri::test::{get_ipc_response, mock_builder, MockRuntime, INVOKE_KEY};
@@ -17,7 +17,13 @@ fn ipc(
             cmd: cmd.into(),
             callback: CallbackFn(0),
             error: CallbackFn(1),
-            url: "http://tauri.localhost".parse().unwrap(),
+            url: if cfg!(windows) {
+                "http://tauri.localhost"
+            } else {
+                "tauri://localhost"
+            }
+            .parse()
+            .unwrap(),
             body: InvokeBody::Json(body),
             headers: Default::default(),
             invoke_key: INVOKE_KEY.to_string(),
@@ -35,7 +41,7 @@ fn db_url(tag: &str) -> String {
 }
 
 #[test]
-fn floating_window_can_read_but_cannot_execute() {
+fn only_main_can_use_raw_sql() {
     let app = mock_builder()
         .plugin(tauri_plugin_sql::Builder::default().build())
         .build(tauri::generate_context!())
@@ -48,16 +54,14 @@ fn floating_window_can_read_but_cannot_execute() {
                 .build()
                 .expect("构建主窗")
         });
-    let floating = WebviewWindowBuilder::new(&app, "floating-deadline", Default::default())
-        .build()
-        .expect("构建截稿悬浮窗");
-    let timer = WebviewWindowBuilder::new(&app, "floating-timer", Default::default())
-        .build()
-        .expect("构建计时悬浮窗");
+    let projections = ["floating-deadline", "floating-timer", "floating-today-todo"]
+        .map(|label| {
+            WebviewWindowBuilder::new(&app, label, Default::default())
+                .build()
+                .expect("构建悬浮窗")
+        });
 
     let main_db = db_url("main");
-    let float_db = db_url("float");
-    let timer_db = db_url("timer");
 
     // 主窗：SQL 写入权限在真 IPC 路径上可用
     ipc(&main, "plugin:sql|load", json!({ "db": main_db })).expect("主窗应能 load");
@@ -68,43 +72,37 @@ fn floating_window_can_read_but_cannot_execute() {
     )
     .expect("主窗应能 execute");
 
-    // 悬浮窗：load/select 可用（U45 的只读开库路径）
-    ipc(&floating, "plugin:sql|load", json!({ "db": float_db })).expect("悬浮窗应能 load");
     let rows = ipc(
-        &floating,
+        &main,
         "plugin:sql|select",
-        json!({ "db": float_db, "query": "SELECT 1 AS ok", "values": [] }),
+        json!({ "db": main_db, "query": "SELECT COUNT(*) AS count FROM t", "values": [] }),
     )
-    .expect("悬浮窗应能 select");
-    assert_eq!(rows[0]["ok"], 1);
+    .expect("主窗应能 select");
+    assert_eq!(rows[0]["count"], 0);
 
-    // 悬浮窗：execute 必须在 ACL 层被拒（不依赖 handler 内部逻辑）
-    let denied = ipc(
-        &floating,
-        "plugin:sql|execute",
-        json!({ "db": float_db, "query": "CREATE TABLE nope (id INTEGER)", "values": [] }),
-    )
-    .expect_err("悬浮窗 execute 应被 ACL 拒绝");
-    let msg = denied.to_string();
-    assert!(msg.contains("not allowed"), "拒绝信息应含 not allowed，实际: {msg}");
-    assert!(msg.contains("execute"), "拒绝信息应点名 execute，实际: {msg}");
+    for window in &projections {
+        for cmd in ["load", "select", "execute", "close"] {
+            let command = format!("plugin:sql|{cmd}");
+            let denied = ipc(
+                window,
+                &command,
+                json!({ "db": main_db, "query": "SELECT 1", "values": [] }),
+            )
+            .expect_err("悬浮窗不能调用原始 SQL");
+            let msg = denied.to_string();
+            assert!(
+                msg.contains("not allowed") && msg.contains(cmd),
+                "{}: {command} 应被 ACL 拒绝，实际: {msg}",
+                window.label()
+            );
+        }
+    }
 
-    // 计时悬浮窗不投影账目：最小权限面里连 sql:load 都不该有
-    let timer_denied = ipc(&timer, "plugin:sql|load", json!({ "db": timer_db }))
-        .expect_err("计时悬浮窗不应有 sql 权限");
-    let timer_msg = timer_denied.to_string();
-    assert!(timer_msg.contains("not allowed"), "计时窗拒绝信息应含 not allowed，实际: {timer_msg}");
-    assert!(timer_msg.contains("load"), "计时窗拒绝信息应点名 load，实际: {timer_msg}");
-
-    // 清场：关闭连接池（close 也在 sql:default 内），再删临时库文件
-    let _ = ipc(&floating, "plugin:sql|close", json!({ "db": float_db }));
-    let _ = ipc(&main, "plugin:sql|close", json!({ "db": main_db }));
+    ipc(&main, "plugin:sql|close", json!({ "db": main_db })).expect("主窗应能 close");
     if let Ok(dir) = app.path().app_config_dir() {
-        for db in [&main_db, &float_db] {
-            let name = db.strip_prefix("sqlite:").unwrap();
-            for suffix in ["", "-wal", "-shm"] {
-                let _ = std::fs::remove_file(dir.join(format!("{name}{suffix}")));
-            }
+        let name = main_db.strip_prefix("sqlite:").unwrap();
+        for suffix in ["", "-wal", "-shm"] {
+            let _ = std::fs::remove_file(dir.join(format!("{name}{suffix}")));
         }
     }
 }

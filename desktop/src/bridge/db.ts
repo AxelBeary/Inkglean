@@ -7,6 +7,7 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isDesktop } from './env'
 import { BridgeUnavailableError } from './errors'
 import { fileSizes } from './files'
+import schemaSql from './local-schema.sql?raw'
 
 /** @tauri-apps/plugin-sql 的 Database 类型（动态 import，避免纯浏览器环境解析失败） */
 export type LocalDatabase = Awaited<ReturnType<typeof loadDatabase>>
@@ -22,59 +23,16 @@ async function loadDatabase(path: string) {
  *  / local_img_cache ＝ F5 图缓存登记（url → 本地文件，首拉后免流量）
  *  / local_time_log ＝ F8 自动识别按日累计（在画/离开/其他，仅存本机永不上传）
  *  / local_order_time ＝ F8 归属匹配（波11）：窗口标题↔委托，工时归单累计 */
-const SCHEMA_STATEMENTS = [
-  `CREATE TABLE IF NOT EXISTS local_orders (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    client_name TEXT NOT NULL,
-    title TEXT NOT NULL DEFAULT '',
-    price REAL NOT NULL DEFAULT 0,
-    deadline TEXT,
-    status TEXT NOT NULL DEFAULT 'draft',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_files (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_id INTEGER NOT NULL,
-    file_name TEXT NOT NULL,
-    file_path TEXT NOT NULL,
-    added_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_profile (
-    id INTEGER PRIMARY KEY CHECK (id = 1),
-    nickname TEXT NOT NULL DEFAULT '',
-    avatar_b64 TEXT NOT NULL DEFAULT '',
-    intro TEXT NOT NULL DEFAULT '',
-    tags TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL DEFAULT ''
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_templates (
-    title TEXT PRIMARY KEY,
-    template_path TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_img_cache (
-    url TEXT PRIMARY KEY,
-    file_path TEXT NOT NULL,
-    fetched_at TEXT NOT NULL
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_time_log (
-    date TEXT PRIMARY KEY,
-    paint_secs INTEGER NOT NULL DEFAULT 0,
-    idle_secs INTEGER NOT NULL DEFAULT 0,
-    other_secs INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL DEFAULT ''
-  );`,
-  `CREATE TABLE IF NOT EXISTS local_order_time (
-    order_id INTEGER PRIMARY KEY,
-    total_secs INTEGER NOT NULL DEFAULT 0,
-    updated_at TEXT NOT NULL DEFAULT ''
-  );`
-]
+const SCHEMA_STATEMENTS = schemaSql.split(';').map(stmt => stmt.trim()).filter(Boolean).map(stmt => stmt + ';')
+
+export async function validateBackupDb(dataB64: string): Promise<void> {
+  if (!isDesktop()) throw new BridgeUnavailableError('validateBackupDb')
+  await invoke('desktop_validate_backup_db', { dataB64 })
+}
 
 let dbPromise: Promise<LocalDatabase> | null = null
-/** 只读投影窗（撕悬浮）专用单例：与读写单例互不污染（U45） */
-let readOnlyDbPromise: Promise<LocalDatabase> | null = null
+/** 截稿投影在途请求；原生端在返回前关闭只读连接 */
+const deadlineReads = new Set<Promise<Record<string, unknown>[]>>()
 /** F0001: 在途关闭门闩。open 路径必须等它完成，杜绝「清空单例→await close」空窗里并发 open 留下未关闭连接 */
 let closingDb: Promise<void> | null = null
 
@@ -85,26 +43,17 @@ export async function localDbPath(): Promise<string> {
 }
 
 /** 关闭本地库连接并重置单例（波10 导入替换前必调：防开着旧连接覆写文件）。
- *  读写 + 只读投影两条单例一并关闭重置；纯浏览器/未打开过：静默无事。 */
+ *  等待在途的截稿投影结束，并关闭读写连接；纯浏览器/未打开过：静默无事。 */
 export async function closeLocalDb(): Promise<void> {
   if (!isDesktop()) return
   // F0001: 已在关闭中就直接等这一笔，杜绝两次 close 互相穿插
   if (closingDb) { await closingDb; return }
-  const pending = [dbPromise, readOnlyDbPromise].filter(
-    (p): p is Promise<LocalDatabase> => p !== null
-  )
+  const pending = dbPromise
+  const pendingReads = [...deadlineReads]
   dbPromise = null
-  readOnlyDbPromise = null
   // F0001: 先置门闩再 await close；open 路径见到门闩会等它完成，杜绝「清空单例→等待关闭」空窗里的并发重开
   const closing = (async () => {
-    await Promise.all(pending.map(async (p) => {
-      try {
-        const db = await p
-        await db.close()
-      } catch {
-        // 关闭失败不阻塞导入（下次 open 重建连接）
-      }
-    }))
+    await Promise.allSettled([pending?.then(db => db.close()), ...pendingReads])
   })()
   closingDb = closing
   try {
@@ -133,32 +82,17 @@ export function openLocalDb(): Promise<LocalDatabase> {
   return dbPromise
 }
 
-/** 打开（单例）同库的只读投影通道：**绝不执行 SCHEMA_STATEMENTS**。
- *  why：只读投影窗（撕悬浮三件）的 capability 只有 sql:default（close/load/select，无 execute），
- *  建表必被 ACL 拒；只读入口若偷偷建表，权限缺口就会被上层误读成「暂无截稿」（U45）。
- *  失败即重置单例，下次调用重试（与 openLocalDb 同款）。 */
-export function openLocalDbReadOnly(): Promise<LocalDatabase> {
-  if (!isDesktop()) return Promise.reject(new BridgeUnavailableError('openLocalDbReadOnly'))
-  // F0001: 同上，关库握手期间先等旧连接关闭，防并发重开留下悬空连接
-  if (closingDb) return closingDb.then(() => openLocalDbReadOnly())
-  if (!readOnlyDbPromise) {
-    readOnlyDbPromise = (async () => {
-      const path = await invoke<string>('desktop_local_db_path')
-      return await loadDatabase(path)
-    })().catch((e) => {
-      readOnlyDbPromise = null // 同上：失败不缓存，允许重试
-      throw e
-    })
-  }
-  return readOnlyDbPromise
+/** 读取截稿投影；原生端固定查询和路径，不经 SQL 插件。 */
+export function readLocalDeadlineOrders(): Promise<Record<string, unknown>[]> {
+  if (!isDesktop()) return Promise.reject(new BridgeUnavailableError('readLocalDeadlineOrders'))
+  if (closingDb) return closingDb.then(readLocalDeadlineOrders)
+  const read = invoke<Record<string, unknown>[]>('desktop_local_deadline_orders')
+    .finally(() => { deadlineReads.delete(read) })
+  deadlineReads.add(read)
+  return read
 }
 
-// ─── 波2 DSK-09 / #22-2：导入整库覆写时的跨窗口连接收口 ───
-// 根因：撕悬浮三件是独立 webview，各持自己的 SQLite 连接；主窗 closeLocalDb 只关自己，
-// 覆写 local.db 时悬浮窗连接仍持文件句柄（Windows 上可致覆写失败），且 WAL 边车 -wal/-shm
-// 若残留会被下次开库套到新库上致脏库。修法＝覆写前跨窗广播关连接 + 逐窗回执 + 显式清边车。
-// #22-2 补强：旧版广播后固定等 400ms（纯猜），大包/忙机器上悬浮窗可能还没关完就开始覆写。
-// 现在带 requestId 等每个现存悬浮窗的 ack；超时未回执的窗名回给导入侧，导入直接中止。
+// 整库覆写前跨窗等待读取结束并逐窗回执；未回执时取消导入。
 
 /** 跨窗口广播事件名：通知所有 webview（主窗 + 撕悬浮独立窗）关闭各自本地库连接 */
 export const DB_CLOSE_ALL_EVENT = 'desktop-db-close-all'
@@ -258,7 +192,7 @@ export async function deleteDbSidecar(): Promise<void> {
  * 会「导出成功却缺最近几笔」，且缺哪些毫无痕迹。
  *
  * 返回字节数而不是 void：TRUNCATE 在边车被其他连接的空闲读事务挡住时会 busy 并部分失败
- * （撕裂的悬浮三件走 openLocalDbReadOnly，各自持连接），调用方据此拒绝出包，
+ * （例如截稿悬浮窗正在读取），调用方据此拒绝出包，
  * 宁可让用户重试也不产出一份看着完整、实际缺数据的备份。 */
 export async function checkpointWalForBackup(): Promise<number> {
   if (!isDesktop()) throw new BridgeUnavailableError('checkpointWalForBackup')
@@ -270,7 +204,7 @@ export async function checkpointWalForBackup(): Promise<number> {
 }
 
 // 模块级自注册监听：任何 import 本模块的 webview（主窗 + 撕悬浮三件）在桌面壳下自动挂监听——
-// 收到广播即关本窗两条连接（读写 + 只读投影），释放 local.db 句柄，并向主窗回执（#22-2）。
+// 收到广播即关本窗读写连接并等待截稿投影结束，再向主窗回执（#22-2）。
 // 为保所有窗都在启动即挂上，main.ts 直接 import 本模块（悬浮窗不经过 localLedger 也照样有）。
 // 纯浏览器/无事件能力静默跳过；模块单例只挂一次。
 let closeListenerArmed = false

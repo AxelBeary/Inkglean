@@ -314,9 +314,14 @@ export function scanModuleCode(code: string): ScanFinding[] {
   const findings: ScanFinding[] = []
   for (const { token, why } of FORBIDDEN_TOKENS) {
     const re = new RegExp('\\b' + token + '\\b', 'g')
+    // 同一 token 的匹配位置递增；每段源码只数一次换行，不重复切分前缀。
+    let offset = 0
+    let line = 1
     let match: RegExpExecArray | null
     while ((match = re.exec(stripped)) !== null) {
-      const line = stripped.slice(0, match.index).split('\n').length
+      for (; offset < match.index; offset++) {
+        if (stripped[offset] === '\n') line++
+      }
       findings.push({ token, line, why })
     }
   }

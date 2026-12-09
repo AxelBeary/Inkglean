@@ -95,6 +95,45 @@ function reply(reqId: string, type: string, payload: unknown) {
 // moduleStoragePath 包装）从未被调用，已在死代码清理批整链删除。
 // 模块数据随壳 localStorage 存储，清站点数据会一并丢失。
 const STORAGE_NS = computed(() => `shihui-module-storage:${moduleId.value}`)
+const MAX_STORAGE_DEPTH = 64
+
+function canSerializeStorage(payload: unknown): boolean {
+  const seen = new WeakSet<object>()
+  // JSON 字符数的下界；转义和 UTF-8 字节数仍由写入前的精确配额检查处理。
+  let remaining = MODULE_STORAGE_QUOTA_BYTES
+  function spend(size: number): boolean {
+    remaining -= size
+    return remaining >= 0
+  }
+  function visit(value: unknown, depth: number): boolean {
+    if (value === null) return spend(4)
+    if (typeof value === 'string') return spend(value.length + 2)
+    if (typeof value === 'boolean') return spend(value ? 4 : 5)
+    if (typeof value === 'number') return spend(Number.isFinite(value) ? String(value).length : 4)
+    if (typeof value !== 'object' || depth >= MAX_STORAGE_DEPTH || seen.has(value)) return false
+    // postMessage 保留共享引用；JSON 会按每条路径展开，故整棵树只允许访问每个对象一次。
+    seen.add(value)
+    if (Array.isArray(value)) {
+      // 先计括号和逗号，并用每个元素至少占一字符的下界拒绝过大的稀疏数组。
+      if (!spend(2 + Math.max(0, value.length - 1)) || value.length > remaining) return false
+      for (let i = 0; i < value.length; i++) {
+        if (!visit(value[i] ?? null, depth + 1)) return false
+      }
+      return true
+    }
+    const prototype = Object.getPrototypeOf(value)
+    if ((prototype !== Object.prototype && prototype !== null) || !spend(2)) return false
+    const record = value as Record<string, unknown>
+    let comma = 0
+    for (const key in record) {
+      if (!Object.prototype.hasOwnProperty.call(record, key)) continue
+      if (!spend(comma + key.length + 3) || !visit(record[key], depth + 1)) return false
+      comma = 1
+    }
+    return true
+  }
+  return visit(payload, 0)
+}
 
 function storageRead(): unknown {
   try {
@@ -107,7 +146,12 @@ function storageRead(): unknown {
 
 function storageWrite(payload: unknown): boolean {
   try {
-    const text = JSON.stringify(payload ?? null)
+    const value = payload ?? null
+    if (!canSerializeStorage(value)) {
+      modulesStore.reportViolation(moduleId.value)
+      return false
+    }
+    const text = JSON.stringify(value)
     if (new Blob([text]).size > MODULE_STORAGE_QUOTA_BYTES) {
       modulesStore.reportViolation(moduleId.value) // 超配额拒写记违规（不停用）
       return false

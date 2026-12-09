@@ -1,6 +1,8 @@
 // 档②波17 四件测试：沙箱帧与桥协议纯函数（信封校验/帧 HTML/视图供给口径哨兵）。
-import { describe, it, expect } from 'vitest'
+import { runInNewContext } from 'node:vm'
+import { describe, it, expect, vi } from 'vitest'
 import { reactive } from 'vue'
+import desktopHtml from '../../index.html?raw'
 import {
   verifyEnvelope, buildModuleHtml, buildFrameSrc, MODULE_CSP,
   isBridgeType, newToken
@@ -41,6 +43,15 @@ describe('verifyEnvelope（消息信封）', () => {
 })
 
 describe('buildModuleHtml / buildFrameSrc（沙箱帧形态）', () => {
+  it('桌面入口的嵌入策略只允许内联 data 帧（开发与发布共用）', () => {
+    const doc = new DOMParser().parseFromString(desktopHtml, 'text/html')
+    const policy = doc.head.querySelector('meta[http-equiv="Content-Security-Policy" i]')
+    const frameDirective = policy?.getAttribute('content')?.split(';')
+      .map(directive => directive.trim().split(/\s+/))
+      .find(([name]) => name === 'frame-src')
+    expect(frameDirective).toEqual(['frame-src', 'data:'])
+  })
+
   it('帧级 CSP 物理断网（connect-src none）+ 禁同源资源', () => {
     expect(MODULE_CSP).toContain("connect-src 'none'")
     expect(MODULE_CSP).toContain("default-src 'none'")
@@ -74,6 +85,54 @@ describe('buildModuleHtml / buildFrameSrc（沙箱帧形态）', () => {
     expect(html).toContain('pend') // 待握手队列
     expect(html).toContain('flush') // 握手后补发（补发时补 token）
     expect(html).toContain('m.token=TOKEN')
+  })
+})
+
+describe('module bootstrap authentication', () => {
+  it('accepts one parent handshake and only authenticated parent replies', () => {
+    const parent = { postMessage: vi.fn() }
+    const unrelatedWindow = {}
+    const ready = vi.fn()
+    const onData = vi.fn()
+    type BootstrapListener = (event: { source: object; data: unknown }) => void
+    const addEventListener = vi.fn<(type: string, listener: BootstrapListener) => void>()
+    const tick = vi.fn<(callback: () => void) => void>()
+    const html = buildModuleHtml('')
+    const bootstrap = html.split('<script>')[1].split('</script>')[0]
+    runInNewContext(bootstrap + `
+      window.shihui.on('shihui/ready-shell', ready);
+      window.shihui.ready();
+      window.shihui.getData('time', onData);
+    `, { window: { addEventListener }, parent, setInterval: tick, ready, onData })
+    const onMessage = addEventListener.mock.calls[0][1]
+
+    const handshake = (token: string) => ({ type: 'shihui/handshake', payload: { token } })
+    const reply = { type: 'shihui/view-data:m2', payload: { today: 5 }, token: 'host-token' }
+    onMessage({ source: parent, data: { ...reply, token: null } })
+    onMessage({ source: unrelatedWindow, data: handshake('unrelated-token') })
+    expect(onData).not.toHaveBeenCalled()
+    expect(ready).not.toHaveBeenCalled()
+    expect(parent.postMessage).not.toHaveBeenCalled()
+
+    onMessage({ source: parent, data: handshake('host-token') })
+    expect(ready).toHaveBeenCalledTimes(1)
+    expect(parent.postMessage.mock.calls.map(([message]) => [message.type, message.token])).toEqual([
+      ['shihui/ready', 'host-token'],
+      ['shihui/view-data', 'host-token']
+    ])
+
+    onMessage({ source: parent, data: handshake('replacement-token') })
+    onMessage({ source: unrelatedWindow, data: reply })
+    onMessage({ source: parent, data: { ...reply, token: 'wrong-token' } })
+    expect(onData).not.toHaveBeenCalled()
+    onMessage({ source: parent, data: reply })
+    expect(onData).toHaveBeenCalledExactlyOnceWith(reply.payload)
+    expect(ready).toHaveBeenCalledTimes(1)
+
+    tick.mock.calls[0][0]()
+    expect(parent.postMessage).toHaveBeenLastCalledWith(
+      expect.objectContaining({ type: 'shihui/heartbeat', token: 'host-token' }), '*'
+    )
   })
 })
 

@@ -22,7 +22,7 @@ embed-resource = "3"
 
 [dev-dependencies]
 # U46：真 IPC/ACL 回归测试需要 tauri::test 的 mock runtime（不启动 GUI）
-tauri = { version = "2", features = ["test"] }
+tauri = { version = "2.13", features = ["test"] }
 # 注：serde_json 看似「仅 tests 用」，但 tauri::generate_context!（lib.rs 构建期宏）会以
 # `serde_json::...` 展开到用户 crate 作用域，必须留在 [dependencies]（PR #121 CI 实证
 # E0433: cannot find `serde_json` in the list of imported crates；挪 dev-dependencies 的
@@ -32,9 +32,9 @@ tauri = { version = "2", features = ["test"] }
 # tray-icon feature：壳层商业化批托盘常驻必需（tauri::tray 模块由该 feature 门控）
 # protocol-asset：图缓存经 convertFileSrc 的 asset:// 地址加载（#22-7；与 tauri.conf.json
 #   security.assetProtocol.enable 成对，缺一侧发布包里 <img> 静默不显示）
-tauri = { version = "2", features = ["tray-icon", "protocol-asset"] }
+tauri = { version = "2.13", features = ["tray-icon", "protocol-asset"] }
 tauri-plugin-opener = "2"
-tauri-plugin-dialog = "2"
+tauri-plugin-dialog = "2.9"
 tauri-plugin-updater = "2"
 # 窗口几何记忆（重启还原主窗口尺寸/位置；撕悬浮三件进 deny list，见 lib.rs）
 tauri-plugin-window-state = "2"
@@ -45,10 +45,13 @@ tauri-plugin-notification = "2"
 tauri-plugin-global-shortcut = "2"
 tauri-plugin-single-instance = "2"
 # 本地数据层（本地核心环波1）：SQLite 存本地记账等仅存本机数据
-tauri-plugin-sql = { version = "2", features = ["sqlite"] }
+tauri-plugin-sql = { version = "2.7", features = ["sqlite"] }
+# Reuse the SQLx and tempfile versions already resolved in Cargo.lock.
+sqlx = { version = "0.9", default-features = false, features = ["sqlite", "runtime-tokio"] }
+tempfile = "3"
 serde = { version = "1", features = ["derive"] }
 # serde_json：tauri::generate_context! 宏展开需要直接依赖（见上方 [dev-dependencies] 注释）
-serde_json = "1"
+serde_json = "1.0.157"
 # 工具箱导出落盘（波2）：PNG base64 解码写文件，避绕 URL 下载链在 WebView2 的不确定性
 base64 = "0.22"
 # GHSA-6pf3-g4xq-854w Claim6：文件命令白名单根 containment 需 canonicalize（解符号链接/8.3 短名）
@@ -56,6 +59,8 @@ base64 = "0.22"
 # 注：dunce 1.0.5 早已在 Cargo.lock 内（tauri-utils / tauri-plugin-fs 的传递依赖），本行只是把它
 # 提为本 crate 的直接依赖，不新增 vendored 包，也不改 lock 里任何版本。
 dunce = "1"
+# Keep the shared URL parser on a release patched for RUSTSEC-2026-0592.
+url = { version = "2.5.9", default-features = false }
 
 # 凭证保险箱走 Windows DPAPI（仅 Windows 首发；macOS 二期时改 target 条件分支）
 # F8 二期（波8）：前台窗口标题（WindowsAndMessaging）+ 输入空闲（KeyboardAndMouse + SystemInformation 取时基）

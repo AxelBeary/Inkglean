@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-local-deadline-orders"
+description = "Enables the desktop_local_deadline_orders command without any pre-configured scope."
+commands.allow = ["desktop_local_deadline_orders"]
+
+[[permission]]
+identifier = "deny-desktop-local-deadline-orders"
+description = "Denies the desktop_local_deadline_orders command without any pre-configured scope."
+commands.deny = ["desktop_local_deadline_orders"]

@@ -830,14 +830,17 @@ def main(argv: list[str] | None = None) -> int:
     with open(jpath, "w", encoding="utf-8") as fh:
         json.dump(payload, fh, ensure_ascii=False, indent=1)
 
-    html_text = (HTML_TEMPLATE
-                 .replace("__TODAY__", today.isoformat())
-                 .replace("__GEN__", meta["generated"])
-                 .replace("__SOURCE__", esc(meta["comms_dir"]))
-                 .replace("__STATS__", render_stats(queue, meta))
-                 .replace("__ROWS__", render_rows(queue))
-                 .replace("__XCHECK__", render_xcheck(xc, queue))
-                 .replace("__CALIBER__", render_caliber()))
+    fields = {
+        "__TODAY__": today.isoformat(),
+        "__GEN__": meta["generated"],
+        "__SOURCE__": esc(meta["comms_dir"]),
+        "__STATS__": render_stats(queue, meta),
+        "__ROWS__": render_rows(queue),
+        "__XCHECK__": render_xcheck(xc, queue),
+        "__CALIBER__": render_caliber(),
+    }
+    # 只替换模板里的标记，不再扫描插入的文档内容。
+    html_text = re.sub("|".join(map(re.escape, fields)), lambda m: fields[m[0]], HTML_TEMPLATE)
     hpath = os.path.join(outdir, args.html_name)
     with open(hpath, "w", encoding="utf-8-sig", newline="\n") as fh:
         fh.write(html_text)
