@@ -23,6 +23,7 @@ vi.mock('../bridge', () => ({
 
 vi.mock('../bridge/db', () => ({
   broadcastCloseAllDb: vi.fn(async () => ({ missing: [] as string[] })),
+  validateBackupDb: vi.fn<(dataB64: string) => Promise<void>>(async () => {}),
   deleteDbSidecar: vi.fn(async () => {}),
   DB_CLOSE_ALL_EVENT: 'desktop-db-close-all'
 }))
@@ -30,7 +31,7 @@ vi.mock('../bridge/db', () => ({
 import { runImport } from '../tools/importData'
 import type { BackupPreview } from '../tools/importData'
 import { readBackupB64, readFileB64, saveFile, closeLocalDb, checkpointWalForBackup } from '../bridge'
-import { broadcastCloseAllDb, deleteDbSidecar } from '../bridge/db'
+import { broadcastCloseAllDb, deleteDbSidecar, validateBackupDb } from '../bridge/db'
 
 const DB_PATH = '/appdata/local.db'
 
@@ -150,6 +151,22 @@ describe('runImport 桌面路径 · #22-2（非 SQLite 载荷在动手之前即�
     expect(closeLocalDb).not.toHaveBeenCalled()
     expect(broadcastCloseAllDb).not.toHaveBeenCalled()
     expect(deleteDbSidecar).not.toHaveBeenCalled()
+  })
+
+  it('拒绝原生结构校验失败的备份，保留本地库和设置', async () => {
+    vi.mocked(validateBackupDb).mockRejectedValueOnce(new Error('schema mismatch'))
+    const preview = { ...validPreview(), prefs: { 'shihui-test': 'imported' } }
+    localStorage.setItem('shihui-test', 'existing')
+
+    const result = await runImport([], [], preview, true)
+
+    expect(validateBackupDb).toHaveBeenCalledWith(preview.dbB64)
+    expect(result).toMatchObject({ ok: false, backupPath: '' })
+    expect(broadcastCloseAllDb).not.toHaveBeenCalled()
+    expect(closeLocalDb).not.toHaveBeenCalled()
+    expect(deleteDbSidecar).not.toHaveBeenCalled()
+    expect(saveFile).not.toHaveBeenCalled()
+    expect(localStorage.getItem('shihui-test')).toBe('existing')
   })
 
   it('好文件头照常走到覆写那一步（校验不误伤正常导入）', async () => {

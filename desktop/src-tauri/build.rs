@@ -37,6 +37,7 @@ const APP_COMMANDS: &[&str] = &[
     "desktop_local_db_path",
     "desktop_local_deadline_orders",
     "desktop_delete_db_sidecar",
+    "desktop_validate_backup_db",
     // bridge/files.rs：文件读写（高敏）
     "desktop_save_file",
     "desktop_check_files",
