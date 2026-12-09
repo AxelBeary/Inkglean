@@ -1,5 +1,5 @@
 // 审计修复波1 DSK-A 路回归测试：P0-3 ledger 门禁 / DSK-01 未接线视图 / DSK-13a source guard / DSK-13e 阈值常量。
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import { canAccessView, buildViewData } from '../modules/viewData'
 import type { ViewSources } from '../modules/viewData'
 import { composeState } from '../modules/store'
@@ -108,11 +108,25 @@ describe('P0-3 canAccessView（ledger 门禁）', () => {
 // ─── D1 装包闸：官方保留 id 不可从模块包冒充 ───
 
 describe('D1 installModulePack 拒装官方保留 id', () => {
-  it('装入 id=mood-weather 的包被拒（闸在碰桥层之前，纯浏览器环境即可验）', async () => {
-    await expect(installModulePack('mood-weather', {
+  it.each(['mood-weather', 'Mood-Weather'])('保留 id %s 在调用桥层之前被拒', async (id) => {
+    await expect(installModulePack(id, {
       manifestText: '{}', entryCode: '', packText: '{}'
     })).rejects.toThrow(/官方保留模块 id/)
   })
+})
+
+it('安装将原始包内容交给原生层，并报告目录冲突', async () => {
+  const invoke = vi.fn().mockRejectedValue('同名模块已存在')
+  vi.stubGlobal('__TAURI_INTERNALS__', { invoke })
+  try {
+    const files = { manifestText: '{}', entryCode: '// 示例', packText: '{}' }
+    await expect(installModulePack('Test-Module', files)).rejects.toThrow('同名模块已存在')
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('desktop_install_module_pack', {
+      dirName: 'Test-Module', ...files
+    }, undefined)
+  } finally {
+    vi.unstubAllGlobals()
+  }
 })
 
 // ─── DSK-01：未接线视图标记 ───

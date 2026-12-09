@@ -142,6 +142,7 @@ pub fn run() {
             bridge::modules::desktop_read_module_manifest,
             bridge::modules::desktop_read_module_entry,
             bridge::modules::desktop_install_sample_module,
+            bridge::modules::desktop_install_module_pack,
             crate::tray::desktop_tray_set_tooltip
         ])
         .run(tauri::generate_context!())
