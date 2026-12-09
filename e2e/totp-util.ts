@@ -67,8 +67,10 @@ const usedLoginCounters = new Map<string, Set<number>>()
  * 生成一次“刷新登录”可用的 TOTP 候选（±1 窗口，跳过本进程已消费的时间步）。
  * 返回 [{ counter, code }]，调用方逐个尝试，命中后须调用 noteTotpLogin 记录。
  */
-export function nextLoginTotp(qqNumber: string): Array<{ counter: number; code: string }> {
-  const now = Math.floor(Date.now() / 1000 / 30)
+export function nextLoginTotp(qqNumber: string, nowMs: number = Date.now()): Array<{ counter: number; code: string }> {
+  // nowMs 可注入：refreshArtistTokenCache 的伪时钟回归要按同一条时间线取候选，
+  // 否则跨步等待后仍按真实时钟算，候选不变（2026-12-10）。
+  const now = Math.floor(nowMs / 1000 / 30)
   const used = usedLoginCounters.get(qqNumber) ?? new Set<number>()
   const candidates: Array<{ counter: number; code: string }> = []
   for (const offset of [-1, 0, 1]) {

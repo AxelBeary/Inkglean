@@ -401,12 +401,27 @@ export default async function authRoutes(fastify: FastifyInstance) {
 
   /**
    * POST /api/auth/webauthn/register-options
-   * 生成注册选项（登录态）
+   * 先验证当前账号已绑定的 TOTP，再签发一次性注册 challenge（含管理员）。
    */
-  fastify.post('/api/auth/webauthn/register-options', { preHandler: requireAuth }, async (request) => {
+  fastify.post('/api/auth/webauthn/register-options', {
+    preHandler: requireAuth,
+    schema: {
+      body: {
+        type: 'object',
+        required: ['code'],
+        additionalProperties: false,
+        properties: { code: { type: 'string', pattern: '^[0-9]{6}$' } }
+      }
+    }
+  }, async (request) => {
+    guardRateLimit(`webauthn-register-options:${request.ip}`, 10, 5 * 60_000)
+    const { code } = request.body as { code: string }
+    const result = verifyTotpLogin(request.artist.qq_number, code, request.ip, 'register')
+    if (!result.valid) {
+      throw new AppError(result.reason === 'locked' ? E.TOTP_LOCKED : E.TOTP_INVALID, 401)
+    }
     const { generateRegisterOptions } = await import('./webauthn.js')
-    const options = generateRegisterOptions(request.artist, reqHost(request))
-    return options
+    return generateRegisterOptions(request.artist, reqHost(request))
   })
 
   /**

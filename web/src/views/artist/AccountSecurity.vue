@@ -109,7 +109,18 @@
           </div>
 
           <template v-else>
-            <el-button type="primary" size="small" @click="registerPasskey" :loading="registering" :disabled="registering">
+            <el-input
+              v-model="enrollmentCode"
+              :aria-label="t('account.passkeyCodeLabel')"
+              :placeholder="t('account.passkeyCodeLabel')"
+              autocomplete="one-time-code"
+              inputmode="numeric"
+              maxlength="6"
+              class="code-input"
+              :disabled="registering"
+              @keyup.enter="registerPasskey"
+            />
+            <el-button type="primary" size="small" @click="registerPasskey" :loading="registering" :disabled="!canRegisterPasskey">
               {{ registering ? t('account.passkeyRegistering') : t('account.passkeyRegister') }}
             </el-button>
 
@@ -238,10 +249,10 @@
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useArtistStore } from '../../stores/artist'
-import { webauthnApi, totpRebindApi, calendarFeedApi, artistApi } from '../../api/index'
+import { webauthnApi, totpRebindApi, artistApi } from '../../api/index'
 import { WarningFilled, Loading } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
-import { copyText as copyToClipboard } from '../../utils/clipboard'
+import { useCalendarFeed } from './useCalendarFeed'
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../../utils/storage'
 import {
   toCredentialCreationOptions,
@@ -268,6 +279,8 @@ const passkeySupported = ref(window.PublicKeyCredential !== undefined && window.
 const credentials = ref<WebAuthnCredential[]>([])
 const loading = ref(false)
 const registering = ref(false)
+const enrollmentCode = ref('')
+const canRegisterPasskey = computed(() => !registering.value && /^[0-9]{6}$/.test(enrollmentCode.value))
 const editingId = ref<number | null>(null)
 /** a1: 改名/删除在途标记——双击/连点防重复请求 */
 const savingNameId = ref<number | null>(null)
@@ -301,8 +314,16 @@ function rejectIfRpIdProblem(rpId: string | undefined): boolean {
 }
 
 async function registerPasskey() {
+  if (!canRegisterPasskey.value) return
+  const code = enrollmentCode.value
+  enrollmentCode.value = ''
   await passkeyCreateFlow(async () => {
-    const options = await webauthnApi.registerOptions()
+    const options = await webauthnApi.registerOptions(code).catch((err: unknown) => {
+      if (!isBackendError(err) || !err.message) throw err
+      ElMessage.error(err.message)
+      return null
+    })
+    if (!options) return PASSKEY_FLOW_HANDLED
     if (rejectIfRpIdProblem(options.rp.id)) return PASSKEY_FLOW_HANDLED
     const credential = await navigator.credentials.create({ publicKey: toCredentialCreationOptions(options) })
     if (!credential) return null
@@ -536,60 +557,7 @@ async function confirmRebind() {
 }
 
 // ─── 日历订阅（ICS，oimimo 吸纳批一）───
-const feedEnabled = ref(false)
-const feedUrlPath = ref<string | null>(null)
-const feedSaving = ref(false)
-const feedRotating = ref(false)
-// 后端只回路径（含令牌），前端拼当前站点 origin 得完整链接（本机/公网自动适配）
-const feedFullUrl = computed(() => (feedUrlPath.value ? window.location.origin + feedUrlPath.value : ''))
-
-async function loadFeed() {
-  try {
-    const res = await calendarFeedApi.get()
-    feedEnabled.value = res.enabled
-    feedUrlPath.value = res.url
-  } catch {
-    ElMessage.error(t('account.feedLoadFailed'))
-  }
-}
-
-async function onFeedToggle(value: boolean | string | number) {
-  const next = value === true
-  if (feedSaving.value) return
-  feedSaving.value = true
-  try {
-    const res = await calendarFeedApi.setEnabled(next)
-    feedEnabled.value = res.enabled
-    feedUrlPath.value = res.url
-  } catch {
-    feedEnabled.value = !next // 失败回滚开关态
-    ElMessage.error(t('account.feedToggleFailed'))
-  } finally {
-    feedSaving.value = false
-  }
-}
-
-async function copyFeedUrl() {
-  if (!feedFullUrl.value) return
-  if (await copyToClipboard(feedFullUrl.value)) {
-    ElMessage.success(t('account.feedCopied'))
-  }
-}
-
-async function rotateFeed() {
-  if (feedRotating.value) return
-  feedRotating.value = true
-  try {
-    const res = await calendarFeedApi.rotate()
-    feedEnabled.value = res.enabled
-    feedUrlPath.value = res.url
-    ElMessage.success(t('account.feedRotated'))
-  } catch {
-    ElMessage.error(t('account.feedToggleFailed'))
-  } finally {
-    feedRotating.value = false
-  }
-}
+const { feedEnabled, feedFullUrl, feedSaving, feedRotating, loadFeed, onFeedToggle, copyFeedUrl, rotateFeed } = useCalendarFeed()
 
 // ─── 工具函数 ───
 // F0287: 改用与 F0277 parseDeadlineDate 同口径的可单测 helper——含 T(ISO-Z/带时区)原样解析，

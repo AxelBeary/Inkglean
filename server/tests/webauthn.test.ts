@@ -2,7 +2,7 @@
 // WebAuthn Passkey 核心功能测试（REQ-040）
 // 测试注册、认证、counter 递增、删除、challenge 过期、防枚举
 // ============================================
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createHash, generateKeyPairSync } from 'crypto'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, type ArtistRow } from './setup.js'
@@ -23,6 +23,8 @@ import {
 } from '../src/features/auth/webauthn.js'
 import { AppError, E, ERROR_MESSAGES } from '../src/shared/errors.js'
 import { buildApp } from '../src/app.js'
+import { createSession, resetTotpLoginAttemptStore } from '../src/features/auth/auth.service.js'
+import { computeTotp } from '../src/features/auth/totp.js'
 import { resetRateLimitBuckets } from '../src/shared/middleware/rate-limit.js'
 
 describe('WebAuthn Passkey (REQ-040)', () => {
@@ -522,6 +524,62 @@ describe('GHSA-6pf3 P1-2: reqHost 走 trustProxy 语义（不再裸读 x-forward
     expect(res.json().rpId).toBe('trusted.example')
   })
 
+})
+
+describe('Passkey enrollment authorization', () => {
+  it.each([false, true])('requires fresh account TOTP to issue a challenge (admin=%s)', async (admin) => {
+    cleanDb()
+    resetRateLimitBuckets()
+    resetTotpLoginAttemptStore()
+    const secret = 'JBSWY3DPEHPK3PXP'
+    const artist = seedArtist({ totp_secret: secret })
+    const other = seedArtist({ qq_number: '98765', subdomain: 'other-webauthn', totp_secret: 'GEZDGNBVGY3TQOJQ' })
+    if (admin) db.prepare("UPDATE platform_config SET value = ? WHERE key = 'admin_qq'").run(artist.qq_number)
+    const app = await buildApp({ logger: false })
+    const now = Date.parse('2030-01-01T00:00:00Z')
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now)
+    try {
+      const options = (payload?: { code: string }) => app.inject({
+        method: 'POST',
+        url: '/api/auth/webauthn/register-options',
+        headers: { authorization: `Bearer ${createSession(artist.id, artist.token_version)}` },
+        payload
+      })
+      expect((await options()).statusCode).toBe(400)
+      const accountCode = computeTotp(secret, now)
+      const otherCode = computeTotp(other.totp_secret!, now)
+      const denied = await options({ code: otherCode })
+      expect(denied.statusCode).toBe(401)
+      expect(denied.json()).not.toHaveProperty('challenge')
+
+      const approved = await options({ code: accountCode })
+      expect(approved.statusCode).toBe(200)
+      expect(approved.json().challenge).toEqual(expect.any(String))
+
+      const replay = await options({ code: accountCode })
+      expect(replay.statusCode).toBe(401)
+      expect(replay.json()).not.toHaveProperty('challenge')
+
+      // 会话撤销后，即使新会话仍属于同一账号，也必须重新验证 TOTP。
+      db.prepare('UPDATE artists SET token_version = token_version + 1 WHERE id = ?').run(artist.id)
+      const stale = await app.inject({
+        method: 'POST',
+        url: '/api/auth/webauthn/register-verify',
+        headers: { authorization: `Bearer ${createSession(artist.id, artist.token_version + 1)}` },
+        payload: {
+          response: {
+            clientDataJSON: Buffer.from(JSON.stringify({ challenge: approved.json().challenge })).toString('base64url')
+          }
+        }
+      })
+      expect(stale.statusCode).toBe(400)
+      expect(stale.json().code).toBe(E.WEBAUTHN_CHALLENGE_INVALID)
+      expect(getCredentials(artist.id)).toHaveLength(0)
+    } finally {
+      clock.mockRestore()
+      await app.close()
+    }
+  })
 })
 
 describe('密码学基线批（2026-12-03）：WebAuthn 公钥算法白名单显式化', () => {

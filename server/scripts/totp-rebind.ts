@@ -8,7 +8,7 @@
 //       新密钥直接入库并标记已绑定 → 二维码交用户扫码 → QQ 号 + 新动态码登录。
 //
 // 安全边界：只有能物理操作服务器的人可用（不经网络、不开端口）。
-//           执行后旧密钥立即失效，旧验证器上的动态码全部作废。
+//           执行后旧密钥与该账号的所有旧会话立即失效。
 //
 // 历史教训（2026-08-05 实测发现旧版根本跑不起来）：
 //   1. 旧版 import auth.service.ts —— node 直接跑 .js 解析不了 .ts 依赖
@@ -24,10 +24,12 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { mkdirSync } from 'fs'
 import { createRequire } from 'module'
+import type Sqlite from 'better-sqlite3'
+import { revokeAccountSessions } from '../src/features/auth/session-revocation.js'
 import { generateSecret, buildOtpAuthUri, computeTotp } from '../src/features/auth/totp.js'
 
 const require = createRequire(import.meta.url)
-const Database = require('better-sqlite3')
+const Database: typeof Sqlite = require('better-sqlite3')
 const QRCode = require('qrcode')
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..') // 仓库根目录
@@ -46,22 +48,27 @@ if (!/^\d{5,15}$/.test(qq)) {
 const db = new Database(DB_PATH)
 db.pragma('busy_timeout = 5000')
 
-const artist = db.prepare(
-  'SELECT id, qq_number, name FROM artists WHERE qq_number = ? AND deleted_at IS NULL'
-).get(qq)
+// ─── 2. 重绑并作废所有旧会话（任一写入失败则全部回滚） ───
+const secret = generateSecret()
+const artist = db.transaction(() => {
+  const artist = db.prepare(
+    'SELECT id, name FROM artists WHERE qq_number = ? AND deleted_at IS NULL'
+  ).get(qq) as { id: number; name: string } | undefined
+  if (!artist) return undefined
+
+  db.prepare(
+    'UPDATE artists SET totp_secret = ?, totp_verified = 1, totp_failed_attempts = 0, totp_locked_until = NULL WHERE id = ?'
+  ).run(secret, artist.id)
+  revokeAccountSessions(db, artist.id)
+  return artist
+}).immediate()
+db.close()
+
 if (!artist) {
   console.error(`❌ 未找到 QQ ${qq} 对应的账号（已删除账号不在此列）`)
-  db.close()
   process.exit(1)
 }
-
-// ─── 2. 生成新密钥，直接标记已绑定（自救场景：用户拿到二维码扫码即完成确认） ───
-const secret = generateSecret()
-db.prepare(
-  'UPDATE artists SET totp_secret = ?, totp_verified = 1, totp_failed_attempts = 0, totp_locked_until = NULL WHERE id = ?'
-).run(secret, artist.id)
-db.close()
-console.log(`✅ 账号「${artist.name}」(QQ ${qq}) 已重新绑定（旧密钥立即失效）`)
+console.log(`✅ 账号「${artist.name}」(QQ ${qq}) 已重新绑定（旧密钥与旧会话立即失效）`)
 
 // ─── 3. 出二维码 + 密钥（手动录入备用） ───
 const uri = buildOtpAuthUri(secret, qq)

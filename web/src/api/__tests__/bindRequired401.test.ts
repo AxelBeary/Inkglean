@@ -34,7 +34,7 @@ vi.mock('../../router/index.js', () => ({
   SETUP_ROUTE: { path: '/setup', name: 'SetupWizard' }
 }))
 
-import api from '../index'
+import api, { authApi } from '../index'
 
 /** 构造带业务错误码的 401 响应（与后端 AppError 形状 { code, error } 对齐） */
 function make401(code?: string): Response {
@@ -105,5 +105,28 @@ describe('api 请求核 401 分流（824）', () => {
     expect(h.push).toHaveBeenCalledWith({ name: 'ArtistLogin' })
     expect(h.reset).toHaveBeenCalledTimes(1)
     expect(sessionStorage.getItem(TOTP_BIND_REQUIRED_NOTICE_KEY)).toBeNull()
+  })
+})
+
+describe('logout confirmation', () => {
+  it('accepts a revoked session on retry without triggering the global 401 redirect', async () => {
+    h.fetch.mockResolvedValue(make401('TOKEN_REVOKED'))
+    await expect(authApi.logout()).resolves.toBeUndefined()
+    expect(h.push).not.toHaveBeenCalled()
+    expect(h.reset).not.toHaveBeenCalled()
+  })
+
+  it('treats a banned/disabled account as confirmed logout', async () => {
+    // 封禁/停用/删号/待绑 TOTP 的 401 下会话已不可用于任何受保护接口；
+    // 继续抛错只会把用户永久锁在「无法确认退出」屏，按已登出处理不损失安全性。
+    h.fetch.mockResolvedValue(make401('ARTIST_BANNED'))
+    await expect(authApi.logout()).resolves.toBeUndefined()
+    expect(h.push).not.toHaveBeenCalled()
+    expect(h.reset).not.toHaveBeenCalled()
+  })
+
+  it('rejects an unexpected successful response such as a proxy HTML page', async () => {
+    h.fetch.mockResolvedValue(new Response('<html>Unavailable</html>'))
+    await expect(authApi.logout()).rejects.toThrow('Unexpected logout response')
   })
 })

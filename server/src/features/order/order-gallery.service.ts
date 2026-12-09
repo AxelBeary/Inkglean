@@ -7,10 +7,10 @@ import { getRevisionRecords, logActivity } from './activity-log.service.js'
 import { createArtwork } from '../artist/artist.service.js'
 import type { OrderDetail } from '../../types/entities.js'
 import { resolvePriceCents } from '../../utils/price.js'
-import { copyFileSync, existsSync, mkdirSync, statSync, unlinkSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync } from 'fs'
 import { join, resolve, sep, extname, basename } from 'path'
 import { nanoid } from 'nanoid'
-import { stripPublishedCopy } from '../../shared/image-metadata.js'
+import { stagePublishedCopy } from './order-gallery.publish.js'
 import { FILE_TTL_MS, signedUrl } from '../../shared/file-sign.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
 
@@ -323,9 +323,8 @@ export async function publishArtwork(
   const insertedIds: number[] = []             // 本次调用新建的 artworks 行（回滚用）
   const copiedAbs: string[] = []               // 本次调用已复制的文件（回滚/冲突清理用）
 
-  // ── 发布阶段：逐交付物 幂等命中 → 复制（deliverables/ 签名私有 → images/ 公开）→ 建行 ──
+  // ── 发布阶段：逐交付物 幂等命中 → 私有暂存并剥离元数据 → 移入 images/ → 建行 ──
   try {
-    mkdirSync(resolve(join(uploadDir, 'images', String(artistId))), { recursive: true })
     for (const d of deliverables) {
       // 幂等命中：已发布的 deliverable 直接返回既有 artwork，不复制文件不插行
       const hit = findPublished(d.id)
@@ -334,19 +333,8 @@ export async function publishArtwork(
         continue
       }
 
-      const srcAbs = resolve(join(uploadDir, d.file_path))
-      // P0-B 纵深防御：源/目标必须都在 uploads 子树内
-      if (!srcAbs.startsWith(uploadDir + sep)) throw new AppError(E.ILLEGAL_PATH)
-      if (!existsSync(srcAbs)) throw new AppError(E.MISSING_FILE)
-      const ext = extname(basename(d.file_path)).toLowerCase()
-      const destRel = `images/${artistId}/${nanoid(12)}${ext}`
-      const destAbs = resolve(join(uploadDir, destRel))
-      if (!destAbs.startsWith(uploadDir + sep)) throw new AppError(E.ILLEGAL_PATH)
-      copyFileSync(srcAbs, destAbs)
+      const { destRel, destAbs } = await stagePublishedCopy(uploadDir, artistId, d.file_path, d.id)
       copiedAbs.push(destAbs)
-
-      // 合规整改（§4.5）: 公开副本剥 EXIF；deliverables/ 原件逐字节不动
-      await stripPublishedCopy(destAbs, ext, `deliverableId=${d.id}, path=${destRel}`)
       // createArtwork 内 sharp 读宽高，故为 async，不走 db.transaction
       try {
         const artwork = await createArtwork(artistId, {

@@ -128,10 +128,6 @@ describe('B1 订单响应增强统一 (enrichOrderForArtist)', () => {
     const order = makePaidOrder(artist)
     const h = authH(artist)
 
-    // P2-12: 参考图存在性校验——先造真实文件（测试 uploads 目录）
-    mkdirSync(join(process.env.UPLOAD_DIR as string, 'references'), { recursive: true })
-    writeFileSync(join(process.env.UPLOAD_DIR as string, 'references', 'test-a.png'), 'fake-image')
-
     const addRes = await app.inject({
       method: 'POST',
       url: `/api/artist/orders/${order.id}/extra-items`,
@@ -307,6 +303,12 @@ describe('B1 订单响应增强统一 (enrichOrderForArtist)', () => {
     const artist = makeArtist()
     const order = makePaidOrder(artist)
     const h = authH(artist)
+
+    // P2-12: 参考图存在性校验——先造真实文件（测试 uploads 目录）
+    mkdirSync(join(process.env.UPLOAD_DIR as string, 'references'), { recursive: true })
+    writeFileSync(join(process.env.UPLOAD_DIR as string, 'references', 'test-a.png'), 'fake-image')
+
+    db.prepare('INSERT INTO order_references (order_id, file_path) VALUES (?, ?)').run(seedOrder(artist.id, { order_no: 'SOURCE' }).id, 'references/test-a.png')
 
     const addRes = await app.inject({
       method: 'POST',

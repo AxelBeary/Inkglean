@@ -43,6 +43,7 @@
           :client-profile="clientProfile"
           :client-summary="(clientSummary as unknown as { totalOrders: number; totalPaidCents: number; lastOrderAt: string; lastOrderStatus: string } | null)"
           @update:uploaded-refs="uploadedRefs = $event"
+          @update:ref-upload-token="refUploadToken = $event"
           ref="leftRef"
         />
         <!-- ═══ 右栏：价格信息（画风/尺寸/增项/价格/初始状态/提交 + 移动端价格条） ═══ -->
@@ -60,6 +61,7 @@
           :subdomain="subdomain"
           :workflow-stages="workflowStages"
           :uploaded-refs="uploadedRefs"
+          :ref-upload-token="refUploadToken"
           :validate-form="validateForm"
           @submit-success="onSubmitSuccess"
           @submit-partial="onSubmitPartial"
@@ -173,6 +175,7 @@ const showResult = ref(false)
 const resultNo = ref('')
 /** 参考图路径数组（左栏上传后同步；提交时由右栏使用） */
 const uploadedRefs = ref<string[]>([])
+const refUploadToken = ref<string | null>(null)
 const subdomain = ref('')
 const pricingData = ref<PublicPricingResult | null>(null)
 const styles = ref<PublicArtStyle[]>([])

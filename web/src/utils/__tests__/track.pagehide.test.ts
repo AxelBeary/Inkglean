@@ -28,7 +28,7 @@ interface BeaconBody {
 const fetchMock = vi.fn((_input: string, _init: { body: string }): Promise<Response> => new Promise<Response>(() => {}))
 globalThis.fetch = fetchMock as unknown as typeof fetch
 
-import { trackEvent, buildBeaconBodies } from '../track'
+import { trackEvent, buildBeaconBodies, getAnonToken, getFreshAnonToken } from '../track'
 
 describe('track pagehide 分片（817-D 10-4）', () => {
   beforeEach(() => {
@@ -76,5 +76,18 @@ describe('track pagehide 分片（817-D 10-4）', () => {
     const bodies = buildBeaconBodies(events as unknown as Parameters<typeof buildBeaconBodies>[0], 'tok').map((s: string): BeaconBody => JSON.parse(s))
     expect(bodies.map(b => b.events.length)).toEqual([50, 5])
     expect(bodies.every(b => b.token === 'tok')).toBe(true)
+  })
+
+  it('parallel uploads share the credential while a new token is being issued', async () => {
+    fetchMock.mockClear()
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify({ token: 'new-upload-owner' })))
+    const refreshed = getFreshAnonToken()
+    const uploads = [getAnonToken(), getAnonToken()]
+
+    expect(await Promise.all([refreshed, ...uploads])).toEqual([
+      'new-upload-owner', 'new-upload-owner', 'new-upload-owner'
+    ])
+    expect(fetchMock).toHaveBeenCalledTimes(1)
+    expect(fetchMock).toHaveBeenCalledWith('/api/anon-token', { method: 'POST' })
   })
 })

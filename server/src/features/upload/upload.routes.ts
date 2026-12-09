@@ -8,6 +8,7 @@ import { nanoid } from 'nanoid'
 import { stripPublicImageMetadata } from '../../shared/image-metadata.js'
 // A1（P0 像素炸弹）+ A2（魔数与扩展名同族）：上传内容闸拆在 upload-content-guards.ts
 import { assertImageContent, looksLikeScriptableHead } from './upload-content-guards.js'
+import { assertImagePixelBudget, isPixelLimitError } from '../../shared/sharp-safe.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { signedUrl } from '../../shared/file-sign.js'
 import { AppError, E } from '../../shared/errors.js'
@@ -35,6 +36,7 @@ const RECOMMENDED_TYPES = ['image/webp', 'image/jpeg', 'image/png']
 const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 
 // 交付文件白名单（不含 .svg — SVG 可内嵌脚本，同源存储会导致 XSS）
+const DELIVER_IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp', '.tiff'])
 const DELIVER_ALLOWED = [
   '.jpg', '.jpeg', '.png', '.webp', '.gif', '.bmp',
   '.psd', '.ai', '.tiff', '.pdf',
@@ -300,6 +302,21 @@ async function saveDeliverable(data: MultipartFile, subDir: string, uploadDir: s
   if (looksLikeScriptableHead(absPath)) {
     try { unlinkSync(absPath) } catch { /* ignore */ }
     throw new AppError(E.UNSUPPORTED_FORMAT, 400, '不支持此文件格式（SVG/HTML 不允许上传）')
+  }
+
+  // 交付件落盘时就把「像素炸弹/超大正常图」拦在上传，避免等到发布为作品才 400。
+  // 非图片格式（psd/ai/pdf）不走 sharp。
+  if (DELIVER_IMAGE_EXTS.has(ext)) {
+    try {
+      await assertImagePixelBudget(absPath)
+    } catch (err) {
+      // 只有「像素超预算」在上传阶段拒绝；内容根本不是图片时保持旧行为
+      // （交付件允许 PSD/AI/PDF 等任意内容，不能因为扩展名是 .png 就误杀）。
+      if (isPixelLimitError(err)) {
+        try { unlinkSync(absPath) } catch { /* ignore */ }
+        throw new AppError(E.IMAGE_TOO_LARGE, 400)
+      }
+    }
   }
 
   const size = statSync(absPath).size

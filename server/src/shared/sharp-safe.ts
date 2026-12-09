@@ -106,3 +106,9 @@ export function safeSharp(input: string | Buffer): SharpPipeline {
 export async function assertImagePixelBudget(absPath: string): Promise<void> {
   await safeSharp(absPath).metadata()
 }
+
+/** 判断是否为「声明像素超过预算」而不是损坏/格式错误；调用方据此给准确文案。 */
+export function isPixelLimitError(err: unknown): boolean {
+  const message = err instanceof Error ? err.message : String(err)
+  return /pixel limit|exceeds.*pixel|too many pixels/i.test(message)
+}

@@ -25,6 +25,9 @@ export class AnonTokenUnavailableError extends Error {
   }
 }
 
+// 首次并行上传共享同一次凭证签发，避免同批图片分属不同凭证。
+let initialTokenInFlight: Promise<string | null> | null = null
+
 /**
  * 带匿名凭证执行一次请求，凭证失效时换新重试一次。
  * 上传与现签共用这一份重试口径——两处各写一遍必然漂移（一边重试一边不重试）。
@@ -32,7 +35,8 @@ export class AnonTokenUnavailableError extends Error {
  * @returns 实际成功的 token + 调用结果（上传类调用方要把 token 交给下单归属校验）
  */
 async function withAnonToken<T>(call: (token: string) => Promise<T>): Promise<{ token: string, result: T }> {
-  const token = await getAnonToken()
+  initialTokenInFlight ??= getAnonToken().finally(() => { initialTokenInFlight = null })
+  const token = await initialTokenInFlight
   if (!token) throw new AnonTokenUnavailableError()
   try {
     return { token, result: await call(token) }

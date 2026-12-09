@@ -7,13 +7,13 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 const h = vi.hoisted(() => ({
   getMe: vi.fn(),
-  logout: vi.fn(),
+  resetSession: vi.fn(),
   setAdminFlag: vi.fn(),
   push: vi.fn(),
   warn: vi.fn(),
   // currentRoute 形状由各用例覆写（meta.requiresAdmin / name 两个字段足够）
   currentRoute: { value: { name: 'AdminDashboard', meta: { requiresAdmin: true } } as { name?: string; meta: { requiresAdmin?: boolean } } },
-  store: {} as { isAdmin: boolean; setAdminFlag: ReturnType<typeof vi.fn>; logout: ReturnType<typeof vi.fn> }
+  store: {} as { isAdmin: boolean; setAdminFlag: ReturnType<typeof vi.fn>; resetSession: ReturnType<typeof vi.fn> }
 }))
 
 vi.mock('vue-router', () => ({
@@ -45,13 +45,13 @@ import { useSessionGuard } from '../useSessionGuard'
 function guard(): ReturnType<typeof useSessionGuard> {
   h.store.isAdmin = true
   h.store.setAdminFlag = h.setAdminFlag
-  h.store.logout = h.logout
+  h.store.resetSession = h.resetSession
   return useSessionGuard()
 }
 
 beforeEach(() => {
   h.getMe.mockReset()
-  h.logout.mockReset()
+  h.resetSession.mockReset()
   h.setAdminFlag.mockReset()
   h.push.mockReset()
   h.warn.mockReset()
@@ -111,7 +111,7 @@ describe('validateSession 失败路径', () => {
     h.currentRoute.value = { name: 'AdminDashboard', meta: { requiresAdmin: true } }
     const { validateSession } = guard()
     await validateSession()
-    expect(h.logout).toHaveBeenCalledTimes(1)
+    expect(h.resetSession).toHaveBeenCalledTimes(1)
     expect(h.push).toHaveBeenCalledWith({ name: 'ArtistLogin' })
   })
 
@@ -119,7 +119,7 @@ describe('validateSession 失败路径', () => {
     h.getMe.mockRejectedValue({ status: 403 })
     const { validateSession } = guard()
     await validateSession()
-    expect(h.logout).toHaveBeenCalledTimes(1)
+    expect(h.resetSession).toHaveBeenCalledTimes(1)
     expect(h.push).toHaveBeenCalledWith({ name: 'ArtistLogin' })
   })
 
@@ -128,7 +128,7 @@ describe('validateSession 失败路径', () => {
     h.currentRoute.value = { name: 'ArtistLogin', meta: {} }
     const { validateSession } = guard()
     await validateSession()
-    expect(h.logout).toHaveBeenCalledTimes(1)
+    expect(h.resetSession).toHaveBeenCalledTimes(1)
     expect(h.push).not.toHaveBeenCalled()
   })
 
@@ -136,7 +136,7 @@ describe('validateSession 失败路径', () => {
     h.getMe.mockRejectedValue(new Error('network down'))
     const { validateSession } = guard()
     await validateSession()
-    expect(h.logout).not.toHaveBeenCalled()
+    expect(h.resetSession).not.toHaveBeenCalled()
     expect(h.push).not.toHaveBeenCalled()
     expect(h.warn).toHaveBeenCalled()
     const msg = String(h.warn.mock.calls[0]?.[0] ?? '')

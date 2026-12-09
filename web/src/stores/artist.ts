@@ -24,6 +24,7 @@ interface ArtistState {
   loggedIn: boolean
   profile: ProfileState
   isAdmin: boolean
+  logoutStatus: 'pending' | 'failed' | null
 }
 
 // WEB-12: 会话序号守卫——resetSession/applySession 时递增，使旧在途请求失效；
@@ -33,14 +34,19 @@ let sessionSeq = 0
 
 /** WEB-13: 客户查单令牌 localStorage key（logout 时一并清理） */
 const TRACK_LINKS_KEY = 'huiyue_track_links'
+const LOGOUT_UNCONFIRMED_KEY = 'artist_logout_unconfirmed'
 
 export const useArtistStore = defineStore('artist', {
-  state: (): ArtistState => ({
-    // P3-10: 存储禁用/隐私模式时安全读取，失败按未登录降级（防 state 工厂抛错白屏）
-    loggedIn: safeGetItem('artist_logged_in') === '1',
-    profile: null,
-    isAdmin: safeGetItem('artist_is_admin') === '1'
-  }),
+  state: (): ArtistState => {
+    // 刷新或关闭页面时，未确认的登出仍需重试。
+    const unconfirmed = safeGetItem(LOGOUT_UNCONFIRMED_KEY) === '1'
+    return {
+      loggedIn: !unconfirmed && safeGetItem('artist_logged_in') === '1',
+      profile: null,
+      isAdmin: !unconfirmed && safeGetItem('artist_is_admin') === '1',
+      logoutStatus: unconfirmed ? 'failed' : null
+    }
+  },
 
   getters: {
     artistName: (state): string => state.profile?.name || i18n.global.t('common.artist'),
@@ -58,6 +64,10 @@ export const useArtistStore = defineStore('artist', {
       this.loggedIn = true
       this.isAdmin = !!isAdmin
       this.profile = profile || null
+      // 新会话必须清掉上一轮未确认登出的持久旗标，否则刷新后会被误判为「登出失败」，
+      // 唯一按钮「重试退出」会把刚拿到的新会话真的撤销。
+      safeRemoveItem(LOGOUT_UNCONFIRMED_KEY)
+      this.logoutStatus = null
       safeSetItem('artist_logged_in', '1')
       safeSetItem('artist_is_admin', this.isAdmin ? '1' : '0')
     },
@@ -93,7 +103,7 @@ export const useArtistStore = defineStore('artist', {
         // WEB-12: 会话已切换 → 不触发 logout（旧会话的 401 不应影响新会话）
         if (mySeq !== sessionSeq) throw err
         // 仅 Token 失效（401）登出；其余异常原样抛出，由调用方决定兜底
-        if ((err as { status?: number }).status === 401) this.logout()
+        if ((err as { status?: number }).status === 401) this.resetSession()
         throw err
       }
     },
@@ -113,11 +123,21 @@ export const useArtistStore = defineStore('artist', {
       safeRemoveItem(TRACK_LINKS_KEY)
     },
 
-    // 登出
-    logout(): void {
-      // #52-1: 本地态先清再发请求——登出即时生效，不让 15s 超时的撤销请求拖住跳转
+    // 本地清理立即生效；收到服务端确认后才能显示登录页。
+    async logout(): Promise<boolean> {
+      if (this.logoutStatus === 'pending') return false
+      this.logoutStatus = 'pending'
+      safeSetItem(LOGOUT_UNCONFIRMED_KEY, '1')
       this.resetSession()
-      void authApi.logout().catch(() => { /* 服务端撤销失败不影响本地已登出 */ })
+      try {
+        await authApi.logout()
+      } catch {
+        this.logoutStatus = 'failed'
+        return false
+      }
+      safeRemoveItem(LOGOUT_UNCONFIRMED_KEY)
+      this.logoutStatus = null
+      return true
     }
   }
 })

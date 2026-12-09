@@ -14,7 +14,7 @@ const hoisted = vi.hoisted(() => ({
   adminActionsExportUrl: vi.fn(() => '/api/admin/admin-actions/export'),
   msgError: vi.fn(),
   msgSuccess: vi.fn(),
-  logout: vi.fn()
+  resetSession: vi.fn()
 }))
 
 vi.mock('../../../api/index.js', () => ({
@@ -24,9 +24,9 @@ vi.mock('../../../api/index.js', () => ({
   }
 }))
 
-// R-2：导出 401 分支会调 store.logout() 跳登录
+// R-2：导出 401 分支会调 store.resetSession() 跳登录
 vi.mock('../../../stores/artist.js', () => ({
-  useArtistStore: () => ({ logout: hoisted.logout })
+  useArtistStore: () => ({ resetSession: hoisted.resetSession })
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -185,7 +185,7 @@ describe('AdminActions 留痕导出按钮（R-2）', () => {
     hoisted.adminActionsExportUrl.mockClear()
     hoisted.msgSuccess.mockReset()
     hoisted.msgError.mockReset()
-    hoisted.logout.mockReset()
+    hoisted.resetSession.mockReset()
     fetchMock.mockReset()
     // happy-dom 未实现 createObjectURL/revokeObjectURL，直接注入（同 download.test.ts 手法）
     Object.defineProperty(URL, 'createObjectURL', { value: vi.fn(() => 'blob:mock-csv'), configurable: true })
@@ -276,6 +276,6 @@ describe('AdminActions 留痕导出按钮（R-2）', () => {
     const btn = wrapper.findAll('button').find(b => b.text().includes('compliance.admin.adminActionsExport'))
     await btn!.trigger('click')
     await flushPromises()
-    expect(hoisted.logout).toHaveBeenCalled()
+    expect(hoisted.resetSession).toHaveBeenCalled()
   })
 })
