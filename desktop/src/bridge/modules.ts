@@ -27,3 +27,18 @@ export async function installSampleModule(): Promise<void> {
   if (!isDesktop()) throw new BridgeUnavailableError('installSampleModule')
   await invoke('desktop_install_sample_module')
 }
+
+/** 安装已验证的模块包：由原生层独占创建目录，再写包内三件。 */
+export async function installPack(
+  dirName: string,
+  files: { manifestText: string; entryCode: string; packText: string }
+): Promise<void> {
+  if (!isDesktop()) throw new BridgeUnavailableError('installPack')
+  const { manifestText, entryCode, packText } = files
+  try {
+    await invoke('desktop_install_module_pack', { dirName, manifestText, entryCode, packText })
+  } catch (err) {
+    // Tauri 将 Rust 的 Err(String) 作为字符串拒绝；保留具体原因给导入对话框。
+    throw typeof err === 'string' ? new Error(err) : err
+  }
+}

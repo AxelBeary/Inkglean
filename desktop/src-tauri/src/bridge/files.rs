@@ -170,7 +170,7 @@ fn resolve_within_dir(raw: &str, dir: &Path) -> Result<PathBuf, String> {
 ///
 /// 目标被其他进程占用（悬浮窗仍持 SQLite 句柄）时 rename 会失败，这正是想要的失败方向：
 /// 报错、原文件保留，绝不「截断一半」。fsync 在 rename 之前，掉电时不会出现「名字换了但内容是空的」。
-fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
+pub(super) fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
     let parent = target
         .parent()
         .ok_or_else(|| "目标路径缺少父目录".to_string())?;

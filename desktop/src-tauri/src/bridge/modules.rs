@@ -1,13 +1,20 @@
 // 模块机制桥（档②波17 二件）：模块目录扫描与文件读取。
 // 模块 = 本机透明文件（我的文档\拾绘\modules\<id>\）；运行期不热更，扫描由壳触发（规范 §3.7）。
-// 自卫口径：目录名白名单字符校验（防路径穿越）、只读不写、限长防滥用、失败返错不恐慌。
+// 自卫口径：目录名白名单字符校验（防路径穿越）、限长防滥用、失败返错不恐慌。
+use super::files::{allowed_roots, resolve_within_roots, write_atomic};
 use std::fs;
+use std::io::ErrorKind;
+use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
-/// 模块根目录（我的文档\拾绘\modules，顺带建目录）
-fn modules_dir(app: &AppHandle) -> Result<std::path::PathBuf, String> {
+fn modules_path(app: &AppHandle) -> Result<PathBuf, String> {
     let docs = app.path().document_dir().map_err(|e| e.to_string())?;
-    let dir = docs.join("拾绘").join("modules");
+    Ok(docs.join("拾绘").join("modules"))
+}
+
+/// 模块根目录（我的文档\拾绘\modules，顺带建目录）
+fn modules_dir(app: &AppHandle) -> Result<PathBuf, String> {
+    let dir = modules_path(app)?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir)
 }
@@ -97,4 +104,100 @@ pub fn desktop_install_sample_module(app: AppHandle) -> Result<(), String> {
     fs::write(dir.join("manifest.json"), SAMPLE_MANIFEST).map_err(|e| e.to_string())?;
     fs::write(dir.join("panel.js"), SAMPLE_ENTRY).map_err(|e| e.to_string())?;
     Ok(())
+}
+
+/// 只接受已验证的包内三件；目标路径由壳侧确定，沿用文件桥的白名单边界。
+#[tauri::command]
+pub fn desktop_install_module_pack(
+    app: AppHandle,
+    dir_name: String,
+    manifest_text: String,
+    entry_code: String,
+    pack_text: String,
+) -> Result<(), String> {
+    let root = modules_path(&app)?;
+    let root = resolve_within_roots(&root.to_string_lossy(), &allowed_roots(&app))?;
+    install_pack(&root, &dir_name, &manifest_text, &entry_code, &pack_text)
+}
+
+fn install_pack(
+    root: &Path,
+    dir_name: &str,
+    manifest_text: &str,
+    entry_code: &str,
+    pack_text: &str,
+) -> Result<(), String> {
+    if !is_safe_dir_name(dir_name) {
+        return Err("模块目录名非法".to_string());
+    }
+    // 保留 id 是 ASCII；仅安装口径折叠大小写，模块 id 和包的字节保持原样。
+    if dir_name.eq_ignore_ascii_case(SAMPLE_MODULE_ID) {
+        return Err("官方保留模块 id 不能从模块包装入".to_string());
+    }
+    // manifest 是扫描激活标记，最后原子写入。
+    let files = [
+        ("panel.js", entry_code, 512 * 1024),
+        ("pack.json", pack_text, 64 * 1024),
+        ("manifest.json", manifest_text, 64 * 1024),
+    ];
+    for (name, content, limit) in files {
+        if content.len() > limit {
+            return Err(format!("{name} 超过 {}KB 上限", limit / 1024));
+        }
+    }
+    fs::create_dir_all(root).map_err(|e| e.to_string())?;
+    let dir = root.join(dir_name);
+    // 让文件系统判定目录是否已占用（含大小写别名）；不提前查目录，也不复用已有目录。
+    fs::create_dir(&dir).map_err(|e| {
+        if e.kind() == ErrorKind::AlreadyExists {
+            "同名模块已存在（不覆盖；请先删除旧文件夹）".to_string()
+        } else {
+            e.to_string()
+        }
+    })?;
+    for (name, content, _) in files {
+        write_atomic(&dir.join(name), content.as_bytes())?;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pack_install_requires_a_new_directory() {
+        let nonce = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!("module-pack-{}-{nonce}", std::process::id()));
+        let id = "test-module";
+        let alias = "Test-Module";
+        let original = [
+            ("manifest.json", "原清单"),
+            ("panel.js", "original panel"),
+            ("pack.json", "original pack"),
+        ];
+
+        let reserved = install_pack(&root, "Mood-Weather", "", "", "");
+        let reserved_created_root = root.exists();
+        install_pack(&root, id, original[0].1, original[1].1, original[2].1).unwrap();
+        let duplicate = install_pack(&root, id, "second", "second", "second");
+        // Windows CI 使用默认不区分大小写的文件系统；同时保留区分大小写目录上的合法行为。
+        let alias_is_occupied = root.join(alias).exists();
+        let alias_result = install_pack(&root, alias, "second", "second", "second");
+        let saved = original.map(|(name, _)| fs::read_to_string(root.join(id).join(name)).unwrap());
+        fs::remove_dir_all(&root).unwrap();
+
+        assert!(reserved.unwrap_err().contains("官方保留模块 id"));
+        assert!(!reserved_created_root);
+        assert!(duplicate.unwrap_err().contains("同名模块已存在"));
+        if alias_is_occupied {
+            assert!(alias_result.unwrap_err().contains("同名模块已存在"));
+        } else {
+            assert!(alias_result.is_ok());
+        }
+        assert_eq!(saved, original.map(|(_, content)| content));
+    }
 }
