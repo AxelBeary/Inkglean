@@ -59,12 +59,12 @@ export function useOrderGallery({ routeId, onRefresh, applyOrder }: {
     if (!validateImageFile(file)) return false
     // G-7（P2-13 前端侧）: 与下单/手动录单同口径——上传前 await 凭证，
     // 失效凭证由 anonUpload 换新重试一次（815 起参考图接口强制要求 x-anon-token）
-    const { uploaded } = await uploadReferenceWithAnonToken(file)
+    const { uploaded, token } = await uploadReferenceWithAnonToken(file)
     applyOrder(await artistApi.addReference(routeId, {
       filePath: uploaded.filePath,
       fileName: uploaded.originalName,
       fileSize: uploaded.size
-    }))
+    }, { headers: { 'x-anon-token': token } }))
     return true
   }
 

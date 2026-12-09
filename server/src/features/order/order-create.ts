@@ -1,4 +1,5 @@
 import db from '../../db/connection.js'
+import { authorizeOrderReference } from './order-reference-access.js'
 import { AppError, E } from '../../shared/errors.js'
 import { calculateStylePrice } from '../pricing/style-pricing.service.js'
 import type { StylePriceResult } from '../pricing/style-pricing.service.js'
@@ -95,7 +96,7 @@ export interface CreateOrderParams {
   discountCode?: string | null
   styleSizeId?: number | null
   styleAddons?: Array<{ styleAddonId: number; quantity?: number }>
-  // F-10（P2-13 后端侧）: 已解析的匿名凭证 id（客户上传参考图的归属者；无参考图/画师手动录单为 null）
+  // F-10（P2-13 后端侧）: 已解析的匿名凭证 id（未绑定参考图的上传者）
   anonId?: number | null
   /**
    * v86（事件流水幕布步 1）：下单来源 IP，仅供 activity_events 记录（orders 表无 ip 列，也不加）。
@@ -265,32 +266,13 @@ export function createOrder({ artistId, clientQq, clientName, description, prior
         .run(orderId)
     }
 
-    // R0-1: 参考图在事务内落库（R18: 显式传 source='client'，不依赖 DEFAULT）
-    // F0136: references 去重——重复路径会在绑定循环里第二次查到已绑定的行（order_id 非 null）误抛 ILLEGAL_PATH 回滚整单
+    // 先授权来源，再建立可用于现签的订单关联；任一失败则回滚整个订单。
     const uniqueRefs = Array.isArray(references) ? [...new Set(references)].slice(0, 5) : []
     if (uniqueRefs.length > 0) {
       const insertRef = db.prepare("INSERT INTO order_references (order_id, file_path, source) VALUES (?, ?, 'client')")
       for (const ref of uniqueRefs) {
+        authorizeOrderReference(ref, orderId, anonId, artistId, source === 'manual' ? 'manual' : 'self')
         insertRef.run(orderId, ref)
-      }
-      // F-10（P2-13 后端侧）: 归属校验 + 绑定——客户上传的参考图必须属于同一匿名凭证且
-      // 未绑定订单；校验通过即绑定 order_id（并发抢绑时 bind 0 行 → 整体回滚）。
-      // 未登记路径（迁移 v55 前的存量文件）放行且不绑定，由路由层存在性校验兜底。
-      // 归属校验失败一律 ILLEGAL_PATH，不泄露归属细节。
-      if (anonId != null) {
-        const bind = db.prepare('UPDATE reference_uploads SET order_id = ? WHERE file_path = ? AND anon_id = ? AND order_id IS NULL')
-        for (const ref of uniqueRefs) { // F0136: 用去重后的同一份列表，与插入循环一致
-          const upload = db.prepare(
-            'SELECT anon_id, order_id FROM reference_uploads WHERE file_path = ?'
-          ).get(ref) as { anon_id: number; order_id: number | null } | undefined
-          if (upload) {
-            if (upload.anon_id !== anonId || upload.order_id != null) {
-              throw new AppError(E.ILLEGAL_PATH, 400)
-            }
-            const r = bind.run(orderId, ref, anonId)
-            if (r.changes === 0) throw new AppError(E.ILLEGAL_PATH, 400)
-          }
-        }
       }
     }
 

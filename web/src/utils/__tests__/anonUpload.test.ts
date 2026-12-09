@@ -51,6 +51,15 @@ describe('uploadReferenceWithAnonToken（G-7/F-10 统一链路）', () => {
     expect(result).toEqual({ token: 'anon-token-abc', uploaded: UPLOADED })
   })
 
+  it('并行上传共享首次签发的凭证', async () => {
+    const results = await Promise.all([
+      uploadReferenceWithAnonToken(FILE),
+      uploadReferenceWithAnonToken(FILE)
+    ])
+    expect(h.getAnonToken).toHaveBeenCalledTimes(1)
+    expect(results.map(result => result.token)).toEqual(['anon-token-abc', 'anon-token-abc'])
+  })
+
   it('INVALID_ANON_TOKEN：清缓存换新凭证并重试一次', async () => {
     h.reference
       .mockRejectedValueOnce(invalidTokenError())

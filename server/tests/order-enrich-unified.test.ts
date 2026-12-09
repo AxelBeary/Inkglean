@@ -308,10 +308,16 @@ describe('B1 订单响应增强统一 (enrichOrderForArtist)', () => {
     const order = makePaidOrder(artist)
     const h = authH(artist)
 
+    const anon = await app.inject({ method: 'POST', url: '/api/anon-token' })
+    expect(anon.statusCode).toBe(200)
+    const token = anon.json().token as string
+    db.prepare('INSERT INTO reference_uploads (anon_id, file_path) SELECT id, ? FROM anon_tokens WHERE token = ?')
+      .run('references/test-a.png', token)
+
     const addRes = await app.inject({
       method: 'POST',
       url: `/api/artist/orders/${order.id}/references`,
-      headers: h,
+      headers: { ...h, 'x-anon-token': token },
       payload: { filePath: 'references/test-a.png', fileName: 'a.png', fileSize: 100 }
     })
     expect(addRes.statusCode).toBe(200)

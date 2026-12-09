@@ -481,9 +481,9 @@ async function uploadAndSetFocus(file: File, order: QueueRow) {
   try {
     // G-7（P2-13 前端侧）: 参考图接口强制 x-anon-token——上传前 await 凭证，
     // 失效凭证由 anonUpload 换新重试一次（与订单图库同链路）
-    const { uploaded } = await uploadReferenceWithAnonToken(file)
+    const { uploaded, token } = await uploadReferenceWithAnonToken(file)
     // 必须先关联到订单（写入 order_references），否则 setFocusImage 校验归属失败
-    await artistApi.addReference(order.id, { filePath: uploaded.filePath })
+    await artistApi.addReference(order.id, { filePath: uploaded.filePath }, { headers: { 'x-anon-token': token } })
     await artistApi.setFocusImage(order.id, { imagePath: uploaded.filePath, mode: 'large' })
     ElMessage.success(t('orderDetail.focusUpdated'))
     emit('refresh-queue')

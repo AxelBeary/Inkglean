@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb, seedArtist, type ArtistRow, CONSENT_FIELDS } from './setup.js'
+import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, CONSENT_FIELDS } from './setup.js'
+import { createSession } from '../src/features/auth/auth.service.js'
 import { buildApp } from '../src/app.js'
 import { mkdirSync, writeFileSync } from 'fs'
 import { join, resolve } from 'path'
@@ -8,7 +9,7 @@ import { join, resolve } from 'path'
 // ============================================
 // 审计批 F-10（P2-13 后端侧）: 参考图归属凭据
 // 迁移 v55 reference_uploads 登记表 + 上传登记 + 下单归属校验/绑定
-// A token 上传的文件 B token 挂不上；绑定后不可二次使用；存量未登记路径放行
+// A token 上传的文件 B token 挂不上；绑定后客户不可二次使用；仅允许画师复用自己订单的参考图
 // ============================================
 
 /** 构造 multipart/form-data 请求体（Buffer 拼装：d3 图片魔数校验要求真实文件头） */
@@ -38,8 +39,10 @@ async function uploadReference(app: FastifyInstance, anonToken: string | null) {
   return app.inject({ method: 'POST', url: '/api/upload/reference', headers, payload: body })
 }
 
+// 每次签发模拟独立访客，避免套件共用默认 loopback IP 的签发配额。
+let visitor = 0
 async function issueAnonToken(app: FastifyInstance): Promise<string> {
-  const res = await app.inject({ method: 'POST', url: '/api/anon-token' })
+  const res = await app.inject({ method: 'POST', url: '/api/anon-token', remoteAddress: `192.0.2.${++visitor}` })
   expect(res.statusCode).toBe(200)
   return res.json().token as string
 }
@@ -188,7 +191,7 @@ describe('审计批 F-10 参考图归属凭据', () => {
     expect((db.prepare('SELECT COUNT(*) AS c FROM orders').get() as { c: number }).c).toBe(0)
   })
 
-  it('TC-F10-08: 存量未登记路径（v55 前文件）放行，不要求登记记录', async () => {
+  it('TC-F10-08: 没有归属登记的文件不能用于自助下单', async () => {
     const legacyPath = 'references/legacy-before-v55.png'
     createLegacyReferenceFile(legacyPath)
     const token = await issueAnonToken(app)
@@ -199,9 +202,8 @@ describe('审计批 F-10 参考图归属凭据', () => {
       headers: { 'x-anon-token': token },
       payload: orderPayload(legacyPath)
     })
-    expect(res.statusCode).toBe(200)
-    // 存量豁免：不写入登记记录（随 GC 自然淘汰后全部走登记路径）
-    expect((db.prepare('SELECT COUNT(*) AS c FROM reference_uploads WHERE file_path = ?').get(legacyPath) as { c: number }).c).toBe(0)
+    expect(res.statusCode).toBe(400)
+    expect(res.json().code).toBe('ILLEGAL_PATH')
   })
 
   it('TC-F10-09: 不存在的路径 + 有效 token 仍被存在性校验拒绝', async () => {
@@ -216,18 +218,51 @@ describe('审计批 F-10 参考图归属凭据', () => {
     expect(res.json().code).toBe('ILLEGAL_PATH')
   })
 
-  it('TC-F10-10: 画师手动录单带参考图不要求匿名 token（归属校验仅限客户自助下单）', async () => {
-    const legacyPath = 'references/manual-legacy.png'
-    createLegacyReferenceFile(legacyPath)
-    const { createSession } = await import('../src/features/auth/auth.service.js')
-    const token = createSession(artist.id, artist.token_version)
-    const res = await app.inject({
+  it.each(['manual', 'attachment'] as const)('画师 %s：只绑定本次凭证上传的未关联参考图', async (mode) => {
+    const token = await issueAnonToken(app)
+    const otherToken = await issueAnonToken(app)
+    const upload = await uploadReference(app, token)
+    expect(upload.statusCode).toBe(200)
+    const filePath = upload.json().filePath as string
+    const target = seedOrder(artist.id)
+    const authorization = `Bearer ${createSession(artist.id, artist.token_version)}`
+    const request = {
+      method: 'POST' as const,
+      url: mode === 'manual' ? '/api/artist/orders/manual' : `/api/artist/orders/${target.id}/references`,
+      payload: mode === 'manual' ? { clientQq: '88443', references: [filePath] } : { filePath }
+    }
+
+    const denied = await app.inject({ ...request, headers: { authorization, 'x-anon-token': otherToken } })
+    expect(denied.statusCode).toBe(400)
+    expect(denied.json().code).toBe('ILLEGAL_PATH')
+    expect(db.prepare('SELECT order_id FROM reference_uploads WHERE file_path = ?').get(filePath)).toEqual({ order_id: null })
+    expect(db.prepare('SELECT id FROM order_references WHERE file_path = ?').get(filePath)).toBeUndefined()
+    expect(db.prepare('SELECT COUNT(*) AS c FROM orders').get()).toEqual({ c: 1 })
+
+    const allowed = await app.inject({ ...request, headers: { authorization, 'x-anon-token': token } })
+    expect(allowed.statusCode).toBe(200)
+    expect(db.prepare('SELECT order_id FROM reference_uploads WHERE file_path = ?').get(filePath)).toEqual({ order_id: allowed.json().id })
+    expect(db.prepare('SELECT source FROM order_references WHERE file_path = ?').get(filePath))
+      .toEqual({ source: mode === 'manual' ? 'client' : 'artist' })
+  })
+
+  it('手动复刻只复用本画师订单的客户参考图', async () => {
+    const filePath = 'references/reorder-legacy.png'
+    createLegacyReferenceFile(filePath)
+    const sourceOrder = seedOrder(artist.id)
+    const otherArtist = seedArtist({ qq_number: '88444', subdomain: 'reference-other' })
+    const insertRef = db.prepare('INSERT INTO order_references (order_id, file_path, source) VALUES (?, ?, ?)')
+    insertRef.run(sourceOrder.id, filePath, 'artist')
+
+    const copyOrder = (owner: ArtistRow) => app.inject({
       method: 'POST',
       url: '/api/artist/orders/manual',
-      headers: { Authorization: `Bearer ${token}` },
-      payload: { clientQq: '88443', references: [legacyPath] }
+      headers: { authorization: `Bearer ${createSession(owner.id, owner.token_version)}` },
+      payload: { clientQq: '88443', references: [filePath] }
     })
-    expect(res.statusCode).toBe(200)
-    expect(res.json().order_no).toBeTruthy()
+    expect((await copyOrder(artist)).statusCode).toBe(400)
+    db.prepare("UPDATE order_references SET source = 'client' WHERE order_id = ?").run(sourceOrder.id)
+    expect((await copyOrder(otherArtist)).statusCode).toBe(400)
+    expect((await copyOrder(artist)).statusCode).toBe(200)
   })
 })

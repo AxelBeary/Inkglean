@@ -316,7 +316,9 @@ describe('路由层测试 (Route Integration)', () => {
       const artist = seedArtist({ qq_number: '12345', subdomain: 'alice' })
       const token = createSession(artist.id, artist.token_version)
       const order = seedOrder(artist.id)
-      createReferenceFile('references/1/test.png')
+      const path = createReferenceFile('references/1/test.png')
+      const source = seedOrder(artist.id, { order_no: 'SOURCE-001' })
+      db.prepare("INSERT INTO order_references (order_id, file_path, source) VALUES (?, ?, 'client')").run(source.id, path)
 
       const res = await app.inject({
         method: 'POST',
@@ -336,7 +338,9 @@ describe('路由层测试 (Route Integration)', () => {
       const artist = seedArtist({ qq_number: '12345', subdomain: 'alice' })
       const token = createSession(artist.id, artist.token_version)
       const order = seedOrder(artist.id)
-      createReferenceFile('references/1/test.png')
+      const path = createReferenceFile('references/1/test.png')
+      const source = seedOrder(artist.id, { order_no: 'SOURCE-001' })
+      db.prepare("INSERT INTO order_references (order_id, file_path, source) VALUES (?, ?, 'client')").run(source.id, path)
 
       const res = await app.inject({
         method: 'POST',

@@ -8,7 +8,7 @@ import { join } from 'path'
 
 /**
  * audit-batch-b P2-12：下单参考图存在性校验 + 字段长度上限
- * 客户 A 不能挂客户 B 上传的文件——存在性校验是当前归属校验的最小替代
+ * 归属校验通过也必须检查文件存在。
  */
 
 /** 在测试 uploads 目录造一个真实参考图文件 */
@@ -30,11 +30,20 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
 
   afterEach(() => app.close())
 
+  async function registerReference(path: string) {
+    const anon = await app.inject({ method: 'POST', url: '/api/anon-token' })
+    const token = anon.json().token as string
+    db.prepare('INSERT INTO reference_uploads (anon_id, file_path) SELECT id, ? FROM anon_tokens WHERE token = ?')
+      .run(path, token)
+    return { 'x-anon-token': token }
+  }
+
   it('TC-P2-12-01: 客户下单引用不存在的参考图 → 400 ILLEGAL_PATH 且不落库', async () => {
     seedArtist({ qq_number: '88001', subdomain: 'p212-client' })
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
+      headers: await registerReference('references/nope.png'),
       payload: { subdomain: 'p212-client', clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS, references: ['references/nope.png'] }
     })
     expect(res.statusCode).toBe(400)
@@ -44,13 +53,11 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
 
   it('TC-P2-12-02: 客户下单引用真实存在的参考图 → 200 且订单带参考图', async () => {
     seedArtist({ qq_number: '88002', subdomain: 'p212-ok' })
-    // F-10（P2-13 后端侧）: references 非空需 x-anon-token；未登记存量路径放行（存在性校验兜底）
-    const anon = await app.inject({ method: 'POST', url: '/api/anon-token' })
     const ref = createReferenceFile('references/p2-12-ok.png')
     const res = await app.inject({
       method: 'POST',
       url: '/api/orders',
-      headers: { 'x-anon-token': anon.json().token },
+      headers: await registerReference(ref),
       payload: { subdomain: 'p212-ok', clientQq: '123456', agreeRules: true, ...CONSENT_FIELDS, references: [ref] }
     })
     expect(res.statusCode).toBe(200)
@@ -63,7 +70,7 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
     const auth = { Authorization: `Bearer ${createSession(artist.id, artist.token_version)}` }
 
     const bad = await app.inject({
-      method: 'POST', url: '/api/artist/orders/manual', headers: auth,
+      method: 'POST', url: '/api/artist/orders/manual', headers: { ...auth, ...await registerReference('references/missing.png') },
       payload: { clientQq: '123456', references: ['references/missing.png'] }
     })
     expect(bad.statusCode).toBe(400)
@@ -71,7 +78,7 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
 
     const ref = createReferenceFile('references/manual.png')
     const ok = await app.inject({
-      method: 'POST', url: '/api/artist/orders/manual', headers: auth,
+      method: 'POST', url: '/api/artist/orders/manual', headers: { ...auth, ...await registerReference(ref) },
       payload: { clientQq: '123456', references: [ref] }
     })
     expect(ok.statusCode).toBe(200)
@@ -83,7 +90,7 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
     const auth = { Authorization: `Bearer ${createSession(artist.id, artist.token_version)}` }
 
     const bad = await app.inject({
-      method: 'POST', url: `/api/artist/orders/${order.id}/references`, headers: auth,
+      method: 'POST', url: `/api/artist/orders/${order.id}/references`, headers: { ...auth, ...await registerReference('references/not-there.png') },
       payload: { filePath: 'references/not-there.png' }
     })
     expect(bad.statusCode).toBe(400)
@@ -91,7 +98,7 @@ describe('audit-batch-b P2-12 参考图存在性校验', () => {
 
     const ref = createReferenceFile('references/addref.png')
     const ok = await app.inject({
-      method: 'POST', url: `/api/artist/orders/${order.id}/references`, headers: auth,
+      method: 'POST', url: `/api/artist/orders/${order.id}/references`, headers: { ...auth, ...await registerReference(ref) },
       payload: { filePath: ref }
     })
     expect(ok.statusCode).toBe(200)

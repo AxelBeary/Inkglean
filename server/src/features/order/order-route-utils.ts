@@ -17,9 +17,7 @@ export const UPLOAD_ROOT = resolve(process.env.UPLOAD_DIR || './uploads')
 
 /**
  * P2-12: 参考图路径存在性校验（客户下单/手动录单/画师追加共用）
- * 存在性校验是当前归属校验的最小替代——客户 A 拿不到客户 B 上传文件的随机文件名
- * （uploads 不列目录），挂不存在的路径没有意义；真正的归属凭据体系（上传即绑定
- * 上传者）另立。与上传钩子一致：resolve 到 uploads 根下 + 拒绝穿越。
+ * 只校验文件与路径；归属由订单写事务单独校验。
  */
 export function assertReferenceFileExists(ref: string): void {
   if (ref.includes('..') || !ref.startsWith('references/')) {

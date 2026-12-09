@@ -168,7 +168,7 @@ defineProps({
   clientProfile: { type: Object as PropType<ClientProfileLite | null>, default: null },
   clientSummary: { type: Object as PropType<ClientSummaryLite | null>, default: null }
 })
-const emit = defineEmits(['update:uploadedRefs'])
+const emit = defineEmits(['update:uploadedRefs', 'update:refUploadToken'])
 
 // 客户表单字段（字段级 v-model 双向绑定——vue/no-mutating-props 规范：不直接改 props）
 const clientQq = defineModel('clientQq', { type: String, default: '' })
@@ -187,6 +187,29 @@ const refFileList = ref<RefFileItem[]>([])
 const uploadedRefs = ref<string[]>([])
 const refUidMap = ref(new Map<string, string>())
 watch(uploadedRefs, (list) => emit('update:uploadedRefs', list.slice()), { deep: true })
+
+// 只提交本批实际上传所用的凭证；复刻路径由源订单授权。
+let refUploadToken: string | null = null
+function setRefUploadToken(token: string | null) {
+  if (refUploadToken === token) return
+  if (refUploadToken && token) {
+    const removedPaths = new Set<string>()
+    const removedUids = new Set<string>()
+    for (const [uid, path] of refUidMap.value) {
+      if (uid.startsWith('reorder-')) continue
+      refUidMap.value.delete(uid)
+      removedPaths.add(path)
+      removedUids.add(uid)
+    }
+    if (removedUids.size) {
+      uploadedRefs.value = uploadedRefs.value.filter(path => !removedPaths.has(path))
+      refFileList.value = refFileList.value.filter(item => !removedUids.has(String(item.uid)))
+      ElMessage.warning(t('orderForm.refTokenRotated'))
+    }
+  }
+  refUploadToken = token
+  emit('update:refUploadToken', token)
+}
 
 // ─── 日期选择约束（B1/B2 同 ManualOrder 原实现；today0 在 setup 期构造一次） ───
 const today0 = (() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d })()
@@ -215,7 +238,8 @@ async function handleRefUpload({ file }: UploadRequestOptions) {
   try {
     // G-7（P2-13 前端侧）: 上传前 await 凭证；缓存凭证失效（INVALID_ANON_TOKEN）时
     // anonUpload 内部换新重试一次（与客户端下单链路同口径）
-    const { uploaded } = await uploadReferenceWithAnonToken(file)
+    const { uploaded, token } = await uploadReferenceWithAnonToken(file)
+    setRefUploadToken(token)
     uploadedRefs.value.push(uploaded.filePath)
     refUidMap.value.set(String(file.uid), uploaded.filePath)
   } catch (err) {
@@ -262,7 +286,8 @@ async function handlePasteRefFiles(files: File[]) {
     }
     // a1: 逐张 catch——单张失败不中断后续，失败有明确提示；成功后才 push 列表
     try {
-      const { uploaded } = await uploadReferenceWithAnonToken(file)
+      const { uploaded, token } = await uploadReferenceWithAnonToken(file)
+      setRefUploadToken(token)
       const uid = `paste-${generateId()}`
       uploadedRefs.value.push(uploaded.filePath)
       refUidMap.value.set(uid, uploaded.filePath)
@@ -282,6 +307,7 @@ function reset() {
   refFileList.value = []
   uploadedRefs.value = []
   refUidMap.value.clear()
+  setRefUploadToken(null)
 }
 
 // ─── 819-J 二期：再来一单预填参考图（路径引用复用，不重新上传） ───
@@ -290,6 +316,7 @@ function reset() {
 function setReorderRefs(sourceRefs: ReorderSourceRef[] | null | undefined) {
   // F0214: 重建参考图列表前清空旧 uid→路径映射，避免残留旧条目误删/误提交
   refUidMap.value.clear()
+  setRefUploadToken(null)
   const refs = Array.isArray(sourceRefs) ? sourceRefs.slice(0, MAX_IMAGE_COUNT) : []
   refFileList.value = refs.map((r, idx) => {
     const filePath = String(r.file_path || '').trim()

@@ -1,3 +1,6 @@
+import db from '../../db/connection.js'
+import { resolveAnonToken } from '../tracking/tracking.service.js'
+import { authorizeOrderReference } from './order-reference-access.js'
 import * as orderService from './order.service.js'
 import * as orderGalleryService from './order-gallery.service.js'
 import * as orderWorkflowService from './order-workflow.service.js'
@@ -133,8 +136,13 @@ export async function orderDeliveryRoutes(fastify: FastifyInstance) {
     // 安全：路径归属校验 — 参考图只允许 references/ 目录，拒绝路径穿越；P2-12 追加存在性校验
     assertReferenceFileExists(filePath)
 
-    // R18: 画师加图标记 source='artist'（显式传值，不依赖 DEFAULT）
-    orderGalleryService.addReference(request.order.id, filePath, fileName ?? null, fileSize ?? null, 'artist')
+    db.transaction(() => {
+      const anonToken = request.headers['x-anon-token']
+      const anonId = typeof anonToken === 'string' ? resolveAnonToken(anonToken) : null
+      authorizeOrderReference(filePath, request.order.id, anonId, request.artist.id, 'attachment')
+      // R18: 画师加图标记 source='artist'（显式传值，不依赖 DEFAULT）
+      orderGalleryService.addReference(request.order.id, filePath, fileName ?? null, fileSize ?? null, 'artist')
+    })()
     return enrichOrderForArtist(orderService.getOrder(request.order.id) as OrderDetail, request.artist.id)
   })
 
