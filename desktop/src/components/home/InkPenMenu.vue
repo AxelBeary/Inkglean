@@ -40,6 +40,8 @@ const online = ref(navigator.onLine)
 const autostart = ref<boolean | null>(null)
 const updateHint = ref('已是最新')
 const updateBusy = ref(false)
+const logoutBusy = ref(false)
+const logoutError = ref(false)
 
 const cloud = computed(() => auth.loggedIn)
 // 827 用户终验整改：本地/断网下留言整块不渲染（§4.3，口径与首页 panelShown 完全对齐），菜单显隐列表里它的条目也随之不显示（防死开关）
@@ -92,9 +94,18 @@ onUnmounted(() => {
 // ─── 账号行 ───
 // 827 用户终验整改：切出＝回本地模式首页（不再绕登录页）；在跑计时先落账停掉（防计时态跨模式带过去）
 async function logout() {
+  logoutBusy.value = true
+  logoutError.value = false
+  try {
+    timer.pause() // 在跑段落账并停（画过的时间不丢，计时态不带过模式）
+    await auth.logout()
+  } catch {
+    logoutError.value = true
+    return
+  } finally {
+    logoutBusy.value = false
+  }
   setOpen(false)
-  timer.pause() // 在跑段落账并停（画过的时间不丢，计时态不带过模式）
-  await auth.logout()
   await router.push({ name: 'home' })
 }
 async function goLogin() {
@@ -218,7 +229,7 @@ function goTool(name: 'tool-price-card' | 'tool-receipt' | 'tool-profile' | 'too
           <span class="nm">{{ auth.artist?.name ?? '画师' }}</span>
           <span class="st"><i aria-hidden="true"></i>云端模式 · 已同步</span>
         </span>
-        <button type="button" class="out" @click="logout">切出</button>
+        <button type="button" class="out" :disabled="logoutBusy" @click="logout">切出</button>
       </div>
       <div v-else class="pm-acct">
         <span class="avatar avatar--local" aria-hidden="true">本</span>
@@ -228,6 +239,7 @@ function goTool(name: 'tool-price-card' | 'tool-receipt' | 'tool-profile' | 'too
         </span>
         <button type="button" class="out" @click="goLogin">登录同步</button>
       </div>
+      <p v-if="logoutError" class="pm-sec" role="alert">切出未完成，请重试。</p>
       <div class="pm-div"></div>
 
       <!-- 板块显隐（today 不可隐，天然不出现在列表） -->
