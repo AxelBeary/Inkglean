@@ -270,8 +270,8 @@ export async function generateRegisterOptions(artist: Artist, requestHostname?: 
   }
 
   const options = await generateRegistrationOptions(opts)
-  // 存储 challenge
-  storeChallenge(options.challenge, 'register', artist.id)
+  // 注册选项由已验证当前 TOTP 的路由签发；会话撤销时也作废待完成的注册。
+  storeChallenge(options.challenge, 'register', artist.id, { tokenVersion: artist.token_version })
   return options
 }
 
@@ -300,7 +300,8 @@ export async function verifyRegistration(
   }
 
   // 消费 challenge
-  if (!challengeFromClient || !consumeChallenge(challengeFromClient, 'register', artist.id)) {
+  const entry = challengeFromClient && consumeChallenge(challengeFromClient, 'register', artist.id)
+  if (!entry || !entry.meta || entry.meta.tokenVersion !== artist.token_version) {
     throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
   }
 
@@ -338,8 +339,9 @@ export async function verifyRegistration(
 
   const result = db.prepare(`
     INSERT INTO webauthn_credentials (artist_id, credential_id, public_key, counter, device_name)
-    VALUES (?, ?, ?, ?, ?)
-  `).run(artist.id, credentialIdBase64, publicKeyBase64, counter, null)
+    SELECT id, ?, ?, ?, NULL FROM artists WHERE id = ? AND token_version IS ?
+  `).run(credentialIdBase64, publicKeyBase64, counter, artist.id, artist.token_version)
+  if (result.changes === 0) throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
 
   return db.prepare('SELECT * FROM webauthn_credentials WHERE id = ?').get(Number(result.lastInsertRowid)) as WebAuthnCredentialRow
 }
