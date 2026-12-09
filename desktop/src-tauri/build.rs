@@ -71,18 +71,7 @@ fn main() {
     )
     .expect("tauri-build 失败（应用命令 ACL 清单见本文件 APP_COMMANDS）");
 
-    // tauri-build 只把 Windows 资源链到 bin，测试 exe 缺 Common Controls v6 manifest 会
-    // 在加载期 STATUS_ENTRYPOINT_NOT_FOUND（tray-icon 依赖 TaskDialogIndirect 等 v6 导出）。
-    #[cfg(windows)]
-    {
-        let out_dir = std::path::PathBuf::from(
-            std::env::var("OUT_DIR").expect("OUT_DIR should be set by cargo"),
-        );
-        let rc = out_dir.join("resource.rc");
-        if rc.exists() {
-            embed_resource::compile_for_tests(&rc, embed_resource::NONE)
-                .manifest_required()
-                .expect("embed Windows resource into test binaries");
-        }
-    }
+    // Tauri 2.13 起 tauri-build 自己会发 `cargo:rustc-link-arg-tests` 链接同一份
+    // resource.lib；此处再 compile_for_tests 会让测试 exe 重复链接 VERSION 资源，
+    // 触发 CVT1100/LNK1123。保留 tauri-build 的单一路径，勿再手工嵌入。
 }
