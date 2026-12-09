@@ -34,7 +34,7 @@ vi.mock('../../router/index.js', () => ({
   SETUP_ROUTE: { path: '/setup', name: 'SetupWizard' }
 }))
 
-import api from '../index'
+import api, { authApi } from '../index'
 
 /** 构造带业务错误码的 401 响应（与后端 AppError 形状 { code, error } 对齐） */
 function make401(code?: string): Response {
@@ -105,5 +105,26 @@ describe('api 请求核 401 分流（824）', () => {
     expect(h.push).toHaveBeenCalledWith({ name: 'ArtistLogin' })
     expect(h.reset).toHaveBeenCalledTimes(1)
     expect(sessionStorage.getItem(TOTP_BIND_REQUIRED_NOTICE_KEY)).toBeNull()
+  })
+})
+
+describe('logout confirmation', () => {
+  it('accepts a revoked session on retry without triggering the global 401 redirect', async () => {
+    h.fetch.mockResolvedValue(make401('TOKEN_REVOKED'))
+    await expect(authApi.logout()).resolves.toBeUndefined()
+    expect(h.push).not.toHaveBeenCalled()
+    expect(h.reset).not.toHaveBeenCalled()
+  })
+
+  it('does not treat a temporary auth restriction as confirmed logout', async () => {
+    h.fetch.mockResolvedValue(make401('ARTIST_BANNED'))
+    await expect(authApi.logout()).rejects.toMatchObject({ status: 401, code: 'ARTIST_BANNED' })
+    expect(h.push).not.toHaveBeenCalled()
+    expect(h.reset).not.toHaveBeenCalled()
+  })
+
+  it('rejects an unexpected successful response such as a proxy HTML page', async () => {
+    h.fetch.mockResolvedValue(new Response('<html>Unavailable</html>'))
+    await expect(authApi.logout()).rejects.toThrow('Unexpected logout response')
   })
 })

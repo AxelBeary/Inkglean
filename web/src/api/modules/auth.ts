@@ -63,5 +63,15 @@ export const authApi = {
     postJson('/auth/verify', { qqNumber, code }),
   me: (): Promise<AuthMeResult> => getJson('/auth/me'),
   // H-2 修复：补全登出接口，清除 httpOnly cookie
-  logout: (): Promise<LogoutResult> => postJson('/auth/logout')
+  logout: async (): Promise<void> => {
+    try {
+      const result = await postJson<LogoutResult>('/auth/logout', undefined, { redirectOnUnauthorized: false })
+      if (typeof result?.message !== 'string') throw new Error('Unexpected logout response')
+    } catch (err) {
+      const { status, code } = err as { status?: number; code?: string }
+      // 首次撤销已生效但响应丢失时，重试可能收到 TOKEN_REVOKED。
+      if (status === 401 && (code === 'TOKEN_REVOKED' || code === 'NOT_LOGGED_IN' || code === 'SESSION_EXPIRED')) return
+      throw err
+    }
+  }
 }

@@ -517,9 +517,8 @@ const statusClass = computed(() => {
   return ({ open: 'dot-success', full: 'dot-warning', break: 'dot-danger', hidden: 'dot-hidden' } as Record<string, string>)[s] || 'dot-success'
 })
 
-function logout() {
-  store.logout()
-  router.push('/login')
+async function logout() {
+  if (await store.logout()) await router.push('/login')
 }
 
 // ─── G-1（P2-8）: 后台会话强校验（REQ-037 批2 A4: 逻辑收敛进 useSessionGuard，AdminLayout 同款复用） ───

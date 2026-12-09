@@ -7,11 +7,11 @@ const hoisted = vi.hoisted(() => ({
   getIncomeSummary: vi.fn(),
   msgSuccess: vi.fn(),
   msgError: vi.fn(),
-  logout: vi.fn()
+  resetSession: vi.fn()
 }))
 
 vi.mock('../../../api/index.js', () => ({ artistApi: { getIncomeSummary: hoisted.getIncomeSummary } }))
-vi.mock('../../../stores/artist.js', () => ({ useArtistStore: () => ({ logout: hoisted.logout }) }))
+vi.mock('../../../stores/artist.js', () => ({ useArtistStore: () => ({ resetSession: hoisted.resetSession }) }))
 vi.mock('vue-i18n', () => ({ useI18n: () => ({ t: (key: string) => key }) }))
 vi.mock('element-plus', () => ({ ElMessage: { success: hoisted.msgSuccess, error: hoisted.msgError } }))
 vi.mock('../../../components/artist/IncomeTrendCharts.vue', () => ({

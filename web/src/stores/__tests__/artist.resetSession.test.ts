@@ -84,10 +84,13 @@ describe('artist store 会话清理（issue #52-1/#52-2）', () => {
     await store.login('10001', 'code')
     h.logout.mockRejectedValueOnce(new Error('network down'))
 
-    store.logout()
-    await Promise.resolve()
-
+    expect(await store.logout()).toBe(false)
     expect(store.loggedIn).toBe(false)
+    expect(store.logoutStatus).toBe('failed')
+
+    h.logout.mockResolvedValueOnce(undefined)
+    expect(await store.logout()).toBe(true)
+    expect(store.logoutStatus).toBeNull()
   })
 
   it('401 通路走 resetSession：序号递增后，在途 fetchProfile 的旧画像不得写回（#52-2）', async () => {
