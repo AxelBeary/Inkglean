@@ -203,17 +203,27 @@ const form = reactive({
   bufferShortForm: false
 })
 
+/** #145 条目 4：el-input-number 清空后 v-model 变 null/NaN——按「未填」处理，不得当 0 混过校验 */
+function toCount(v: unknown): number | null {
+  return typeof v === 'number' && Number.isFinite(v) && v >= 0 ? Math.floor(v) : null
+}
+
 async function save() {
-  // N+M ≥ 1 校验
-  if (form.batchLimitEnabled && form.batchLimit + form.bufferLimit < 1) {
+  const batchLimit = toCount(form.batchLimit)
+  const bufferLimit = toCount(form.bufferLimit)
+  // N+M ≥ 1 校验（#145 条目 4：空输入归一为「未填」，开关仍开时必须显式填写；
+  // 否则 null 被当 0 通过校验，却给后端发 batchLimit: null 静默解除名额限制）
+  if (form.batchLimitEnabled && (batchLimit == null || bufferLimit == null || batchLimit + bufferLimit < 1)) {
     ElMessage.warning(t('settings.slotMinError'))
     return
   }
+  if (batchLimit != null) form.batchLimit = batchLimit
+  if (bufferLimit != null) form.bufferLimit = bufferLimit
   saving.value = true
   try {
     await artistApi.updateProfile({
-      batchLimit: form.batchLimitEnabled ? form.batchLimit : null,
-      bufferLimit: form.bufferLimit,
+      batchLimit: form.batchLimitEnabled ? batchLimit : null,
+      bufferLimit: bufferLimit ?? 0,
       monthlyQuota: form.quotaEnabled ? form.monthlyQuota : null,
       autoPromote: form.autoPromote,
       hideQueuePosition: form.hideQueuePosition,

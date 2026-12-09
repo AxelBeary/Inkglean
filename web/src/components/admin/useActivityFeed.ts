@@ -31,6 +31,15 @@ export interface ActivityFeedFilters {
   actorKind: ActivityActorKind | ''
 }
 
+/**
+ * 轮询整屏 replace 与「加载更早」的合并：新一页在前，本地已追加的旧行按 id 去重保留。
+ * issue #145 条目 1：追加旧行后下一次轮询会整屏覆盖，最多 5 秒旧行就消失。
+ */
+export function mergeFeedRows(latest: ActivityEventItem[], existing: ActivityEventItem[]): ActivityEventItem[] {
+  const latestIds = new Set(latest.map((r) => r.id))
+  return [...latest, ...existing.filter((r) => !latestIds.has(r.id))]
+}
+
 export function useActivityFeed(options: { pollMs?: number } = {}) {
   const pollMs = options.pollMs ?? ACTIVITY_POLL_MS
 
@@ -46,6 +55,8 @@ export function useActivityFeed(options: { pollMs?: number } = {}) {
 
   let timer: ReturnType<typeof setInterval> | null = null
   let inFlight = false
+  /** 已通过「加载更早」追加过旧行：此后的轮询 replace 改走合并，且游标停在翻页断点（#145 条目 1） */
+  let hasOlder = false
   /** 卸载即失效：onMounted 的 await 续体可能在卸载后才恢复，续体必须据此放弃起表/挂监听 */
   let disposed = false
 
@@ -73,9 +84,20 @@ export function useActivityFeed(options: { pollMs?: number } = {}) {
         ? { ...buildQuery(), beforeId: nextBeforeId.value }
         : buildQuery()
       const res = await activityApi.getActivityEvents(params)
-      rows.value = mode === 'append' ? [...rows.value, ...res.rows] : res.rows
-      hasMore.value = res.hasMore
-      nextBeforeId.value = res.nextBeforeId
+      if (mode === 'append') {
+        rows.value = [...rows.value, ...res.rows]
+        hasMore.value = res.hasMore
+        nextBeforeId.value = res.nextBeforeId
+        hasOlder = true
+      } else if (hasOlder) {
+        // 已在看更早的历史：轮询结果与本地旧行按 id 合并（不整屏覆盖），
+        // 游标/hasMore 保持「加载更早」的断点，否则再点按钮会从最新页重新开始
+        rows.value = mergeFeedRows(res.rows, rows.value)
+      } else {
+        rows.value = res.rows
+        hasMore.value = res.hasMore
+        nextBeforeId.value = res.nextBeforeId
+      }
       lastSuccessAt.value = Date.now()
       // 用户暂停时保持 paused；否则回 live
       status.value = paused.value ? 'paused' : 'live'
@@ -99,6 +121,7 @@ export function useActivityFeed(options: { pollMs?: number } = {}) {
     filters.value = { ...filters.value, ...next }
     nextBeforeId.value = null
     hasMore.value = false
+    hasOlder = false // 换筛选 = 全新的时间轴，旧行不得跨筛选残留（#145 条目 1）
     await fetchPage('replace')
   }
 

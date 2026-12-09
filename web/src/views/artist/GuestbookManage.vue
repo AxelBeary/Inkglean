@@ -333,13 +333,16 @@ function openReply(msg: GuestbookMessage) {
 }
 
 async function submitReply(msg: GuestbookMessage) {
+  // #145 条目 3：调用前快照输入——请求在途时打开另一行会改写共享 replyText，
+  // 响应回来再读它就会把别条的文字写进本条、并关掉别条的编辑器（用 id 判定只关自己）
+  const text = replyText.value.trim()
   replySaving.value = true
   try {
-    await artistApi.replyMessage(msg.id, replyText.value.trim())
+    await artistApi.replyMessage(msg.id, text)
     ElMessage.success(t('dashboard.guestbookRepliedMsg'))
     trackEvent('artist_action', { action: 'guestbook_reply' })
-    msg.artist_reply = replyText.value.trim()
-    replyingId.value = null
+    msg.artist_reply = text
+    if (replyingId.value === msg.id) replyingId.value = null
   } catch (err) {
     ElMessage.error((err instanceof Error ? err.message : '') || String(err))
   } finally {
