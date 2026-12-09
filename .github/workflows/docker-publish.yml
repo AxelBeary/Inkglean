@@ -96,16 +96,16 @@ jobs:
         run: |
           docker push "$IMAGE:sha-${GITHUB_SHA::7}"
           # 只有 master 才推进 latest；tag 触发的运行不动 latest，避免把预发布推成正式
-          if [ "${{ github.ref }}" = "refs/heads/master" ]; then
+          if [ "$GITHUB_REF" = "refs/heads/master" ]; then
             docker push "$IMAGE:latest"
           else
-            echo "非 master 触发（${{ github.ref }}），只推 sha 标签，不覆盖 latest"
+            echo "非 master 触发（$GITHUB_REF），只推 sha 标签，不覆盖 latest"
           fi
 
       - name: Summary
         run: |
           echo "### 已推送镜像" >> "$GITHUB_STEP_SUMMARY"
           echo "- \`$IMAGE:sha-${GITHUB_SHA::7}\`" >> "$GITHUB_STEP_SUMMARY"
-          if [ "${{ github.ref }}" = "refs/heads/master" ]; then
+          if [ "$GITHUB_REF" = "refs/heads/master" ]; then
             echo "- \`$IMAGE:latest\`" >> "$GITHUB_STEP_SUMMARY"
           fi
