@@ -106,12 +106,10 @@ fn canonicalize_existing(path: &Path) -> Option<PathBuf> {
     None
 }
 
-/// verbatim / device 命名空间（`\\?\C:\…`、`\\.\PhysicalDrive0`、`\\?\UNC\…`）：这类写法
-/// 跳过 Win32 的路径规范化，是短名/符号链接之外的第三条绕过路，一律拒。
-/// UNC（`\\server\share`）不在此列：它落在白名单根之外，containment 同样会拒，不必额外发明口径。
-fn is_verbatim_or_device(raw: &str) -> bool {
-    let unified = raw.replace('/', "\\");
-    unified.starts_with("\\\\?\\") || unified.starts_with("\\\\.\\")
+/// 调用者不得传入 UNC 或 verbatim/device 路径。Windows 将正斜杠也视为分隔符。
+/// 必须在 canonicalize 前拒绝：打开 UNC 路径（包括回退时探测祖先）可先触发 SMB 认证。
+fn has_disallowed_prefix(raw: &str) -> bool {
+    matches!(raw.as_bytes(), [b'\\' | b'/', b'\\' | b'/', ..])
 }
 
 /// 核心闸：规范成真实路径并校验落在 roots 内。越界/非法 → Err(拒因)。
@@ -126,7 +124,7 @@ pub(crate) fn resolve_within_roots(raw: &str, roots: &[PathBuf]) -> Result<PathB
     if path.components().any(|c| c.as_os_str() == "..") {
         return Err(ERR_TRAVERSAL.to_string());
     }
-    if is_verbatim_or_device(raw) {
+    if has_disallowed_prefix(raw) {
         return Err(ERR_VERBATIM.to_string());
     }
     if !path.is_absolute() {
@@ -636,6 +634,24 @@ mod tests {
             assert!(err.contains("非法前缀"), "{raw} → 实际: {err}");
         }
         tree.cleanup();
+    }
+
+    #[test]
+    fn unc_input_rejected_before_canonicalization() {
+        for raw in [
+            r"\\server.invalid\share\file",
+            "//server.invalid/share/file",
+            r"\/server.invalid/share/file",
+            r"/\server.invalid/share/file",
+            r"\\?\UNC\server.invalid\share\file",
+            r"\\.\UNC\server.invalid\share\file",
+        ] {
+            assert_eq!(
+                resolve_within_roots(raw, &[]),
+                Err(ERR_VERBATIM.to_string()),
+                "{raw}"
+            );
+        }
     }
 
     #[test]
