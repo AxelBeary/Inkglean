@@ -1,6 +1,7 @@
 // 档②波17 四件测试：沙箱帧与桥协议纯函数（信封校验/帧 HTML/视图供给口径哨兵）。
 import { describe, it, expect } from 'vitest'
 import { reactive } from 'vue'
+import desktopHtml from '../../index.html?raw'
 import {
   verifyEnvelope, buildModuleHtml, buildFrameSrc, MODULE_CSP,
   isBridgeType, newToken
@@ -41,6 +42,15 @@ describe('verifyEnvelope（消息信封）', () => {
 })
 
 describe('buildModuleHtml / buildFrameSrc（沙箱帧形态）', () => {
+  it('桌面入口的嵌入策略只允许内联 data 帧（开发与发布共用）', () => {
+    const doc = new DOMParser().parseFromString(desktopHtml, 'text/html')
+    const policy = doc.head.querySelector('meta[http-equiv="Content-Security-Policy" i]')
+    const frameDirective = policy?.getAttribute('content')?.split(';')
+      .map(directive => directive.trim().split(/\s+/))
+      .find(([name]) => name === 'frame-src')
+    expect(frameDirective).toEqual(['frame-src', 'data:'])
+  })
+
   it('帧级 CSP 物理断网（connect-src none）+ 禁同源资源', () => {
     expect(MODULE_CSP).toContain("connect-src 'none'")
     expect(MODULE_CSP).toContain("default-src 'none'")
