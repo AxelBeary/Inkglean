@@ -1,0 +1,99 @@
+name: server-release
+
+# 服务端 Windows EXE 的 CI 构建。
+# 目的：满足 SignPath OSS 签名的硬前提——待签二进制必须由 GitHub 托管 runner 从仓库源码构建。
+# 本 workflow 只做「构建 + 冒烟 + 上传 artifact」，不签名、不发布；
+# SignPath 相关步骤等 Actions 白名单与申请批准后再加（见 AGENTS/signpath-prep.md）。
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: '服务端版本号 x.y.z（留空则取 server/package.json）'
+        required: false
+        type: string
+  push:
+    tags:
+      - 'server-v*'
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  build-server-exe:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: |
+            shared/package-lock.json
+            web/package-lock.json
+            server/package-lock.json
+
+      - name: 解析版本号
+        id: ver
+        shell: pwsh
+        run: |
+          $v = "${{ inputs.version }}"
+          if (-not $v -and "${{ github.ref_type }}" -eq "tag") { $v = "${{ github.ref_name }}" -replace '^server-v', '' }
+          if (-not $v) { $v = (Get-Content server/package.json -Raw | ConvertFrom-Json).version }
+          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "版本号不合法：$v" }
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      - name: 准备源码树与 Node 许可证
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORK="$(cygpath -u "$RUNNER_TEMP")/server-build"
+          rm -rf "$WORK"
+          mkdir -p "$WORK/src"
+          git archive HEAD server web shared LICENSE THIRD-PARTY-NOTICES.md | tar -x -C "$WORK/src"
+          git rev-parse HEAD > "$WORK/commit.txt"
+          cp third_party/NODE-LICENSE.txt "$WORK/NODE-LICENSE.txt"
+
+      - name: 安装 shared 依赖
+        working-directory: ${{ runner.temp }}/server-build/src/shared
+        run: npm ci --no-audit --no-fund
+
+      - name: 安装并构建 web
+        working-directory: ${{ runner.temp }}/server-build/src/web
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: 安装、编译并裁剪 server
+        working-directory: ${{ runner.temp }}/server-build/src/server
+        run: |
+          npm ci --no-audit --no-fund
+          npx tsc -p tsconfig.build.json
+          npm prune --omit=dev
+
+      - name: 打包自解压 EXE
+        working-directory: ${{ github.workspace }}
+        env:
+          INKGLEAN_SERVER_VERSION: ${{ steps.ver.outputs.version }}
+        run: python scripts/pack-windows-server.py "$env:RUNNER_TEMP/server-build"
+
+      - name: 冒烟（启动器 --smoke-test）
+        shell: pwsh
+        run: |
+          $exe = Get-ChildItem "$env:RUNNER_TEMP/server-build" -Filter 'Inkglean-Windows-Server-x64-*.exe' | Select-Object -First 1
+          if (-not $exe) { throw 'EXE 未生成' }
+          & $exe.FullName --smoke-test
+          if ($LASTEXITCODE -ne 0) { throw "smoke test 失败：exit $LASTEXITCODE" }
+          Get-FileHash $exe.FullName -Algorithm SHA256 | Format-List
+
+      - name: 上传未签名 EXE（SignPath 前置：必须走 workflow artifact）
+        uses: actions/upload-artifact@v6
+        with:
+          name: inkglean-server-unsigned
+          path: ${{ runner.temp }}/server-build/Inkglean-Windows-Server-x64-*.exe
+          archive: false
+          if-no-files-found: error
