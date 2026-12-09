@@ -40,9 +40,8 @@ workspace/
 /worktrees/
 
 # Qoder 本地工具产物（better-harness 报告等，不入版本库）
-# 岗位书（agents/）例外入库，受版本管理（F-35）
-.qoder/*
-!.qoder/agents/
+# 岗位书已迁出该目录（2026-12-09）：docs/soul/roles/，不受本规则影响
+.qoder/
 
 # Logs
 *.log
