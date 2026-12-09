@@ -96,6 +96,23 @@ describe('WEB-04: ManualOrderLeft 参考图上限与显示', () => {
     wrapper.unmount()
   })
 
+  it('凭证轮转后仅保留新批路径，并把实际上传凭证交给表单', async () => {
+    const wrapper = mount(ManualOrderLeft, { global: { plugins: [ElementPlus, i18n] } })
+    const warn = vi.spyOn(ElMessage, 'warning')
+    h.uploadRef.mockResolvedValueOnce({ token: 'first', uploaded: { filePath: 'references/first.png' } })
+      .mockResolvedValueOnce({ token: 'second', uploaded: { filePath: 'references/second.png' } })
+
+    await h.pasteOnFiles!([makeFile('first.png')])
+    await flushPromises()
+    await h.pasteOnFiles!([makeFile('second.png')])
+    await flushPromises()
+
+    expect(wrapper.emitted('update:uploadedRefs')?.at(-1)).toEqual([['references/second.png']])
+    expect(wrapper.emitted('update:refUploadToken')?.at(-1)).toEqual(['second'])
+    expect(warn).toHaveBeenCalledWith(zhCN.orderForm.refTokenRotated)
+    wrapper.unmount()
+  })
+
   it('拖拽上传 3 张后粘贴 3 张 → 只允许 2 张（核心缺陷场景：跨路径上限统一）', async () => {
     const wrapper = mount(ManualOrderLeft, { global: { plugins: [ElementPlus, i18n] } })
     await flushPromises()
