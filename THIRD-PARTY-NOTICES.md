@@ -83,6 +83,10 @@
 | dotenv | BSD-2-Clause |
 | tsx / typescript | MIT / Apache-2.0 |
 
+> **libvips（LGPL-3.0-or-later）使用口径（2026-12-08 定）**：sharp 通过 `@img/sharp-libvips-<platform>` 预编译二进制包分发 libvips，运行时由 `.node` 原生插件**动态加载**——不与本项目源码静态链接、不修改库本体、也不把它嵌进产物。LGPL-3.0 的三项义务由此满足：①许可与版权声明随包保留（本文件 + `node_modules/@img/sharp-libvips-*/LICENSE`）；②使用者可自行替换该动态库（换包或换 libvips 版本）；③不对库本体施加额外限制。**闭源商用无冲突。**
+>
+> 扫描报告第 6 条列出 14 处，是 libvips 的**逐平台二进制包**（darwin-arm64 / darwin-x64 / linux-arm / linux-arm64 / linux-x64 / win32-* 等）。npm 按 `os`/`cpu` 字段只安装当前平台的那一个，其余只存在于锁文件的登记项里，不落盘、不参与运行时。
+
 ### 桌面端（desktop/package.json + desktop/src-tauri/Cargo.toml）
 | 依赖 | 许可 |
 |------|------|
@@ -111,6 +115,8 @@
 | vue（仅 peerDependency，运行时由宿主端 web/desktop 提供） | MIT |
 
 > shared 以 `file:../shared` 源码形式被 web 与 desktop 直导，自身**没有第三方运行时直接依赖**（其余全为 eslint / vitest / vue-tsc 等开发工具链）。
+>
+> **第一方声明（2026-12-08）**：`@inkglean/shared` 属本项目自有代码，版权方即本项目，许可 AGPL-3.0-only（与仓库根 `LICENSE` 同口径）。它出现在 `web/package-lock.json`、`desktop/package-lock.json` 里是 `file:../shared` 本地链接，**不是第三方依赖，不参与「许可是否允许商用」的判定**。安全扫描把它记为「AGPL-3.0-only：不允许商用」属扫描器策略误报（扫描报告第 1、2 条，同一包两个入口）。
 
 > **桌面端运行时说明**：桌面端渲染依赖系统已安装的 Microsoft Edge WebView2 运行时（Windows 10/11 默认自带）。tauri-plugin-sql（本地 SQLite）已随本地核心环波1 引入并登记；后续新增插件按本登记纪律逐条补登。
 
