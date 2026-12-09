@@ -136,6 +136,14 @@
         <p class="invite-warn">{{ t('invite.noRefreshNotice') }}</p>
         <div class="invite-qr-wrap">
           <img v-if="inviteQr" :src="inviteQr" :alt="t('invite.qrAlt')" class="invite-qr" />
+          <!-- #145 条目 5：二维码生成失败不再只剩空框——此时账号已建、邀请码已消耗，必须给出手动绑定路径 + 重试 -->
+          <div v-else-if="inviteQrFailed" class="invite-qr-fallback">
+            <p class="notice notice-error" role="alert">{{ t('invite.qrFailed') }}</p>
+            <p v-if="inviteSecret" class="invite-qr-secret">
+              {{ t('invite.qrSecretLabel') }}: <code class="invite-qr-secret-code">{{ inviteSecret }}</code>
+            </p>
+            <button class="login-btn" type="button" @click="refreshInviteQr">{{ t('invite.qrRetry') }}</button>
+          </div>
         </div>
         <!-- 823：验证器安装引导（复用登录页帮助折叠同款交互，口径同源 authApp） -->
         <div class="help app-help">
@@ -259,6 +267,13 @@ const inviteErrQq = ref(false)
 const inviteErrName = ref(false)
 const inviteErrSub = ref(false)
 const inviteQr = ref('')
+// #145 条目 5：生成失败兜底——保留 otpauth URI（重试 + 提取密钥手动绑定），失败时不留空框
+const inviteOtpauthUri = ref('')
+const inviteQrFailed = ref(false)
+const inviteSecret = computed(() => {
+  const m = /[?&]secret=([^&]+)/.exec(inviteOtpauthUri.value)
+  return m ? decodeURIComponent(m[1]) : ''
+})
 const inviteTotpCode = ref('')
 const inviteErrTotp = ref(false)
 const inviteConfirming = ref(false)
@@ -312,7 +327,8 @@ onMounted(async () => {
   if (progress) {
     invQq.value = progress.qqNumber
     recoverQq.value = progress.qqNumber
-    inviteQr.value = await generateInviteQr(progress.otpauthUri)
+    inviteOtpauthUri.value = progress.otpauthUri
+    await refreshInviteQr()
     inviteStep.value = 4
     ;(overlayRef.value?.querySelector('#invite-totp') as HTMLElement | null)?.focus()
     return
@@ -375,6 +391,14 @@ async function generateInviteQr(otpauthUri: string) {
   } catch { return '' }
 }
 
+/** #145 条目 5：统一走这里——失败时亮出密钥与重试按钮，而不是留一个空框 */
+async function refreshInviteQr() {
+  inviteQrFailed.value = false
+  const dataUrl = await generateInviteQr(inviteOtpauthUri.value)
+  inviteQr.value = dataUrl
+  inviteQrFailed.value = !dataUrl
+}
+
 async function submitInvite() {
   resetInviteErrors()
 
@@ -435,7 +459,8 @@ async function submitInvite() {
     })
     // 824: 防刷新——进行中状态落 sessionStorage（QQ + 二维码源），刷新后直接恢复到本页
     saveInviteTotpProgress({ qqNumber: qq, otpauthUri: res.otpauthUri })
-    inviteQr.value = await generateInviteQr(res.otpauthUri)
+    inviteOtpauthUri.value = res.otpauthUri
+    await refreshInviteQr()
     inviteStep.value = 4
   } catch (err) {
     inviteError.value = (err as ApiErrShape).message || t('invite.totpError')
@@ -723,6 +748,10 @@ async function submitRecover() {
 .invite-step-title { margin: 20px 0 6px; font-size: calc(var(--font-scale, 1) * 14px); font-weight: 600; color: var(--ink); }
 .invite-step-desc { margin: 0 0 14px; font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink2); line-height: 1.7; }
 .invite-qr-wrap { display: flex; justify-content: center; margin: 4px 0 18px; }
+/* #145 条目 5：二维码失败兜底（错误提示 + 手动密钥 + 重试），限宽避免撑破叠加层 */
+.invite-qr-fallback { display: flex; flex-direction: column; align-items: center; gap: 10px; max-width: 320px; }
+.invite-qr-secret { margin: 0; font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink2); word-break: break-all; text-align: center; }
+.invite-qr-secret-code { font-family: monospace; letter-spacing: .08em; color: var(--ink); }
 .invite-qr {
   width: 200px;
   height: 200px;

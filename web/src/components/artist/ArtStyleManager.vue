@@ -74,7 +74,7 @@
     </el-empty>
 
     <!-- REQ-043 I6-a: 画风/尺寸/导入弹窗拆为子组件（纯搬移，零行为变化） -->
-    <StyleEditDialog v-model="styleDialogVisible" :style="editingStyle" @saved="load" />
+    <StyleEditDialog v-model="styleDialogVisible" :style="editingStyle" @saved="load" @cover-saved="onStyleCoverSaved" />
     <SizeEditDialog
       v-model="sizeDialogVisible"
       :style-id="editingSizeStyleId"
@@ -264,6 +264,12 @@ function openCreateStyle() {
 function openEditStyle(style: ManagerStyleRow) {
   editingStyle.value = style
   styleDialogVisible.value = true
+}
+
+/** #145 条目 2：封面即时 PUT 成功后回写列表行——重开弹窗按旧 props 初始化会把旧封面写回，新文件成孤儿 */
+function onStyleCoverSaved({ id, cover }: { id: number; cover: string | null }) {
+  const style = styles.value.find((s) => s.id === id)
+  if (style) style.cover_image = cover
 }
 
 async function toggleActive(style: ManagerStyleRow, val: boolean | string | number) {

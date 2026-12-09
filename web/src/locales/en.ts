@@ -3401,6 +3401,10 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     step2Desc: 'Scan the QR code with your authenticator app, then enter the 6-digit code to verify. No app yet? Open “Need an authenticator app?” below.',
     appHelpToggle: 'Need an authenticator app? See recommendations',
     qrAlt: 'TOTP QR Code',
+    // #145 item 5: fallback when QR generation fails (account created, invite consumed — keep a binding path)
+    qrFailed: 'Could not generate the QR code. Add the manual key below to your authenticator, or retry.',
+    qrSecretLabel: 'Manual setup key',
+    qrRetry: 'Retry QR code',
     totpCodeLabel: '6-digit Code',
     totpCodePlaceholder: 'Enter the 6-digit code from your authenticator',
     totpConfirm: 'Verify & Enter Studio',
