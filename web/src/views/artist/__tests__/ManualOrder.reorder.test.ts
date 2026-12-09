@@ -302,7 +302,9 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
 
-    expect(h.createdHeaders?.['x-anon-token']).toBe('current-upload-credential')
+    // #178：复刻参考图没有本批新上传，按服务端契约不应携带任何上传凭证；
+    // 带上「提交时缓存值」会在凭证轮换后让整单 400。
+    expect(h.createdHeaders?.['x-anon-token']).toBeUndefined()
 
     expect(h.created!.references).toEqual([
       'references/alice/f0.png',

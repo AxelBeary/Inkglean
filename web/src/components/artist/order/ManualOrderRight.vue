@@ -217,7 +217,6 @@
 </template>
 
 <script setup lang="ts">
-import { getCurrentAnonToken } from '../../../utils/track'
 import { ref, computed, watch, onUnmounted } from 'vue'
 import type { PropType } from 'vue'
 import { artistApi } from '../../../api/index'
@@ -259,6 +258,7 @@ const props = defineProps({
   workflowStages: { type: Array as PropType<StageLike[]>, default: () => [] },
   // 参考图路径数组（左栏上传后经父组件同步回传，提交时使用）
   uploadedRefs: { type: Array as PropType<string[]>, default: () => [] },
+  refUploadToken: { type: String as PropType<string | null>, default: null },
   // 父 el-form 校验函数（() => Promise<boolean>；函数 prop 取最新引用，避免 ref 对象被模板解包成 null 快照）
   validateForm: { type: Function as unknown as PropType<(() => Promise<boolean>) | null>, default: null }
 })
@@ -465,7 +465,7 @@ async function submit() {
     // 未选尺寸 = 自定义单（手输价路径）
     const isStyleSubmit = selectedSizeId.value != null
 
-    const anonToken = props.uploadedRefs.length ? getCurrentAnonToken() : null
+    const anonToken = props.uploadedRefs.length ? props.refUploadToken : null
     const order = await artistApi.createManualOrder(
       {
         clientQq: clientQq.value.trim(),
