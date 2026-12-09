@@ -468,6 +468,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     totpRowDesc: 'Login requires a 6-digit code from your authenticator once bound; bound devices can be re-bound anytime.',
     // 824: extra hint for the unbound state (guidance after a reset/re-bind; neutral wording)
     totpResetHint: 'If an admin has just reset or re-bound your authenticator, log in again and follow the guide to complete the binding. Artists with a Passkey also cannot sign in until the binding is complete.',
+    passkeyCodeLabel: 'Current authenticator code',
     passkeyRowDesc: 'Registered devices can sign in without a code; rename or remove them here.',
     // Wave 3-2: credential/rebind failure feedback (was silent)
     passkeyLoadFailed: 'Failed to load passkey credentials. Please retry.',
