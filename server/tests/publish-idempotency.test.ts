@@ -12,6 +12,9 @@ import { createArtwork } from '../src/features/artist/artist.service.js'
 import { publishArtwork } from '../src/features/order/order-gallery.service.js'
 import { mkdirSync, writeFileSync, existsSync, readdirSync } from 'fs'
 import { join, resolve } from 'path'
+import sharp from 'sharp'
+
+const jpeg = await sharp({ create: { width: 1, height: 1, channels: 3, background: '#fff' } }).jpeg().toBuffer()
 
 describe('F7 发布作品幂等', () => {
   let artist: ArtistRow
@@ -26,10 +29,10 @@ describe('F7 发布作品幂等', () => {
   function seedDeliverable(orderId: number, name = 'idem.jpg'): { id: number; rel: string } {
     const rel = `deliverables/${artist.id}/${name}`
     mkdirSync(join(uploadDir, 'deliverables', String(artist.id)), { recursive: true })
-    writeFileSync(join(uploadDir, rel), Buffer.from('fake-image-bytes'))
+    writeFileSync(join(uploadDir, rel), jpeg)
     const r = db.prepare(
       'INSERT INTO deliverables (order_id, file_path, original_name, file_size) VALUES (?, ?, ?, ?)'
-    ).run(orderId, rel, name, 100)
+    ).run(orderId, rel, name, jpeg.length)
     return { id: Number(r.lastInsertRowid), rel }
   }
 

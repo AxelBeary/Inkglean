@@ -7,10 +7,10 @@ import { getRevisionRecords, logActivity } from './activity-log.service.js'
 import { createArtwork } from '../artist/artist.service.js'
 import type { OrderDetail } from '../../types/entities.js'
 import { resolvePriceCents } from '../../utils/price.js'
-import { copyFileSync, existsSync, mkdirSync, statSync, unlinkSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync } from 'fs'
 import { join, resolve, sep, extname, basename } from 'path'
 import { nanoid } from 'nanoid'
-import { stripPublishedCopy } from '../../shared/image-metadata.js'
+import { sanitizePublishedCopy } from '../../shared/image-metadata.js'
 import { FILE_TTL_MS, signedUrl } from '../../shared/file-sign.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
 
@@ -319,13 +319,13 @@ export async function publishArtwork(
   }
 
   const uploadDir = resolve(process.env.UPLOAD_DIR || './uploads')
+  const publicDir = join(uploadDir, 'images', String(artistId))
   const results: PublishedArtwork[] = []       // 本次发布返回（既有命中 + 新建）
   const insertedIds: number[] = []             // 本次调用新建的 artworks 行（回滚用）
   const copiedAbs: string[] = []               // 本次调用已复制的文件（回滚/冲突清理用）
 
-  // ── 发布阶段：逐交付物 幂等命中 → 复制（deliverables/ 签名私有 → images/ 公开）→ 建行 ──
+  // ── 发布阶段：逐交付物 幂等命中 → 私有暂存并剥离元数据 → 移入 images/ → 建行 ──
   try {
-    mkdirSync(resolve(join(uploadDir, 'images', String(artistId))), { recursive: true })
     for (const d of deliverables) {
       // 幂等命中：已发布的 deliverable 直接返回既有 artwork，不复制文件不插行
       const hit = findPublished(d.id)
@@ -342,11 +342,26 @@ export async function publishArtwork(
       const destRel = `images/${artistId}/${nanoid(12)}${ext}`
       const destAbs = resolve(join(uploadDir, destRel))
       if (!destAbs.startsWith(uploadDir + sep)) throw new AppError(E.ILLEGAL_PATH)
-      copyFileSync(srcAbs, destAbs)
-      copiedAbs.push(destAbs)
-
-      // 合规整改（§4.5）: 公开副本剥 EXIF；deliverables/ 原件逐字节不动
-      await stripPublishedCopy(destAbs, ext, `deliverableId=${d.id}, path=${destRel}`)
+      // 暂存与公开目录位于同一上传卷；任何未处理的副本都不能进入 images/。
+      const stagingDir = mkdtempSync(join(uploadDir, '.publish-'))
+      try {
+        const stagedAbs = join(stagingDir, `image${ext}`)
+        copyFileSync(srcAbs, stagedAbs)
+        try {
+          await sanitizePublishedCopy(stagedAbs, ext)
+        } catch (err) {
+          console.warn(`[publishArtwork] 交付图元数据处理失败：deliverableId=${d.id}`, err)
+          throw new AppError(E.ILLEGAL_FILE_TYPE, 400, { deliverableId: d.id })
+        }
+        // GC 会清理空目录；创建目录与移入文件之间不能让出事件循环。
+        mkdirSync(publicDir, { recursive: true })
+        renameSync(stagedAbs, destAbs)
+        copiedAbs.push(destAbs)
+      } finally {
+        try { rmSync(stagingDir, { recursive: true, force: true }) } catch (err) {
+          console.warn('[publishArtwork] 无法清理私有暂存目录', err)
+        }
+      }
       // createArtwork 内 sharp 读宽高，故为 async，不走 db.transaction
       try {
         const artwork = await createArtwork(artistId, {
