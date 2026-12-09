@@ -2,7 +2,7 @@
 //
 // Tauri 2 语义（官方 v2.tauri.app/security/capabilities）：经 `generate_handler!` 注册的
 // **应用自有命令默认对所有窗口/WebView 放行**（与插件命令相反）。本仓 `lib.rs` 的
-// `generate_handler!` 注册 33 项（含 files/secure_load 等敏感命令），此前 build.rs 是裸
+// `generate_handler!` 注册应用命令（含 files/secure_load 等敏感命令），此前 build.rs 是裸
 // `tauri_build::build()`、无 `permissions/`，capabilities 只列插件权限 → 悬浮窗（加载同一份前端
 // bundle）能无条件 invoke 任意路径读写与凭据读取。
 //
@@ -35,6 +35,7 @@ const APP_COMMANDS: &[&str] = &[
     "desktop_autostart_get",
     // bridge/db.rs：本地库路径与 WAL 边车
     "desktop_local_db_path",
+    "desktop_local_deadline_orders",
     "desktop_delete_db_sidecar",
     // bridge/files.rs：文件读写（高敏）
     "desktop_save_file",
