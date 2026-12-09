@@ -439,10 +439,15 @@ describe('订单服务 (Order Service)', () => {
 
   // TC-O-26b: createOrder 的参考图 source='client'（显式传值，不依赖 DEFAULT）
   it('TC-O-26b: createOrder 参考图 source 为 client', () => {
+    const refsToAttach = ['references/1/a.png', 'references/1/b.png']
+    for (const ref of refsToAttach) {
+      db.prepare('INSERT INTO reference_uploads (anon_id, file_path) VALUES (1, ?)').run(ref)
+    }
     const order = orderService.createOrder({
       artistId: artist.id,
       clientQq: '111',
-      references: ['references/1/a.png', 'references/1/b.png']
+      references: refsToAttach,
+      anonId: 1
     })
 
     const refs = db.prepare('SELECT * FROM order_references WHERE order_id = ?').all(order.id) as Array<{ source: string }>
