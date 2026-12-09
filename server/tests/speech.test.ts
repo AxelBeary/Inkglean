@@ -3,6 +3,8 @@ import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, type SeededOrder } 
 import * as wf from '../src/features/artist/workflow.service.js'
 import { replaceSpeechVars, getSpeechInfo, getStageInfo } from '../src/features/order/order-workflow.service.js'
 import type { OrderDetail } from '../src/types/entities.js'
+import { buildApp } from '../src/app.js'
+import { createSession } from '../src/features/auth/auth.service.js'
 
 // ============================================
 // plan-node-speech: 节点话术 + 变量替换 + 客户沟通数据
@@ -242,6 +244,50 @@ describe('客户沟通数据 (getSpeechInfo)', () => {
 
     const info = getSpeechInfo(order)
     expect(info.speechText).toBe('嗨赵六！ALICE-099已到定稿阶段，预计9月15日前完成~')
+  })
+
+  it('订单详情按原样呈现已保存的名称，只替换模板中的变量', async () => {
+    const stage = seed(artist.id)[0]
+    const app = await buildApp({ logger: false })
+    try {
+      const headers = { Authorization: `Bearer ${createSession(artist.id, artist.token_version)}` }
+      const stageName = '草稿$$'
+      const clientName = '小王$&{节点名}'
+      const update = await app.inject({
+        method: 'PUT',
+        url: `/api/artist/workflow/${stage.id}`,
+        headers,
+        payload: { name: stageName, speechTemplate: '{客户名} / {节点名} / {未知变量}' }
+      })
+      expect(update.statusCode).toBe(200)
+
+      const created = await app.inject({
+        method: 'POST',
+        url: '/api/artist/orders/manual',
+        headers,
+        payload: { clientQq: '123456', clientName }
+      })
+      expect(created.statusCode).toBe(200)
+
+      const detail = await app.inject({ url: `/api/artist/orders/${created.json().id}`, headers })
+      expect(detail.statusCode).toBe(200)
+      expect(detail.json().speechText).toBe(`${clientName} / ${stageName} / {未知变量}`)
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('超出展开长度上限时省略话术并保留客户沟通数据', () => {
+    const stage = seed(artist.id)[0]
+    const order = seedOrder(artist.id, { client_qq: '123456' }) as OrderDetail & SeededOrder
+    order.current_stage_id = stage.id
+    // 模拟超长的历史档位数据：模板本身仍符合写入长度限制。
+    wf.updateStage(artist.id, stage.id, { speechTemplate: '档位：{档位名}。' })
+    order.tier_name = '画'.repeat(32_768 - '档位：。'.length)
+    expect(getSpeechInfo(order).speechText?.length).toBe(32_768)
+
+    order.tier_name += '画'
+    expect(getSpeechInfo(order)).toMatchObject({ speechText: null, clientQq: '123456' })
   })
 
   // L-4（审计 三#10）: stage id 查询必须带画师归属过滤（纵深防御）
