@@ -75,8 +75,11 @@
             <span class="r-meta">{{ t('common.orderStatus.done') }}</span>
           </div>
         </div>
-        <p v-if="settledNote" class="settled-note">{{ t('dashboard.ledgerSettled') }}</p>
       </template>
+
+      <!-- #145-11: 提示必须挂在沉底区之外——撕页 820ms 后同一回调先清空 sunkRows，
+           若还留在上面的 v-if 里，模板条件立即变假，提示永远不显示 -->
+      <p v-if="settledNote" class="settled-note">{{ t('dashboard.ledgerSettled') }}</p>
 
       <!-- 月度小结（§6.1：一行极安静，走势在工具箱） -->
       <div v-if="monthCents != null" class="month-line">
@@ -192,6 +195,8 @@ function startCooldown(id: number) {
 function sinkRow(item: TodoItem) {
   items.value = items.value.filter(i => i.id !== item.id)
   sunkRows.value.push(item)
+  // #145-11: 有新行沉底 = 又攒了一叠待撕的纸，上一轮的「已清账」提示到此刻作废
+  settledNote.value = false
 }
 
 async function act(item: TodoItem) {

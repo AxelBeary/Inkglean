@@ -29,7 +29,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { Guide } from '@element-plus/icons-vue'
 import CardHead from '../visual/CardHead.vue'
 import { artistApi } from '../../../api/index'
@@ -53,9 +53,14 @@ const visible = computed(() => {
   return !(artworkDone.value && tierDone.value)
 })
 
+// #145-13: 卸载标志——首请求未返回就离页时，续体不得再启动全局导览（会把用户拉回仪表盘）
+let disposed = false
+
 async function load() {
   try {
-    state.value = await artistApi.getOnboarding()
+    const res = await artistApi.getOnboarding()
+    if (disposed) return
+    state.value = res
     // REQ-033 埋点：展示（onboarding_view 已在 EVENT_WHITELIST 白名单内）
     if (visible.value) {
       trackEvent('onboarding_view', { page: '/dashboard' })
@@ -93,6 +98,8 @@ async function dismiss() {
 }
 
 onMounted(load)
+// #145-13: 卸载后置 disposed，挡住仍在 await 的 load 续体
+onUnmounted(() => { disposed = true })
 </script>
 
 <style scoped>

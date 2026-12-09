@@ -107,6 +107,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { artistApi } from '../../../api/index'
 import { formatDateTime } from '../../../utils/datetime'
+import { parseDeadlineDate } from '../../../utils/schedule-day-aggregate'
 import type { ScheduleBar } from '../../../api/types'
 import { useScrollLock } from '../../../composables/useScrollLock'
 
@@ -160,8 +161,9 @@ function computePlaced(): Placed[] {
       sIdx = daysFromWindowStart(sd)
     }
     if (bar.deadline) {
-      const dl = new Date(bar.deadline)
-      eIdx = daysFromWindowStart(dl)
+      // #145-10: 截稿是 SQLite UTC 存值（'YYYY-MM-DD HH:MM:SS'），裸 new Date 当本地时间解析会落错日；
+      // 与其余三款同走 F0277 parseDeadlineDate（空格格式补 T+Z 按 UTC 解析）
+      eIdx = daysFromWindowStart(parseDeadlineDate(bar.deadline))
     }
     if (sIdx == null && eIdx == null) continue
     // 单端缺失时以另一端为准（上一行已保证至少一端非空）
@@ -178,7 +180,8 @@ const placed = ref<Placed[]>([])
 /** 逾期判定：deadline 早于本地今日零点 */
 function isOverdue(bar: ScheduleBar): boolean {
   if (!bar.deadline) return false
-  return dayKey(new Date(bar.deadline)) < dayKey(new Date())
+  // #145-10: 与落位同口径（UTC 存值）
+  return dayKey(parseDeadlineDate(bar.deadline)) < dayKey(new Date())
 }
 
 function barClass(bar: ScheduleBar) {
