@@ -319,6 +319,11 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     healthCheck: 'System Health',
     notFound: 'Page Not Found'
   },
+  logout: {
+    pending: 'Logging out. Waiting for the server…',
+    failed: 'Logout could not be confirmed. Your browser may still be signed in. Retry before leaving a shared device.',
+    retry: 'Retry logout'
+  },
   menu: {
     // REQ-040: Account & Security menu item
     account: 'Account & Security',
