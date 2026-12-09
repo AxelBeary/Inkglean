@@ -1,0 +1,152 @@
+import JSZip from 'jszip'
+
+/** base64 → Uint8Array（分块防栈溢出） */
+export function b64ToBytes(b64: string): Uint8Array {
+  const bin = atob(b64)
+  const bytes = new Uint8Array(bin.length)
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+  return bytes
+}
+
+/** SQLite 主库第一页头 16 字节魔数（合法库必然以它开头） */
+const SQLITE_HEADER_MAGIC = 'SQLite format 3\0'
+
+/**
+ * 校验 base64 载荷确为 SQLite 主库（审计 #22 条目 2）
+ *
+ * 导入是「替换」策略：`saveFile(dbPath, ...)` 走 Rust `fs::write`，先 truncate 再写，
+ * 一旦包里的 `local.db` 其实不是 SQLite（导出中断/被改后缀/传错文件/截断），
+ * 本地账本会被一份打不开的文件原地换掉——而替换前那份自动备份本身也可能不可靠。
+ * 所以坏包必须在**动手之前**判出来，这与本文件既有的「入参校验先行」纪律一致。
+ *
+ * 只解前 24 个 base64 字符（=16 字节），不把整库（上限 100MB）解码进内存。
+ * 空文件/短文件按非法处理：0 字节虽被 SQLite 视作「新库」，但作为备份它一定意味着丢数据。
+ */
+export function hasSqliteHeader(dbB64: string): boolean {
+  if (!dbB64) return false
+  let bytes: Uint8Array
+  try {
+    bytes = b64ToBytes(dbB64.slice(0, 24))
+  } catch {
+    // 非法 base64（atob 抛 InvalidCharacterError）＝载荷不可用，按坏包处理
+    return false
+  }
+  if (bytes.length < 16) return false
+  return String.fromCharCode(...bytes.slice(0, 16)) === SQLITE_HEADER_MAGIC
+}
+
+export interface BackupPreview {
+  ok: boolean
+  /** 不合法时的原因（页面展示） */
+  reason: string
+  /** 包内 local.db 的 base64（替换用） */
+  dbB64: string | null
+  /** 包内设置快照（可空） */
+  prefs: Record<string, string> | null
+  /** 包内文件清单条数（可空；用于导入后提示） */
+  manifestCount: number | null
+}
+
+// 与 Rust BACKUP_READ_LIMIT 对齐：导出使用 STORE，能读入的原生备份解包后仍在此限额内。
+const BACKUP_EXPANDED_LIMIT = 100 * 1024 * 1024
+
+export function failedBackupPreview(reason: string): BackupPreview {
+  return { ok: false, reason, dbB64: null, prefs: null, manifestCount: null }
+}
+
+class ExpandedBackupLimitError extends Error {
+  constructor(entryName: string) {
+    super(`备份包解压后超过大小上限（${entryName}）`)
+  }
+}
+
+// JSZip 3.10.2 提供 internalStream，但只声明了返回的 StreamHelper 类型。
+type StreamableZipEntry = JSZip.JSZipObject & {
+  internalStream(type: 'uint8array'): JSZip.JSZipStreamHelper<Uint8Array>
+}
+
+function readEntry(entry: JSZip.JSZipObject, budget: { remaining: number }): Promise<Uint8Array> {
+  const stream = (entry as StreamableZipEntry).internalStream('uint8array')
+  return new Promise((resolve, reject) => {
+    const chunks: Uint8Array[] = []
+    let size = 0
+    let stopped = false
+    stream.on('data', chunk => {
+      // pause 会停止后续输入；当前 inflate 调用仍可能继续回调，不能保留这些字节。
+      if (stopped) return
+      if (chunk.byteLength > budget.remaining) {
+        stopped = true
+        stream.pause()
+        chunks.length = 0
+        reject(new ExpandedBackupLimitError(entry.name))
+        return
+      }
+      budget.remaining -= chunk.byteLength
+      size += chunk.byteLength
+      chunks.push(chunk)
+    }).on('error', reject).on('end', () => {
+      if (stopped) return
+      try {
+        const bytes = new Uint8Array(size)
+        let offset = 0
+        for (const chunk of chunks) {
+          bytes.set(chunk, offset)
+          offset += chunk.byteLength
+        }
+        resolve(bytes)
+      } catch (error) {
+        reject(error)
+      }
+    }).resume()
+  })
+}
+
+function encodeBase64(bytes: Uint8Array): string {
+  const parts: string[] = []
+  // 每个非末尾块字节数为 3 的倍数，避免中间出现 base64 padding。
+  const blockSize = 3 * 8192
+  for (let offset = 0; offset < bytes.length; offset += blockSize) {
+    parts.push(btoa(String.fromCharCode(...bytes.subarray(offset, offset + blockSize))))
+  }
+  return parts.join('')
+}
+
+async function readOptionalJson(entry: JSZip.JSZipObject | null, budget: { remaining: number }): Promise<unknown> {
+  if (!entry) return null
+  try {
+    return JSON.parse(new TextDecoder('utf-8', { ignoreBOM: true }).decode(await readEntry(entry, budget)))
+  } catch (error) {
+    // 保留坏 JSON 可跳过的旧行为；超限必须拒绝整包。
+    if (error instanceof ExpandedBackupLimitError) throw error
+    return null
+  }
+}
+
+/** 替换前预检：只读取已知条目，按实际解压字节共用同一份预算。 */
+export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPANDED_LIMIT): Promise<BackupPreview> {
+  try {
+    // 不启用 checkCRC32：它会在预算生效前解压所有条目。
+    const zip = await JSZip.loadAsync(b64ToBytes(zipB64))
+    const dbFile = zip.file('local.db')
+    if (!dbFile) return failedBackupPreview('不是有效的拾绘备份包（缺少 local.db）')
+
+    const budget = { remaining: expandedLimit }
+    const db = await readEntry(dbFile, budget)
+    if (String.fromCharCode(...db.subarray(0, 16)) !== SQLITE_HEADER_MAGIC) {
+      return failedBackupPreview('包内 local.db 不是有效的 SQLite 数据库（文件头不符），已拒绝导入')
+    }
+    const prefs = await readOptionalJson(zip.file('prefs.json'), budget)
+    const manifest = await readOptionalJson(zip.file('manifest.json'), budget)
+    return {
+      ok: true,
+      reason: '',
+      dbB64: encodeBase64(db),
+      prefs: prefs && typeof prefs === 'object' ? prefs as Record<string, string> : null,
+      manifestCount: Array.isArray(manifest) ? manifest.length : null
+    }
+  } catch (error) {
+    return failedBackupPreview(error instanceof ExpandedBackupLimitError
+      ? error.message
+      : '备份包打不开（文件损坏或不是 zip）')
+  }
+}
