@@ -10,84 +10,28 @@ import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
 import { buildBackupBlob, importBackupFileName } from './exportData'
 
-/** base64 → Uint8Array（分块防栈溢出） */
-export function b64ToBytes(b64: string): Uint8Array {
-  const bin = atob(b64)
-  const bytes = new Uint8Array(bin.length)
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
-  return bytes
-}
+import { b64ToBytes, failedBackupPreview, hasSqliteHeader } from './backupPreview'
+import type { BackupPreview } from './backupPreview'
 
-/** SQLite 主库第一页头 16 字节魔数（合法库必然以它开头） */
-const SQLITE_HEADER_MAGIC = 'SQLite format 3\0'
+export { b64ToBytes, hasSqliteHeader }
+export type { BackupPreview }
 
-/**
- * 校验 base64 载荷确为 SQLite 主库（审计 #22 条目 2）
- *
- * 导入是「替换」策略：`saveFile(dbPath, ...)` 走 Rust `fs::write`，先 truncate 再写，
- * 一旦包里的 `local.db` 其实不是 SQLite（导出中断/被改后缀/传错文件/截断），
- * 本地账本会被一份打不开的文件原地换掉——而替换前那份自动备份本身也可能不可靠。
- * 所以坏包必须在**动手之前**判出来，这与本文件既有的「入参校验先行」纪律一致。
- *
- * 只解前 24 个 base64 字符（=16 字节），不把整库（上限 100MB）解码进内存。
- * 空文件/短文件按非法处理：0 字节虽被 SQLite 视作「新库」，但作为备份它一定意味着丢数据。
- */
-export function hasSqliteHeader(dbB64: string): boolean {
-  if (!dbB64) return false
-  let bytes: Uint8Array
-  try {
-    bytes = b64ToBytes(dbB64.slice(0, 24))
-  } catch {
-    // 非法 base64（atob 抛 InvalidCharacterError）＝载荷不可用，按坏包处理
-    return false
-  }
-  if (bytes.length < 16) return false
-  return String.fromCharCode(...bytes.slice(0, 16)) === SQLITE_HEADER_MAGIC
-}
-
-export interface BackupPreview {
-  ok: boolean
-  /** 不合法时的原因（页面展示） */
-  reason: string
-  /** 包内 local.db 的 base64（替换用） */
-  dbB64: string | null
-  /** 包内设置快照（可空） */
-  prefs: Record<string, string> | null
-  /** 包内文件清单条数（可空；用于导入后提示） */
-  manifestCount: number | null
-}
-
-/** 解包预检（替换前先看包合不合法）：必须含 local.db；坏包给原因 */
+/** 在独立 worker 中预检，避免 ZIP 解析、解压和 JSON 解析阻塞主窗口。 */
 export async function parseBackup(zipB64: string): Promise<BackupPreview> {
-  const fail = (reason: string): BackupPreview => ({ ok: false, reason, dbB64: null, prefs: null, manifestCount: null })
   try {
-    const { default: JSZip } = await import('jszip')
-    const zip = await JSZip.loadAsync(b64ToBytes(zipB64))
-    const dbFile = zip.file('local.db')
-    if (!dbFile) return fail('不是有效的拾绘备份包（缺少 local.db）')
-    const dbB64 = await dbFile.async('base64')
-    // 审计 #22 条目 2：包里有 local.db 不等于那是数据库——文件头不符就在预检阶段拒掉，
-    // 别让「替换」策略把本地账本原地换成一份打不开的文件
-    if (!hasSqliteHeader(dbB64)) return fail('包内 local.db 不是有效的 SQLite 数据库（文件头不符），已拒绝导入')
-    let prefs: Record<string, string> | null = null
-    const prefsFile = zip.file('prefs.json')
-    if (prefsFile) {
-      try {
-        const parsed: unknown = JSON.parse(await prefsFile.async('string'))
-        if (parsed && typeof parsed === 'object') prefs = parsed as Record<string, string>
-      } catch { /* 设置坏则跳过，不影响库替换 */ }
+    const worker = new Worker(new URL('./backupPreview.worker.ts', import.meta.url))
+    try {
+      return await new Promise<BackupPreview>((resolve, reject) => {
+        worker.onmessage = (event: MessageEvent<BackupPreview>) => resolve(event.data)
+        worker.onerror = reject
+        worker.onmessageerror = reject
+        worker.postMessage(zipB64)
+      })
+    } finally {
+      worker.terminate()
     }
-    let manifestCount: number | null = null
-    const mf = zip.file('manifest.json')
-    if (mf) {
-      try {
-        const parsed: unknown = JSON.parse(await mf.async('string'))
-        if (Array.isArray(parsed)) manifestCount = parsed.length
-      } catch { /* 清单坏则跳过 */ }
-    }
-    return { ok: true, reason: '', dbB64, prefs, manifestCount }
   } catch {
-    return fail('备份包打不开（文件损坏或不是 zip）')
+    return failedBackupPreview('无法读取备份包，请重试')
   }
 }
 
