@@ -193,7 +193,10 @@ describe('ForArtists 真实后台互动组件', () => {
     expect(dots).toHaveLength(5)
     expect(dots[0].attributes('aria-label')).toBe(zhCN.pref.accentNames.teal)
     await dots[2].trigger('click')
-    expect(w.find('.tpl-stage').attributes('data-demo-accent')).toBe('blue')
+    // 2026-12-10 debug 批：demo 改用与 ThemePicker 同源的 id（不再用色名字符串作 key），
+    // 第三档语义仍是「蓝」，同时钉住 id → 色名的映射没被重排
+    expect(dots[2].attributes('aria-label')).toBe(zhCN.pref.accentNames.blue)
+    expect(w.find('.tpl-stage').attributes('data-demo-accent')).toBe('3')
   })
 
   it('ForArtistsToolbox 试打晒单小票与赶稿吃什么摇一摇可正常展开', async () => {

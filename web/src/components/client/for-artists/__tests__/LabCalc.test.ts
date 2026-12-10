@@ -108,8 +108,11 @@ describe('labCalcModel.quote 真公式', () => {
     expect(b.finalPrice).toBe(420 + 80 + 360 + 84)
   })
 
-  it('用途 × 加急相乘后再取整', () => {
-    expect(quote({ base: 220, fixed: [50], percents: [20], usage: 2, rush: 1.5 }).finalPrice).toBe(Math.round((220 + 50 + 44) * 3))
+  it('用途 × 加急逐个取整（与后台引擎同序；演示以整元计，不比到分）', () => {
+    expect(quote({ base: 220, fixed: [50], percents: [20], usage: 2, rush: 1.5 }).finalPrice).toBe(942)
     expect(quote({ base: 123, fixed: [], percents: [], usage: 1, rush: 1.5 }).finalPrice).toBe(185)
+    // 一次取整会算成 round(101*2.25)=227；后台 applyMultipliersAndDiscount 是先乘用途取整、
+    // 再乘加急取整：round(151.5)=152 → round(228)=228。半档倍率下差 1，演示必须与后台同序
+    expect(quote({ base: 101, fixed: [], percents: [], usage: 1.5, rush: 1.5 }).finalPrice).toBe(228)
   })
 })

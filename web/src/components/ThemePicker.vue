@@ -54,6 +54,7 @@ import { useI18n } from 'vue-i18n'
 import { useThemeStore } from '../stores/theme'
 import { setLocale } from '../i18n/index'
 import { trackEvent } from '../utils/track'
+import { THEME_ACCENTS } from '../constants/accents'
 
 const { t, locale } = useI18n()
 const themeStore = useThemeStore()
@@ -62,13 +63,9 @@ const themeStore = useThemeStore()
 function accentColor(id: string) {
   return getComputedStyle(document.documentElement).getPropertyValue(`--accent-${id}`).trim()
 }
-const accents = [
-  { id: '1', color: accentColor('1'), nameKey: 'pref.accentNames.teal' },
-  { id: '2', color: accentColor('2'), nameKey: 'pref.accentNames.turquoise' },
-  { id: '3', color: accentColor('3'), nameKey: 'pref.accentNames.blue' },
-  { id: '4', color: accentColor('4'), nameKey: 'pref.accentNames.indigo' },
-  { id: '5', color: accentColor('5'), nameKey: 'pref.accentNames.violet' },
-]
+// 2026-12-10 debug 批：id 与色名登记收口到 constants/accents（/for-artists 换装工坊同源），
+// 色值仍现读 theme.css --accent-1..5，不在 JS 重复
+const accents = THEME_ACCENTS.map(a => ({ id: a.id, color: accentColor(a.id), nameKey: a.nameKey }))
 
 const baseOptions = [
   { value: 'auto', label: 'pref.auto' },
