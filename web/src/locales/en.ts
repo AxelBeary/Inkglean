@@ -546,9 +546,29 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     pick: 'Random pick',
     again: 'Another one',
     disclaimer: 'For reference only. Please consult your doctor for specific dietary advice.',
-    emptyHint: 'Click "Random pick" to see what to eat today',
+    emptyHint: 'Click "Draw a Slip" to see what to eat today',
     // b4-6 fallback plan: en UI shows a notice that dish names remain in Chinese (translation scheduled separately)
-    originalNamesNote: 'Dish names are shown in Chinese for now; the English menu is being prepared.'
+    originalNamesNote: 'Dish names are shown in Chinese for now; the English menu is being prepared.',
+    // 2026-12-10 draw mechanic: four-step button copy + draw hint + nine "fate" easter eggs (key order = unlock order)
+    drawStart: 'Draw a Slip',
+    drawAgain: 'One More',
+    drawMore: 'Still Not It?',
+    drawFate: "Fate Has Spoken",
+    settling: 'Lock It In',
+    rolling: 'Shaking the tube…',
+    fateTitle: 'FATE',
+    seal: 'SLIP',
+    eggs: {
+      one: "Acting up again? No dinner for you.",
+      two: "So fussy. Fine — no food for you, I'm eating it.",
+      three: "Sis, please, stop poking it before it breaks.",
+      four: "Dear customer, we suggest a nice plate of air.",
+      five: "Eat, eat, eat — that's all you do. No more eating!",
+      six: "Keep it up and you'll blow up the server, seriously.",
+      seven: "Can't eat a bite. I'm done.",
+      eight: 'I got transmigrated into a system that reads out dinner all day.',
+      nine: "You messing with little bro? Nothing's ever good enough for you."
+    }
   },
   // REQ-031 A1: Income export CSV (tools page copy)
   toolsExport: {
