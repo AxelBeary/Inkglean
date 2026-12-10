@@ -127,3 +127,24 @@ describe('PaymentPanel 节点快捷收款按钮门控', () => {
     expect(remain.text()).not.toMatch(/[（）：]/)
   })
 })
+
+// issue #188-9：无偿订单（finalPriceCents == null）——画师端详情收款卡显示「无偿订单 / 无需收款」徽标，
+// 不再把 null 当 0 显示成「已收 ¥0.00 / 应收 ¥0.00」+ 0% 进度条（看起来像漏收款）。
+describe('PaymentPanel 无偿订单徽标（#188-9）', () => {
+  it('freeOrder=true → 显示无偿徽标，金额汇总与进度条不渲染，也不出现 ¥0 金额', () => {
+    const wrapper = mountPanel({ freeOrder: true, poolFinalCents: 0 })
+    expect(wrapper.find('.pool-free-order').exists()).toBe(true)
+    expect(wrapper.text()).toContain('orderDetail.freeOrder')
+    expect(wrapper.text()).toContain('orderDetail.freeOrderHint')
+    expect(wrapper.find('.pool-summary').exists()).toBe(false)
+    // 徽标行本身不带金额（不显示 ¥0）
+    expect(wrapper.find('.pool-free-order').text()).not.toContain('¥')
+  })
+
+  it('有价单（未传 freeOrder）→ 不显示无偿徽标，金额汇总照旧', () => {
+    const wrapper = mountPanel()
+    expect(wrapper.find('.pool-free-order').exists()).toBe(false)
+    expect(wrapper.find('.pool-summary').exists()).toBe(true)
+    expect(wrapper.text()).toContain('¥100.00')
+  })
+})

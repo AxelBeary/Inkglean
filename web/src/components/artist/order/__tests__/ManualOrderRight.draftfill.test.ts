@@ -6,7 +6,6 @@
 // 修法：回填前按 reset 口径整体清空（clearSelectionState），再按草稿逐项恢复。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { ElInputNumber } from 'element-plus'
 import ElementPlus from 'element-plus'
 
 // happy-dom 无 ResizeObserver，Element Plus 内部可能用到
@@ -204,7 +203,8 @@ describe('ManualOrderRight 草稿回填清旧状态（#188-11）', () => {
       rushId: null,
       customAddons: [],
       finalPriceYuan: null,
-      priceTouched: false
+      priceTouched: false,
+      freeOrder: false
     })
 
     // DOM 同步：无选中尺寸卡、增项列表消失、自定义增项清空、提交按钮不再显示旧价

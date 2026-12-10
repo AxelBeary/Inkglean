@@ -38,6 +38,7 @@
           <el-input-number
             v-model="priceInput"
             :min="0" :max="999999.99" :precision="2" :step="10"
+            :disabled="freeOrder"
             size="small" style="width: 150px"
           />
         </div>
@@ -82,6 +83,8 @@ defineProps({
   // 提交按钮上显示的价格文案（宿主 computed displayPrice）
   displayPrice: { type: String, default: '' },
   submitting: Boolean,
+  // #188-9: 本单无偿——移动端价格输入同步禁用
+  freeOrder: Boolean,
   // 元值格式化（宿主 utils/money.formatYuanValue，随卡传入避免重复实现）
   formatYuanValue: { type: Function as PropType<(v: number | string | null | undefined) => string>, required: true },
   // ─── 以下四项透传给 MoPricePreview / MoCustomAddonFields（与桌面面板共用同一批宿主状态） ───

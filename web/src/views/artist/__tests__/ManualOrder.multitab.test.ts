@@ -3,7 +3,7 @@
 //       他标签页清除信号重置本地草稿状态、提交成功清草稿（广播源）+ 幂等键 header 透传
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import ElementPlus from 'element-plus'
+import ElementPlus, { ElInputNumber } from 'element-plus'
 
 // happy-dom 无 ResizeObserver，Element Plus 内部可能用到，补齐
 if (!window.ResizeObserver) {
@@ -276,6 +276,10 @@ describe('ManualOrder 多标签草稿（G-4）', () => {
     await flushPromises()
     await vi.advanceTimersByTimeAsync(800) // 等防抖落盘
     expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull()
+
+    // #188-9 之后无价单必须显式勾「本单无偿」；本用例只关心草稿清除与幂等键，先手输一个价走有价路径
+    await wrapper.find('.mo-final-row').findComponent(ElInputNumber).vm.$emit('update:modelValue', 100)
+    await flushPromises()
 
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
