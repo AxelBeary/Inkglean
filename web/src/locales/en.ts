@@ -1666,7 +1666,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     qqLabel: 'QQ Number', qqPlaceholder: 'Your QQ number',
     codeLabel: 'Auth Code', codePlaceholder: '6-digit code from your authenticator',
     login: 'Sign in', logging: 'Boarding…',
-    enterQq: 'Enter your QQ number first.', qqInvalid: 'QQ numbers are digits only.',
+    enterQq: 'Enter your QQ number first.', qqInvalid: 'QQ number must be 5-15 digits.',
     enterCode: 'Now the 6-digit code from your authenticator.', codeInvalid: 'The code is 6 digits — check your authenticator.',
     loginSuccess: 'Logged in!',
     // Lockout error (TOTP_LOCKED with remainingLockMs renders remaining time via this key)
