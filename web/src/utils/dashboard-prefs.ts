@@ -190,15 +190,27 @@ export function useDashboardPrefs(): DashboardPrefsController {
   const loadFailed = ref(false)
   const saving = ref(false)
 
+  // #188-8：load 只有在途守卫的一半——mutate 的 F0264 挡住了并发 PUT，但旧 GET 仍会在
+  // PUT 成功后落地并覆盖新状态（抽屉重开/偏好页重进都会触发 load）。两个计数器分工：
+  // prefsLoadSeq 管「load 之间」的先后；prefsEpoch 管「mutate 之后」——PUT 成功即刷新世代，
+  // 之前发出的 GET 一律作废。不能写成「saving 时 load 直接 return」：resetDefaults 就是 PUT 后立刻 load。
+  let prefsLoadSeq = 0
+  let prefsEpoch = 0
+
   async function load(): Promise<void> {
+    const seq = ++prefsLoadSeq
+    const epoch = prefsEpoch
     loading.value = true
     loadFailed.value = false
     try {
-      prefs.value = await artistApi.getDashboardPrefs()
+      const next = await artistApi.getDashboardPrefs()
+      if (seq !== prefsLoadSeq || epoch !== prefsEpoch) return
+      prefs.value = next
     } catch {
+      if (seq !== prefsLoadSeq || epoch !== prefsEpoch) return
       loadFailed.value = true
     } finally {
-      loading.value = false
+      if (seq === prefsLoadSeq) loading.value = false
     }
   }
 
@@ -210,7 +222,10 @@ export function useDashboardPrefs(): DashboardPrefsController {
     saving.value = true
     try {
       // 后写覆盖先写：以服务端归一化后的返回为新事实源
-      prefs.value = await artistApi.putDashboardPrefs(clonePrefs(prefs.value))
+      const saved = await artistApi.putDashboardPrefs(clonePrefs(prefs.value))
+      // #188-8：PUT 成功即刷新世代——此前发出的 GET 返回的是旧值，不得覆盖刚落库的结果
+      prefsEpoch += 1
+      prefs.value = saved
       return true
     } catch {
       prefs.value = snapshot
