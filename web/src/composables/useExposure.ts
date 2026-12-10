@@ -51,6 +51,9 @@ const SEEN_KEY_PREFIX = 'ig:exp:'
 
 /** 队列（模块级：跨组件共享，一次页面浏览只攒一条队列） */
 const queue: ExposureEvent[] = []
+/** #188-7：模块级「已计入队列」键——同一 (slug,kind,surface) 在移动/桌面两套 DOM 各挂一个观察者时，
+ *  sessionStorage 标记要等 800ms 计时结束才写，两个实例会同时通过挂载前检查；这里在触发前互斥。 */
+const counted = new Set<string>()
 let flushTimer: ReturnType<typeof setTimeout> | null = null
 let wired = false
 
@@ -106,6 +109,14 @@ function alreadySeen(slug: string, kind: ExposureKind, surface: ExposureSurface)
     // 存储被禁用：无法去重，按「已看过」处理——宁可少记一次也不重复打扰
     return true
   }
+}
+
+/** 触发前的模块级去重：本次会话本位置已被任一观察者计入队列 → 返回 false */
+function claimCounted(slug: string, kind: ExposureKind, surface: ExposureSurface): boolean {
+  const key = seenKey(slug, kind, surface)
+  if (counted.has(key)) return false
+  counted.add(key)
+  return true
 }
 
 function markSeen(slug: string, kind: ExposureKind, surface: ExposureSurface): void {
@@ -170,7 +181,8 @@ export function trackExposure(slug: string, kind: ExposureKind, surface: Exposur
  * 已经记过 → 直接返回，不入队。
  */
 export function trackExposureOnce(slug: string, kind: ExposureKind, surface: ExposureSurface): void {
-  if (!slug || isOptedOut()) return
+  // #188-7：同意开关 deny 时连 seen 标记都不写（否则用户后来打开统计，本次会话看过的位置已永久少计）
+  if (!slug || !canCollect()) return
   if (alreadySeen(slug, kind, surface)) return
   markSeen(slug, kind, surface)
   trackExposure(slug, kind, surface)
@@ -179,6 +191,7 @@ export function trackExposureOnce(slug: string, kind: ExposureKind, surface: Exp
 /** 仅供测试：清空模块级状态（队列/定时器/监听标记） */
 export function __resetExposureForTest(): void {
   queue.length = 0
+  counted.clear()
   if (flushTimer) { clearTimeout(flushTimer); flushTimer = null }
   wired = false
 }
@@ -228,8 +241,8 @@ export function useImpression(
     if (!el || typeof IntersectionObserver === 'undefined') return
     const currentSlug = slug()
     if (!currentSlug) return
-    // DNT/GPC 开了 → 连 sessionStorage 都不碰，直接不挂观察者
-    if (isOptedOut()) return
+    // #188-7：DNT/GPC 或统计未同意 → 连 sessionStorage 都不碰，直接不挂观察者
+    if (!canCollect()) return
     if (alreadySeen(currentSlug, kind, surface)) return
 
     io = new IntersectionObserver((entries) => {
@@ -243,6 +256,12 @@ export function useImpression(
       if (dwellTimer) return
       dwellTimer = setTimeout(() => {
         dwellTimer = null
+        // #188-7：计时期间同意开关/DNT 可能被改；触发前再确认一次，deny 时不写 seen、不入队
+        if (!canCollect()) return
+        // 同 slug 双观察者：先到的实例已写 sessionStorage 标记 → 后到的不再计
+        if (alreadySeen(currentSlug, kind, surface)) return
+        // 双保险：两个实例同一 tick 抢同一位置时靠模块级 Set 互斥
+        if (!claimCounted(currentSlug, kind, surface)) return
         fired = true
         markSeen(currentSlug, kind, surface)
         trackExposure(currentSlug, kind, surface)
