@@ -344,7 +344,9 @@ async function runPostCreate(order: OrderDetail, idemKey: string, only?: PostCre
   // 键取增项自身的 uid（不用下标：删掉前面一项会让下标复用，旧键回放导致新项没写入却判成功）。
   // B-1：派生键必须走 deriveIdempotencyKey（sha256 hex 截断），**不能**直接拼 `${idemKey}:extra:${uid}`——
   // 那样拼出的是 82 字符且含冒号，撞服务端 readIdempotencyKey 的 ≤64 + [A-Za-z0-9-] → 端点恒 400。
-  if (shouldRun('extraItem') && customAddons.value.length > 0) {
+  // #188-9 收尾：无偿单不写增项价（自定义增项也是钱）。建单已不生成金额行，
+  // 这里再拦一道，免得后置写把增项价补成一张有价单。
+  if (!isFreeOrder.value && shouldRun('extraItem') && customAddons.value.length > 0) {
     for (const item of customAddons.value) {
       try {
         await artistApi.addExtraItem(
@@ -456,10 +458,15 @@ async function submit() {
       return
     }
 
-    // SPEC-PRICE-2：传 styleSizeId + styleAddons（含用途/加急单选），后端唯一引擎自动算价；
+    // SPEC-PRICE-2：普通单传 styleSizeId + styleAddons（含用途/加急单选），后端唯一引擎自动算价；
     // 未选尺寸 = 自定义单（手输价路径）。
-    // #188-9: 无偿单不传档位——服务端有 styleSizeId 就会自动算价写回非空总价，无偿单必须走无价路径。
-    const isStyleSubmit = !isFreeOrder.value && selectedSizeId.value != null
+    // #188-9 收尾：无偿单同样带档位——订单要留下画风/尺寸信息，不再靠"不传档位"换 null 价；
+    // 服务端凭 freeOrder=true 跳过整条算价链，所以价格仍然不会落库。增项不计价也不落明细，故不带。
+    const styleFields = selectedSizeId.value == null
+      ? {}
+      : isFreeOrder.value
+        ? { styleSizeId: selectedSizeId.value }
+        : { styleSizeId: selectedSizeId.value, styleAddons: buildStyleAddons() }
 
     const anonToken = props.uploadedRefs.length ? props.refUploadToken : null
     const order = await artistApi.createManualOrder(
@@ -470,11 +477,10 @@ async function submit() {
         priority: priority.value as OrderPriority,
         clientNotify: clientNotify.value,
         references: props.uploadedRefs,
-        // 画风结构化字段（后端验证+算价+创建）
-        ...(isStyleSubmit ? {
-          styleSizeId: selectedSizeId.value,
-          styleAddons: buildStyleAddons()
-        } : {})
+        // #188-9 收尾：无偿单显式声明（服务端据此保留档位、跳过全部金额写入）
+        ...(isFreeOrder.value ? { freeOrder: true } : {}),
+        // 画风结构化字段（后端验证；普通单由引擎算价，无偿单只留档位）
+        ...styleFields
       },
       { headers: { 'idempotency-key': idemKey, ...(anonToken ? { 'x-anon-token': anonToken } : {}) } }
     )

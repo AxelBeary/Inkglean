@@ -1,7 +1,7 @@
 import { authorizeArtistReference, bindReferenceUpload } from './order-reference-ownership.js'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
-import { calculateStylePrice } from '../pricing/style-pricing.service.js'
+import { calculateStylePrice, resolveBookableStyleSize } from '../pricing/style-pricing.service.js'
 import type { StylePriceResult } from '../pricing/style-pricing.service.js'
 import { validateDiscountCode, computeDiscountCents, incrementUsage } from '../pricing/discount.service.js'
 import { allocateInitial } from '../pricing/pricing-engine.js'
@@ -96,6 +96,14 @@ export interface CreateOrderParams {
   discountCode?: string | null
   styleSizeId?: number | null
   styleAddons?: Array<{ styleAddonId: number; quantity?: number }>
+  /**
+   * #188-9 收尾：无偿单。产品拍板「final_price_cents 为 NULL 即无偿」，
+   * 但艺术家又要把档位信息（画风/尺寸）留在订单上——两者并存靠这一开关：
+   * true 时 styleSizeId 照常校验归属/存在/可接单并落库，而整条金额链一律不生成
+   * （total_price_cents / final_price_cents / price_snapshot / quote_snapshot 全 NULL，
+   * 无价格明细、无分期、无收款条目）。默认 false = 现有行为逐字节不变。
+   */
+  freeOrder?: boolean
   // F-10（P2-13 后端侧）: 已解析的匿名凭证 id（客户上传参考图的归属者；无参考图/画师手动录单为 null）
   anonId?: number | null
   /**
@@ -120,7 +128,7 @@ export interface CreateOrderParams {
  * 返回对象附带 customerToken 明文（仅调用方可拿到一次）；订单号保持 CODE-xxx
  * 人类友好，安全由令牌承担（用户拍板）。
  */
-export function createOrder({ artistId, clientQq, clientName, description, priority, source, clientNotify, references, discountCode, styleSizeId, styleAddons, anonId, ip, consent }: CreateOrderParams): OrderDetail & { customerToken: string } {
+export function createOrder({ artistId, clientQq, clientName, description, priority, source, clientNotify, references, discountCode, styleSizeId, styleAddons, freeOrder = false, anonId, ip, consent }: CreateOrderParams): OrderDetail & { customerToken: string } {
   return db.transaction(() => {
     const artist = db.prepare('SELECT * FROM artists WHERE id = ?').get(artistId) as Artist | undefined
     if (!artist) throw new AppError(E.ARTIST_NOT_FOUND)
@@ -155,16 +163,22 @@ export function createOrder({ artistId, clientQq, clientName, description, prior
     const queuePosition = (maxPos?.max_pos ?? 0) + 1
 
     // ─── 价格计算（SPEC-PRICE-2 唯一路径：画风尺寸 + 增项；无价格录入时 styleSizeId 为空） ───
+    // #188-9 收尾：无偿单保留档位但不计价——只跑与计价同源的档位校验（resolveBookableStyleSize），
+    // styleCalc 留 null 即可让下面所有金额写入（价格列/明细/分期/收款条目）整段跳过。
     let totalPriceCents: number | null = null
     let styleCalc: StylePriceResult | null = null
     if (styleSizeId) {
-      // 折扣在下方统一处理（引擎 discountCode 传 null，保证折扣链路只有一处）
-      styleCalc = calculateStylePrice(artistId, {
-        styleSizeId,
-        addons: styleAddons || [],
-        discountCode: null
-      })
-      totalPriceCents = styleCalc.afterMultipliersCents
+      if (freeOrder) {
+        resolveBookableStyleSize(artistId, styleSizeId)
+      } else {
+        // 折扣在下方统一处理（引擎 discountCode 传 null，保证折扣链路只有一处）
+        styleCalc = calculateStylePrice(artistId, {
+          styleSizeId,
+          addons: styleAddons || [],
+          discountCode: null
+        })
+        totalPriceCents = styleCalc.afterMultipliersCents
+      }
     }
 
     // ─── v0.31 F3: 折扣码（先倍率后折扣，REQ-023 已定） ───
