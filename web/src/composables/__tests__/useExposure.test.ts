@@ -126,6 +126,30 @@ describe('useExposure：隐私开关（硬口径 ④）', () => {
     expect(FakeIO.instances).toHaveLength(0)
     expect(window.sessionStorage.length).toBe(0)
   })
+
+  // #188-7：注释里承诺的 TC-EXW-17（本套件 beforeAll 一直置 allow，此前没有任何 deny 用例）
+  it('TC-EXW-17: 默认 deny → 不写 sessionStorage 的 seen 标记、不挂观察者、一条都不发', async () => {
+    window.localStorage.removeItem('huiyue_stats_consent')
+    vi.useFakeTimers()
+    const beaconSpy = vi.fn((_url: string, _data: Blob) => true)
+    Object.defineProperty(window.navigator, 'sendBeacon', { value: beaconSpy, configurable: true })
+    const mod = await loadModule()
+    expect(mod.canCollect()).toBe(false)
+
+    // 挂观察者入口：默认 deny 时连 IO 都不建、sessionStorage 一字不写
+    mod.useImpression(() => 'alice', 'impression', 'hub')(document.createElement('article'))
+    expect(FakeIO.instances).toHaveLength(0)
+    expect(window.sessionStorage.length).toBe(0)
+
+    // 直接入口同样不得写 seen 标记、不得入队
+    mod.trackExposureOnce('alice', 'impression', 'hub')
+    expect(window.sessionStorage.length).toBe(0)
+    expect(mod.__peekQueue()).toEqual([])
+
+    vi.advanceTimersByTime(2000)
+    await vi.runAllTicks()
+    expect(beaconSpy).not.toHaveBeenCalled()
+  })
 })
 
 describe('useExposure：IO 阈值 + 停留（硬口径 ①）', () => {
@@ -264,6 +288,24 @@ describe('useExposure：每会话每位置一次（硬口径 ②）', () => {
     // 再记一次 visit → 被去重
     mod.trackExposureOnce('alice', 'visit', 'hub')
     expect(mod.__peekQueue().filter(e => e.kind === 'visit')).toHaveLength(1)
+  })
+
+  // #188-7：同一 slug 在移动/桌面两套 DOM 各挂一个观察者 → 挂载时都通过检查，触发时必须互斥
+  it('TC-EXW-18: 同 slug 两个观察者各露 800ms → 只计一次（跨实例去重）', async () => {
+    vi.useFakeTimers()
+    const mod = await loadModule()
+    const el1 = document.createElement('article')
+    const el2 = document.createElement('article')
+    mod.useImpression(() => 'alice', 'impression', 'hub')(el1)
+    mod.useImpression(() => 'alice', 'impression', 'hub')(el2)
+    expect(FakeIO.instances).toHaveLength(2)
+
+    FakeIO.instances[0].intersect(el1)
+    FakeIO.instances[1].intersect(el2)
+    vi.advanceTimersByTime(800)
+
+    expect(mod.__peekQueue()).toHaveLength(1)
+    expect(window.sessionStorage.length).toBe(1)
   })
 
   it('TC-EXW-10: 不同 surface / 不同 slug 互不干扰', async () => {
