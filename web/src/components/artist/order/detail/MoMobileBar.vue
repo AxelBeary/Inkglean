@@ -6,15 +6,18 @@
     <!-- 展开明细（点价格区域切换） -->
     <transition name="mo-slide">
       <div v-show="mobileDetailOpen" class="mo-mobile-details">
+        <!-- #188-9 UI 收尾：无偿单不摆价目明细（不收款 → 预览只会误导） -->
         <MoPricePreview
+          v-if="!freeOrder"
           :style-price-preview="stylePricePreview"
           :custom-addons="customAddons"
           :custom-addons-total="customAddonsTotal"
           :format-custom-addon-price="formatCustomAddonPrice"
         />
 
-        <!-- R5: 移动端自定义增项（录入 + 列表，与桌面一致） -->
-        <div class="mo-mobile-custom">
+        <!-- R5: 移动端自定义增项（录入 + 列表，与桌面一致）
+             #188-9 UI 收尾：无偿单隐藏（增项价不落库） -->
+        <div v-if="!freeOrder" class="mo-mobile-custom">
           <div class="mo-mobile-custom-label">
             <span>{{ $t('manualOrder.customAddons') }}</span>
             <el-button size="small" text type="primary" @click="customAddonOpen = !customAddonOpen">
@@ -35,10 +38,12 @@
 
         <div class="mo-mobile-final">
           <span>{{ $t('manualOrder.finalPrice') }}</span>
+          <!-- #188-9 UI 收尾：无偿单明示不收钱，不再摆一个禁用的价格框 -->
+          <span v-if="freeOrder" class="mo-free-state">{{ $t('manualOrder.freeOrderState') }}</span>
           <el-input-number
+            v-else
             v-model="priceInput"
             :min="0" :max="999999.99" :precision="2" :step="10"
-            :disabled="freeOrder"
             size="small" style="width: 150px"
           />
         </div>
@@ -126,6 +131,12 @@ const priceInput = defineModel<number | null>('priceInput', { required: true })
   .mo-mobile-final {
     display: flex; align-items: center; justify-content: space-between;
     gap: 8px; margin-top: 10px; font-size: calc(var(--font-scale, 1) * 13px); color: var(--ink);
+  }
+  /* #188-9 UI 收尾：「本单无偿 · 不收款」状态标记 */
+  .mo-free-state {
+    font-size: calc(var(--font-scale, 1) * 12px); font-weight: 600;
+    color: var(--ink2); padding: 2px 8px; border-radius: 4px;
+    background: var(--paper2, rgba(0, 0, 0, 0.04));
   }
   .mo-mobile-actions {
     display: flex; align-items: center; gap: 12px;

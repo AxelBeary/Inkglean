@@ -2126,6 +2126,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // #188-9: 无偿单显式开关
     freeOrder: '本单无偿',
     freeOrderHint: '勾选后不收款：不写价格与增项价，已选尺寸照常记录',
+    freeOrderState: '本单无偿 · 不收款',
     // F6: 录单草稿（localStorage 暂存 + 恢复提示）
     draftFound: '发现未提交的录单草稿，是否恢复？',
     draftRestored: '已恢复草稿',
