@@ -47,6 +47,7 @@
 
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { THEME_ACCENTS, type ThemeAccentId } from '../../../constants/accents'
 
 const TEMPLATES = [
   { id: 'atelier', labelKey: 'forArtists.lab.tplAtelier', descKey: 'forArtists.lab.tplAtelierDesc' },
@@ -54,16 +55,12 @@ const TEMPLATES = [
   { id: 'gallery', labelKey: 'forArtists.lab.tplGallery', descKey: 'forArtists.lab.tplGalleryDesc' },
   { id: 'folio', labelKey: 'forArtists.lab.tplFolio', descKey: 'forArtists.lab.tplFolioDesc' }
 ] as const
-const ACCENTS = [
-  { id: 'teal', nameKey: 'pref.accentNames.teal' },
-  { id: 'turquoise', nameKey: 'pref.accentNames.turquoise' },
-  { id: 'blue', nameKey: 'pref.accentNames.blue' },
-  { id: 'indigo', nameKey: 'pref.accentNames.indigo' },
-  { id: 'violet', nameKey: 'pref.accentNames.violet' }
-] as const
+// 2026-12-10 debug 批：id/色名与后台 ThemePicker 同一份常量（constants/accents），
+// 色值只经 --accent-N 取 theme.css 单源，不在演示里再抄 hex（旧暗色值已与真值漂移）。
+const ACCENTS = THEME_ACCENTS
 
 const activeTpl = ref<'atelier' | 'classic' | 'gallery' | 'folio'>('atelier')
-const activeAccent = ref<(typeof ACCENTS)[number]['id']>('teal')
+const activeAccent = ref<ThemeAccentId>('1')
 const activeTplObj = computed(() => TEMPLATES.find((x) => x.id === activeTpl.value) ?? TEMPLATES[0])
 </script>
 
@@ -74,23 +71,18 @@ const activeTplObj = computed(() => TEMPLATES.find((x) => x.id === activeTpl.val
 .tpl-chip.is-active { background: var(--portal-ink); color: var(--portal-paper); border-color: var(--portal-ink); }
 .accent-row { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--portal-ink-soft); }
 .accent-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; transition: transform var(--dur-fast); }
-.accent-dot--teal { background: #356B69; }
-.accent-dot--turquoise { background: #3F5E80; }
-.accent-dot--blue { background: #346edb; }
-.accent-dot--indigo { background: #3445db; }
-.accent-dot--violet { background: #5E5494; }
+.accent-dot--1 { background: var(--accent-1); }
+.accent-dot--2 { background: var(--accent-2); }
+.accent-dot--3 { background: var(--accent-3); }
+.accent-dot--4 { background: var(--accent-4); }
+.accent-dot--5 { background: var(--accent-5); }
 .accent-dot.is-active { border-color: var(--portal-ink); transform: scale(1.12); }
-.tpl-stage { --acc: #356B69; border-radius: var(--r-card); border: 1px solid var(--portal-line); background: var(--portal-paper); padding: 20px; }
-.tpl-stage[data-demo-accent='teal'] { --acc: #356B69; }
-.tpl-stage[data-demo-accent='turquoise'] { --acc: #3F5E80; }
-.tpl-stage[data-demo-accent='blue'] { --acc: #346edb; }
-.tpl-stage[data-demo-accent='indigo'] { --acc: #3445db; }
-.tpl-stage[data-demo-accent='violet'] { --acc: #5E5494; }
-:global(html.dark) .tpl-stage[data-demo-accent='teal'] { --acc: #8FBDBA; }
-:global(html.dark) .tpl-stage[data-demo-accent='turquoise'] { --acc: #7FAAC7; }
-:global(html.dark) .tpl-stage[data-demo-accent='blue'] { --acc: #7DA9F2; }
-:global(html.dark) .tpl-stage[data-demo-accent='indigo'] { --acc: #8D9AF5; }
-:global(html.dark) .tpl-stage[data-demo-accent='violet'] { --acc: #A99FE0; }
+.tpl-stage { --acc: var(--accent-1); border-radius: var(--r-card); border: 1px solid var(--portal-line); background: var(--portal-paper); padding: 20px; }
+.tpl-stage[data-demo-accent='1'] { --acc: var(--accent-1); }
+.tpl-stage[data-demo-accent='2'] { --acc: var(--accent-2); }
+.tpl-stage[data-demo-accent='3'] { --acc: var(--accent-3); }
+.tpl-stage[data-demo-accent='4'] { --acc: var(--accent-4); }
+.tpl-stage[data-demo-accent='5'] { --acc: var(--accent-5); }
 .tpl-stage[data-tpl='atelier'] { display: grid; grid-template-columns: 1fr 1.2fr; gap: 20px; align-items: center; }
 .tpl-stage[data-tpl='classic'] { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 16px; }
 .tpl-stage[data-tpl='gallery'] { display: flex; flex-direction: column; gap: 16px; }

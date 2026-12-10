@@ -116,11 +116,20 @@ export function addonPrice(state: CalcState, sizeId: string, addon: AddonId): nu
 export interface QuoteInput { base: number; fixed: number[]; percents: number[]; usage: number; rush: number }
 export interface QuoteResult { base: number; fixed: number; percent: number; finalPrice: number }
 
-/** 真公式：百分比增项只按基础价；用途 × 加急相乘；最后 Math.round */
+/**
+ * 真公式：百分比增项只按基础价；用途、加急**逐个取整**（与 server applyMultipliersAndDiscount
+ * 同序：先 `round(S×用途)`，再 `round(结果×加急)`），不是乘完一次取整。
+ * 现行 UI 的用途只有 ×1/×2、加急 ×1/×1.5，两种写法多数情况同值；但只要倍率出现半档
+ * （如 ×1.5 × ×1.5），一次取整会比后台少 1 分——演示不许比真后台更「简化」。
+ * 口径边界：演示以「整元」为单位，后台以「分」为单位，跨单位的分值不可能逐分一致；
+ * 本函数保证的是取整顺序与后台相同。
+ */
 export function quote(q: QuoteInput): QuoteResult {
   const fixed = q.fixed.reduce((s, n) => s + n, 0)
   const percent = q.percents.reduce((s, p) => s + Math.round((q.base * p) / 100), 0)
-  return { base: q.base, fixed, percent, finalPrice: Math.round((q.base + fixed + percent) * q.usage * q.rush) }
+  const afterUsage = Math.round((q.base + fixed + percent) * q.usage)
+  const finalPrice = Math.round(afterUsage * q.rush)
+  return { base: q.base, fixed, percent, finalPrice }
 }
 
 /** 当前客户选择 → 报价明细（只计入本尺寸已启用的增项，差异价生效） */
