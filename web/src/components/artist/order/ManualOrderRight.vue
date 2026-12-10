@@ -92,41 +92,17 @@
       </div>
     </div>
 
-    <!-- 用途（最多选一项，可不选） -->
-    <div v-if="selectedSizeId && usageAddons.length > 0" class="mo-field">
-      <div class="mo-field-label">{{ $t('manualOrder.usage') }}<span class="mo-field-label-hint">{{ $t('orderForm.multOptionalHintInParens') }}</span></div>
-      <div class="mult-chips">
-        <button
-          v-for="a in usageAddons" :key="a.id"
-          type="button"
-          class="mult-chip mult-chip--usage"
-          :class="{ 'mult-chip--on': selectedUsageId === a.id }"
-          :aria-pressed="selectedUsageId === a.id"
-          @click="toggleUsage(a.id)"
-        >
-          <span>{{ a.name }}</span>
-          <span class="mult-chip-pct">+{{ a.price }}%</span>
-        </button>
-      </div>
-    </div>
-
-    <!-- 加急（最多选一项，可不选） -->
-    <div v-if="selectedSizeId && rushAddons.length > 0" class="mo-field">
-      <div class="mo-field-label">{{ $t('manualOrder.rush') }}<span class="mo-field-label-hint">{{ $t('orderForm.multOptionalHintInParens') }}</span></div>
-      <div class="mult-chips">
-        <button
-          v-for="a in rushAddons" :key="a.id"
-          type="button"
-          class="mult-chip mult-chip--rush"
-          :class="{ 'mult-chip--on': selectedRushId === a.id }"
-          :aria-pressed="selectedRushId === a.id"
-          @click="toggleRush(a.id)"
-        >
-          <span>{{ a.name }}</span>
-          <span class="mult-chip-pct">+{{ a.price }}%</span>
-        </button>
-      </div>
-    </div>
+    <!-- 用途 / 加急单选（issue #188 收尾拆分：chip 区在 ManualOrderAddonChips；
+         未选尺寸时整块不渲染，选中态与点选仍归本组件的价格状态机） -->
+    <ManualOrderAddonChips
+      v-if="selectedSizeId"
+      :usage-addons="usageAddons"
+      :rush-addons="rushAddons"
+      :selected-usage-id="selectedUsageId"
+      :selected-rush-id="selectedRushId"
+      @toggle-usage="toggleUsage"
+      @toggle-rush="toggleRush"
+    />
 
     <!-- F4: 初始节点状态（线下已谈好的单子可直接跳过确认） -->
     <div class="mo-field">
@@ -174,26 +150,9 @@
         />
       </div>
 
-      <!-- 最终价格（可手动覆盖）；#188-9: 无价单必须显式勾「本单无偿」 -->
-      <div class="mo-field">
-        <div class="mo-field-label">{{ $t('manualOrder.finalPrice') }}</div>
-        <div class="mo-final-row">
-          <el-input-number
-            v-model="priceInputDisplay"
-            :min="0" :max="999999.99" :precision="2" :step="10"
-            :disabled="isFreeOrder"
-            style="width: 200px"
-          />
-          <span class="final-price-hint">{{ $t('manualOrder.finalPriceHint') }}</span>
-        </div>
-        <!-- #188-9: 「本单无偿」显式开关——勾上即不收款（价格输入禁用并清空）；
-             不再用“曾经手输过”的脏标记充当放行依据（清空后仍放行 = 误建无价单的根因） -->
-        <div class="mo-free-row">
-          <el-switch v-model="isFreeOrder" size="small" :aria-label="$t('manualOrder.freeOrder')" />
-          <span class="mo-free-label">{{ $t('manualOrder.freeOrder') }}</span>
-          <span class="mo-free-hint">{{ $t('manualOrder.freeOrderHint') }}</span>
-        </div>
-      </div>
+      <!-- 最终价格 + 「本单无偿」开关（issue #188 收尾拆分：UI 在 ManualOrderPriceField，
+           价格状态机/清空/提交口径仍在本组件） -->
+      <ManualOrderPriceField v-model:price="priceInputDisplay" v-model:free="isFreeOrder" />
 
       <!-- 提交按钮（桌面/平板） -->
       <el-button type="primary" @click="submit" :loading="submitting" class="mo-submit-btn">
@@ -245,6 +204,9 @@ import { shouldRotateIdempotencyKey } from '../../../utils/idempotency'
 import MoPricePreview from './detail/MoPricePreview.vue'
 import MoCustomAddonFields from './detail/MoCustomAddonFields.vue'
 import MoMobileBar from './detail/MoMobileBar.vue'
+// issue #188 巨型文件收尾（ManualOrderRight 曾到 835 行 > 800 防阀）：价格字段 / 用途加急 chip 两件抽出
+import ManualOrderPriceField from './ManualOrderPriceField.vue'
+import ManualOrderAddonChips from './ManualOrderAddonChips.vue'
 
 /** 草稿快照（F6 草稿回填消费的右栏状态） */
 interface DraftAddonSelLite { toggled?: boolean | null; quantity?: number | null }
@@ -793,21 +755,8 @@ onUnmounted(() => {
 /* ─── F4: 初始节点状态 ─── */
 .initial-status-hint { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); margin: 6px 0 0; }
 
-/* ─── SPEC-PRICE-2: 用途/加急单选 chip + 增项注释 ─── */
-.mo-field-label-hint { font-size: calc(var(--font-scale, 1) * 11px); font-weight: 400; color: var(--ink3); }
+/* ─── SPEC-PRICE-2: 增项注释（用途/加急 chip 样式已随 ManualOrderAddonChips 拆出） ─── */
 .addon-item-note { font-size: calc(var(--font-scale, 1) * 11px); color: var(--ink4); margin-left: 6px; }
-.mult-chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.mult-chip {
-  display: inline-flex; align-items: center; gap: 8px;
-  padding: 5px 12px; border-radius: var(--r-pill);
-  border: 1px solid var(--line2); background: var(--card); color: var(--ink2);
-  font-size: calc(var(--font-scale, 1) * 12.5px); font-family: var(--f-b);
-  cursor: pointer; user-select: none; transition: border-color var(--dur-fast), background var(--dur-fast), color var(--dur-fast);
-}
-.mult-chip:hover { border-color: var(--hq); }
-.mult-chip-pct { font-weight: 700; font-variant-numeric: tabular-nums; }
-.mult-chip--usage.mult-chip--on { border-color: var(--zhe); color: var(--zhe); background: var(--zhe-t); }
-.mult-chip--rush.mult-chip--on { border-color: var(--zs); color: var(--zs); background: var(--zs-t); }
 
 /* ─── 价格面板 sticky ─── */
 /* 价格明细样式已随 detail/MoPricePreview.vue 拆出 */
@@ -820,12 +769,7 @@ onUnmounted(() => {
   box-shadow: var(--sh-1);
   z-index: 10;
 }
-.mo-final-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.final-price-hint { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); }
-/* #188-9: 「本单无偿」开关行 */
-.mo-free-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
-.mo-free-label { font-size: calc(var(--font-scale, 1) * 13px); font-weight: 600; color: var(--ink2); }
-.mo-free-hint { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); }
+/* 最终价格 / 无偿开关样式已随 ManualOrderPriceField 拆出 */
 .mo-submit-btn { width: 100%; margin-top: 4px; }
 
 /* ─── 响应式：手机（<600px）底部钉住价格条（价格条本体与样式已随 detail/MoMobileBar.vue 拆出） ─── */
