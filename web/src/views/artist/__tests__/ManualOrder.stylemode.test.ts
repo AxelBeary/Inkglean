@@ -293,7 +293,7 @@ describe('ManualOrder 画风模式（SPEC-PRICE-2）', () => {
     await flushPromises()
 
     await fillQqAndSubmit(wrapper)
-    expect(warnSpy).toHaveBeenCalledWith('manualOrder.selectSizeOrPrice')
+    expect(warnSpy).toHaveBeenCalledWith('manualOrder.selectSizeOrPriceOrFree')
     expect(h.created).toBeNull()
 
     wrapper.unmount()

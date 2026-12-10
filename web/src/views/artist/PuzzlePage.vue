@@ -233,7 +233,13 @@ interface LoadedSlice {
   w: number
 }
 
-async function buildCanvas(imgs: PickImage[]) {
+/**
+ * 拼图绘制（副作用：重设 previewCanvas 宽高并绘制）。
+ * isStale：由调用方提供的「本轮是否已过期」判断。必须在**触碰画布之前**调用——本函数是 async，
+ * 逐张 await 期间渲染序号可能已被新一轮自增；只在返回后由调用方比较序号只能挡住状态回写，
+ * 挡不住旧像素覆盖新画布（issue #188-12）。
+ */
+async function buildCanvas(imgs: PickImage[], isStale: () => boolean = () => false) {
   const loaded: LoadedSlice[] = []
   for (const img of imgs) {
     try {
@@ -264,7 +270,8 @@ async function buildCanvas(imgs: PickImage[]) {
   const canvasW = Math.max(...rowWidths)
   const canvasH = rows.length * TARGET_H + (rows.length - 1) * GAP
 
-  if (isUnmounted) return null
+  // 过期就到此为止：下面一碰画布（改宽高/清屏/绘制）就会用旧选图覆盖新画布
+  if (isUnmounted || isStale()) return null
   const canvas = previewCanvas.value
   if (!canvas) return null
   canvas.width = canvasW
@@ -294,7 +301,8 @@ async function renderPreview() {
   const seq = ++renderSeq
   previewBusy.value = true
   try {
-    const canvas = await buildCanvas(picked.value)
+    // 把本轮序号快照传进去：过期判断下沉到 buildCanvas 写入画布之前（#188-12）
+    const canvas = await buildCanvas(picked.value, () => seq !== renderSeq)
     if (seq !== renderSeq) return
     previewReady.value = !!canvas && picked.value.length >= 2
     if (!previewReady.value && previewCanvas.value) {

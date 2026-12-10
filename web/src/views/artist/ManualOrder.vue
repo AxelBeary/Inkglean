@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <!-- REQ-015: 手动录单全屏双栏独立页面（原 560px 抽屉 → 独立路由 /orders/new） -->
   <!-- v0.42 拆分：双栏搬到 ManualOrderLeft/ManualOrderRight（props/emit + defineExpose），父组件保留表单骨架/初始化/QQ历史/草稿/结果 -->
   <div class="manual-order-page">
@@ -424,6 +424,8 @@ interface RightDraftState {
   customAddons?: unknown[]
   finalPriceYuan?: number | null
   priceTouched?: boolean
+  /** #188-9: 本单无偿标记（无价单必须显式标记，需随草稿保留） */
+  freeOrder?: boolean
 }
 
 /** 表单是否有内容（任一字段非空）——有内容才落盘，避免空表单刷新生造草稿键 */
@@ -444,6 +446,7 @@ function hasDraftContent() {
     || r.rushId != null
     || (r.customAddons || []).length > 0
     || r.finalPriceYuan != null
+    || !!r.freeOrder
 }
 
 function saveDraft() {
@@ -472,7 +475,9 @@ function saveDraft() {
     customAddons: r.customAddons || [],
     // G2: 手输价格恢复（恢复时保留脏标记，避免被重算价格覆盖）
     finalPriceYuan: r.finalPriceYuan,
-    priceTouched: r.priceTouched
+    priceTouched: r.priceTouched,
+    // #188-9: 无偿标记随草稿保存（否则刷新后无价单失去显式标记、提交会被拦）
+    freeOrder: r.freeOrder
   }))
 }
 
@@ -529,6 +534,7 @@ interface ManualDraftShape {
   customAddons?: Array<Record<string, unknown>>
   finalPriceYuan?: number | null
   priceTouched?: boolean
+  freeOrder?: boolean
 }
 
 /** 把草稿回填到表单（画风/尺寸/增项若已被画师删除则逐项丢弃——右栏 setDraftState 内部校验） */
@@ -553,7 +559,8 @@ function applyDraft(draft: ManualDraftShape) {
     rushId: ss.rushId ?? null,
     customAddons: draft.customAddons,
     finalPriceYuan: draft.finalPriceYuan,
-    priceTouched: draft.priceTouched
+    priceTouched: draft.priceTouched,
+    freeOrder: !!draft.freeOrder
   })
   markRemoteApply()
 }

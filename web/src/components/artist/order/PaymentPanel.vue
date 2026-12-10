@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <!-- B7: 额度池收款记录（v0.40 拆分：整卡搬自 OrderDetail.vue，零行为变化） -->
   <el-card class="od-card">
     <template #header>
@@ -9,8 +9,13 @@
       </CardHead>
     </template>
     <div v-loading="paymentsLoading">
+      <!-- #188-9: 无偿订单（final_price_cents 为 null = 不收款）——显式徽标，不显示 ¥0 金额与进度条 -->
+      <div v-if="freeOrder" class="pool-free-order">
+        <el-tag type="info">{{ $t('orderDetail.freeOrder') }}</el-tag>
+        <span class="pool-free-order-hint">{{ $t('orderDetail.freeOrderHint') }}</span>
+      </div>
       <!-- 已收 / 应收 / 待收 + 进度条 -->
-      <div class="pool-summary">
+      <div v-else class="pool-summary">
         <div class="pool-nums">
           <span>{{ $t('orderDetail.payPaid') }} <strong>¥{{ formatCents(poolPaidCents) }}</strong></span>
           <span>/ {{ $t('orderDetail.payFinal') }} <strong>¥{{ formatCents(poolFinalCents) }}</strong></span>
@@ -133,6 +138,8 @@ defineProps({
   poolPercent: { type: Number, default: 0 },
   installmentRefs: { type: Array as PropType<InstallmentRefRow[]>, default: () => [] },
   isTerminal: Boolean,
+  // #188-9: 无偿订单（订单最终价为 null）——金额区换成「无偿 / 无需收款」徽标
+  freeOrder: Boolean,
   // R-4: 撤销请求在途时禁用全部撤销按钮（防连击直接伤钱；父级传 paymentSubmitting）
   revokeSubmitting: Boolean
 })
@@ -147,6 +154,9 @@ function formatDate(str: string) {
 <style scoped>
 /* ─── B7: 额度池收款区（自 OrderDetail.vue 原样搬入） ─── */
 .pool-summary { margin-bottom: 16px; }
+/* #188-9: 无偿订单徽标（对齐客户端 0 元订单的 zero-order 范式） */
+.pool-free-order { display: flex; align-items: center; gap: 10px; margin-bottom: 16px; }
+.pool-free-order-hint { font-size: calc(var(--font-scale, 1) * 13px); color: var(--ink3); }
 .pool-nums { display: flex; align-items: baseline; gap: 6px; font-size: calc(var(--font-scale, 1) * 14px); color: var(--ink2); flex-wrap: wrap; }
 .pool-nums strong { color: var(--ink); font-size: calc(var(--font-scale, 1) * 16px); font-family: var(--f-d); font-variant-numeric: tabular-nums; }
 .pool-remaining { margin-left: auto; }
