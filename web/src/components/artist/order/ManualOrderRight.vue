@@ -374,10 +374,12 @@ async function runPostCreate(order: OrderDetail, idemKey: string, only?: PostCre
     const manualCents = yuanToCents(finalPriceYuan.value)
     if (manualCents > 0) {
       try {
-        await artistApi.updatePrice(order.id, {
-          finalPriceCents: manualCents,
-          quoteSnapshot: order.quote_snapshot || null
-        })
+        // issue #188-10：改价不再回传 quoteSnapshot。建单响应里的快照由服务端按增项拼串生成
+        // （order-create.ts buildStyleQuoteSnapshot 无长度上限，20 条长名增项即可 >500 字符），
+        // 而 PUT /price 的 body schema 对该字段 maxLength: 500 → 超长在 handler 之前先 400，
+        // 手输价永远落不了库。改价只改价：服务端 UPDATE 是 COALESCE(?, quote_snapshot)，
+        // 不传即保留原快照（既不截断也不清空）。
+        await artistApi.updatePrice(order.id, { finalPriceCents: manualCents })
       } catch (e) { mark('price', t('manualOrder.postCreateFailed.price', { message: (e as Error).message })) }
     }
   }
