@@ -2,7 +2,7 @@ import crypto from 'crypto'
 import db from '../../db/connection.js'
 import type { ConsentRecord } from '../legal/consent.js'
 import { AppError, E } from '../../shared/errors.js'
-import { isValidArtistCode } from '../../shared/validate.js'
+import { clampInt, isValidArtistCode } from '../../shared/validate.js'
 import { RESERVED_SUBDOMAINS } from '../../shared/validate.js'
 import { seedArtistStages } from '../artist/workflow.service.js'
 import { bindTotpInit, createSession, checkTotpLocked, registerTotpFailure } from '../auth/auth.service.js'
@@ -192,8 +192,10 @@ export function listInviteCodes(query: InviteCodeListQuery = {}): { rows: Invite
     qParams.push(`%${escaped}%`)
   }
 
-  const page = Math.max(1, Math.trunc(query.page ?? 1))
-  const pageSize = Math.min(INVITE_PAGE_SIZE_MAX, Math.max(1, Math.trunc(query.pageSize ?? INVITE_PAGE_SIZE_DEFAULT)))
+  // 2026-12-10 debug 批：'1e309' 经 AJV 强转为 Infinity 后通过 integer 校验，
+  // (Infinity-1)*pageSize = Infinity 进 SQL OFFSET → SqliteError: datatype mismatch。
+  const page = clampInt(query.page, 1, 1, Number.MAX_SAFE_INTEGER)
+  const pageSize = clampInt(query.pageSize, INVITE_PAGE_SIZE_DEFAULT, 1, INVITE_PAGE_SIZE_MAX)
 
   const where = `WHERE 1 = 1 ${clause} ${qClause}`
   const allParams = [...params, ...qParams]

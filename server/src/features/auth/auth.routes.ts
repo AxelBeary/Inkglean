@@ -430,7 +430,8 @@ export default async function authRoutes(fastify: FastifyInstance) {
    */
   fastify.post('/api/auth/webauthn/register-verify', { preHandler: requireAuth }, async (request) => {
     const { verifyRegistration, generateDeviceNameFromUA } = await import('./webauthn.js')
-    const credential = request.body as Record<string, unknown>
+    // 空 JSON body（字面 null）归一为 {}：交给 verifyRegistration 的字段校验给 400
+    const credential = (request.body ?? {}) as Record<string, unknown>
     const credentialRow = await verifyRegistration(request.artist, credential, reqHost(request), reqScheme(request))
 
     // 设置设备名（UA 摘要）
@@ -520,8 +521,9 @@ export default async function authRoutes(fastify: FastifyInstance) {
   fastify.patch('/api/auth/webauthn/credentials/:id', { preHandler: requireAuth }, async (request) => {
     const { updateCredentialName } = await import('./webauthn.js')
     const { id } = request.params as { id: string }
-    const { deviceName } = request.body as { deviceName: string }
-    if (!deviceName || deviceName.trim().length === 0) {
+    const { deviceName } = (request.body ?? {}) as { deviceName?: unknown }
+    // 判类型再 trim：非字符串（如 {} / []）此前会在 .trim() 上抛 TypeError 变 500
+    if (typeof deviceName !== 'string' || deviceName.trim().length === 0) {
       throw new AppError(E.VALIDATION, 400, { field: 'deviceName' })
     }
     const credential = updateCredentialName(Number(id), request.artist.id, deviceName.trim())
@@ -646,9 +648,10 @@ export default async function authRoutes(fastify: FastifyInstance) {
     // SRV-15 修复（2026-09-17）：复用账号级锁定（对齐登录路径 checkTotpLocked/registerTotpFailure 口径）——
     // 此前仅有按 IP 粗限流，持会话者可换 IP 持续爆破当前 6 位码。
     checkTotpLocked(artist)
-    const body = request.body as { code?: string }
-    const code = body.code
-    if (!code || !/^\d{6}$/.test(code)) throw new AppError(E.VALIDATION, 400, { field: 'code' })
+    // 空 JSON body（字面 null）时 request.body 为 null：安全取值 + 严格判字符串，
+    // 否则 body.code 抛 TypeError → 500（畸形输入应为 400，不落全局错误处理器）
+    const code = (request.body as { code?: unknown } | null)?.code
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new AppError(E.VALIDATION, 400, { field: 'code' })
     const { verifyTotp } = await import('./totp.js')
     if (!verifyTotp(artist.totp_secret, code, Date.now())) {
       registerTotpFailure(artist.id)
@@ -670,7 +673,8 @@ export default async function authRoutes(fastify: FastifyInstance) {
     guardRateLimit(`totp-rebind-confirm:${request.ip}`, 10, 5 * 60_000)
 
     const artist = request.artist
-    const body = request.body as Record<string, unknown>
+    // 空 JSON body（字面 null）归一为 {}：后续按字段缺失走 400，不抛 TypeError
+    const body = (request.body ?? {}) as Record<string, unknown>
 
     const { verifyTotp, verifyTotpWithCounter, hashTotpCode } = await import('./totp.js')
     const { hasPasskeyCredentials } = await import('./webauthn.js')
