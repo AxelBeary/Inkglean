@@ -2618,6 +2618,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     },
     navGroupOverview: 'Overview', navGroupOps: 'Operations', navGroupConfig: 'Config & Monitor',
     backToAdmin: 'Back to dashboard', panelTitle: 'Admin panel',
+    // #188-2: shown when the step-up probe cannot confirm the session within 4s
+    stepUpProbeTimeout: 'Could not confirm admin verification status. Admin content is paused.',
     artistCount: 'Artists', totalOrders: 'Total orders', activeOrders: 'Active orders',
     artistList: 'Artist list', manageArtists: 'Manage artists',
     colName: 'Name', colSubdomain: 'Home ID', colQq: 'QQ No.', colStatus: 'Status', colBio: 'Bio',

@@ -2,6 +2,7 @@
 // 覆盖：step-up 窗口内免弹；401 STEP_UP_REQUIRED → 弹 StepUpDialog；
 //       验证通过关闭；取消验证跳回画师后台
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { markRaw } from 'vue'
 import { mount, flushPromises } from '@vue/test-utils'
 import AdminLayout from '../AdminLayout.vue'
 
@@ -65,7 +66,18 @@ const EP_STUBS = {
   'el-tooltip': { template: '<span><slot /></span>' },
   'el-icon': { template: '<i><slot /></i>' },
   'el-drawer': { template: '<div><slot /><slot name="header" /></div>' },
-  'router-view': { template: '<div class="router-view-stub" />' }
+  'el-button': { template: '<button type="button" @click="$emit(\'click\')"><slot /></button>' },
+  'el-skeleton': {
+    name: 'ElSkeleton',
+    props: ['rows', 'animated'],
+    template: '<div class="skeleton-stub" :data-rows="rows" />'
+  },
+  // #188-2：替身必须把默认 slot 渲染出来，否则骨架/子路由两个分支都观测不到
+  'router-view': {
+    name: 'RouterView',
+    data: () => ({ RoutedPage: markRaw({ name: 'RoutedPage', template: '<div class="routed-page-stub" />' }) }),
+    template: '<div class="router-view-stub"><slot :Component="RoutedPage" /></div>'
+  }
 }
 
 const mountedWrappers: ReturnType<typeof mount>[] = []
@@ -73,7 +85,7 @@ const mountedWrappers: ReturnType<typeof mount>[] = []
 function mountLayout() {
   const wrapper = mount(AdminLayout, {
     global: {
-      mocks: { $t: (key: string) => key },
+      mocks: { $t: (key: string) => key, $route: { path: '/admin' } },
       stubs: EP_STUBS
     }
   })
@@ -95,6 +107,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const wrapper of mountedWrappers.splice(0)) wrapper.unmount()
+  vi.useRealTimers()
   vi.restoreAllMocks()
 })
 
@@ -190,5 +203,77 @@ describe('AdminLayout 入口级 step-up 守卫（REQ-041）', () => {
     await flushPromises()
 
     expect(wrapper.find('.stepup-stub').exists()).toBe(true)
+  })
+})
+
+// #188-2：探测期不再整块空白——骨架 + 4s 独立超时 + 重试出口（超时态仍不渲染子路由）
+describe('#188-2 step-up 探测期骨架 / 超时重试', () => {
+  it('探针 pending 时渲染骨架，子路由不可见', async () => {
+    h.status.mockImplementation(() => new Promise(() => {}))
+    const wrapper = mountLayout()
+    await flushPromises()
+
+    expect(wrapper.find('.stepup-probe-pending').exists()).toBe(true)
+    expect(wrapper.find('.stepup-probe-pending').attributes('aria-busy')).toBe('true')
+    expect(wrapper.find('.skeleton-stub').exists()).toBe(true)
+    expect(wrapper.find('.routed-page-stub').exists()).toBe(false)
+    expect(wrapper.find('.stepup-probe-error').exists()).toBe(false)
+  })
+
+  it('4s 探针超时 → 提示 + 重试按钮，子路由仍不可见', async () => {
+    vi.useFakeTimers()
+    h.status.mockImplementation(() => new Promise(() => {}))
+    const wrapper = mountLayout()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(wrapper.find('.stepup-probe-pending').exists()).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(3999)
+    expect(wrapper.find('.stepup-probe-error').exists()).toBe(false)
+
+    await vi.advanceTimersByTimeAsync(1)
+    expect(wrapper.find('.stepup-probe-pending').exists()).toBe(false)
+    const banner = wrapper.find('.stepup-probe-error')
+    expect(banner.exists()).toBe(true)
+    expect(banner.text()).toContain('admin.stepUpProbeTimeout')
+    expect(banner.find('button').text()).toBe('common.loadRetry')
+    expect(wrapper.find('.routed-page-stub').exists()).toBe(false)
+  })
+
+  it('点重试 → 恢复骨架并再次探测', async () => {
+    vi.useFakeTimers()
+    h.status.mockImplementation(() => new Promise(() => {}))
+    const wrapper = mountLayout()
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(wrapper.find('.stepup-probe-error').exists()).toBe(true)
+    expect(h.status).toHaveBeenCalledTimes(1)
+
+    await wrapper.find('.stepup-probe-error button').trigger('click')
+    await vi.advanceTimersByTimeAsync(0)
+
+    expect(h.status).toHaveBeenCalledTimes(2)
+    expect(wrapper.find('.stepup-probe-pending').exists()).toBe(true)
+    expect(wrapper.find('.stepup-probe-error').exists()).toBe(false)
+    expect(wrapper.find('.routed-page-stub').exists()).toBe(false)
+  })
+
+  it('已验证 → 骨架消失、子路由渲染', async () => {
+    h.status.mockResolvedValue({ upgraded: true })
+    const wrapper = mountLayout()
+    await flushPromises()
+
+    expect(wrapper.find('.stepup-probe-pending').exists()).toBe(false)
+    expect(wrapper.find('.stepup-probe-error').exists()).toBe(false)
+    expect(wrapper.find('.routed-page-stub').exists()).toBe(true)
+  })
+
+  it('401 STEP_UP_REQUIRED → 骨架消失并弹验证框，子路由不可见', async () => {
+    h.status.mockRejectedValue(stepUpRequiredError())
+    const wrapper = mountLayout()
+    await flushPromises()
+
+    expect(wrapper.find('.stepup-probe-pending').exists()).toBe(false)
+    expect(wrapper.find('.stepup-probe-error').exists()).toBe(false)
+    expect(wrapper.find('.stepup-stub').exists()).toBe(true)
+    expect(wrapper.find('.routed-page-stub').exists()).toBe(false)
   })
 })

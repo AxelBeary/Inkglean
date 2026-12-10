@@ -2633,6 +2633,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     },
     navGroupOverview: '概览', navGroupOps: '运营', navGroupConfig: '配置与监控',
     backToAdmin: '返回后台', panelTitle: '管理员面板',
+    // #188-2：step-up 检查 4s 仍无法确认时的提示（重试按钮复用 common.loadRetry）
+    stepUpProbeTimeout: '暂时无法确认管理员验证状态，后台内容已暂停加载。',
     artistCount: '画师数', totalOrders: '总订单', activeOrders: '活跃订单',
     artistList: '画师列表', manageArtists: '管理画师',
     colName: '昵称', colSubdomain: '主页标识', colQq: 'QQ号', colStatus: '状态', colBio: '简介',

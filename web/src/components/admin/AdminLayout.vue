@@ -67,9 +67,18 @@
         <el-main class="main-content">
           <!-- 点名2: 管理后台子路由切换 fade-slide（与 App.vue 同款，克制）
                REQ-041: 首次 step-up 探测完成前/未验证时不渲染子路由——
-               避免后台数据请求在验证弹窗背后先行触发（401 toast 与弹窗双焦点） -->
+               避免后台数据请求在验证弹窗背后先行触发（401 toast 与弹窗双焦点）
+               #188-2: 探测期改出骨架（不再整块空白）；4s 独立超时后出「无法确认 + 重试」，
+               超时态同样不渲染子路由（安全语义不变） -->
           <router-view v-slot="{ Component }">
-            <template v-if="!stepUpInitializing && !stepUpVisible">
+            <div v-if="stepUpInitializing" class="stepup-probe-pending" aria-busy="true">
+              <el-skeleton :rows="3" animated />
+            </div>
+            <div v-else-if="stepUpTimedOut" class="stepup-probe-error" role="alert">
+              <p class="stepup-probe-error-text">{{ $t('admin.stepUpProbeTimeout') }}</p>
+              <el-button size="small" type="primary" plain @click="retryStepUp">{{ $t('common.loadRetry') }}</el-button>
+            </div>
+            <template v-else-if="!stepUpVisible">
               <transition name="fade-slide" mode="out-in">
                 <component :is="Component" :key="$route.path" />
               </transition>
@@ -206,6 +215,9 @@ onMounted(() => {
 onUnmounted(() => {
   mqNarrow.removeEventListener('change', onNarrowChange)
   mqMobile.removeEventListener('change', onMobileChange)
+  // #188-2：作废在途探针，防超时定时器在组件销毁后回调
+  stepUpProbeSeq += 1
+  if (stepUpProbeTimer) { clearTimeout(stepUpProbeTimer); stepUpProbeTimer = null }
 })
 
 // 窗口变宽时自动关闭抽屉
@@ -231,23 +243,60 @@ const stepUpVisible = ref(false)
 const stepUpChecking = ref(false)
 // 首次探测完成前不渲染子路由（避免后台请求在验证弹窗背后先行触发）
 const stepUpInitializing = ref(true)
+// #188-2：探针独立超时（4s）后仍无法确认验证状态 → 不渲染子路由，改出「提示 + 重试」
+const stepUpTimedOut = ref(false)
+const STEP_UP_PROBE_TIMEOUT_MS = 4000
+/** 探针的独立超时哨兵：区别于后端错误，只有它代表「无法确认」 */
+const STEP_UP_PROBE_TIMEOUT = Symbol('step-up-probe-timeout')
+let stepUpProbeTimer: ReturnType<typeof setTimeout> | null = null
+let stepUpProbeSeq = 0
 
-/** 探测 step-up 状态：不足（401 STEP_UP_REQUIRED）→ 弹验证；窗口内 → 免弹 */
+/** 探测 step-up 状态：不足（401 STEP_UP_REQUIRED）→ 弹验证；窗口内 → 免弹。
+ *  #188-2：只给本探针加 4s 超时，不动 http.ts 的全局 15s；超时视为「无法确认」，
+ *  子路由继续不渲染（安全语义不变），给用户「提示 + 重试」出口。 */
 async function checkStepUp() {
   if (stepUpChecking.value) return
   stepUpChecking.value = true
+  const seq = ++stepUpProbeSeq
+
   try {
-    await stepUpApi.status()
+    await Promise.race([
+      stepUpApi.status(),
+      new Promise<never>((_, reject) => {
+        stepUpProbeTimer = setTimeout(() => reject(STEP_UP_PROBE_TIMEOUT), STEP_UP_PROBE_TIMEOUT_MS)
+      })
+    ])
+    if (seq !== stepUpProbeSeq) return
+    // 已确认在 30 分钟窗口内 → 放行子路由
+    stepUpTimedOut.value = false
   } catch (err) {
+    if (seq !== stepUpProbeSeq) return
+    if (err === STEP_UP_PROBE_TIMEOUT) {
+      // 超时 = 无法确认：安全方向从严，子路由继续不渲染，改出重试出口
+      stepUpTimedOut.value = true
+      return
+    }
     // 只响应后端 401 码；其余（网络/权限等）交由 useSessionGuard 兜底，不阻塞骨架
     const e = err as ApiError
     if (e.status === 401 && e.code === 'STEP_UP_REQUIRED') {
+      stepUpTimedOut.value = false
       stepUpVisible.value = true
     }
   } finally {
-    stepUpChecking.value = false
-    stepUpInitializing.value = false
+    if (stepUpProbeTimer) { clearTimeout(stepUpProbeTimer); stepUpProbeTimer = null }
+    if (seq === stepUpProbeSeq) {
+      stepUpChecking.value = false
+      stepUpInitializing.value = false
+    }
   }
+}
+
+/** #188-2：超时后的重试出口——恢复骨架并重新探测（重试期间仍不渲染子路由） */
+function retryStepUp() {
+  if (stepUpChecking.value) return
+  stepUpTimedOut.value = false
+  stepUpInitializing.value = true
+  void checkStepUp()
 }
 
 /** 验证通过：cookie 已覆盖为升级 token，后续 admin API 自然放行 */
@@ -450,6 +499,15 @@ function onStepUpCancel() {
   container-type: inline-size;
   /* K1（波2，灰沼教训）：主内容区底色随主题即时切换，不插值 */
 }
+/* #188-2：step-up 探测期骨架 / 超时提示——高度贴近内容区，避免放行后布局跳动 */
+.stepup-probe-pending { min-height: 320px; padding: 8px 0; }
+.stepup-probe-error {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px;
+  max-width: 1280px; margin: 0 auto; padding: 16px;
+  background: var(--paper2); border: 1px solid var(--line); border-radius: var(--r-m);
+}
+.stepup-probe-error-text { margin: 0; color: var(--ink2); font-size: 13px; line-height: 1.6; }
+
 /* 内容容器：max-width 1280 居中（页面组件内部只写 .admin-page 语义类） */
 .main-content :deep(.admin-page) {
   max-width: 1280px;
