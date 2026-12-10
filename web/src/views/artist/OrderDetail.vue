@@ -271,6 +271,7 @@
         :installment-refs="installmentRefs"
         :is-terminal="isTerminal"
         :revoke-submitting="paymentSubmitting"
+        :free-order="isFreeOrder"
         @open-pay="payDialogVisible = true"
         @revoke="handleRevokePayment"
         @collect="openNodePayDialog"
@@ -523,6 +524,10 @@ const {
   poolPaidCents, poolFinalCents, poolRemainingCents, poolPercent, poolOverpaidCents,
   installmentRefs, nextDueInstallment, remainingCents, scrollToPayment
 } = useOrderPaymentPanel({ order, routeId, onRefresh: loadOrder })
+
+// #188-9: 无偿订单——最终价与总价都为 null（0 元单是金额 0，不走这条；价格由画师手输或档位算价得到）。
+// 画师端详情下发的是库列名（final_price_cents / total_price_cents），不是 camel 防御字段。
+const isFreeOrder = computed(() => order.value?.final_price_cents == null && order.value?.total_price_cents == null)
 
 // R18/R19: Ctrl+V 粘贴上传（复用 usePasteUpload，焦点路由：
 // 备注输入框聚焦时 → 备注附图（单张，经 NotesPanel expose）；否则 → 订单图库（多张））

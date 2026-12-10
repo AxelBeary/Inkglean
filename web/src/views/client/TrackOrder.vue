@@ -161,7 +161,8 @@
         </div>
 
         <!-- SPEC-003 §5.5: 价格与付款（客户视角：附加项仅 name+金额，不显示 description/id/created_at） -->
-        <div class="price-block" v-if="order.finalPriceCents != null || order.extraItems?.length || order.installments?.length">
+        <!-- #188-9: 价格区恒渲染——有价显示金额，0 元显示 0 元徽标，null 价显示「无偿订单」徽标（不再是整块空白） -->
+        <div class="price-block">
           <h4 class="price-title">{{ $t('track.priceTitle') }}</h4>
           <!-- 附加项明细 -->
           <div v-if="order.extraItems?.length" class="extra-lines">
@@ -179,6 +180,11 @@
           <div v-if="order.finalPriceCents === 0" class="zero-order-row">
             <el-tag type="info">{{ $t('track.zeroOrder') }}</el-tag>
             <span class="zero-order-hint">{{ $t('track.zeroOrderHint') }}</span>
+          </div>
+          <!-- #188-9: 无偿订单显式化——null 价 = 无偿（不收款）。不显示 ¥0、也不用「—」占位 -->
+          <div v-if="order.finalPriceCents == null" class="zero-order-row">
+            <el-tag type="info">{{ $t('track.freeOrder') }}</el-tag>
+            <span class="zero-order-hint">{{ $t('track.freeOrderHint') }}</span>
           </div>
           <!-- B7: 付款进度（额度池模型：进度条 + 四项数据，不显示画师内部节点名） -->
           <div v-if="order.finalPriceCents != null && order.finalPriceCents > 0" class="pay-progress">

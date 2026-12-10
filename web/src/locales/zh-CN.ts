@@ -1539,6 +1539,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // D-3（R-11）: 零元订单显式化
     zeroOrder: '0 元订单',
     zeroOrderHint: '本订单为 0 元，无需收款',
+    // #188-9: 无偿订单（null 价 = 无偿，无需收款）
+    freeOrder: '无偿订单',
+    freeOrderHint: '本订单为无偿订单，无需收款',
     searchFailed: '查询失败，请稍后重试',
     // U1: 需求回顾
     briefTitle: '需求回顾', briefRefAlt: '参考图',
@@ -1975,6 +1978,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     commCopyBtn: '复制文案并唤起QQ', commCopied: '已复制节点文案，正在唤起QQ',
     commNoQq: '未设置客户QQ', commNoStage: '该订单未接入流程节点，暂无话术', commNoSpeech: '当前节点暂无话术',
     // B7: 额度池收款区
+    // #188-9: 无偿订单（最终价为 null）
+    freeOrder: '无偿订单', freeOrderHint: '本订单为无偿订单，无需收款',
     payTitle: '收款记录', payAddBtn: '+ 记录收款',
     payPaid: '已收', payFinal: '应收', payRemaining: '待收', payOverpaid: '多收',
     payFlowTitle: '收款流水', payRevoke: '撤销', payEmpty: '暂无收款记录',
@@ -2097,7 +2102,10 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     customAddonPriceRequired: '请填写自定义增项金额',
     removeCustomAddon: '删除自定义增项',
     customAddonMax: '最多添加 20 条自定义增项',
-    selectSizeOrPrice: '请先选择画风和尺寸，或手动填写最终价格',
+    selectSizeOrPriceOrFree: '请选择尺寸、填写价格，或勾选「本单无偿」',
+    // #188-9: 无偿单显式开关
+    freeOrder: '本单无偿',
+    freeOrderHint: '勾选后不收款，订单不写入价格',
     // F6: 录单草稿（localStorage 暂存 + 恢复提示）
     draftFound: '发现未提交的录单草稿，是否恢复？',
     draftRestored: '已恢复草稿',
