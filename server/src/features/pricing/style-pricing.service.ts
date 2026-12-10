@@ -322,21 +322,32 @@ export function applyMultipliersAndDiscount(
   }
 }
 
-// ─── 核心计算（编排三段） ───
+// ─── 档位可接单校验（单一口径：计价引擎与无偿单共用） ───
 
-export function calculateStylePrice(artistId: number, opts: CalculateStylePriceOpts): StylePriceResult {
-  const { styleSizeId, addons = [], discountCode = null } = opts
+/** 校验通过的档位行（含所属画风的归属/启用/尺寸三态） */
+export interface BookableStyleSize {
+  id: number
+  art_style_id: number
+  name: string
+  base_price: number
+  artist_id: number
+  is_active: number
+  style_name: string
+  display_status: string
+}
 
-  // 1. 验证尺寸存在且属于该画师的活跃画风
+/**
+ * 校验尺寸存在、归属该画师、画风未停用、尺寸仍可接单，并返回该行。
+ * 抽成独立函数的原因：无偿单（#188-9 收尾）也要保留档位信息，但它不走计价引擎，
+ * 两处必须共用同一份校验——各自抄一遍就会让免费单能把别人的档位塞进订单。
+ */
+export function resolveBookableStyleSize(artistId: number, styleSizeId: number): BookableStyleSize {
   const size = db.prepare(`
     SELECT ss.*, s.artist_id, s.is_active, s.name AS style_name
     FROM style_sizes ss
     JOIN art_styles s ON s.id = ss.art_style_id
     WHERE ss.id = ?
-  `).get(styleSizeId) as {
-    id: number; art_style_id: number; name: string; base_price: number
-    artist_id: number; is_active: number; style_name: string; display_status: string
-  } | undefined
+  `).get(styleSizeId) as BookableStyleSize | undefined
 
   if (!size) throw new AppError(E.STYLE_SIZE_NOT_FOUND, 404)
   if (size.artist_id !== artistId) throw new AppError(E.STYLE_SIZE_NOT_FOUND, 404)
@@ -345,6 +356,16 @@ export function calculateStylePrice(artistId: number, opts: CalculateStylePriceO
   if (size.display_status && size.display_status !== 'available') {
     throw new AppError(E.STYLE_SIZE_NOT_AVAILABLE, 400, { displayStatus: size.display_status })
   }
+  return size
+}
+
+// ─── 核心计算（编排三段） ───
+
+export function calculateStylePrice(artistId: number, opts: CalculateStylePriceOpts): StylePriceResult {
+  const { styleSizeId, addons = [], discountCode = null } = opts
+
+  // 1. 验证尺寸存在且属于该画师的活跃画风
+  const size = resolveBookableStyleSize(artistId, styleSizeId)
 
   // 2. 基础价入整数分（公式链起点，后续所有百分比金额以此为基准）
   const baseCents = Math.round(size.base_price * 100)

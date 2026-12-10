@@ -364,6 +364,12 @@ export interface CreateManualOrderRequest {
   discountCode?: string | null
   styleSizeId?: number | null
   styleAddons?: StyleAddonSelection[]
+  /**
+   * #188-9 收尾：本单无偿（默认 false）。true 时后端保留 styleSizeId，
+   * 但总价/最终价/报价快照全为 NULL 且不生成明细、分期、收款条目；
+   * 同时夹带价格字段会被后端 400 拒绝。
+   */
+  freeOrder?: boolean
 }
 
 /**

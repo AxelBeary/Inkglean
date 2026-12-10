@@ -15,6 +15,15 @@ import { withIdempotency, readIdempotencyKey } from '../../shared/idempotency.js
 // 订单路由 - 画师端列表/队列/统计子插件（从 order.routes.ts 拆出）
 // ============================================
 
+/**
+ * #188-9 收尾：手动录单的「价格字段」受理面。
+ * 本端点从不接受客户端价格（金额只能由服务端引擎按档位+增项算出）。这里显式声明这几个字段
+ * 不是为了受理，而是为了在「无偿 + 价格」这种自相矛盾的载荷上明确 400——
+ * schema 的 additionalProperties:false 会把未声明字段静默剥离，矛盾就被无声吞掉了。
+ * freeOrder 未开时它们仍按老样子被忽略（结果与过去被剥离一致：本端点从不落客户端价格）。
+ */
+const CLIENT_PRICE_FIELDS = ['finalPriceCents', 'totalPriceCents', 'quoteSnapshot'] as const
+
 /** 队列行对外形状：snake_case → 前端 camelCase，焦点图换签名 URL（三个 zone 同款） */
 function mapQueueRow(order: ArtistOrderRow): ArtistOrderRow {
   const mapped: ArtistOrderRow = {
@@ -137,13 +146,47 @@ export async function orderListRoutes(fastify: FastifyInstance) {
               additionalProperties: false
             },
             maxItems: 20
-          }
+          },
+          // #188-9 收尾：无偿单开关（默认 false）。true = 保留档位信息、整条金额链跳过。
+          freeOrder: { type: 'boolean' },
+          // 价格字段声明见 CLIENT_PRICE_FIELDS 注释：只为「无偿 + 价格」时能明确 400
+          finalPriceCents: { type: ['integer', 'null'] },
+          totalPriceCents: { type: ['integer', 'null'] },
+          quoteSnapshot: { type: ['string', 'null'] }
         },
         additionalProperties: false
       }
     }
   }, async (request: FastifyRequest, reply: FastifyReply) => {
-    const { clientQq, clientName, description, priority, clientNotify, references, discountCode, styleSizeId, styleAddons } = request.body as { clientQq: string; clientName?: string | null; description?: string | null; priority?: string; clientNotify?: boolean; references?: string[]; discountCode?: string | null; styleSizeId?: number | null; styleAddons?: Array<{ styleAddonId: number; quantity?: number }> }
+    type ManualOrderBody = {
+      clientQq: string
+      clientName?: string | null
+      description?: string | null
+      priority?: string
+      clientNotify?: boolean
+      references?: string[]
+      discountCode?: string | null
+      styleSizeId?: number | null
+      styleAddons?: Array<{ styleAddonId: number; quantity?: number }>
+      freeOrder?: boolean
+      // 价格字段只为互斥检查而声明（见 CLIENT_PRICE_FIELDS），永不计价、永不落库
+      finalPriceCents?: number | null
+      totalPriceCents?: number | null
+      quoteSnapshot?: string | null
+    }
+    const body = request.body as ManualOrderBody
+    const { clientQq, clientName, description, priority, clientNotify, references, discountCode, styleSizeId, styleAddons, freeOrder } = body
+
+    // #188-9 收尾：无偿单与价格字段互斥——明确 400，不静默吞（价格只能由服务端引擎算，客户端传价无意义）
+    if (freeOrder) {
+      const priceFields = CLIENT_PRICE_FIELDS.filter((key) => body[key] != null)
+      if (priceFields.length > 0) {
+        throw new AppError(E.VALIDATION, 400, {
+          fields: priceFields,
+          message: `无偿单不接受价格字段：${priceFields.join('、')}`
+        })
+      }
+    }
 
     // C-3 + P2-12：参考图路径校验（与自助下单一致，含文件存在性）
     if (references) {
@@ -167,6 +210,8 @@ export async function orderListRoutes(fastify: FastifyInstance) {
       discountCode: discountCode || null,
       styleSizeId: styleSizeId || null,
       styleAddons: styleAddons || [],
+      // #188-9 收尾：无偿单（保留档位、不生成任何金额）。未传 = false，行为与过去一致。
+      freeOrder: freeOrder === true,
       // v86：手动录单同样记来源 IP（排障：谁在哪个网络环境代客户建单）
       ip: request.ip
     }

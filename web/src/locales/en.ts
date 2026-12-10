@@ -2088,7 +2088,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     selectSizeOrPriceOrFree: 'Select a size, enter a price, or tick "Gratis order"',
     // #188-9: gratis order switch
     freeOrder: 'Gratis order',
-    freeOrderHint: 'No payment will be collected; no price is written',
+    freeOrderHint: 'No payment is collected: no price or add-on amounts are written; the selected size is still recorded',
     // F6: manual order draft (localStorage + restore prompt)
     draftFound: 'Found an unsaved manual order draft. Restore it?',
     draftRestored: 'Draft restored',

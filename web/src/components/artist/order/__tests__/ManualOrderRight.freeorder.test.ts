@@ -1,7 +1,9 @@
 // issue #188-9 回归：无价单必须显式勾「本单无偿」（产品拍板：null 价 = 无偿）。
 // 旧守卫只看 priceTouched（“曾经手输过”）：输入价再清空仍判 true → 放行无价单；无画风时整段不生效。
-// 现口径：勾无偿即放行（价格输入禁用并清空，提交不带档位/价格）；未勾则要求「选了尺寸或有有效手输价」，
+// 现口径：勾无偿即放行（价格输入禁用并清空）；未勾则要求「选了尺寸或有有效手输价」，
 // 二者皆无就拦下并提示含「无偿」；priceTouched 本身不再是放行依据。
+// #188-9 收尾：无偿单不再丢档位——提交载荷携带 styleSizeId + freeOrder: true、不带任何价格字段
+// （服务端凭 freeOrder 跳过算价）；自定义增项价也不补写，避免把无偿单写成有价单。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { ElInputNumber, ElSwitch, ElMessage } from 'element-plus'
@@ -28,6 +30,7 @@ vi.mock('vue-i18n', async (importOriginal) => {
 const h = vi.hoisted(() => ({
   created: null as Record<string, unknown> | null,
   updateCalls: 0,
+  extraCalls: 0,
   styleCalc: null as Record<string, unknown> | null
 }))
 
@@ -42,7 +45,10 @@ vi.mock('../../../../api/index.js', () => ({
       h.updateCalls += 1
       return Promise.resolve({})
     },
-    addExtraItem: () => Promise.resolve({}),
+    addExtraItem: () => {
+      h.extraCalls += 1
+      return Promise.resolve({})
+    },
     updateDeadline: () => Promise.resolve({}),
     updateStartDate: () => Promise.resolve({}),
     advanceStage: () => Promise.resolve({}),
@@ -120,11 +126,24 @@ async function submit(wrapper: ReturnType<typeof mountComp>) {
   await flushPromises()
 }
 
+/** 添加一条自定义增项（提交后走 addExtraItem 补写） */
+async function addCustomAddon(wrapper: ReturnType<typeof mountComp>, name: string, priceYuan: number) {
+  await wrapper.find('.mo-price-sticky .custom-addon-label button').trigger('click')
+  await flushPromises()
+  const editor = wrapper.find('.mo-price-sticky .custom-addon-editor')
+  await editor.find('input').setValue(name)
+  const numComp = editor.findComponent(ElInputNumber)
+  await numComp.vm.$emit('update:modelValue', priceYuan)
+  await editor.findAll('button').at(0)!.trigger('click')
+  await flushPromises()
+}
+
 describe('ManualOrderRight 无偿单（#188-9）', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     h.created = null
     h.updateCalls = 0
+    h.extraCalls = 0
     h.styleCalc = MOCK_STYLE_CALC
   })
   afterEach(() => {
@@ -132,7 +151,7 @@ describe('ManualOrderRight 无偿单（#188-9）', () => {
     vi.restoreAllMocks()
   })
 
-  it('勾「本单无偿」后：价格输入禁用并清空，提交成功且订单不带档位/价格', async () => {
+  it('勾「本单无偿」后：价格输入禁用并清空，提交成功且载荷带档位 + freeOrder、不带价格', async () => {
     const wrapper = mountComp()
     await flushPromises()
 
@@ -154,11 +173,15 @@ describe('ManualOrderRight 无偿单（#188-9）', () => {
 
     await submit(wrapper)
 
-    // 建单成功且订单价格为空的载体：不带档位（服务端有档位就会自动算价）、不带价格字段
+    // 建单载荷：档位保留（#188-9 收尾）+ 显式无偿；没有任何价格字段
     expect(h.created).not.toBeNull()
-    expect(h.created!).not.toHaveProperty('styleSizeId')
+    expect(h.created!.styleSizeId).toBe(111)
+    expect(h.created!.freeOrder).toBe(true)
+    // 无偿单的增项不计价，故不带 styleAddons
     expect(h.created!).not.toHaveProperty('styleAddons')
     expect(h.created!).not.toHaveProperty('finalPriceCents')
+    expect(h.created!).not.toHaveProperty('totalPriceCents')
+    expect(h.created!).not.toHaveProperty('quoteSnapshot')
     expect(h.created!).not.toHaveProperty('quote_snapshot')
     // 无偿单不调改价接口，也不落成 0 元改价
     expect(h.updateCalls).toBe(0)
@@ -202,9 +225,47 @@ describe('ManualOrderRight 无偿单（#188-9）', () => {
     await submit(wrapper)
 
     expect(h.created).not.toBeNull()
+    // 无档位时只留无偿标记：不出现 styleSizeId/styleAddons，也不出现任何价格字段
+    expect(h.created!.freeOrder).toBe(true)
     expect(h.created!).not.toHaveProperty('styleSizeId')
+    expect(h.created!).not.toHaveProperty('styleAddons')
     expect(h.created!).not.toHaveProperty('finalPriceCents')
     expect(h.updateCalls).toBe(0)
+    expect(wrapper.emitted('submit-success')).toHaveLength(1)
+
+    wrapper.unmount()
+  })
+
+  it('无偿单带自定义增项 → 建单照常，但增项价不落库（不调 addExtraItem）', async () => {
+    const wrapper = mountComp()
+    await flushPromises()
+
+    await selectSizeAndCalc(wrapper)
+    await addCustomAddon(wrapper, '加急费', 50)
+    await setFree(wrapper, true)
+    await submit(wrapper)
+
+    // 档位带上了，但增项价一个都没写——无偿单里"增项"不产生金额行
+    expect(h.created!.styleSizeId).toBe(111)
+    expect(h.created!.freeOrder).toBe(true)
+    expect(h.extraCalls).toBe(0)
+    expect(h.updateCalls).toBe(0)
+    expect(wrapper.emitted('submit-success')).toHaveLength(1)
+
+    wrapper.unmount()
+  })
+
+  it('正常单带自定义增项 → 增项价照写（无偿守卫不误伤普通单）', async () => {
+    const wrapper = mountComp()
+    await flushPromises()
+
+    await selectSizeAndCalc(wrapper)
+    await addCustomAddon(wrapper, '加急费', 50)
+    await submit(wrapper)
+
+    expect(h.created!.styleSizeId).toBe(111)
+    expect(h.created!).not.toHaveProperty('freeOrder')
+    expect(h.extraCalls).toBe(1)
     expect(wrapper.emitted('submit-success')).toHaveLength(1)
 
     wrapper.unmount()
@@ -219,6 +280,8 @@ describe('ManualOrderRight 无偿单（#188-9）', () => {
 
     expect(h.created).not.toBeNull()
     expect(h.created!.styleSizeId).toBe(111)
+    // 普通单不带无偿标记（freeOrder 缺省 = false，服务端走原路径）
+    expect(h.created!).not.toHaveProperty('freeOrder')
     expect(h.updateCalls).toBe(0)
     expect(wrapper.emitted('submit-success')).toHaveLength(1)
 
