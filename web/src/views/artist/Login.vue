@@ -227,7 +227,7 @@ async function passkeyLogin() {
     noticeError.value = t('login.enterQq')
     return
   }
-  if (!/^\d+$/.test(qq)) {
+  if (!/^\d{5,15}$/.test(qq)) {
     errQq.value = true
     noticeError.value = t('login.qqInvalid')
     return
@@ -290,7 +290,7 @@ async function login() {
     noticeError.value = t('login.enterQq')
     return
   }
-  if (!/^\d+$/.test(qq)) {
+  if (!/^\d{5,15}$/.test(qq)) {
     errQq.value = true
     noticeError.value = t('login.qqInvalid')
     return

@@ -422,7 +422,7 @@ async function submitInvite() {
     inviteError.value = t('invite.qqRequired')
     return
   }
-  if (!/^\d+$/.test(qq)) {
+  if (!/^\d{5,15}$/.test(qq)) {
     inviteErrQq.value = true
     inviteError.value = t('invite.qqInvalid')
     return
@@ -533,7 +533,7 @@ async function submitRecover() {
     recoverError.value = t('invite.qqRequired')
     return
   }
-  if (!/^\d+$/.test(qq)) {
+  if (!/^\d{5,15}$/.test(qq)) {
     recoverErrQq.value = true
     recoverError.value = t('invite.qqInvalid')
     return

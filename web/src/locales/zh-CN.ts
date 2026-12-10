@@ -1683,7 +1683,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     qqLabel: 'QQ 号', qqPlaceholder: '输入你的 QQ 号',
     codeLabel: '动态口令', codePlaceholder: '验证器上的 6 位数字',
     login: '登 录', logging: '正在进站…',
-    enterQq: '先填一下 QQ 号。', qqInvalid: 'QQ 号只有数字。',
+    enterQq: '先填一下 QQ 号。', qqInvalid: 'QQ 号为 5-15 位数字。',
     enterCode: '还差验证器里的 6 位数字。', codeInvalid: '动态口令是 6 位数字，看一眼验证器。',
     loginSuccess: '登录成功！',
     // 锁定错误（TOTP_LOCKED 带 remainingLockMs 时按此呈现剩余时长）
