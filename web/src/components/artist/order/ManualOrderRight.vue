@@ -510,14 +510,14 @@ async function submit() {
 watch([selectedStyleId, selectedSizeId, customAddons, finalPriceYuan], () => emit('dirty'), { deep: true })
 watch(styleAddonSelections, () => emit('dirty'), { deep: true })
 
-// ─── 重置（父组件 resetForm 调用） ───
-function reset() {
-  // F0213: 重置表单必须清掉幂等键，否则重置后首次提交复用旧 key 撞 409
-  submitIdemKey = null
-  // 重置即放弃「部分完成」的重试上下文（新表单 = 新意图）
-  partialOrder = null
-  initialStatus.value = 'pending'
-  // 画风状态重置（重新从画风/尺寸选起）
+/**
+ * 清空右栏价格选择状态（#188-11）。
+ * reset 与草稿回填（setDraftState）共用同一口径：来稿里没有的键必须真的消失，
+ * 否则“只写不删”会把上一份草稿的尺寸/增项/用途/手输价残留进下一轮保存与提交载荷。
+ * 先 stopStyleCalc：作废在途算价，防旧响应在清空之后把价格写回来。
+ */
+function clearSelectionState() {
+  stopStyleCalc()
   selectedStyleId.value = null
   selectedSizeId.value = null
   for (const key of Object.keys(styleAddonSelections)) delete styleAddonSelections[key]
@@ -531,6 +531,17 @@ function reset() {
   customAddonPrice.value = null
   finalPriceYuan.value = null
   priceTouched.value = false // G2: 重置清脏标记，恢复"价格跟随计算"模式
+}
+
+// ─── 重置（父组件 resetForm 调用） ───
+function reset() {
+  // F0213: 重置表单必须清掉幂等键，否则重置后首次提交复用旧 key 撞 409
+  submitIdemKey = null
+  // 重置即放弃「部分完成」的重试上下文（新表单 = 新意图）
+  partialOrder = null
+  initialStatus.value = 'pending'
+  // 画风/尺寸/增项/自定义增项/手输价重置（与草稿回填共用清空口径）
+  clearSelectionState()
   mobileDetailOpen.value = false
   // 单画风没有画风卡可点（卡片只在多画风时渲染）：上面的 watch 只在 props.styles 引用变化时触发，
   // reset 把 selectedStyleId 清空后不会重跑 → 尺寸/增项区整段消失且无处找回。
@@ -555,10 +566,19 @@ function getDraftState() {
 /** 草稿回填（父组件 applyDraft 调用；画风/尺寸/增项若已被画师删除则逐项丢弃） */
 function setDraftState(state: DraftStateLite | null | undefined) {
   const ss = state || {}
+  // #188-11：回填前先按 reset 口径整体清空——来稿没有的键（尺寸/增项/用途/加急/手输价/自定义增项）
+  // 必须真的消失。旧实现是“在现有状态上只写不删”，他标签页清掉选择后本页会留着上一份草稿的
+  // 尺寸与增项，并被下一轮草稿保存写回本地存储、随提交载荷落库。
+  clearSelectionState()
   // 恢复三步走状态
   if (ss.styleId != null) {
     const style = props.styles.find(s => s.id === ss.styleId)
     if (style) selectedStyleId.value = ss.styleId
+  }
+  // 单画风没有画风卡可点：草稿不带 styleId 时补自动选中唯一画风（与 reset 同口径），
+  // 否则下面解析不到 currentStyle，草稿里的有效 sizeId 会被白白丢掉。
+  if (selectedStyleId.value == null && props.styles.length === 1) {
+    selectedStyleId.value = props.styles[0].id
   }
   const currentStyle = props.styles.find(s => s.id === selectedStyleId.value)
   if (currentStyle && ss.sizeId != null) {
@@ -600,7 +620,8 @@ function setDraftState(state: DraftStateLite | null | undefined) {
       }))
     : []
 
-  // G2: 手输价格恢复——保留脏标记，重算价不覆盖手输价
+  // G2: 手输价格恢复——只有草稿明确“脏且有价”才恢复；草稿说没价就保持清空
+  // （clearSelectionState 已置 null/false，不继承上一份草稿的旧价与旧脏标记）
   if (ss.priceTouched && ss.finalPriceYuan != null) {
     priceTouched.value = true
     finalPriceYuan.value = ss.finalPriceYuan
