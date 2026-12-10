@@ -1522,6 +1522,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // D-3（R-11）: explicit zero-price order
     zeroOrder: 'Free order',
     zeroOrderHint: 'This is a ¥0 order — no payment needed',
+    // #188-9: gratis order (null price = no payment)
+    freeOrder: 'Gratis order',
+    freeOrderHint: 'This is a gratis order — no payment needed',
     searchFailed: 'Search failed, please try again later',
     // U1: brief recap
     briefTitle: 'Your brief', briefRefAlt: 'Reference image',
@@ -1958,6 +1961,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     commCopyBtn: 'Copy text & open QQ', commCopied: 'Speech copied — opening QQ',
     commNoQq: 'No client QQ set', commNoStage: 'Order not on a workflow stage — no speech yet', commNoSpeech: 'No speech for the current stage',
     // B7: 额度池收款区
+    // #188-9: gratis order (null final price)
+    freeOrder: 'Gratis order', freeOrderHint: 'This is a gratis order — no payment needed',
     payTitle: 'Payment Records', payAddBtn: '+ Record Payment',
     payPaid: 'Received', payFinal: 'Total Due', payRemaining: 'Outstanding', payOverpaid: 'Overpaid',
     payFlowTitle: 'Payment History', payRevoke: 'Revoke', payEmpty: 'No payment records yet',
@@ -2080,7 +2085,10 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     customAddonPriceRequired: 'Please enter a custom add-on amount',
     removeCustomAddon: 'Remove custom add-on',
     customAddonMax: 'Up to 20 custom add-ons allowed',
-    selectSizeOrPrice: 'Select a style and size first, or enter a custom final price',
+    selectSizeOrPriceOrFree: 'Select a size, enter a price, or tick "Gratis order"',
+    // #188-9: gratis order switch
+    freeOrder: 'Gratis order',
+    freeOrderHint: 'No payment will be collected; no price is written',
     // F6: manual order draft (localStorage + restore prompt)
     draftFound: 'Found an unsaved manual order draft. Restore it?',
     draftRestored: 'Draft restored',

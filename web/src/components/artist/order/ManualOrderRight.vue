@@ -174,16 +174,24 @@
         />
       </div>
 
-      <!-- 最终价格（可手动覆盖） -->
+      <!-- 最终价格（可手动覆盖）；#188-9: 无价单必须显式勾「本单无偿」 -->
       <div class="mo-field">
         <div class="mo-field-label">{{ $t('manualOrder.finalPrice') }}</div>
         <div class="mo-final-row">
           <el-input-number
-            v-model="priceInput"
+            v-model="priceInputDisplay"
             :min="0" :max="999999.99" :precision="2" :step="10"
+            :disabled="isFreeOrder"
             style="width: 200px"
           />
           <span class="final-price-hint">{{ $t('manualOrder.finalPriceHint') }}</span>
+        </div>
+        <!-- #188-9: 「本单无偿」显式开关——勾上即不收款（价格输入禁用并清空）；
+             不再用“曾经手输过”的脏标记充当放行依据（清空后仍放行 = 误建无价单的根因） -->
+        <div class="mo-free-row">
+          <el-switch v-model="isFreeOrder" size="small" :aria-label="$t('manualOrder.freeOrder')" />
+          <span class="mo-free-label">{{ $t('manualOrder.freeOrder') }}</span>
+          <span class="mo-free-hint">{{ $t('manualOrder.freeOrderHint') }}</span>
         </div>
       </div>
 
@@ -205,6 +213,7 @@
     v-model:price-input="priceInput"
     :display-price="displayPrice"
     :submitting="submitting"
+    :free-order="isFreeOrder"
     :format-yuan-value="formatYuanValue"
     :style-price-preview="stylePricePreview"
     :custom-addons="customAddons"
@@ -248,6 +257,8 @@ interface DraftStateLite {
   customAddons?: Array<{ name?: string | null; priceYuan?: number | string | null }> | null
   finalPriceYuan?: number | null
   priceTouched?: boolean | null
+  /** #188-9: 本单无偿（无价单必须显式标记） */
+  freeOrder?: boolean | null
 }
 
 const props = defineProps({
@@ -314,10 +325,28 @@ watch(showImages, (v) => {
 const workflowStagesRef = computed(() => props.workflowStages)
 const { initialStatus, options: initialStatusOptions, findTarget: findTargetStage } = useStageStatus(workflowStagesRef)
 
+// ─── #188-9: 「本单无偿」显式开关（null 价 = 无偿；不把 0 元塞进 final_price_cents） ───
+/** 本单无偿：勾上即不收款（价格输入禁用并清空，提交走无价自定义单路径） */
+const isFreeOrder = ref(false)
+/** 「有效手输价」：脏标记 + 当前确有正数价格。清空输入后 finalPriceYuan 为 null → 不再放行（旧守卫只看脏标记的根因） */
+const hasValidManualPrice = computed(() => priceTouched.value && (finalPriceYuan.value ?? 0) > 0)
+/** 价格输入展示值：无偿单恒显示空（后台算价回写也不外露），普通单直通手输价 */
+const priceInputDisplay = computed<number | null>({
+  get: () => (isFreeOrder.value ? null : priceInput.value),
+  set: (v: number | null) => { priceInput.value = v }
+})
+watch(isFreeOrder, (free) => {
+  if (!free) return
+  // 勾选无偿 = 不收款：清空手输价与脏标记（防残留价在提交时被当作改价写回）
+  finalPriceYuan.value = null
+  priceTouched.value = false
+})
+
 /** 提交按钮上显示的价格（P0-2/WEB-01 修复）：
  *  手输价仅在 priceTouched 时覆盖按钮显示；未手输时显示「计算价 + 自定义增项」合计，
  *  使按钮显示与落库口径一致（落库序列：addExtraItem 先写 → updatePrice 最后绝对覆盖）。 */
 const displayPrice = computed(() => {
+  if (isFreeOrder.value) return ''
   if (priceTouched.value && finalPriceYuan.value != null && finalPriceYuan.value > 0) return formatCents(yuanToCents(finalPriceYuan.value))
   if (stylePricePreview.value) return formatCents((stylePricePreview.value.totalCents ?? 0) + yuanToCents(customAddonsTotal.value))
   if (customAddonsTotal.value !== 0) return formatCents(yuanToCents(customAddonsTotal.value))
@@ -370,14 +399,17 @@ async function runPostCreate(order: OrderDetail, idemKey: string, only?: PostCre
   // G2: 仅当画师手动改过价格才调 R2 接口写入（后端录单已按计算价自动入账）。
   // 无脏标记时绝不 updatePrice——修复 005 事故：字段停在旧计算价被误判为画师改价，updatePrice 连带抹掉增项。
   // 绝对赋值，天然可重放。
-  if (shouldRun('price') && priceTouched.value && finalPriceYuan.value != null) {
+  // #188-9: 无偿单绝不写价（无价 = 无偿，不能落成 0 元或残留手输价）
+  if (!isFreeOrder.value && shouldRun('price') && priceTouched.value && finalPriceYuan.value != null) {
     const manualCents = yuanToCents(finalPriceYuan.value)
     if (manualCents > 0) {
       try {
-        await artistApi.updatePrice(order.id, {
-          finalPriceCents: manualCents,
-          quoteSnapshot: order.quote_snapshot || null
-        })
+        // issue #188-10：改价不再回传 quoteSnapshot。建单响应里的快照由服务端按增项拼串生成
+        // （order-create.ts buildStyleQuoteSnapshot 无长度上限，20 条长名增项即可 >500 字符），
+        // 而 PUT /price 的 body schema 对该字段 maxLength: 500 → 超长在 handler 之前先 400，
+        // 手输价永远落不了库。改价只改价：服务端 UPDATE 是 COALESCE(?, quote_snapshot)，
+        // 不传即保留原快照（既不截断也不清空）。
+        await artistApi.updatePrice(order.id, { finalPriceCents: manualCents })
       } catch (e) { mark('price', t('manualOrder.postCreateFailed.price', { message: (e as Error).message })) }
     }
   }
@@ -454,16 +486,18 @@ async function submit() {
       return
     }
 
-    // v0.38 D路 + 补漏 R2 (REQ-029 §四验收3): 画风模式未选尺寸时——手输过价 = 自定义单放行；
-    // 未手输 = 半途状态拦截（避免误触 0 元单）
-    if (isStyleMode.value && !selectedSizeId.value && !priceTouched.value) {
-      ElMessage.warning(t('manualOrder.selectSizeOrPrice'))
+    // #188-9: 无价单必须显式勾「本单无偿」。旧守卫只看 priceTouched（“曾经手输过”），
+    // 输入过再清空仍判 true → 放行无价单；且无画风时整段不生效。现在口径：
+    // 勾无偿即放行；未勾则要求「选了尺寸（服务端自动算价）或有有效手输价」，二者皆无就拦下。
+    if (!isFreeOrder.value && selectedSizeId.value == null && !hasValidManualPrice.value) {
+      ElMessage.warning(t('manualOrder.selectSizeOrPriceOrFree'))
       return
     }
 
     // SPEC-PRICE-2：传 styleSizeId + styleAddons（含用途/加急单选），后端唯一引擎自动算价；
-    // 未选尺寸 = 自定义单（手输价路径）
-    const isStyleSubmit = selectedSizeId.value != null
+    // 未选尺寸 = 自定义单（手输价路径）。
+    // #188-9: 无偿单不传档位——服务端有 styleSizeId 就会自动算价写回非空总价，无偿单必须走无价路径。
+    const isStyleSubmit = !isFreeOrder.value && selectedSizeId.value != null
 
     const anonToken = props.uploadedRefs.length ? props.refUploadToken : null
     const order = await artistApi.createManualOrder(
@@ -508,14 +542,14 @@ async function submit() {
 watch([selectedStyleId, selectedSizeId, customAddons, finalPriceYuan], () => emit('dirty'), { deep: true })
 watch(styleAddonSelections, () => emit('dirty'), { deep: true })
 
-// ─── 重置（父组件 resetForm 调用） ───
-function reset() {
-  // F0213: 重置表单必须清掉幂等键，否则重置后首次提交复用旧 key 撞 409
-  submitIdemKey = null
-  // 重置即放弃「部分完成」的重试上下文（新表单 = 新意图）
-  partialOrder = null
-  initialStatus.value = 'pending'
-  // 画风状态重置（重新从画风/尺寸选起）
+/**
+ * 清空右栏价格选择状态（#188-11）。
+ * reset 与草稿回填（setDraftState）共用同一口径：来稿里没有的键必须真的消失，
+ * 否则“只写不删”会把上一份草稿的尺寸/增项/用途/手输价残留进下一轮保存与提交载荷。
+ * 先 stopStyleCalc：作废在途算价，防旧响应在清空之后把价格写回来。
+ */
+function clearSelectionState() {
+  stopStyleCalc()
   selectedStyleId.value = null
   selectedSizeId.value = null
   for (const key of Object.keys(styleAddonSelections)) delete styleAddonSelections[key]
@@ -529,6 +563,18 @@ function reset() {
   customAddonPrice.value = null
   finalPriceYuan.value = null
   priceTouched.value = false // G2: 重置清脏标记，恢复"价格跟随计算"模式
+  isFreeOrder.value = false // #188-9: 无偿标记一并清掉
+}
+
+// ─── 重置（父组件 resetForm 调用） ───
+function reset() {
+  // F0213: 重置表单必须清掉幂等键，否则重置后首次提交复用旧 key 撞 409
+  submitIdemKey = null
+  // 重置即放弃「部分完成」的重试上下文（新表单 = 新意图）
+  partialOrder = null
+  initialStatus.value = 'pending'
+  // 画风/尺寸/增项/自定义增项/手输价重置（与草稿回填共用清空口径）
+  clearSelectionState()
   mobileDetailOpen.value = false
   // 单画风没有画风卡可点（卡片只在多画风时渲染）：上面的 watch 只在 props.styles 引用变化时触发，
   // reset 把 selectedStyleId 清空后不会重跑 → 尺寸/增项区整段消失且无处找回。
@@ -546,17 +592,29 @@ function getDraftState() {
     rushId: selectedRushId.value,
     customAddons: customAddons.value.map(a => ({ name: a.name, priceYuan: a.priceYuan })),
     finalPriceYuan: finalPriceYuan.value,
-    priceTouched: priceTouched.value
+    priceTouched: priceTouched.value,
+    freeOrder: isFreeOrder.value
   }
 }
 
 /** 草稿回填（父组件 applyDraft 调用；画风/尺寸/增项若已被画师删除则逐项丢弃） */
 function setDraftState(state: DraftStateLite | null | undefined) {
   const ss = state || {}
+  // #188-11：回填前先按 reset 口径整体清空——来稿没有的键（尺寸/增项/用途/加急/手输价/自定义增项）
+  // 必须真的消失。旧实现是“在现有状态上只写不删”，他标签页清掉选择后本页会留着上一份草稿的
+  // 尺寸与增项，并被下一轮草稿保存写回本地存储、随提交载荷落库。
+  clearSelectionState()
+  // #188-9: 无偿标记随草稿恢复（clearSelectionState 已置 false）
+  isFreeOrder.value = !!ss.freeOrder
   // 恢复三步走状态
   if (ss.styleId != null) {
     const style = props.styles.find(s => s.id === ss.styleId)
     if (style) selectedStyleId.value = ss.styleId
+  }
+  // 单画风没有画风卡可点：草稿不带 styleId 时补自动选中唯一画风（与 reset 同口径），
+  // 否则下面解析不到 currentStyle，草稿里的有效 sizeId 会被白白丢掉。
+  if (selectedStyleId.value == null && props.styles.length === 1) {
+    selectedStyleId.value = props.styles[0].id
   }
   const currentStyle = props.styles.find(s => s.id === selectedStyleId.value)
   if (currentStyle && ss.sizeId != null) {
@@ -598,8 +656,9 @@ function setDraftState(state: DraftStateLite | null | undefined) {
       }))
     : []
 
-  // G2: 手输价格恢复——保留脏标记，重算价不覆盖手输价
-  if (ss.priceTouched && ss.finalPriceYuan != null) {
+  // G2: 手输价格恢复——只有草稿明确“脏且有价”才恢复；草稿说没价就保持清空
+  // （clearSelectionState 已置 null/false，不继承上一份草稿的旧价与旧脏标记）
+  if (!isFreeOrder.value && ss.priceTouched && ss.finalPriceYuan != null) {
     priceTouched.value = true
     finalPriceYuan.value = ss.finalPriceYuan
   }
@@ -763,6 +822,10 @@ onUnmounted(() => {
 }
 .mo-final-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .final-price-hint { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); }
+/* #188-9: 「本单无偿」开关行 */
+.mo-free-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+.mo-free-label { font-size: calc(var(--font-scale, 1) * 13px); font-weight: 600; color: var(--ink2); }
+.mo-free-hint { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); }
 .mo-submit-btn { width: 100%; margin-top: 4px; }
 
 /* ─── 响应式：手机（<600px）底部钉住价格条（价格条本体与样式已随 detail/MoMobileBar.vue 拆出） ─── */
