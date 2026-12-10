@@ -149,8 +149,10 @@
                 </span>
               </div>
             </TransitionGroup>
-            <!-- b3 清扫：留言列表客户端分页（全量已拉取，仅限制 DOM 渲染量；筛选切换重置页码） -->
-            <div v-if="adminMessages.length > GB_PAGE_SIZE" class="pager">
+            <!-- b3 清扫：留言列表客户端分页（全量已拉取，仅限制 DOM 渲染量；筛选切换重置页码）
+                 #188-1：刚好一页（=GB_PAGE_SIZE）也保留分页条——删除末页最后一条后页码已回收，
+                 分页条不再整块消失，用户不会看到「有数据却没有分页控件」 -->
+            <div v-if="adminMessages.length >= GB_PAGE_SIZE" class="pager">
               <el-pagination
                 v-model:current-page="messagesPage"
                 :page-size="GB_PAGE_SIZE"
@@ -246,6 +248,13 @@ async function loadAdminMessages() {
   finally { if (seq === msgLoadSeq) msgLoading.value = false }
 }
 
+/** #188-1：删除后回收页码——剩余条数不足当前页时夹到新末页（至少 1 页），
+ *  避免停在第 2 页删掉唯一一条后 slice 越界、整块空白且无回退控件 */
+function clampMessagesPage(): void {
+  const maxPage = Math.max(1, Math.ceil(adminMessages.value.length / GB_PAGE_SIZE))
+  if (messagesPage.value > maxPage) messagesPage.value = maxPage
+}
+
 async function handleDeleteMessage(row: AdminGuestbookMessage) {
   try {
     await ElMessageBox.confirm(
@@ -258,6 +267,7 @@ async function handleDeleteMessage(row: AdminGuestbookMessage) {
     await adminApi.deleteMessage(row.id)
     ElMessage.success(t('admin.guestbook.deleted'))
     adminMessages.value = adminMessages.value.filter(m => m.id !== row.id)
+    clampMessagesPage()
   } catch (err) {
     ElMessage.error((err as Error).message)
   }
