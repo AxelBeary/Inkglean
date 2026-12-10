@@ -4,6 +4,9 @@
 // 二者皆无就拦下并提示含「无偿」；priceTouched 本身不再是放行依据。
 // #188-9 收尾：无偿单不再丢档位——提交载荷携带 styleSizeId + freeOrder: true、不带任何价格字段
 // （服务端凭 freeOrder 跳过算价）；自定义增项价也不补写，避免把无偿单写成有价单。
+// #188-9 UI 收尾：勾无偿后价目预览 / 用途加急 chip / 普通增项 / 自定义增项录入全部隐藏
+// （它们只影响价格，留着"能填不生效"就是骗人），价格字段区改为「本单无偿 · 不收款」状态；
+// 尺寸选择保持可用（本组的档位断言即为此）。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { ElInputNumber, ElSwitch, ElMessage } from 'element-plus'
@@ -77,7 +80,18 @@ const MOCK_STYLES = [
         id: 111, name: '头像', base_price: 100, sort_order: 1,
         image: null as string | null, image_artwork_id: null as number | null,
         artwork_image_path: null as string | null, description: null as string | null,
-        work_days: 3, display_status: 'available', addons: [] as unknown[]
+        work_days: 3, display_status: 'available',
+        // 用途 chip + 普通增项各一条：无偿单要把这两块都藏起来（能填不生效 = 误导）
+        addons: [
+          {
+            id: 1111, addon_template_id: 1, name: '商用', control_type: 'switch', price_mode: 'percent',
+            price: 50, unit_label: null, is_enabled: true, category: 'usage', max_quantity: null
+          },
+          {
+            id: 1112, addon_template_id: 2, name: '加人', control_type: 'quantity', price_mode: 'fixed',
+            price: 100, unit_label: '人', is_enabled: true, category: 'add', max_quantity: 9
+          }
+        ] as unknown[]
       }
     ]
   }
@@ -232,6 +246,55 @@ describe('ManualOrderRight 无偿单（#188-9）', () => {
     expect(h.created!).not.toHaveProperty('finalPriceCents')
     expect(h.updateCalls).toBe(0)
     expect(wrapper.emitted('submit-success')).toHaveLength(1)
+
+    wrapper.unmount()
+  })
+
+  it('勾无偿后：价目预览 / 用途加急 chip / 普通增项 / 自定义增项 全部隐藏，价格区保留并显示「本单无偿 · 不收款」', async () => {
+    const wrapper = mountComp()
+    await flushPromises()
+
+    // 普通单：预览、用途 chip、普通增项、自定义增项录入区都在
+    await selectSizeAndCalc(wrapper)
+    expect(wrapper.find('.mo-price-sticky .price-preview').exists()).toBe(true)
+    expect(wrapper.find('.mult-chip--usage').exists()).toBe(true)
+    expect(wrapper.find('.style-addon-item').exists()).toBe(true)
+    expect(wrapper.find('.custom-addon-label').exists()).toBe(true)
+    expect(wrapper.find('.mo-free-state').exists()).toBe(false)
+
+    // 勾无偿：四个"能填但不落库"的区块全消失；价格字段区还在，但只留状态标记
+    await setFree(wrapper, true)
+    expect(wrapper.find('.mo-price-sticky .price-preview').exists()).toBe(false)
+    expect(wrapper.find('.mult-chip--usage').exists()).toBe(false)
+    expect(wrapper.find('.style-addon-item').exists()).toBe(false)
+    expect(wrapper.find('.custom-addon-label').exists()).toBe(false)
+    expect(wrapper.find('.mo-final-row').exists()).toBe(true)
+    expect(priceComp(wrapper).props('disabled')).toBe(true)
+    expect(wrapper.find('.mo-free-state').text()).toBe('manualOrder.freeOrderState')
+    // 移动端同一口径：预览与自定义增项块不渲染，价格位换成状态标记
+    expect(wrapper.find('.mo-mobile-bar .price-preview').exists()).toBe(false)
+    expect(wrapper.find('.mo-mobile-custom').exists()).toBe(false)
+    expect(wrapper.find('.mo-mobile-final .mo-free-state').exists()).toBe(true)
+
+    wrapper.unmount()
+  })
+
+  it('取消勾选后恢复：预览 / chip / 增项录入区重新出现，状态标记消失', async () => {
+    const wrapper = mountComp()
+    await flushPromises()
+
+    await selectSizeAndCalc(wrapper)
+    await setFree(wrapper, true)
+    expect(wrapper.find('.mo-price-sticky .price-preview').exists()).toBe(false)
+    expect(wrapper.find('.custom-addon-label').exists()).toBe(false)
+
+    await setFree(wrapper, false)
+    expect(wrapper.find('.mo-price-sticky .price-preview').exists()).toBe(true)
+    expect(wrapper.find('.mult-chip--usage').exists()).toBe(true)
+    expect(wrapper.find('.style-addon-item').exists()).toBe(true)
+    expect(wrapper.find('.custom-addon-label').exists()).toBe(true)
+    expect(wrapper.find('.mo-free-state').exists()).toBe(false)
+    expect(priceComp(wrapper).props('disabled')).toBe(false)
 
     wrapper.unmount()
   })
