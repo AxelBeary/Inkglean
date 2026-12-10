@@ -43,7 +43,13 @@
                 :key="img.key"
                 class="puzzle-thumb"
                 :class="{ picked: pickedIndex(img) >= 0 }"
+                role="button"
+                tabindex="0"
+                :aria-pressed="pickedIndex(img) >= 0"
+                :aria-label="img.name"
                 @click="togglePick(img)"
+                @keydown.enter.prevent="togglePick(img)"
+                @keydown.space.prevent="togglePick(img)"
               >
                 <img :src="img.url" :alt="img.name" loading="lazy" />
                 <span class="puzzle-thumb-badge" :class="img.kind">{{ img.kind === 'deliverable' ? $t('puzzle.kindDeliverable') : $t('puzzle.kindReference') }}</span>
