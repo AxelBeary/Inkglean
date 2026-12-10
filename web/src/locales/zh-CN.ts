@@ -546,9 +546,29 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     pick: '随机推荐',
     again: '换一个',
     disclaimer: '本推荐仅供参考，具体饮食请遵医嘱。',
-    emptyHint: '点上方「随机推荐」按钮，看看今天吃什么',
+    emptyHint: '点上方「开始抽签」，看看今天吃什么',
     // b4-6 保底方案：英文界面先说明菜名为中文原文（翻译量另行排期）
-    originalNamesNote: '当前为中文菜名，英文菜单还在做'
+    originalNamesNote: '当前为中文菜名，英文菜单还在做',
+    // 2026-12-10 抽签玩法：按钮四档文案 + 抽签提示 + 天意彩蛋九句（key 顺序 = 解锁顺序）
+    drawStart: '开始抽签',
+    drawAgain: '再抽一签',
+    drawMore: '还想换？',
+    drawFate: '天意难违',
+    settling: '就它了',
+    rolling: '签筒摇动中…',
+    fateTitle: '天意',
+    seal: '签',
+    eggs: {
+      one: '还皮，不许吃了。',
+      two: '就你事情多？不许吃我吃！',
+      three: '玛雅大姐，别点了要坏掉了惹。',
+      four: '亲，建议您直接吃空气呢。',
+      five: '吃吃吃就知道吃，不许吃了！',
+      six: '就你作！服务器都要被你玩炸了！',
+      seven: '吃不了一点，不吃了。',
+      eight: '我穿越成了系统，每天给人报菜。',
+      nine: '莫不是消遣我小老弟，怎么什么都不吃。'
+    }
   },
   // REQ-031 A1: 收入导出 CSV（工具页文案）
   toolsExport: {
