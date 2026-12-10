@@ -8,6 +8,7 @@ import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { assertConsent } from '../legal/consent.js'
 import { CONSENT_LOCALES } from '../../shared/legal-versions.js'
 import { AppError, E } from '../../shared/errors.js'
+import { clampInt } from '../../shared/validate.js'
 import {
   getInviteStatus,
   generateInviteCodes,
@@ -16,6 +17,7 @@ import {
   revokeInviteCode,
   registerWithInvite,
   confirmInviteTotp,
+  INVITE_PAGE_SIZE_DEFAULT,
   INVITE_PAGE_SIZE_MAX,
   type InviteCodeStatusFilter
 } from './invite.service.js'
@@ -192,7 +194,8 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
     }
   }, async (request: FastifyRequest) => {
     const query = request.query as { status?: InviteCodeStatusFilter; q?: string; page?: number; pageSize?: number }
-    const page = Math.max(1, Math.trunc(query.page ?? 1))
+    // 2026-12-10 debug 批：Infinity 会让响应里的 page 变成 Infinity（且 service 的 OFFSET 崩溃），统一钳制
+    const page = clampInt(query.page, 1, 1, Number.MAX_SAFE_INTEGER)
     const { rows, total } = listInviteCodes(query)
     const now = Date.now()
     return {
@@ -221,7 +224,7 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
       })),
       total,
       page,
-      pageSize: Math.min(INVITE_PAGE_SIZE_MAX, Math.max(1, Math.trunc(query.pageSize ?? 20)))
+      pageSize: clampInt(query.pageSize, INVITE_PAGE_SIZE_DEFAULT, 1, INVITE_PAGE_SIZE_MAX)
     }
   })
 

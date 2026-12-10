@@ -43,6 +43,20 @@ export function clamp(value: unknown, type: string): string | null {
 }
 
 /**
+ * 有限整数钳制（2026-12-10 debug 批）：Number('1e309') / Number('Infinity') 得到 Infinity，
+ * Math.trunc / Math.max 都不会把它变有限——直接进 SQL LIMIT/OFFSET 或 Date 运算就是 500
+ *（SqliteError: datatype mismatch / RangeError: Invalid time value）。
+ * 非有限值与缺省一律回 fallback，其余截断后夹到 [min, max]。
+ */
+export function clampInt(value: unknown, fallback: number, min: number, max: number): number {
+  const safeFallback = Math.min(max, Math.max(min, fallback))
+  if (value == null) return safeFallback
+  const n = Number(value)
+  if (!Number.isFinite(n)) return safeFallback
+  return Math.min(max, Math.max(min, Math.trunc(n)))
+}
+
+/**
  * 校验 QQ 号格式（5-15位数字）
  */
 export function isValidQq(qq: unknown): boolean {

@@ -3,6 +3,7 @@ import { requireAuth } from '../../shared/middleware/auth.js'
 import { AppError, E } from '../../shared/errors.js'
 // R-2 抽取：CSV 转义（含公式注入防护）已提到 shared/csv.ts，与留痕导出共用同一口径
 import { csvHeader, csvLine, CSV_BOM, CSV_CONTENT_TYPE, CSV_CRLF } from '../../shared/csv.js'
+import { clampInt } from '../../shared/validate.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 
 // ============================================
@@ -329,6 +330,8 @@ export default async function toolsRoutes(fastify: FastifyInstance) {
     }
   }, async (request: FastifyRequest) => {
     const q = request.query as { months?: number; limit?: number }
-    return { clients: toolsService.getTopClients(request.artist.id, q.months ?? 12, q.limit ?? 8) }
+    // 2026-12-10 debug 批：AJV coerceTypes 会把 '1e309' 变成 Infinity 并通过 integer 校验，
+    // 直接进 SQL LIMIT 即 SqliteError: datatype mismatch；这里按 schema 同口径钳制。
+    return { clients: toolsService.getTopClients(request.artist.id, clampInt(q.months, 12, 3, 24), clampInt(q.limit, 8, 3, 20)) }
   })
 }

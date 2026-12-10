@@ -1,6 +1,7 @@
 import * as dashboardService from './dashboard.service.js'
 import * as dashboardPrefsService from './dashboard-prefs.service.js'
 import { requireAuth } from '../../shared/middleware/auth.js'
+import { clampInt } from '../../shared/validate.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 
 // ============================================
@@ -88,7 +89,10 @@ export default async function dashboardRoutes(fastify: FastifyInstance) {
     }
   }, async (request: FastifyRequest) => {
     const q = request.query as { days?: number; limit?: number }
-    return { items: dashboardService.getDeadlineSoon(request.artist.id, q.days ?? 14, q.limit ?? 8) }
+    // 2026-12-10 debug 批：'1e309' 经 AJV 强转成 Infinity 后通过 integer 校验，
+    // days=Infinity 让 Date 变 Invalid Date（toISOString 抛 RangeError）、
+    // limit=Infinity 进 SQL LIMIT 报 datatype mismatch；按 schema 同口径钳制。
+    return { items: dashboardService.getDeadlineSoon(request.artist.id, clampInt(q.days, 14, 1, 60), clampInt(q.limit, 8, 1, 20)) }
   })
 
   /**
