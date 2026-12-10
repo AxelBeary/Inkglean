@@ -201,7 +201,12 @@ async function openInviteCodes() {
 
 defineExpose({ openInviteCodes })
 
+/** #188-3：邀请码列表请求序号门闩（同 ReportManage.vue B7-F0288 范式）——
+ *  翻页/筛选/生成/撤销都可能并发调用；先发后到的旧响应不得覆盖新列表，也不得提前关闭 loading */
+let inviteLoadSeq = 0
+
 async function loadInviteCodes() {
+  const seq = ++inviteLoadSeq
   inviteLoading.value = true
   try {
     const res = await adminApi.getInviteCodes({
@@ -210,12 +215,14 @@ async function loadInviteCodes() {
       page: invitePage.value,
       pageSize: invitePageSize
     })
+    if (seq !== inviteLoadSeq) return
     inviteCodes.value = res.codes || []
     inviteTotal.value = res.total || 0
   } catch (err) {
+    if (seq !== inviteLoadSeq) return
     ElMessage.error((err as Error).message)
   } finally {
-    inviteLoading.value = false
+    if (seq === inviteLoadSeq) inviteLoading.value = false
   }
 }
 
