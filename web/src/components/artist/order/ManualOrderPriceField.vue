@@ -9,7 +9,9 @@
         :disabled="free"
         style="width: 200px"
       />
-      <span class="final-price-hint">{{ $t('manualOrder.finalPriceHint') }}</span>
+      <!-- #188-9 UI 收尾：勾无偿后价格栏不再只是"禁用"，明确写出这一单不收钱 -->
+      <span v-if="free" class="mo-free-state">{{ $t('manualOrder.freeOrderState') }}</span>
+      <span v-else class="final-price-hint">{{ $t('manualOrder.finalPriceHint') }}</span>
     </div>
     <!-- #188-9: 「本单无偿」显式开关——勾上即不收款（价格输入禁用并清空）；
          清空与提交口径由父组件持有（isFreeOrder 仍归宿主状态机） -->
@@ -41,6 +43,12 @@ const free = defineModel<boolean>('free', { default: false })
 }
 .mo-final-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .final-price-hint { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); }
+/* #188-9 UI 收尾：「本单无偿 · 不收款」状态标记（替代价格提示位） */
+.mo-free-state {
+  font-size: calc(var(--font-scale, 1) * 13px); font-weight: 600;
+  color: var(--ink2); padding: 2px 8px; border-radius: 4px;
+  background: var(--paper2, rgba(0, 0, 0, 0.04));
+}
 /* #188-9: 「本单无偿」开关行 */
 .mo-free-row { display: flex; align-items: center; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
 .mo-free-label { font-size: calc(var(--font-scale, 1) * 13px); font-weight: 600; color: var(--ink2); }

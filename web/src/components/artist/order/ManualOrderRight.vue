@@ -66,8 +66,9 @@
       </div>
     </div>
 
-    <!-- 普通增项（多选共存；开关类/个数类） -->
-    <div v-if="selectedSizeId && regularAddons.length > 0" class="mo-field">
+    <!-- 普通增项（多选共存；开关类/个数类）
+         #188-9 UI 收尾：无偿单不传 styleAddons（增项只影响价格、不落明细），留着能填是骗人的 → 整块隐藏 -->
+    <div v-if="selectedSizeId && !isFreeOrder && regularAddons.length > 0" class="mo-field">
       <div class="mo-field-label">{{ $t('manualOrder.addons') }}</div>
       <div class="style-addon-list">
         <div v-for="a in regularAddons" :key="a.id" class="style-addon-item">
@@ -93,9 +94,10 @@
     </div>
 
     <!-- 用途 / 加急单选（issue #188 收尾拆分：chip 区在 ManualOrderAddonChips；
-         未选尺寸时整块不渲染，选中态与点选仍归本组件的价格状态机） -->
+         未选尺寸时整块不渲染，选中态与点选仍归本组件的价格状态机。
+         #188-9 UI 收尾：无偿单同样隐藏——它们只影响价格，勾了不生效就是误导） -->
     <ManualOrderAddonChips
-      v-if="selectedSizeId"
+      v-if="selectedSizeId && !isFreeOrder"
       :usage-addons="usageAddons"
       :rush-addons="rushAddons"
       :selected-usage-id="selectedUsageId"
@@ -121,16 +123,19 @@
     <!-- 价格面板 sticky（≥600px 可见，<600px 由底部价格条替代） -->
     <div class="mo-price-sticky">
       <!-- SPEC-PRICE-2 实时价格明细（小计×用途×加急 + R5 自定义增项并列）
-           （卡体已拆至 detail/MoPricePreview.vue：桌面与移动端共用同一块，逻辑仍在宿主 useManualOrderPricing） -->
+           （卡体已拆至 detail/MoPricePreview.vue：桌面与移动端共用同一块，逻辑仍在宿主 useManualOrderPricing）
+           #188-9 UI 收尾：无偿单不显示任何价目预览——不收款就不摆价，免得像能看到成交价 -->
       <MoPricePreview
+        v-if="!isFreeOrder"
         :style-price-preview="stylePricePreview"
         :custom-addons="customAddons"
         :custom-addons-total="customAddonsTotal"
         :format-custom-addon-price="formatCustomAddonPrice"
       />
 
-      <!-- R5 (REQ-029): 自定义增项录入（两条路径通用：选了画风可录，自定义单也可录） -->
-      <div class="mo-field">
+      <!-- R5 (REQ-029): 自定义增项录入（两条路径通用：选了画风可录，自定义单也可录）
+           #188-9 UI 收尾：无偿单隐藏——增项价不落库（提交守卫已拦），能填不进单只会误导 -->
+      <div v-if="!isFreeOrder" class="mo-field">
         <div class="mo-field-label custom-addon-label">
           <span>{{ $t('manualOrder.customAddons') }}</span>
           <el-button size="small" text type="primary" @click="customAddonOpen = !customAddonOpen">
