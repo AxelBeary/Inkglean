@@ -178,15 +178,15 @@ function eggIndexFor(count: number): number {
 /** 从池子里挑一条，池子>1 时避开 avoid（既有「随机不重复」口径） */
 function pickDish(pool: FoodDish[], avoid: FoodDish | null): FoodDish | null {
   if (!pool.length) return null
-  const candidates = pool.length > 1 && avoid ? pool.filter(d => d !== avoid) : pool
+  const candidates = pool.length > 1 && avoid ? pool.filter(d => d.name !== avoid.name) : pool
   const bag = candidates.length ? candidates : pool
   return bag[Math.floor(Math.random() * bag.length)] ?? null
 }
 
 /** 滚动残影：同时避开最终菜与上一跳，保证中间态看起来在跳、也不会提前泄露答案 */
 function pickPreview(pool: FoodDish[], avoid: FoodDish[]): FoodDish | null {
-  const blocked = new Set(avoid)
-  const candidates = pool.filter(d => !blocked.has(d))
+  const blocked = new Set(avoid.map(d => d.name))
+  const candidates = pool.filter(d => !blocked.has(d.name))
   const bag = candidates.length ? candidates : pool
   return bag[Math.floor(Math.random() * bag.length)] ?? null
 }
