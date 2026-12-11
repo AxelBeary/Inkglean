@@ -16,7 +16,8 @@ import { join } from 'node:path'
 // vitest 从 web/ 起跑（与 portal-tokens.test.ts 同口径）
 const FONT_DIR = join(process.cwd(), 'src/assets/fonts/wencai')
 const read = (name: string) => readFileSync(join(FONT_DIR, name), 'utf8')
-const ZH_LOCALE = readFileSync(join(process.cwd(), 'src/locales/zh-CN.ts'), 'utf8')
+const ZH_LOCALE = ['src/locales/zh-CN.ts', '../shared/src/locales/zh-CN.ts']
+  .map(path => readFileSync(join(process.cwd(), path), 'utf8')).join('')
 
 interface Chunk {
   file: string
