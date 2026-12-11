@@ -62,16 +62,11 @@ export const useLocalTemplatesStore = defineStore('desktop-local-templates', () 
     }
   }
 
-  /** 绑定模板：复制选中文件为母版入库（templates/ 目录），再落绑定。
-   *  同名母版直接覆盖（模板更换口径），已建订单各自持副本不受影响。 */
-  async function bind(title: string, srcPath: string): Promise<boolean> {
+  /** 保存壳侧已入库的母版路径。 */
+  async function bind(title: string, masterPath: string): Promise<boolean> {
     const key = title.trim()
-    if (!srcPath) return false
+    if (!masterPath) return false
     try {
-      const home = await shihuiHome()
-      const sep = home.includes('\\') ? '\\' : '/'
-      const masterPath = `${home}${sep}templates${sep}${extractFileName(srcPath)}`
-      await copyFile(srcPath, masterPath)
       const db = await openLocalDb()
       const ts = new Date().toISOString()
       await db.execute(

@@ -10,6 +10,7 @@ import { useLocalLedgerStore } from '../../stores/localLedger'
 import { extractFileName } from '../../stores/localFiles'
 import { useToolToast } from '../../tools/host'
 import { isDesktop } from '../../bridge'
+import { pickTemplateMaster } from '../../bridge/files'
 
 const router = useRouter()
 const toast = useToolToast()
@@ -48,18 +49,14 @@ async function pickAndBind(key: string) {
   if (busy.value || !isDesktop()) return
   busy.value = true
   try {
-    const { open } = await import('@tauri-apps/plugin-dialog')
-    const picked = await open({
-      multiple: false,
-      title: key ? `为「${key}」选择模板文件` : '选择全局默认模板文件'
-    })
-    if (typeof picked === 'string' && picked) {
-      const ok = await templates.bind(key, picked)
+    const master = await pickTemplateMaster(key ? `为「${key}」选择模板文件` : '选择全局默认模板文件')
+    if (master) {
+      const ok = await templates.bind(key, master)
       if (ok) toast.show('模板已入库（复制为母版，原文件不动）')
       else toast.show('模板入库失败，请重试', 'err')
     }
-  } catch {
-    toast.show('模板入库失败，请重试', 'err')
+  } catch (err) {
+    toast.show(String(err), 'err')
   } finally {
     busy.value = false
   }

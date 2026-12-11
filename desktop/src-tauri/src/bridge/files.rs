@@ -461,6 +461,36 @@ pub async fn desktop_import_read_b64(
     }))
 }
 
+/// 由壳侧选择源文件，母版只能写进文档目录下的拾绘模板库。
+#[tauri::command]
+pub async fn desktop_pick_template(window: Window, title: String) -> Result<Option<PathBuf>, String> {
+    let Some(file) = window.dialog().file().set_parent(&window).set_title(title).blocking_pick_file() else {
+        return Ok(None);
+    };
+    let source = file.into_path().map_err(|_| "请选择本机文件".to_string())?;
+    let docs = window.path().document_dir().map_err(|e| e.to_string())?;
+    store_template_master(&source, &docs).map(Some)
+}
+
+fn store_template_master(source: &Path, docs: &Path) -> Result<PathBuf, String> {
+    let name = source.file_name().ok_or("无法取得模板文件名")?;
+    let dir = resolve_within_dir(&docs.join("拾绘").join("templates").to_string_lossy(), docs)?;
+    let target = dir.join(name);
+    // 临时文件与母版同目录，复制成功才替换。同名重选或选中母版本身也不会截断源文件。
+    let copy = || -> std::io::Result<()> {
+        fs::create_dir_all(&dir)?;
+        let mut input = fs::File::open(source)?;
+        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
+        std::io::copy(&mut input, &mut temp)?;
+        temp.as_file().sync_all()?;
+        drop(input);
+        temp.persist(&target)?;
+        Ok(())
+    };
+    copy().map_err(|e| format!("模板复制到库内失败：{e}"))?;
+    Ok(target)
+}
+
 /// desktop_export_save_b64 返回体（JS 侧收 camelCase：{ savedPath }）
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -529,6 +559,19 @@ mod tests {
             };
             let _ = fs::remove_dir_all(&own_base);
         }
+    }
+
+    #[test]
+    fn selected_template_from_materials_drive_is_copied_and_can_be_reselected() {
+        let tree = TempTree::new("template");
+        let source = tree.outside.join("稿纸.clip");
+        fs::write(&source, b"artwork").unwrap();
+        let master = store_template_master(&source, &tree.root).unwrap();
+        assert_eq!(master, tree.roots()[0].join("拾绘").join("templates").join("稿纸.clip"));
+        assert_eq!(fs::read(&source).unwrap(), b"artwork");
+        store_template_master(&master, &tree.root).unwrap();
+        assert_eq!(fs::read(master).unwrap(), b"artwork");
+        tree.cleanup();
     }
 
     #[test]
