@@ -80,6 +80,28 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('固定随机序列下的菜名去重', () => {
+  beforeEach(() => { vi.spyOn(Math, 'random').mockReturnValue(0) })
+  afterEach(() => vi.restoreAllMocks())
+
+  it('连续取候选池第一项时，第二道落定菜仍会换名', async () => {
+    systemReduce = true
+    const w = mountFood()
+    await drawButton(w).trigger('click')
+    const first = w.get('.food-card-name').text()
+    await drawButton(w).trigger('click')
+    expect(w.get('.food-card-name').text()).not.toBe(first)
+  })
+
+  it('连续取候选池第一项时，相邻两帧预览仍会换名', async () => {
+    const w = mountFood()
+    await drawButton(w).trigger('click')
+    const first = w.get('.food-roller-name').text()
+    await vi.advanceTimersByTimeAsync(ROLL_TICK_MS)
+    expect(w.get('.food-roller-name').text()).not.toBe(first)
+  })
+})
+
 describe('FoodMenu 抽签玩法', () => {
   it('① 点击先进入滚动中间态，落定后才显示最终菜', async () => {
     const w = mountFood()
