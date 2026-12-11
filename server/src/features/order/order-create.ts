@@ -1,3 +1,4 @@
+import { getZoneCounts } from '../artist/artist-quota.service.js'
 import { authorizeArtistReference, bindReferenceUpload } from './order-reference-ownership.js'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
@@ -142,15 +143,10 @@ export function createOrder({ artistId, clientQq, clientName, description, prior
     // ─── SPEC-004: 名额分区 ───
     let queueZone = 'formal'
     if (artist.batch_limit != null) {
-      const formalCount = (db.prepare(`
-        SELECT COUNT(*) as c FROM orders WHERE artist_id = ? AND queue_zone = 'formal' AND status NOT IN ('delivered', 'cancelled')
-      `).get(artistId) as { c: number }).c
-      const bufferCount = (db.prepare(`
-        SELECT COUNT(*) as c FROM orders WHERE artist_id = ? AND queue_zone = 'buffer' AND status NOT IN ('delivered', 'cancelled')
-      `).get(artistId) as { c: number }).c
-      if (formalCount < artist.batch_limit) {
+      const { formal, buffer } = getZoneCounts(artistId)
+      if (formal < artist.batch_limit) {
         queueZone = 'formal'
-      } else if (bufferCount < (artist.buffer_limit ?? 0)) {
+      } else if (buffer < (artist.buffer_limit ?? 0)) {
         queueZone = 'buffer'
       } else {
         throw new AppError(E.BATCH_FULL)

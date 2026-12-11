@@ -8,6 +8,17 @@ describe('S5 额度池 (Monthly Quota)', () => {
     cleanDb()
   })
 
+  it('名额按在途订单分区，已交付单仍占用当月额度', () => {
+    const { id } = seedArtist()
+    seedOrder(id, { status: 'done', queue_zone: 'formal' })
+    seedOrder(id, { status: 'wip', queue_zone: 'buffer' })
+    seedOrder(id, { status: 'delivered', queue_zone: 'formal' })
+    seedOrder(id, { status: 'cancelled', queue_zone: 'buffer' })
+
+    expect(artistService.getZoneCounts(id)).toEqual({ formal: 1, buffer: 1 })
+    expect(artistService.getMonthlyUsage(id, 10).used).toBe(3)
+  })
+
   // ─── getMonthlyUsage 边界 ───
 
   it('TC-S5-01: quota=NULL → 不限，返回全 null', () => {

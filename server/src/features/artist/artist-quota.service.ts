@@ -1,3 +1,4 @@
+import { ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
 import db from '../../db/connection.js'
 import { localMonthStartSqlite } from '../../utils/date.js'
 import { isArtistHomeHidden } from './artist-visibility.service.js'
@@ -8,19 +9,15 @@ import type { Artist } from '../../types/entities.js'
 // （从 artist.service.ts 拆出，F-09 巨型文件清偿；纯搬移，逻辑零变更）
 // ============================================
 
-/**
- * 获取画师正式区/缓冲区在途订单数
- */
+/** 单区在途数供名额校验与候补递补共用。 */
+export function countActiveZoneOrders(artistId: number, zone: 'formal' | 'buffer'): number {
+  return (db.prepare(`
+    SELECT COUNT(*) AS c FROM orders WHERE artist_id = ? AND queue_zone = ? AND ${ACTIVE_ORDER_SQL}
+  `).get(artistId, zone) as { c: number }).c
+}
+
 export function getZoneCounts(artistId: number): { formal: number; buffer: number } {
-  const formal = (db.prepare(`
-    SELECT COUNT(*) as c FROM orders
-    WHERE artist_id = ? AND queue_zone = 'formal' AND status NOT IN ('delivered', 'cancelled')
-  `).get(artistId) as { c: number }).c
-  const buffer = (db.prepare(`
-    SELECT COUNT(*) as c FROM orders
-    WHERE artist_id = ? AND queue_zone = 'buffer' AND status NOT IN ('delivered', 'cancelled')
-  `).get(artistId) as { c: number }).c
-  return { formal, buffer }
+  return { formal: countActiveZoneOrders(artistId, 'formal'), buffer: countActiveZoneOrders(artistId, 'buffer') }
 }
 
 /**
@@ -52,7 +49,7 @@ export function computeSlotDisplay(artist: Artist): string | null {
   if (isArtistHomeHidden(artist)) return null
 
   if (artist.status === 'full') {
-    const { formal } = getZoneCounts(artist.id)
+    const formal = countActiveZoneOrders(artist.id, 'formal')
     return formal > 0 ? '已接满' : '暂停接单'
   }
 

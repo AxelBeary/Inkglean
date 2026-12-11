@@ -1,3 +1,4 @@
+import { ACTIVE_ORDER_SQL, TERMINAL_ORDER_SQL } from '../../utils/order-status.js'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
@@ -68,7 +69,7 @@ function countActivePaymentOrders(artistId: number): number {
   return (db.prepare(`
     SELECT COUNT(DISTINCT o.id) AS c
     FROM orders o
-    WHERE o.artist_id = ? AND o.status NOT IN ('delivered', 'cancelled')
+    WHERE o.artist_id = ? AND o.${ACTIVE_ORDER_SQL}
   `).get(artistId) as { c: number }).c
 }
 
@@ -280,7 +281,7 @@ export function deleteStage(artistId: number, stageId: number): { success: boole
 
     // P1-5: 有活跃订单引用该节点时阻止删除
     const activeCount = (db.prepare(
-      "SELECT COUNT(*) as c FROM orders WHERE current_stage_id = ? AND status NOT IN ('delivered', 'cancelled')"
+      `SELECT COUNT(*) as c FROM orders WHERE current_stage_id = ? AND ${ACTIVE_ORDER_SQL}`
     ).get(stageId) as { c: number }).c
     if (activeCount > 0) {
       throw new AppError(E.STAGE_IN_USE, 400, { count: activeCount })
@@ -296,7 +297,7 @@ export function deleteStage(artistId: number, stageId: number): { success: boole
     // delivered/cancelled 单引用被删节点后 current_stage_id 悬空（详情页 stageInfo 丢失），
     // 删除前同步置空（节点行即将不存在，引用语义自然消亡）
     db.prepare(
-      "UPDATE orders SET current_stage_id = NULL, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE current_stage_id = ? AND status IN ('delivered', 'cancelled')"
+      `UPDATE orders SET current_stage_id = NULL, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE current_stage_id = ? AND ${TERMINAL_ORDER_SQL}`
     ).run(stageId)
 
     db.prepare('DELETE FROM artist_workflow_stages WHERE id = ?').run(stageId)
@@ -410,7 +411,7 @@ export function seedArtistStages(artistId: number): void {
 export function resetArtistStages(artistId: number): StageCamel[] {
   // P0-1: 有活跃订单时禁止重置（防止 current_stage_id 悬挂引用）
   const activeCount = (db.prepare(
-    "SELECT COUNT(*) as c FROM orders WHERE artist_id = ? AND status NOT IN ('delivered', 'cancelled')"
+    `SELECT COUNT(*) as c FROM orders WHERE artist_id = ? AND ${ACTIVE_ORDER_SQL}`
   ).get(artistId) as { c: number }).c
   if (activeCount > 0) {
     throw new AppError(E.STAGES_RESET_BLOCKED, 400, { count: activeCount })
@@ -420,7 +421,7 @@ export function resetArtistStages(artistId: number): StageCamel[] {
     // 815-P2 状态机#9：重置会删除全部旧节点——终态订单引用旧节点的 current_stage_id
     // 会悬空（新节点 id 不同），删除前同步置空
     db.prepare(
-      "UPDATE orders SET current_stage_id = NULL, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE artist_id = ? AND status IN ('delivered', 'cancelled') AND current_stage_id IS NOT NULL"
+      `UPDATE orders SET current_stage_id = NULL, version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE artist_id = ? AND ${TERMINAL_ORDER_SQL} AND current_stage_id IS NOT NULL`
     ).run(artistId)
     db.prepare('DELETE FROM artist_workflow_stages WHERE artist_id = ?').run(artistId)
     const tpl = getDefaultTemplate()

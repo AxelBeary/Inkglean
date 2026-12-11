@@ -1,3 +1,4 @@
+import { ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
@@ -168,7 +169,7 @@ export function deleteArtStyle(artistId: number, styleId: number): { deleted: bo
   const inTransitCount = (db.prepare(`
     SELECT COUNT(*) as c FROM orders
     WHERE artist_id = ? AND style_size_id IN (SELECT id FROM style_sizes WHERE art_style_id = ?)
-      AND status NOT IN ('delivered', 'cancelled')
+      AND ${ACTIVE_ORDER_SQL}
   `).get(artistId, styleId) as { c: number }).c
   if (inTransitCount > 0) {
     throw new AppError('STYLE_IN_USE', 409, { count: inTransitCount })
@@ -358,7 +359,7 @@ export function deleteStyleSize(artistId: number, styleId: number, sizeId: numbe
   const inTransitCount = (db.prepare(`
     SELECT COUNT(*) as c FROM orders
     WHERE artist_id = ? AND style_size_id = ?
-      AND status NOT IN ('delivered', 'cancelled')
+      AND ${ACTIVE_ORDER_SQL}
   `).get(artistId, sizeId) as { c: number }).c
   if (inTransitCount > 0) {
     throw new AppError('STYLE_SIZE_IN_USE', 409, { count: inTransitCount })
