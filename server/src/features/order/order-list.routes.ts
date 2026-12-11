@@ -1,3 +1,4 @@
+import { ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
 import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import * as orderService from './order.service.js'
 import * as orderStatsService from './order-stats.service.js'
@@ -83,7 +84,7 @@ export async function orderListRoutes(fastify: FastifyInstance) {
           LEFT JOIN style_sizes ss ON o.style_size_id = ss.id
           LEFT JOIN art_styles ast ON ss.art_style_id = ast.id
           LEFT JOIN artist_workflow_stages st ON o.current_stage_id = st.id
-          WHERE o.artist_id = ? AND o.queue_zone = 'buffer' AND o.status NOT IN ('delivered', 'cancelled')
+          WHERE o.artist_id = ? AND o.queue_zone = 'buffer' AND o.${ACTIVE_ORDER_SQL}
           ORDER BY o.queue_position ASC
         `).all(request.artist.id) as ArtistOrderRow[]
         return bufferOrders.map(mapQueueRow)

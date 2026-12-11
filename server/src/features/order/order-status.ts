@@ -1,3 +1,4 @@
+import { countActiveZoneOrders } from '../artist/artist-quota.service.js'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import { allocateInitial } from '../pricing/pricing-engine.js'
@@ -167,9 +168,7 @@ export function promoteOrder(orderId: number, expectedVersion?: number): OrderDe
     // 审计 #21 补充 B：手动递补不得越 batch_limit（原实现无条件把 buffer 提升为 formal）
     const artist = db.prepare('SELECT batch_limit FROM artists WHERE id = ?').get(order.artist_id) as { batch_limit: number | null } | undefined
     if (artist?.batch_limit != null) {
-      const formalCount = (db.prepare(
-        `SELECT COUNT(*) as c FROM orders WHERE artist_id = ? AND queue_zone = 'formal' AND status NOT IN ('delivered', 'cancelled')`
-      ).get(order.artist_id) as { c: number }).c
+      const formalCount = countActiveZoneOrders(order.artist_id, 'formal')
       if (formalCount >= artist.batch_limit) {
         throw new AppError(E.BATCH_FULL_ACTION, 409, { limit: artist.batch_limit, current: formalCount })
       }
@@ -177,7 +176,7 @@ export function promoteOrder(orderId: number, expectedVersion?: number): OrderDe
 
     // 正式队列末尾
     const maxPos = db.prepare(
-      `SELECT MAX(queue_position) as m FROM orders WHERE artist_id = ? AND queue_zone = 'formal' AND status NOT IN ('delivered', 'cancelled')`
+      `SELECT MAX(queue_position) as m FROM orders WHERE artist_id = ? AND queue_zone = 'formal' AND ${ACTIVE_ORDER_SQL}`
     ).get(order.artist_id) as { m: number | null } | undefined
     const newPos = (maxPos?.m ?? 0) + 1
 
@@ -208,13 +207,11 @@ export function tryAutoPromote(artistId: number): void {
 
   const N = artist.batch_limit
   for (;;) {
-    const formalCount = (db.prepare(`
-      SELECT COUNT(*) as c FROM orders WHERE artist_id = ? AND queue_zone = 'formal' AND status NOT IN ('delivered', 'cancelled')
-    `).get(artistId) as { c: number }).c
+    const formalCount = countActiveZoneOrders(artistId, 'formal')
     if (formalCount >= N) break
 
     const next = db.prepare(`
-      SELECT id FROM orders WHERE artist_id = ? AND queue_zone = 'buffer' AND status NOT IN ('delivered', 'cancelled')
+      SELECT id FROM orders WHERE artist_id = ? AND queue_zone = 'buffer' AND ${ACTIVE_ORDER_SQL}
       ORDER BY queue_position ASC LIMIT 1
     `).get(artistId) as { id: number } | undefined
     if (!next) break
@@ -314,9 +311,7 @@ export function undoCancelOrder(orderId: number, artistId: number): OrderDetail 
     if (order.queue_zone === 'formal') {
       const artist = db.prepare('SELECT batch_limit FROM artists WHERE id = ?').get(order.artist_id) as { batch_limit: number | null } | undefined
       if (artist?.batch_limit != null) {
-        const formalCount = (db.prepare(
-          `SELECT COUNT(*) as c FROM orders WHERE artist_id = ? AND queue_zone = 'formal' AND status NOT IN ('delivered', 'cancelled')`
-        ).get(order.artist_id) as { c: number }).c
+        const formalCount = countActiveZoneOrders(order.artist_id, 'formal')
         if (formalCount >= artist.batch_limit) {
           throw new AppError(E.BATCH_FULL_ACTION, 409, { limit: artist.batch_limit, current: formalCount })
         }

@@ -1,3 +1,4 @@
+import { ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
 import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { statSync } from 'fs'
 import { resolve, sep } from 'path'
@@ -310,7 +311,7 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
         if (artist?.hide_queue_position) return null
         // 计算缓冲区位次
         const bufferQueue = db.prepare(`
-          SELECT id FROM orders WHERE artist_id = ? AND queue_zone = 'buffer' AND status NOT IN ('delivered', 'cancelled')
+          SELECT id FROM orders WHERE artist_id = ? AND queue_zone = 'buffer' AND ${ACTIVE_ORDER_SQL}
           ORDER BY queue_position ASC
         `).all(order.artist_id) as Array<{ id: number }>
         const pos = bufferQueue.findIndex(o => o.id === order.id) + 1

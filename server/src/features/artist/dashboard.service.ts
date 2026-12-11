@@ -232,7 +232,7 @@ export function getTodoList(artistId: number) {
     FROM orders o
     LEFT JOIN artist_workflow_stages ws ON ws.id = o.current_stage_id
     WHERE o.artist_id = ?
-      AND o.status NOT IN ('delivered', 'cancelled')
+      AND o.${ACTIVE_ORDER_SQL}
     ORDER BY o.created_at DESC
   `).all(artistId) as TodoOrder[]
 
@@ -341,7 +341,7 @@ export function getSchedule(artistId: number) {
     LEFT JOIN style_sizes ss ON ss.id = o.style_size_id
     LEFT JOIN art_styles ast ON ast.id = ss.art_style_id
     WHERE o.artist_id = ?
-      AND o.status NOT IN ('delivered', 'cancelled')
+      AND o.${ACTIVE_ORDER_SQL}
       AND (
         -- start_date 为本地日历日字符串，直接按本地日期串比较（含窗口末日）
         (o.start_date IS NOT NULL AND o.start_date >= ? AND o.start_date <= ?)
