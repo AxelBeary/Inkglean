@@ -97,6 +97,10 @@ const loginCross = computed(() => route.name === 'ArtistLogin' || !!route.meta.r
    亮/暗两套值 + 暗色四件事 + 季节皮肤接口，见文件头注释） */
 @import './styles/portal-tokens.css';
 
+.logout-status > .el-button + .el-button {
+  margin-left: 0;
+}
+
 .logout-status {
   min-height: 100dvh;
   display: grid;
