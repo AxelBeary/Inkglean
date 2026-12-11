@@ -263,7 +263,7 @@ const {
   finalPriceYuan, priceTouched, priceInput, stylePricePreview,
   isStyleMode, isMultiStyle,
   selectedStyleId, selectedStyle, selectedSizeId,
-  selectStyle, selectSize, sizeImage,
+  selectStyle, selectSize, resetSelections, sizeImage,
   regularAddons, usageAddons, rushAddons,
   selectedUsageId, selectedRushId, toggleUsage, toggleRush,
   styleAddonSelections, setStyleAddon, initStyleAddonDefaults,
@@ -519,23 +519,16 @@ watch(styleAddonSelections, () => emit('dirty'), { deep: true })
  * 清空右栏价格选择状态（#188-11）。
  * reset 与草稿回填（setDraftState）共用同一口径：来稿里没有的键必须真的消失，
  * 否则“只写不删”会把上一份草稿的尺寸/增项/用途/手输价残留进下一轮保存与提交载荷。
- * 先 stopStyleCalc：作废在途算价，防旧响应在清空之后把价格写回来。
+ * resetSelections 同时作废在途报价，防旧响应写回已清空的价格。
  */
 function clearSelectionState() {
-  stopStyleCalc()
   selectedStyleId.value = null
-  selectedSizeId.value = null
-  for (const key of Object.keys(styleAddonSelections)) delete styleAddonSelections[key]
-  selectedUsageId.value = null
-  selectedRushId.value = null
-  stylePricePreview.value = null
+  resetSelections()
   // v0.38 补漏 R5: 自定义增项重置
   customAddons.value = []
   customAddonOpen.value = false
   customAddonName.value = ''
   customAddonPrice.value = null
-  finalPriceYuan.value = null
-  priceTouched.value = false // G2: 重置清脏标记，恢复"价格跟随计算"模式
   isFreeOrder.value = false // #188-9: 无偿标记一并清掉
 }
 
