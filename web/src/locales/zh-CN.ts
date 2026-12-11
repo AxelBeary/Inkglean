@@ -323,7 +323,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   logout: {
     pending: '正在退出，等待服务器确认…',
     failed: '无法确认退出。此浏览器可能仍处于登录状态。离开共享设备前，请重试。',
-    retry: '重试退出'
+    retry: '重试退出',
+    returnToLogin: '我已了解，返回登录'
   },
   menu: {
     // REQ-040: 账号与安全菜单项

@@ -24,7 +24,8 @@ interface ArtistState {
   loggedIn: boolean
   profile: ProfileState
   isAdmin: boolean
-  logoutStatus: 'pending' | 'failed' | null
+  // reauth 只在本页生效：用户已读未撤销提示，允许重新验证身份。
+  logoutStatus: 'pending' | 'failed' | 'reauth' | null
 }
 
 // WEB-12: 会话序号守卫——resetSession/applySession 时递增，使旧在途请求失效；
@@ -65,7 +66,7 @@ export const useArtistStore = defineStore('artist', {
       this.isAdmin = !!isAdmin
       this.profile = profile || null
       // 新会话必须清掉上一轮未确认登出的持久旗标，否则刷新后会被误判为「登出失败」，
-      // 唯一按钮「重试退出」会把刚拿到的新会话真的撤销。
+      // 此时重试退出会撤销刚取得的新会话。
       safeRemoveItem(LOGOUT_UNCONFIRMED_KEY)
       this.logoutStatus = null
       safeSetItem('artist_logged_in', '1')
@@ -123,7 +124,7 @@ export const useArtistStore = defineStore('artist', {
       safeRemoveItem(TRACK_LINKS_KEY)
     },
 
-    // 本地清理立即生效；收到服务端确认后才能显示登录页。
+    // 本地立即清理；未确认标记保留到服务端确认退出或用户重新登录。
     async logout(): Promise<boolean> {
       if (this.logoutStatus === 'pending') return false
       this.logoutStatus = 'pending'

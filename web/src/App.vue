@@ -1,10 +1,11 @@
 <template>
   <el-config-provider :locale="elLocale">
-    <main v-if="store.logoutStatus" class="logout-status">
+    <main v-if="showLogoutNotice" class="logout-status">
       <p role="status">{{ $t(store.logoutStatus === 'pending' ? 'logout.pending' : 'logout.failed') }}</p>
-      <el-button v-if="store.logoutStatus === 'failed'" type="primary" @click="retryLogout">
-        {{ $t('logout.retry') }}
-      </el-button>
+      <template v-if="store.logoutStatus !== 'pending'">
+        <el-button type="primary" @click="retryLogout">{{ $t('logout.retry') }}</el-button>
+        <el-button @click="returnToLogin">{{ $t('logout.returnToLogin') }}</el-button>
+      </template>
     </main>
     <!-- 点名2: 路由切换 fade-slide（--dur-fast 淡入 + 8px 上移，克制；out-in 避免新旧同帧）
          02C: 后台路由（requiresAuth）整页不过渡——布局含侧边栏保持稳定，内容区过渡由 ArtistLayout 内部处理；
@@ -73,6 +74,14 @@ watch(locale, async () => {
 const route = useRoute()
 const router = useRouter()
 const store = useArtistStore()
+const showLogoutNotice = computed(() => store.logoutStatus !== null &&
+  !(store.logoutStatus === 'reauth' && route.name === 'ArtistLogin'))
+
+function returnToLogin() {
+  store.logoutStatus = 'reauth'
+  void router.replace({ name: 'ArtistLogin' })
+}
+
 async function retryLogout() {
   if (await store.logout()) await router.replace({ name: 'ArtistLogin' })
 }
