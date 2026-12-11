@@ -1,3 +1,5 @@
+import { AppError, E } from '../errors.js'
+
 // ============================================
 // 共享速率限制器（per-IP，滑动日志）
 // 所有公开接口统一使用，防止撞库/刷接口
@@ -61,6 +63,10 @@ export function rateLimit(
 
   bucket.timestamps.push(now)
   return true
+}
+
+export function guardRateLimit(key: string, maxHits: number, windowMs: number): void {
+  if (!rateLimit(key, maxHits, windowMs)) throw new AppError(E.RATE_LIMITED, 429)
 }
 
 // 桶数量上限：防止突发大量不同 key 导致内存膨胀

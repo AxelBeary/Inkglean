@@ -3,11 +3,10 @@ import { recordLastLogin } from '../artist/artist.service.js'
 // v86（事件流水幕布步 1）：邀请码首绑登录落流水
 import { recordEvent, ACTIONS } from '../activity/activity.service.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
-import { rateLimit } from '../../shared/middleware/rate-limit.js'
+import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 // 合规整改（legal-audit-20261128 · v85）: 入驻同意语义校验（与下单同源同码）
 import { assertConsent } from '../legal/consent.js'
 import { CONSENT_LOCALES } from '../../shared/legal-versions.js'
-import { AppError, E } from '../../shared/errors.js'
 import { clampInt } from '../../shared/validate.js'
 import {
   getInviteStatus,
@@ -27,11 +26,6 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 // 邀请码注册路由（REQ-039）
 // 管理端：批量生成 / 列表 / 吊销；公开：状态 / 注册 / TOTP 首绑确认
 // ============================================
-
-/** 限流守卫：不通过则抛 429（对齐 auth.routes / setup.routes 同款实现） */
-function guardRateLimit(key: string, max: number, windowMs: number): void {
-  if (!rateLimit(key, max, windowMs)) throw new AppError(E.RATE_LIMITED, 429)
-}
 
 export default async function inviteRoutes(fastify: FastifyInstance) {
 
