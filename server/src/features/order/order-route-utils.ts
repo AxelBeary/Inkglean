@@ -1,5 +1,5 @@
-import { existsSync, statSync } from 'fs'
-import { resolve, sep } from 'path'
+import { resolve } from 'path'
+import { isUploadFile, resolveScopedUploadPath } from '../../shared/upload-path.js'
 import { AppError, E } from '../../shared/errors.js'
 import { resolveAnonToken } from '../tracking/tracking.service.js'
 import { signedUrl } from '../../shared/file-sign.js'
@@ -17,11 +17,7 @@ export const UPLOAD_ROOT = resolve(process.env.UPLOAD_DIR || './uploads')
 
 /** Validate the path and file. Source authorization is separate. */
 export function assertReferenceFileExists(ref: string): void {
-  if (ref.includes('..') || !ref.startsWith('references/')) {
-    throw new AppError(E.ILLEGAL_PATH)
-  }
-  const abs = resolve(UPLOAD_ROOT, ref)
-  if (!abs.startsWith(resolve(UPLOAD_ROOT) + sep) || !existsSync(abs) || !statSync(abs).isFile()) {
+  if (!isUploadFile(resolveScopedUploadPath(UPLOAD_ROOT, ref, 'references/'))) {
     throw new AppError(E.ILLEGAL_PATH)
   }
 }
