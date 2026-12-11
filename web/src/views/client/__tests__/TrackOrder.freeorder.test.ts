@@ -31,6 +31,7 @@ vi.mock('../../../composables/useArtistPublicProfile.js', () => ({
   fetchArtistPublicProfile: () => Promise.resolve(null)
 }))
 vi.mock('../../../composables/usePalette.js', () => ({ usePalette: () => {} }))
+vi.mock('../../../composables/useArtistAccent.js', () => ({ useArtistAccent: () => {} }))
 vi.mock('../../../composables/useOneTimeDownload.js', () => ({
   confirmOneTimeDownload: vi.fn(),
   downloadOneTimeFile: vi.fn()
@@ -39,7 +40,11 @@ vi.mock('../../../components/client/ClientFloatingActions.vue', () => ({
   default: { name: 'ClientFloatingActions', template: '<div />' }
 }))
 vi.mock('../../../components/shared/OrderTimeline.vue', () => ({
-  default: { name: 'OrderTimeline', template: '<div />' }
+  default: {
+    name: 'OrderTimeline',
+    props: ['stages', 'currentStageId'],
+    template: '<div class="timeline-probe" :data-current-stage-id="currentStageId"><span v-for="stage in stages" :key="stage.id">{{ stage.name }}</span></div>'
+  }
 }))
 vi.mock('element-plus', () => ({
   ElMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }
@@ -145,7 +150,7 @@ describe('TrackOrder 无偿订单徽标（#188-9）', () => {
     wrapper.unmount()
   })
 
-  it('finalPriceCents = 0 仍是「0 元订单」口径，不被误判为无偿', async () => {
+  it('finalPriceCents = 0 仍是「0 元订单」口径，票据显示¥0而不是无偿', async () => {
     h.track.mockResolvedValue(buildTrack({ finalPriceCents: 0, paidTotalCents: 0, installments: [] }))
     const wrapper = mountPage()
     await settle()
@@ -156,7 +161,63 @@ describe('TrackOrder 无偿订单徽标（#188-9）', () => {
     // 0 元单仍显示金额行（¥0.00），付款进度不显示
     expect(block.find('.final-price-row').exists()).toBe(true)
     expect(block.find('.pay-progress').exists()).toBe(false)
+    expect(wrapper.find('.track-receipt').text()).toContain('track.receiptTotal')
+    expect(wrapper.find('.track-receipt').text()).toContain('¥0.00')
+    expect(wrapper.find('.track-receipt').text()).not.toContain('track.freeOrder')
 
+    wrapper.unmount()
+  })
+
+  it('无偿订单的只读收据沿用无偿口径，不把空价伪装成¥0', async () => {
+    h.track.mockResolvedValue(buildTrack({ finalPriceCents: null, paidTotalCents: 0, installments: [] }))
+    const wrapper = mountPage()
+    await settle()
+
+    const receipt = wrapper.find('.track-receipt')
+    expect(receipt.text()).toContain('track.freeOrder')
+    expect(receipt.text()).not.toContain('¥0')
+    expect(receipt.text()).not.toContain('track.receiptPaid')
+    expect(receipt.text()).not.toContain('track.receiptRemaining')
+    wrapper.unmount()
+  })
+
+  it('结果先给交付与当前阶段，订单资料放在进度之后', async () => {
+    h.track.mockResolvedValue(buildTrack({
+      position: 2,
+      total: 4,
+      deliverables: [{ id: 7, fileName: 'finished.png', downloadLocked: true }]
+    }))
+    const wrapper = mountPage()
+    await settle()
+
+    const main = wrapper.find('.deliverables').element
+    const timeline = wrapper.find('.timeline-block').element
+    const metadata = wrapper.find('.order-meta').element
+    expect(main.compareDocumentPosition(timeline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(timeline.compareDocumentPosition(metadata) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(wrapper.find('.timeline-probe').attributes('data-current-stage-id')).toBe('3')
+    expect(wrapper.find('.stage-progress-label').text()).toContain('track.stepWip')
+    expect(wrapper.find('.stage-progress-label').text()).toContain('"current":3')
+    expect(wrapper.find('.stage-progress-label').text()).toContain('"total":5')
+    expect(wrapper.find('.position-info').text()).toContain('track.positionText')
+    wrapper.unmount()
+  })
+
+  it('自定义流程保留画师节点名与服务端当前阶段 ID', async () => {
+    h.track.mockResolvedValue(buildTrack({
+      workflowStages: [{ id: 21, name: '线稿', sortOrder: 1 }, { id: 22, name: '上色', sortOrder: 2 }],
+      currentStageId: 22,
+      currentStageName: '上色'
+    }))
+    const wrapper = mountPage()
+    await settle()
+
+    expect(wrapper.find('.timeline-probe').text()).toContain('线稿')
+    expect(wrapper.find('.timeline-probe').text()).toContain('上色')
+    expect(wrapper.find('.timeline-probe').attributes('data-current-stage-id')).toBe('22')
+    expect(wrapper.find('.stage-progress-label').text()).toContain('"name":"上色"')
+    expect(wrapper.find('.stage-progress-label').text()).toContain('"current":2')
+    expect(wrapper.find('.stage-progress-label').text()).toContain('"total":2')
     wrapper.unmount()
   })
 })

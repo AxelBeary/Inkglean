@@ -47,6 +47,8 @@ vi.mock('../../../composables/useOrderForm.js', () => ({
   useOrderForm: () => (h.current = h.build!(h.mode, h.status))
 }))
 
+vi.mock('../../../composables/useArtistAccent.js', () => ({ useArtistAccent: () => {} }))
+
 import OrderForm from '../OrderForm.vue'
 
 h.build = buildMockComposable

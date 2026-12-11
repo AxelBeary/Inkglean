@@ -192,14 +192,14 @@ describe('画师主色覆盖与访客选择（#145-24）', () => {
     // 进入主页：画师主色覆盖生效（3）
     expect(document.documentElement.dataset.accent).toBe('3')
 
-    // 访客在浏览期间换了主色 → store 写 4
+    // 访客在浏览期间换了主色 → store 写 4；画师页面仍保持跨页一致的 accent 3。
     const theme = useThemeStore(pinia)
     theme.setAccent('4')
     await nextTick()
-    expect(document.documentElement.dataset.accent).toBe('4')
+    expect(document.documentElement.dataset.accent).toBe('3')
 
     wrapper.unmount()
-    // 关键回归：恢复的是访客「现在」的选择 4，而不是进入时的快照
+    // 关键回归：离开公开页面后恢复访客「现在」的选择 4，而不是进入时的快照
     expect(document.documentElement.dataset.accent).toBe('4')
     document.documentElement.style.removeProperty('--accent-3')
   })

@@ -31,6 +31,7 @@ vi.mock('../../../composables/useArtistPublicProfile.js', () => ({
   fetchArtistPublicProfile: () => Promise.resolve(null)
 }))
 vi.mock('../../../composables/usePalette.js', () => ({ usePalette: () => {} }))
+vi.mock('../../../composables/useArtistAccent.js', () => ({ useArtistAccent: () => {} }))
 vi.mock('../../../composables/useOneTimeDownload.js', () => ({
   confirmOneTimeDownload: h.confirm,
   downloadOneTimeFile: h.download
@@ -114,7 +115,11 @@ function saveSecondOrder() {
   ]))
 }
 
-function selectSavedOrder(wrapper: ReturnType<typeof mountPage>, orderNo: string) {
+async function selectSavedOrder(wrapper: ReturnType<typeof mountPage>, orderNo: string) {
+  const switchButton = wrapper.find('button.saved-order-switch')
+  if (switchButton.exists() && switchButton.attributes('aria-expanded') !== 'true') {
+    await switchButton.trigger('click')
+  }
   return wrapper.findAll('button.my-order-item').find(button => button.get('.my-order-no').text() === orderNo)!.trigger('click')
 }
 
@@ -128,6 +133,22 @@ beforeEach(() => {
 })
 
 describe('TrackOrder 客户侧过程稿（迁移 v81）', () => {
+  it('打开订单结果后历史单列表默认收起，可从结果头部展开切换', async () => {
+    localStorage.removeItem('huiyue_track_links')
+    saveSecondOrder()
+    h.track.mockResolvedValue(buildTrack())
+    const wrapper = mountPage()
+    await flushPromises()
+
+    expect(wrapper.find('.my-orders-card').exists()).toBe(false)
+    const switchButton = wrapper.get('button.saved-order-switch')
+    expect(switchButton.attributes('aria-expanded')).toBe('false')
+    await switchButton.trigger('click')
+    expect(wrapper.find('.my-orders-card').exists()).toBe(true)
+    expect(wrapper.find('.my-orders-card').text()).toContain('ALICE-002')
+    wrapper.unmount()
+  })
+
   it('已付款的受限订单沿用原令牌进入取件页', async () => {
     h.track.mockResolvedValue({ orderNo: 'ALICE-001', deliveryOnly: true })
     const wrapper = mountPage()
@@ -223,6 +244,7 @@ describe('TrackOrder 客户侧过程稿（迁移 v81）', () => {
   })
 
   it('下载进行中重查同一订单时保留原确认结果和重试入口', async () => {
+    saveSecondOrder()
     h.track.mockResolvedValue(buildTrack({ deliverables: [{ id: 7, fileName: 'final.zip' }] }))
     let finishDownload!: (result: unknown) => void
     h.download.mockReturnValueOnce(new Promise(resolve => { finishDownload = resolve }))
@@ -281,6 +303,7 @@ describe('TrackOrder 客户侧过程稿（迁移 v81）', () => {
   })
 
   it('服务端已标记锁定的文件直接显示已下载，不发请求', async () => {
+    saveSecondOrder()
     h.track.mockResolvedValue(buildTrack({
       deliverables: [{ id: 7, fileName: 'final.zip', downloadLocked: true }]
     }))
@@ -297,6 +320,7 @@ describe('TrackOrder 客户侧过程稿（迁移 v81）', () => {
   })
 
   it('补签失效后成功重查同一订单，恢复可下载状态', async () => {
+    saveSecondOrder()
     h.track.mockResolvedValue(buildTrack({ deliverables: [{ id: 7, fileName: 'final.zip' }] }))
     h.download.mockRejectedValueOnce({ code: 'ORDER_CONFLICT', status: 409 })
       .mockResolvedValueOnce({ status: 'confirmed' })

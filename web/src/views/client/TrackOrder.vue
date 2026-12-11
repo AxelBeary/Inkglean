@@ -36,7 +36,7 @@
       <!-- F1 围剿：已保存的追踪链接清单（多单可存多条，每行一键查询） -->
       <!-- WEB-13: 补删除入口（单条删除 + 全部清空），防止明文令牌永久驻留 -->
       <Transition name="my-orders-fade">
-        <el-card v-if="savedLinks.length" class="my-orders-card" style="margin-top: 16px">
+        <el-card v-if="savedLinks.length && (!order || showSavedLinks)" class="my-orders-card" style="margin-top: 16px">
           <template #header>
             <div class="saved-header">
               <span>{{ $t('track.savedTitle') }}</span>
@@ -73,12 +73,65 @@
       <el-card style="margin-top: 16px" v-if="order">
         <template #header>
           <div class="result-header">
-            <span>{{ $t('track.orderNo') }}: {{ order.orderNo }}</span>
-            <el-tag :type="statusType(order.status)">{{ $t(`common.orderStatus.${order.status}`) }}</el-tag>
+            <span class="result-order-number">{{ $t('track.orderNo') }}: {{ order.orderNo }}</span>
+            <span class="result-header-actions">
+              <el-tag :type="statusType(order.status)">{{ $t(`common.orderStatus.${order.status}`) }}</el-tag>
+              <button
+                v-if="savedLinks.length > 1"
+                type="button"
+                class="saved-order-switch"
+                :aria-expanded="showSavedLinks"
+                @click="showSavedLinks = !showSavedLinks"
+              >{{ $t('track.switchOrder') }}</button>
+            </span>
           </div>
         </template>
 
-        <el-descriptions :column="1" border>
+        <!-- 交付控件靠前保留其状态分支：待处理、确认重试、已锁定和下载都仍走原逻辑 -->
+        <div class="deliverables" v-if="order.deliverables?.length">
+          <h4>{{ $t('track.deliverables') }}</h4>
+          <div v-for="d in order.deliverables" :key="d.id" class="file-item" :class="{ 'file-item--pickup-pending': pendingAdminDownloadIds.has(d.id) }">
+            <span>{{ d.fileName }}</span>
+            <template v-if="pendingAdminDownloadIds.has(d.id)">
+              <span class="pickup-pending-label" role="status">{{ $t('delivery.deliveryPending') }}</span>
+              <p class="pickup-pending-hint">{{ $t('delivery.deliveryPendingHint') }}</p>
+            </template>
+            <!-- 一次性下载仍必须经过现有确认流程，不把重试变成重新下载 -->
+            <span v-else-if="d.downloadLocked || confirmedIds.has(d.id)" class="download-locked-label">{{ $t('delivery.downloadLocked') }}</span>
+            <el-button v-else-if="pendingConfirmationTokens.has(d.id)" size="small" type="warning" :loading="downloadingId === d.id" @click="retryDeliverableConfirm(d.id)">{{ $t('delivery.retryConfirm') }}</el-button>
+            <el-button v-else size="small" type="primary" :loading="downloadingId === d.id" @click="downloadDeliverable(d.id, d.fileName)">{{ $t('common.download') }}</el-button>
+          </div>
+        </div>
+
+        <!-- 排队状态靠近结果标题；仍使用服务端公开的排位字段 -->
+        <div class="position-info" v-if="order.position">
+          <el-alert type="info" :closable="false" show-icon>
+            {{ $t('track.positionText', { pos: order.position, total: order.total }) }}
+          </el-alert>
+        </div>
+        <div class="position-info" v-if="order.queueStatus === 'queued'">
+          <el-alert type="warning" :closable="false" show-icon>
+            <template v-if="order.queuePosition">{{ $t('track.queuedPosition', { pos: order.queuePosition }) }}</template>
+            <template v-else>{{ $t('track.queued') }}</template>
+          </el-alert>
+        </div>
+
+        <!-- 默认流程与画师自定义流程共用纸签时间线；进度只报阶段名和序号，不暗示工作量百分比 -->
+        <div class="timeline-block">
+          <h4 class="timeline-title">{{ $t('track.timeline.title') }}</h4>
+          <div class="stage-progress" v-if="stageProgress">
+            <span class="stage-progress-label">
+              {{ $t('track.timeline.progress', { name: stageProgress.name, current: stageProgress.current, total: stageProgress.total }) }}
+            </span>
+          </div>
+          <OrderTimeline class="order-status-timeline" :stages="timelineStages" :current-stage-id="timelineCurrentStageId ?? undefined" />
+          <p class="timeline-hint timeline-revision" v-if="hasCustomWorkflow && order.status === 'revision'">
+            ↩ {{ $t('track.timeline.revisionAt', { name: stageProgress?.name || order.currentStageName || '' }) }}
+          </p>
+          <p class="timeline-hint" v-if="hasCustomWorkflow && order.currentStageId == null">{{ $t('track.timeline.notStarted') }}</p>
+        </div>
+
+        <el-descriptions class="order-meta" :column="1" border>
           <el-descriptions-item :label="$t('track.artist')">{{ order.artistName }}</el-descriptions-item>
           <el-descriptions-item :label="$t('track.type')">{{ order.tierName || $t('common.custom') }}</el-descriptions-item>
           <el-descriptions-item :label="$t('track.orderTime')">
@@ -88,49 +141,6 @@
             </div>
           </el-descriptions-item>
         </el-descriptions>
-
-        <!-- 排队位置 -->
-        <div class="position-info" v-if="order.position">
-          <el-alert type="info" :closable="false" show-icon>
-            {{ $t('track.positionText', { pos: order.position, total: order.total }) }}
-          </el-alert>
-        </div>
-
-        <!-- L-5: 缓冲订单由 queueStatus 状态键驱动（queuePosition 为 null = 画师隐藏位次），文案走 i18n -->
-        <div class="position-info" v-if="order.queueStatus === 'queued'">
-          <el-alert type="warning" :closable="false" show-icon>
-            <template v-if="order.queuePosition">{{ $t('track.queuedPosition', { pos: order.queuePosition }) }}</template>
-            <template v-else>{{ $t('track.queued') }}</template>
-          </el-alert>
-        </div>
-
-        <!-- 状态步骤（基于订单状态，始终可用；有画师自定义流程时隐藏，避免双进度） -->
-        <el-steps v-if="!order.workflowStages?.length" :active="stepActive" finish-status="success" simple style="margin-top: 20px">
-          <el-step :title="$t('track.stepSubmitted')" />
-          <el-step :title="$t('track.stepConfirmed')" />
-          <el-step :title="$t('track.stepWip')" />
-          <el-step :title="$t('track.stepDone')" />
-          <el-step :title="$t('track.stepDelivered')" />
-        </el-steps>
-
-        <!-- R11: 流程进度时间线（基于画师自定义流程节点） -->
-        <div class="timeline-block" v-if="order.workflowStages?.length">
-          <h4 class="timeline-title">{{ $t('track.timeline.title') }}</h4>
-          <!-- S2: 进度条（节点名 X/Y） -->
-          <div class="stage-progress" v-if="stageProgress">
-            <span class="stage-progress-label">
-              {{ $t('track.timeline.progress', { name: stageProgress.name, current: stageProgress.current, total: stageProgress.total }) }}
-            </span>
-            <el-progress :percentage="stageProgress.pct" :stroke-width="10" />
-          </div>
-          <OrderTimeline :stages="order.workflowStages" :current-stage-id="order.currentStageId" />
-          <!-- R30d/S2: 打回时显示回退到的节点名（不显示 "revision"） -->
-          <p class="timeline-hint timeline-revision" v-if="order.status === 'revision'">
-            ↩ {{ $t('track.timeline.revisionAt', { name: stageProgress?.name || order.currentStageName || '' }) }}
-          </p>
-          <p class="timeline-hint" v-if="order.currentStageId == null">{{ $t('track.timeline.notStarted') }}</p>
-          <p class="timeline-hint" v-else-if="order.createdAt">{{ $t('track.timeline.orderedAt') }} {{ formatDateTime(order.createdAt) }}</p>
-        </div>
 
         <!-- 迁移 v81：免费修改次数（limit=0 = 不限 → 整块不渲染，存量订单零变化；
              剩余为 0 时只用中性灰提示，不做红色告警——客户没有发起修改的入口，警告无意义且吓人） -->
@@ -200,22 +210,6 @@
           </div>
         </div>
 
-        <!-- 交付文件 -->
-        <div class="deliverables" v-if="order.deliverables?.length">
-          <h4>{{ $t('track.deliverables') }}</h4>
-          <div v-for="d in order.deliverables" :key="d.id" class="file-item" :class="{ 'file-item--pickup-pending': pendingAdminDownloadIds.has(d.id) }">
-            <span>{{ d.fileName }}</span>
-            <template v-if="pendingAdminDownloadIds.has(d.id)">
-              <span class="pickup-pending-label" role="status">{{ $t('delivery.deliveryPending') }}</span>
-              <p class="pickup-pending-hint">{{ $t('delivery.deliveryPendingHint') }}</p>
-            </template>
-            <!-- 260830 审计 H-4：下载统一走一次性下载链路（服务端不再下发列表直链） -->
-            <span v-else-if="d.downloadLocked || confirmedIds.has(d.id)" class="download-locked-label">{{ $t('delivery.downloadLocked') }}</span>
-            <el-button v-else-if="pendingConfirmationTokens.has(d.id)" size="small" type="warning" :loading="downloadingId === d.id" @click="retryDeliverableConfirm(d.id)">{{ $t('delivery.retryConfirm') }}</el-button>
-            <el-button v-else size="small" type="primary" :loading="downloadingId === d.id" @click="downloadDeliverable(d.id, d.fileName)">{{ $t('common.download') }}</el-button>
-          </div>
-        </div>
-
         <div class="receipt-actions">
           <el-button v-if="order.status === 'delivered'" size="small" type="primary" plain @click="showReceipt = true">{{ $t('track.receiptBtn') }}</el-button>
           <el-button style="margin-top: 16px" @click="resetSearch">{{ $t('track.otherOrder') }}</el-button>
@@ -223,11 +217,19 @@
       </el-card>
 
       <!-- REQ-031 A2: 收据（delivered 只读凭证，只呈现事实流水） -->
-      <el-dialog v-model="showReceipt" :title="$t('track.receiptTitle')" width="440px">
-        <div class="track-receipt" v-if="order">
-          <div class="receipt-head">
-            <span class="receipt-brand font-display">HUIYUE</span>
+      <el-dialog
+        v-model="showReceipt"
+        :title="$t('track.receiptTitle')"
+        width="min(440px, calc(100vw - 24px))"
+        :show-close="false"
+        class="receipt-dialog receipt-dialog--ticket"
+        align-center
+      >
+        <div class="track-receipt receipt" v-if="order" role="region" :aria-label="$t('track.receiptTitle')">
+          <div class="receipt-head receipt-head--client">
+            <ClientBrandStamp />
             <span class="receipt-sub">{{ $t('track.receiptSub') }}</span>
+            <button type="button" class="receipt-close" :aria-label="$t('common.close')" @click="showReceipt = false">×</button>
           </div>
           <div class="receipt-row"><span>{{ $t('track.receiptOrderNo') }}</span><strong>{{ order.orderNo }}</strong></div>
           <div class="receipt-row"><span>{{ $t('track.receiptArtist') }}</span><strong>{{ order.artistName }}</strong></div>
@@ -235,14 +237,21 @@
             <div class="receipt-section-title">{{ $t('track.receiptItems') }}</div>
             <div v-for="inst in order.installments" :key="inst.id" class="receipt-item">
               <span class="receipt-item-name">{{ inst.name }}</span>
-              <!-- 2-1（审计二章1）：降价压负节点金额展示钳制到 0，不向客户显示负数 -->
+              <!-- 金额事实沿用服务端流水，负数展示口径仍钳到 0 -->
               <span class="receipt-item-amount">{{ formatYuan(Math.max(0, inst.amountCents || 0)) }}</span>
             </div>
           </div>
           <div class="receipt-divider"></div>
-          <div class="receipt-row receipt-total"><span>{{ $t('track.receiptTotal') }}</span><strong>{{ formatYuan(order.finalPriceCents || 0) }}</strong></div>
-          <div class="receipt-row"><span>{{ $t('track.receiptPaid') }}</span><strong>{{ formatYuan(order.paidTotalCents || 0) }}</strong></div>
-          <div class="receipt-row"><span>{{ $t('track.receiptRemaining') }}</span><strong>{{ formatYuan(trackRemainingCents) }}</strong></div>
+          <div v-if="order.finalPriceCents != null" class="receipt-row receipt-total">
+            <span>{{ $t('track.receiptTotal') }}</span><strong>{{ formatYuan(order.finalPriceCents) }}</strong>
+          </div>
+          <div v-else class="receipt-row receipt-total">
+            <span>{{ $t('track.receiptTotal') }}</span><strong>{{ $t('track.freeOrder') }}</strong>
+          </div>
+          <template v-if="order.finalPriceCents != null">
+            <div class="receipt-row"><span>{{ $t('track.receiptPaid') }}</span><strong>{{ formatYuan(order.paidTotalCents || 0) }}</strong></div>
+            <div class="receipt-row"><span>{{ $t('track.receiptRemaining') }}</span><strong>{{ formatYuan(trackRemainingCents) }}</strong></div>
+          </template>
           <p class="receipt-note">{{ $t('track.receiptNote') }}</p>
         </div>
       </el-dialog>
@@ -252,7 +261,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { orderApi } from '../../api/index'
 import type { ArtistPublicProfile, VisibleArtistProfile, OrderTrackResult } from '../../api/types'
@@ -272,9 +281,11 @@ import { useNextDueCents } from '../../composables/useNextDueCents'
 import { useTrackSignatureRefresh } from '../../composables/useTrackSignatureRefresh'
 import { uploadedPathFromUrl } from '../../composables/useSignatureRefresh'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
+import ClientBrandStamp from '../../components/client/ClientBrandStamp.vue'
 import InAppBrowserDialog from '../../components/client/InAppBrowserDialog.vue'
 import OrderTimeline from '../../components/shared/OrderTimeline.vue'
 import { usePalette } from '../../composables/usePalette'
+import { useArtistAccent } from '../../composables/useArtistAccent'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -285,6 +296,7 @@ const subdomain = route.params.subdomain as string
 const artist = ref<ArtistPublicProfile | null>(null)
 const paletteId = computed(() => (artist.value as VisibleArtistProfile | null)?.paletteId || 'paper')
 usePalette(paletteId)
+useArtistAccent(computed(() => (artist.value as VisibleArtistProfile | null)?.accentColor))
 
 /** 参考图：类型口径为对象行，模板 `r.url || r` 另容忍旧版字符串行——
  * 交叉类型同时满足对象字段访问与 :src 的 string 赋值 */
@@ -325,6 +337,8 @@ interface SavedLink {
   invalid: boolean
 }
 const savedLinks = ref<SavedLink[]>([])
+const showSavedLinks = ref(false)
+watch(order, () => { showSavedLinks.value = false })
 
 // REQ-031 A2: 收据弹窗开关（delivered 只读凭证）
 const showReceipt = ref(false)
@@ -376,20 +390,30 @@ const stepActive = computed(() => {
   return map[order.value?.status ?? ''] ?? 0
 })
 
-// S2: 流程进度（前端由 workflowStages + currentStageId 计算，不依赖后端新增字段）
+const hasCustomWorkflow = computed(() => !!order.value?.workflowStages?.length)
+const defaultTimelineStages = computed(() => [
+  t('track.stepSubmitted'),
+  t('track.stepConfirmed'),
+  t('track.stepWip'),
+  t('track.stepDone'),
+  t('track.stepDelivered')
+].map((name, index) => ({ id: index + 1, name, sortOrder: index })))
+const timelineStages = computed(() =>
+  hasCustomWorkflow.value ? order.value?.workflowStages || [] : defaultTimelineStages.value
+)
+const timelineCurrentStageId = computed<number | null>(() => {
+  if (hasCustomWorkflow.value) return order.value?.currentStageId ?? null
+  return stepActive.value < 0 ? null : stepActive.value + 1
+})
+
+// 默认流程与画师自定义流程统一使用「阶段名 + 序号」，不把阶段数冒充完成百分比。
 const stageProgress = computed(() => {
-  const stages = order.value?.workflowStages || []
-  const curId = order.value?.currentStageId
-  if (!stages.length || curId == null) return null
-  const sorted = [...stages].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
-  const idx = sorted.findIndex(s => s.id === curId)
+  const sorted = [...timelineStages.value].sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+  const currentId = timelineCurrentStageId.value
+  if (!sorted.length || currentId == null) return null
+  const idx = sorted.findIndex(s => s.id === currentId)
   if (idx === -1) return null
-  return {
-    name: sorted[idx].name,
-    current: idx + 1,
-    total: sorted.length,
-    pct: Math.round(((idx + 1) / sorted.length) * 100)
-  }
+  return { name: sorted[idx].name || '', current: idx + 1, total: sorted.length }
 })
 
 // 迁移 v81: 免费修改配额（后端派生自修改记录，前端只展示，不自数）
@@ -634,9 +658,19 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
   border-radius: var(--el-border-radius-base);
 }
 .search-error p { margin: 0 0 12px; color: var(--text-secondary); font-size: 13px; }
-.result-header { display: flex; justify-content: space-between; align-items: center; }
+.result-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+.result-order-number { min-width: 0; overflow-wrap: anywhere; }
+.result-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.saved-order-switch {
+  min-height: 44px; padding: 12px 8px; border: 0; border-radius: var(--el-border-radius-small);
+  background: transparent; color: var(--color-primary, var(--el-color-primary)); font: inherit; font-size: 12px; cursor: pointer;
+}
+.saved-order-switch:hover { background: var(--el-fill-color-light); }
+.saved-order-switch:focus-visible { outline: 2px solid var(--color-primary, var(--el-color-primary)); outline-offset: 2px; }
 .position-info { margin-top: 16px; }
 .timeline-block { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color); }
+/* 首块紧跟在卡片头下面时不重复画分隔线：否则卡片头横线 + 16px 后第二条横线中间夹一段空 */
+:deep(.el-card__body > .timeline-block:first-child) { margin-top: 0; padding-top: 0; border-top: 0; }
 .timeline-title { margin-bottom: 12px; color: var(--text-primary); font-size: 14px; }
 /* S2: 进度条（节点名 X/Y） */
 .stage-progress { margin-bottom: 16px; }
@@ -653,24 +687,24 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
 .download-locked-label { color: var(--text-secondary); font-size: 0.875rem; }
 .pickup-pending-hint { flex-basis: 100%; margin: 8px 0 0; color: var(--text-secondary); font-size: 0.875rem; line-height: 1.5; overflow-wrap: anywhere; }
 /* F1 围剿：粘贴链接入口 + 失效提示 */
-.link-hint { margin: -6px 0 14px; font-size: 12px; color: var(--text-secondary); }
+.link-hint { margin: calc(var(--sp-1, 4px) * -1) 0 var(--sp-4, 16px); font-size: 12px; color: var(--text-secondary); }
 .link-expired { font-size: 12px; color: var(--el-color-danger); }
 
 /* ─── SPEC-003: 价格与付款 ─── */
 .price-block { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--border-color); }
 .price-title { margin-bottom: 12px; color: var(--text-primary); font-size: 14px; }
-.extra-lines { display: flex; flex-direction: column; gap: 6px; margin-bottom: 12px; }
+.extra-lines { display: flex; flex-direction: column; gap: var(--sp-2, 8px); margin-bottom: var(--sp-3, 12px); }
 .extra-line { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
 .extra-line-name { color: var(--text-secondary); }
 .extra-line-price { color: var(--text-primary); }
 .final-price-row {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 10px 0; border-top: 1px dashed var(--border-color);
+  padding: var(--sp-2, 8px) 0; border-top: 1px dashed var(--border-color);
   font-size: 14px; color: var(--text-primary);
 }
 .final-price-row strong { font-size: 18px; }
 /* D-3: 零元订单徽标行（type=info 灰标 + 说明文字） */
-.zero-order-row { display: flex; align-items: center; gap: 10px; margin-top: 12px; }
+.zero-order-row { display: flex; align-items: center; gap: var(--sp-3, 12px); margin-top: var(--sp-3, 12px); }
 .zero-order-hint { font-size: 13px; color: var(--text-secondary); }
 /* B7: 付款进度（额度池） */
 .pay-progress { margin-top: 16px; }
@@ -690,7 +724,7 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
 .my-orders-fade-leave-to { opacity: 0; }
 .my-order-item {
   display: flex; justify-content: space-between; align-items: center;
-  padding: 10px 12px; border-radius: 8px; cursor: pointer;
+  padding: var(--sp-3, 12px); border-radius: var(--el-border-radius-base); cursor: pointer;
   width: 100%; border: none; background: none; font: inherit; color: inherit; text-align: inherit;
   transition: background var(--dur-fast);
 }
@@ -712,14 +746,14 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
 /* ─── 迁移 v81: 免费修改次数（中性灰，不用警示色） ─── */
 .revision-quota {
   display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
-  margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border-color);
+  margin-top: var(--sp-4, 16px); padding-top: var(--sp-4, 16px); border-top: 1px solid var(--border-color);
 }
 .revision-quota-text { font-size: 13px; color: var(--text-primary); }
 .revision-quota-note { font-size: 12px; color: var(--text-secondary); }
 
 /* 参考图缩略：上传上限 10MB，无尺寸约束会按原图铺满容器（1c661a24 误删，此处恢复） */
 .brief-ref-img {
-  width: 80px; height: 80px; object-fit: cover; border-radius: 8px;
+  width: 80px; height: 80px; object-fit: cover; border-radius: var(--el-border-radius-base);
   border: 1px solid var(--border-color); background: var(--bg-page);
 }
 
@@ -727,47 +761,23 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
 
 /* ─── U1: 需求回顾 ─── */
 .brief-block {
-  margin-top: 20px; padding: 14px 16px; border-radius: 10px;
+  margin-top: var(--sp-5, 24px); padding: var(--sp-3, 12px) var(--sp-4, 16px); border-radius: var(--el-card-border-radius, var(--el-border-radius-base));
   background: var(--el-fill-color-light);
 }
 .brief-title { margin-bottom: 8px; color: var(--text-primary); font-size: 14px; }
 .brief-desc {
-  margin: 0 0 10px; font-size: 13px; line-height: 1.7;
+  margin: 0 0 var(--sp-3, 12px); font-size: 13px; line-height: 1.7;
   color: var(--text-primary); white-space: pre-wrap; word-break: break-word;
 }
 .brief-refs { display: flex; flex-wrap: wrap; gap: 8px; }
 /* ─── REQ-031 C4: 时区双行 ─── */
-.time-cell { display: flex; flex-direction: column; gap: 3px; }
+.time-cell { display: flex; flex-direction: column; gap: var(--sp-1, 4px); }
 .tz-tag {
-  margin-left: 6px; padding: 1px 6px; border-radius: 4px;
+  margin-left: var(--sp-2, 8px); padding: var(--sp-1, 4px) var(--sp-2, 8px); border-radius: var(--el-border-radius-small);
   font-size: 11px; color: var(--text-secondary);
   background: var(--el-fill-color-light);
 }
 .tz-local { color: var(--text-secondary); font-size: 12px; }
 
-/* ─── REQ-031 A2: 收据 ─── */
-.receipt-actions { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
-.track-receipt { padding: 4px 2px; }
-.receipt-head {
-  display: flex; align-items: baseline; justify-content: space-between;
-  padding-bottom: 12px; border-bottom: 1px solid var(--border-color); margin-bottom: 4px;
-}
-.receipt-brand { font-size: 18px; font-weight: 700; color: var(--text-primary); letter-spacing: .04em; }
-.receipt-sub { font-size: 12px; color: var(--text-secondary); }
-.receipt-row {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: 8px 0; font-size: 13px; color: var(--text-secondary);
-}
-.receipt-row strong { color: var(--text-primary); font-size: 14px; }
-.receipt-total { border-top: 1px dashed var(--border-color); margin-top: 4px; }
-.receipt-total strong { font-size: 18px; }
-.receipt-section { margin-top: 8px; }
-.receipt-section-title { font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
-.receipt-item {
-  display: flex; justify-content: space-between; padding: 5px 0;
-  font-size: 13px; color: var(--text-primary);
-}
-.receipt-item-amount { font-variant-numeric: tabular-nums; }
-.receipt-divider { border-top: 1px solid var(--border-color); margin: 6px 0 2px; }
-.receipt-note { margin-top: 12px; font-size: 12px; color: var(--text-secondary); line-height: 1.6; }
+
 </style>

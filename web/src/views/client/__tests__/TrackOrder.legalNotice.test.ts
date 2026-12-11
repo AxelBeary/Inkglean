@@ -35,6 +35,7 @@ vi.mock('../../../composables/useArtistPublicProfile.js', () => ({
   fetchArtistPublicProfile: () => Promise.resolve(null)
 }))
 vi.mock('../../../composables/usePalette.js', () => ({ usePalette: () => {} }))
+vi.mock('../../../composables/useArtistAccent.js', () => ({ useArtistAccent: () => {} }))
 vi.mock('../../../composables/useOneTimeDownload.js', () => ({
   confirmOneTimeDownload: vi.fn(),
   downloadOneTimeFile: vi.fn()

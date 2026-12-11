@@ -39,6 +39,9 @@ vi.mock('../../../utils/track.js', () => ({ trackEvent: h.trackEvent, flushNow: 
 vi.mock('../../../composables/useOrderForm.js', () => ({
   useOrderForm: () => (h.current = buildMockComposable('single'))
 }))
+vi.mock('qrcode', () => ({ default: { toDataURL: vi.fn(() => Promise.resolve('data:image/png;base64,ZmFrZQ==')) } }))
+
+vi.mock('../../../composables/useArtistAccent.js', () => ({ useArtistAccent: () => {} }))
 
 import OrderForm from '../OrderForm.vue'
 import ContactStep from '../order-form/ContactStep.vue'
@@ -52,6 +55,7 @@ async function mountForm() {
       mocks: { $t: (key: string) => key, $tm: (key: string) => [key], $router: { push: () => {} } },
       stubs: {
         ClientFloatingActions: true,
+        'el-dialog': { props: ['modelValue'], template: '<div v-if="modelValue"><slot /></div>' },
         RouterLink: { name: 'RouterLink', props: ['to'], template: '<a :href="to"><slot /></a>' }
       }
     }
@@ -69,21 +73,34 @@ describe('下单成功后锁定：再点提交重新打开成功弹窗（PR146 �
     const wrapper = await mountForm()
     const of = h.current!
 
-    // 模拟一次真实成功：composable 置锁 + 打开成功弹窗
+    // 模拟一次真实成功：确认凭证只通过复制/按需二维码交付，不把 bearer token 印在票面。
     of.orderSubmitted.value = true
+    of.resultNo.value = 'ALICE-001'
+    of.submittedTotalCents.value = 12800
+    of.trackUrl.value = '/artist/alice/track?no=ALICE-001&token=private-test-token'
     of.showSuccess.value = true
     await flushPromises()
     expect(successEvents()).toBe(1)
+    expect(wrapper.find('.receipt--success').exists()).toBe(true)
+    expect(wrapper.find('.receipt--success').text()).toContain('ALICE-001')
+    expect(wrapper.find('.receipt--success').text()).toContain('¥128.00')
+    expect(wrapper.html()).not.toContain('private-test-token')
+    expect(wrapper.find('.success-track-qr').exists()).toBe(false)
+    await wrapper.find('.receipt-track-private .receipt-link-button').trigger('click')
+    expect(wrapper.find('.success-track-qr').exists()).toBe(true)
 
     // Esc 关闭成功弹窗
     of.showSuccess.value = false
     await nextTick()
+    expect(wrapper.find('.success-track-qr').exists()).toBe(false)
 
     // 联系方式步的提交按钮（ContactStep @submit → openReceipt）
     wrapper.findComponent(ContactStep).vm.$emit('submit')
     await flushPromises()
 
     expect(of.showSuccess.value).toBe(true)
+    expect(wrapper.find('.receipt--success').exists()).toBe(true)
+    expect(wrapper.find('.success-track-qr').exists()).toBe(false)
     expect(of.submit).not.toHaveBeenCalled()
     expect(h.trackEvent.mock.calls.some(c => c[0] === 'order_form_submit_attempt')).toBe(false)
     expect(successEvents()).toBe(1)
