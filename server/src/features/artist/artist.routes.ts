@@ -4,8 +4,8 @@ import * as trackingService from '../tracking/tracking.service.js'
 import * as devicesService from '../auth/devices.service.js'
 import { requireAuth } from '../../shared/middleware/auth.js'
 import { clamp } from '../../shared/validate.js'
-import { AppError, E } from '../../shared/errors.js'
-import { rateLimit } from '../../shared/middleware/rate-limit.js'
+import { AppError } from '../../shared/errors.js'
+import { guardRateLimit, rateLimit } from '../../shared/middleware/rate-limit.js'
 import { publicArtistDTO } from '../../shared/dto.js'
 import { isArtistHomeHidden, isArtistHomeInvisible } from './artist-visibility.service.js'
 import { collectSensitiveHits } from '../../shared/sensitive-words.js'
@@ -15,11 +15,6 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 // ============================================
 // 画师路由 - 公开主页 + 后台管理
 // ============================================
-
-/** audit-a P3-16: 公开读接口限流守卫（对齐 artworks 30次/分钟/IP，429 错误码对齐） */
-function guardRateLimit(key: string, max: number, windowMs: number): void {
-  if (!rateLimit(key, max, windowMs)) throw new AppError(E.RATE_LIMITED, 429)
-}
 
 export default async function artistRoutes(fastify: FastifyInstance) {
 

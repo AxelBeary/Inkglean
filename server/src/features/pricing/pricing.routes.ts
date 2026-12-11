@@ -4,7 +4,7 @@ import * as workflowService from '../artist/workflow.service.js'
 import { requireAuth } from '../../shared/middleware/auth.js'
 import { getArtistBySubdomain, requireVisibleArtist } from '../artist/artist.service.js'
 import { isArtistHomeInvisible } from '../artist/artist-visibility.service.js'
-import { rateLimit } from '../../shared/middleware/rate-limit.js'
+import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { AppError, E } from '../../shared/errors.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
@@ -12,11 +12,6 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 // 价格公开路由（SPEC-PRICE-2 后：公开报价 + 折扣码）
 // 旧倍率 CRUD / 旧档位算价已随 v50 迁移清退；唯一算价入口 = POST /api/public/calculate-style-price（style.routes）
 // ============================================
-
-/** 限流守卫 */
-function guardRateLimit(key: string, max: number, windowMs: number): void {
-  if (!rateLimit(key, max, windowMs)) throw new AppError(E.RATE_LIMITED, 429)
-}
 
 /** audit-a P2-4: 折扣码过期时间——仅接受 YYYY-MM-DD 或 ISO 8601 日期时间 */
 const EXPIRES_AT_PATTERN = '^(?:\\d{4}-\\d{2}-\\d{2}|\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z?)$'

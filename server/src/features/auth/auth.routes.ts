@@ -3,7 +3,7 @@ import type { CreateSessionOptions } from './auth.service.js'
 import { registerDesktopDevice } from './devices.service.js'
 import { requireAuth, isAdminQq } from '../../shared/middleware/auth.js'
 import { bumpTokenVersion, recordLastLogin, getArtistById } from '../artist/artist.service.js'
-import { rateLimit } from '../../shared/middleware/rate-limit.js'
+import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { AppError, E } from '../../shared/errors.js'
 import { publicArtistDTO } from '../../shared/dto.js'
 import { parseSqliteUtcDate } from '../../utils/date.js'
@@ -124,11 +124,6 @@ function recordStepUpFail(request: FastifyRequest, method: 'totp' | 'passkey', r
     meta: { method, reason },
     outcome: 'fail'
   })
-}
-
-/** 限流守卫：不通过则抛 429 */
-function guardRateLimit(key: string, max: number, windowMs: number): void {
-  if (!rateLimit(key, max, windowMs)) throw new AppError(E.RATE_LIMITED, 429)
 }
 
 export default async function authRoutes(fastify: FastifyInstance) {

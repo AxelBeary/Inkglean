@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { rateLimit } from '../src/shared/middleware/rate-limit.js'
+import { guardRateLimit, rateLimit } from '../src/shared/middleware/rate-limit.js'
 
 describe('P2-1 限流滑动窗口 (Rate Limit Sliding Window)', () => {
   beforeEach(() => {
@@ -8,6 +8,16 @@ describe('P2-1 限流滑动窗口 (Rate Limit Sliding Window)', () => {
 
   afterEach(() => {
     vi.useRealTimers()
+  })
+
+  it('共享守卫使用同一限流桶，返回标准 429，窗口到期后放行', () => {
+    const key = 'test-shared-guard'
+    expect(rateLimit(key, 1, 500)).toBe(true)
+    expect(() => guardRateLimit(key, 1, 500)).toThrowError(
+      expect.objectContaining({ statusCode: 429, code: 'RATE_LIMITED' })
+    )
+    vi.advanceTimersByTime(500)
+    expect(() => guardRateLimit(key, 1, 500)).not.toThrow()
   })
 
   it('TC-RL-01: 窗口内超限被拒', () => {

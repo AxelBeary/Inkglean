@@ -3,7 +3,7 @@ import * as stylePricingService from './style-pricing.service.js'
 import { requireAuth } from '../../shared/middleware/auth.js'
 import { getArtistBySubdomain, requireVisibleArtist } from '../artist/artist.service.js'
 import { isArtistHomeInvisible } from '../artist/artist-visibility.service.js'
-import { rateLimit } from '../../shared/middleware/rate-limit.js'
+import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { AppError, E } from '../../shared/errors.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
@@ -11,11 +11,6 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 // 多画风路由 - 增项库 / 画风 / 尺寸 / 覆盖 + 公开配置
 // REQ-023 Phase 1
 // ============================================
-
-/** 限流守卫 */
-function guardRateLimit(key: string, max: number, windowMs: number): void {
-  if (!rateLimit(key, max, windowMs)) throw new AppError(E.RATE_LIMITED, 429)
-}
 
 /** 画风归属校验 preHandler — 校验 :id 画风属于当前画师，挂到 request.artStyle */
 async function requireOwnStyle(request: FastifyRequest): Promise<void> {

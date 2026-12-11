@@ -2,14 +2,9 @@
 // 开箱设置路由（REQ-038）
 // ============================================
 import { getSetupStatus, createAdminArtist, confirmTotpAndComplete, isSetupCompleted, setOnboardingMode } from './setup.service.js'
-import { rateLimit } from '../../shared/middleware/rate-limit.js'
+import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { AppError, E, ERROR_MESSAGES } from '../../shared/errors.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
-
-// 限流守卫
-function guardRateLimit(key: string, max: number, windowMs: number): void {
-  if (!rateLimit(key, max, windowMs)) throw new AppError(E.RATE_LIMITED, 429)
-}
 
 /**
  * setup 三条写端点各自的 AppError 落点（审计 #23 条目 1）

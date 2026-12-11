@@ -1,7 +1,6 @@
 import { existsSync, statSync } from 'fs'
 import { resolve, sep } from 'path'
 import { AppError, E } from '../../shared/errors.js'
-import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { resolveAnonToken } from '../tracking/tracking.service.js'
 import { signedUrl } from '../../shared/file-sign.js'
 import * as orderService from './order.service.js'
@@ -80,11 +79,6 @@ export function enrichOrderForArtist(order: OrderDetail, artistId?: number): Ord
     revisionRecords: getRevisionRecords(signed.id)
   })
   return signed
-}
-
-/** 限流守卫：不通过则抛 429 */
-export function guardRateLimit(key: string, max: number, windowMs: number): void {
-  if (!rateLimit(key, max, windowMs)) throw new AppError(E.RATE_LIMITED, 429)
 }
 
 /**
