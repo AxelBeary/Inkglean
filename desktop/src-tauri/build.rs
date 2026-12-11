@@ -51,6 +51,7 @@ const APP_COMMANDS: &[&str] = &[
     // bridge/files.rs · S5B：用户自选目录导出/导入（原生对话框跑壳侧，命令不收目标路径参数）
     "desktop_export_save_b64",
     "desktop_import_read_b64",
+    "desktop_pick_template",
     // bridge/monitor.rs：前台窗口标题 / 输入空闲（F8 在画时长）
     "desktop_foreground_title",
     "desktop_input_idle_secs",

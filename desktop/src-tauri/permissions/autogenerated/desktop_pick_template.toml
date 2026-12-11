@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-pick-template"
+description = "Enables the desktop_pick_template command without any pre-configured scope."
+commands.allow = ["desktop_pick_template"]
+
+[[permission]]
+identifier = "deny-desktop-pick-template"
+description = "Denies the desktop_pick_template command without any pre-configured scope."
+commands.deny = ["desktop_pick_template"]

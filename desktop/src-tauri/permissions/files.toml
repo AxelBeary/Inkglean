@@ -40,4 +40,5 @@ description = "S5B 用户自选目录导出/导入类：壳侧调起原生「另
 permissions = [
   "allow-desktop-export-save-b64",
   "allow-desktop-import-read-b64",
+  "allow-desktop-pick-template",
 ]

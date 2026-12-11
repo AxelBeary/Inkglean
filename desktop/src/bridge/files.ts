@@ -113,6 +113,12 @@ export async function cacheDir(): Promise<string> {
   return await invoke<string>('desktop_cache_dir')
 }
 
+/** 从原生对话框选择一份模板并复制入库；取消时返回 null。 */
+export async function pickTemplateMaster(title: string): Promise<string | null> {
+  if (!isDesktop()) throw new BridgeUnavailableError('pickTemplateMaster')
+  return invoke<string | null>('desktop_pick_template', { title })
+}
+
 /** 复制文件（F1a 母版→复印件）：只复制不搬迁，源文件永不被改动 */
 export async function copyFile(src: string, dst: string): Promise<void> {
   if (!isDesktop()) throw new BridgeUnavailableError('copyFile')
