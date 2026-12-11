@@ -170,7 +170,8 @@ export const useTimerStore = defineStore('desktop-timer', () => {
   /** 窗口隐藏/关闭前补一跳（DSK-04）：让「最后活着的时刻」贴近真实关窗时刻
    *  （强杀/断电来不及跑这里，仍有 BEAT_MS 心跳兜底，最坏多算一跳） */
   function onHide(): void {
-    const st = state.value
+    // 他窗或本窗导入刚替换了快照时，旧内存的在跑段不能借关窗心跳写回去。
+    const st = load()
     if (!st.running) return
     const n = Date.now()
     now.value = n
