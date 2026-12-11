@@ -12,6 +12,7 @@ import { buildBackupBlob, importBackupFileName } from './exportData'
 
 import { b64ToBytes, failedBackupPreview, hasSqliteHeader, inspectBackup } from './backupPreview'
 import type { BackupPreview } from './backupPreview'
+import { notifyBackupRestored } from './backupRestore'
 
 export { b64ToBytes, hasSqliteHeader }
 export type { BackupPreview }
@@ -172,7 +173,10 @@ export async function runImport(
   await saveFile(dbPath, b64ToBytes(dbB64))
 
   // ④ 恢复设置（替换口径：先清后写）
-  if (preview.prefs) restorePrefs(preview.prefs, localStorage)
+  if (preview.prefs) {
+    restorePrefs(preview.prefs, localStorage)
+    notifyBackupRestored(backupPath)
+  }
 
   return { ok: true, reason: '', backupPath }
 }

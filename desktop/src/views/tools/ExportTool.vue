@@ -142,7 +142,8 @@ async function doImport() {
       toast.show(r.reason, 'err')
       return
     }
-    // 重载各 store 让界面吃到新数据（库连接已在导入时重建）
+    if (preview.prefs) return // 含设置的快照已通知各窗重新启动，成功提示随导入窗恢复
+    // 只有数据库的旧备份保留当前设置，原地更新数据
     await ledger.loadAll()
     await filesStore.loadAll()
     await profile.load()

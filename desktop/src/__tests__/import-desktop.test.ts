@@ -28,12 +28,87 @@ vi.mock('../bridge/db', () => ({
   DB_CLOSE_ALL_EVENT: 'desktop-db-close-all'
 }))
 
+import { createPinia } from 'pinia'
+import { nextTick } from 'vue'
+import { listenForBackupRestore, takeBackupReceipt } from '../tools/backupRestore'
+import { useTimerStore } from '../stores/timer'
+import { usePrefsStore } from '../stores/prefs'
+import { useModulesStore } from '../modules/store'
+import { useAuthStore } from '../stores/auth'
 import { runImport } from '../tools/importData'
 import type { BackupPreview } from '../tools/importData'
 import { readBackupB64, readFileB64, saveFile, closeLocalDb, checkpointWalForBackup } from '../bridge'
 import { broadcastCloseAllDb, deleteDbSidecar, validateBackupDb } from '../bridge/db'
 
 const DB_PATH = '/appdata/local.db'
+
+function windowStores() {
+  const pinia = createPinia()
+  return { prefs: usePrefsStore(pinia), modules: useModulesStore(pinia), auth: useAuthStore(pinia) }
+}
+
+describe('备份设置与运行中的窗口', () => {
+  it('已有数据先备份，导入后本窗口再改一项仍保留包内字号、主题和模块设置', async () => {
+    let current = windowStores()
+    let floating = windowStores()
+    const reopened = Promise.all([new Promise<void>(resolve => {
+      const close = listenForBackupRestore(() => { close(); current = windowStores(); resolve() })
+    }), new Promise<void>(resolve => {
+      const close = listenForBackupRestore(() => { close(); floating = windowStores(); resolve() })
+    })])
+    current.prefs.setFontSize(14)
+    current.modules.setSetting('paint', 'ink', 'old')
+    await nextTick()
+    const preview = validPreview()
+    preview.prefs = {
+      'shihui-desktop-prefs-v1': JSON.stringify({ fontSize: 20, theme: 'dark' }),
+      'shihui-module-prefs-v1': JSON.stringify({ settings: { paint: { ink: 'blue' } } }),
+      'shihui-desktop-local-mode-v1': '1'
+    }
+    const r = await runImport([], [], preview, true)
+    expect(r.backupPath).toContain('替换前')
+    await reopened
+    expect(takeBackupReceipt()).toContain('自动备份')
+    expect(takeBackupReceipt()).toBeNull()
+    expect(floating.prefs.prefs.fontSize).toBe(20)
+    expect(floating.modules.getSetting('paint', 'ink', '')).toBe('blue')
+    expect(floating.auth.localMode).toBe(true)
+    expect(current.prefs.prefs.fontSize).toBe(20)
+    expect(current.modules.getSetting('paint', 'ink', '')).toBe('blue')
+    expect(current.auth.localMode).toBe(true)
+    current.prefs.setFocus(true)
+    await nextTick()
+    expect(JSON.parse(localStorage.getItem('shihui-desktop-prefs-v1')!)).toMatchObject({ theme: 'dark', fontSize: 20, focus: true })
+  })
+
+  it('空设置快照清除本机偏好，旧窗口的关窗心跳不能复活已移除的计时器', async () => {
+    const timer = useTimerStore(createPinia())
+    timer.start()
+    const current = windowStores()
+    current.auth.enterLocalMode()
+    current.prefs.setTheme('dark')
+    await nextTick()
+    expect((await runImport([], [], { ...validPreview(), prefs: {} }, false)).ok).toBe(true)
+    window.dispatchEvent(new Event('pagehide'))
+    const reopened = windowStores()
+    expect(reopened.prefs.prefs.theme).toBe('auto')
+    expect(reopened.auth.localMode).toBe(false)
+    expect(localStorage.getItem('shihui-desktop-timer-v1')).toBeNull()
+    expect(takeBackupReceipt()).toBe('导入成功')
+  })
+
+  it('只有数据库的旧备份保留本机设置', async () => {
+    const current = windowStores()
+    current.prefs.setFontSize(18)
+    current.auth.enterLocalMode()
+    await nextTick()
+    expect((await runImport([], [], validPreview(), false)).ok).toBe(true)
+    expect(current.prefs.prefs.fontSize).toBe(18)
+    expect(current.auth.localMode).toBe(true)
+    expect(windowStores().prefs.prefs.fontSize).toBe(18)
+    expect(takeBackupReceipt()).toBeNull()
+  })
+})
 
 function validPreview(): BackupPreview {
   // #22-2：runImport 现在先验 SQLite 文件头，夹具得带真的 16 字节主库魔数
