@@ -41,6 +41,8 @@ const APP_COMMANDS: &[&str] = &[
     // bridge/files.rs：文件读写（高敏）
     "desktop_save_file",
     "desktop_check_files",
+    "desktop_pick_project_files",
+    "desktop_open_project_file",
     "desktop_file_sizes",
     "desktop_read_file_b64",
     "desktop_read_backup_b64",

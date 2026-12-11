@@ -23,6 +23,7 @@
     "file-read",
     "file-dirs",
     "file-dialog",
+    "project-file-open",
     "secure-store-read",
     "secure-store-write",
     "db-path",

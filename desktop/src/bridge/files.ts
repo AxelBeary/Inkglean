@@ -69,11 +69,22 @@ export async function importReadB64(
   })
 }
 
-/** 批量校验文件是否存在（F1 丢失提醒）；入参顺序与返回一致；空入参不走桥 */
-export async function checkFiles(paths: string[]): Promise<boolean[]> {
+/** 工程文件按入参顺序返回：true 可打开，false 确认丢失，null 需要原生选择确认。 */
+export async function checkFiles(paths: string[]): Promise<(boolean | null)[]> {
   if (paths.length === 0) return []
   if (!isDesktop()) throw new BridgeUnavailableError('checkFiles')
-  return await invoke<boolean[]>('desktop_check_files', { paths })
+  return await invoke<(boolean | null)[]>('desktop_check_files', { paths })
+}
+
+/** 原生选择同时授权所选工程文件在本次运行中打开；取消返回空数组。 */
+export async function pickProjectFiles(multiple: boolean, title: string): Promise<string[]> {
+  if (!isDesktop()) throw new BridgeUnavailableError('pickProjectFiles')
+  return invoke<string[]>('desktop_pick_project_files', { multiple, title })
+}
+
+export async function openProjectFile(path: string): Promise<void> {
+  if (!isDesktop()) throw new BridgeUnavailableError('openProjectFile')
+  await invoke('desktop_open_project_file', { path })
 }
 
 /** 批量读文件字节大小（导出 manifest 用）；不存在返 0；空入参不走桥 */

@@ -66,6 +66,7 @@ pub fn run() {
             None,
         ))
         // 关闭行为偏好：默认直接退出，前端启动即按本地偏好同步（App.vue）
+        .manage(bridge::project_files::ProjectFiles::default())
         .manage(CloseBehaviorState(Mutex::new(CloseAction::Quit)))
         .setup(|app| {
             // 托盘常驻：启动即建，图标随 bundle.icon 单一事实源
@@ -127,7 +128,9 @@ pub fn run() {
             bridge::db::desktop_local_deadline_orders,
             bridge::backup_db::desktop_validate_backup_db,
             bridge::files::desktop_save_file,
-            bridge::files::desktop_check_files,
+            bridge::project_files::desktop_check_files,
+            bridge::project_files::desktop_pick_project_files,
+            bridge::project_files::desktop_open_project_file,
             bridge::files::desktop_file_sizes,
             bridge::files::desktop_read_file_b64,
             bridge::files::desktop_read_backup_b64,
