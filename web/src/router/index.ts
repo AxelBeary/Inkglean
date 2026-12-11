@@ -33,6 +33,14 @@ declare module 'vue-router' {
  */
 export const SETUP_ROUTE: RouteRecordRaw = { path: '/setup', name: 'SetupWizard', component: () => import('../views/setup/SetupWizard.vue'), meta: { titleKey: 'setup.pageTitle' } }
 
+const loadLoginPage = () => import('../views/artist/Login.vue')
+
+// 退出按钮随后台布局出现。直访后台也要先备好登录表单，断网后才能切回。
+async function loadWithLoginPage<T>(layout: Promise<T>): Promise<T> {
+  const [component] = await Promise.all([layout, loadLoginPage()])
+  return component
+}
+
 const routes: RouteRecordRaw[] = [
   // ─── 客户端（公开） ───
   { path: '/', name: 'Landing', component: () => import('../views/client/LandingPage.vue'), meta: { titleKey: 'pageTitle.home' } },
@@ -52,14 +60,14 @@ const routes: RouteRecordRaw[] = [
   { path: '/artist/:subdomain/delivery/:orderNo', name: 'ClientDelivery', component: () => import('../views/client/DeliveryPage.vue'), meta: { titleKey: 'pageTitle.delivery' } },
 
   // ─── 画师后台 ───
-  { path: '/login', name: 'ArtistLogin', component: () => import('../views/artist/Login.vue'), meta: { titleKey: 'pageTitle.login' } },
+  { path: '/login', name: 'ArtistLogin', component: loadLoginPage, meta: { titleKey: 'pageTitle.login' } },
   // REQ-038: 开箱设置向导（未初始化时由守卫重定向进入；完成后永久失效跳登录）
   SETUP_ROUTE,
   // ─── 画师后台（REQ-037 批2 A1: 嵌套路由——ArtistLayout 经 ArtistLayoutRoute 载体全会话只挂载一次，
   //     消除切页骨架重挂与 getMe/留言角标重复请求；路由 name/meta 逐字保留） ───
   {
     path: '/',
-    component: () => import('../components/ArtistLayoutRoute.vue'),
+    component: () => loadWithLoginPage(import('../components/ArtistLayoutRoute.vue')),
     children: [
       { path: 'dashboard', name: 'ArtistDashboard', component: () => import('../views/artist/Dashboard.vue'), meta: { titleKey: 'menu.dashboard', requiresAuth: true } },
       { path: 'queue', name: 'ArtistQueue', component: () => import('../views/artist/QueueBoard.vue'), meta: { titleKey: 'menu.queue', requiresAuth: true } },
@@ -125,7 +133,7 @@ const routes: RouteRecordRaw[] = [
   // ─── 管理员后台（#68: 顶部 Tab 导航，嵌套路由） ───
   {
     path: '/admin',
-    component: () => import('../components/admin/AdminLayout.vue'),
+    component: () => loadWithLoginPage(import('../components/admin/AdminLayout.vue')),
     meta: { requiresAdmin: true },
     children: [
       { path: '', name: 'AdminDashboard', component: () => import('../views/admin/AdminDashboard.vue'), meta: { titleKey: 'admin.panelTitle', requiresAdmin: true } },

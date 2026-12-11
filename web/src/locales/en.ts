@@ -323,7 +323,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   logout: {
     pending: 'Logging out. Waiting for the server…',
     failed: 'Logout could not be confirmed. Your browser may still be signed in. Retry before leaving a shared device.',
-    retry: 'Retry logout'
+    retry: 'Retry logout',
+    returnToLogin: 'I understand, return to sign in'
   },
   menu: {
     // REQ-040: Account & Security menu item
