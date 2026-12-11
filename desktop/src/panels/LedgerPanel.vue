@@ -112,13 +112,19 @@ function advanceLabel(o: LocalOrder): string {
 
 // ─── 文件区（F1）：行内展开，只记路径不搬迁 ───
 const expandedId = ref<number | null>(null)
+const fileError = ref('')
 
 function toggleFiles(o: LocalOrder) {
   fileError.value = ''
   expandedId.value = expandedId.value === o.id ? null : o.id
 }
 
-const fileError = ref('')
+function fileActionLabel(f: LocalFile): string {
+  const available = filesStore.availability[f.id]
+  if (available === false) return '重新指路'
+  if (available === true) return '打开'
+  return '确认并打开'
+}
 
 async function pickFiles(o: LocalOrder) {
   if (!isDesktop()) return
@@ -218,9 +224,7 @@ function unhook(f: LocalFile) {
           <div v-for="f in filesStore.files[o.id] ?? []" :key="f.id" class="frow" :class="{ lost: filesStore.availability[f.id] === false }">
             <span class="fname" :title="f.file_path">{{ f.file_name }}</span>
             <span v-if="filesStore.availability[f.id] === false" class="flost">找不到了</span>
-            <button type="button" class="fact" @click="useFile(f)">{{
-              filesStore.availability[f.id] === false ? '重新指路' : filesStore.availability[f.id] ? '打开' : '确认并打开'
-            }}</button>
+            <button type="button" class="fact" @click="useFile(f)">{{ fileActionLabel(f) }}</button>
             <button type="button" class="fact fact--dim" title="仅解除关联，不删文件" @click="unhook(f)">解除</button>
           </div>
           <p v-if="fileError" role="status">{{ fileError }}</p>
