@@ -9,6 +9,7 @@ import { createPinia } from 'pinia'
 import type { Pinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import Home from '../views/Home.vue'
+import * as artistApi from '../api/artist'
 import { useAuthStore } from '../stores/auth'
 import { usePrefsStore } from '../stores/prefs'
 
@@ -83,6 +84,36 @@ describe('双模式过滤矩阵（测试②）', () => {
     expect(root!.querySelector('.sign')).not.toBeNull()        // 挂牌：云端渲染
     expect(root!.querySelector('.artist')).not.toBeNull()      // 题签画师名
     expect(text).toContain('暂时取不到')                        // 失败静默降级，不留白
+  })
+})
+
+describe('云端首页截稿日', () => {
+  it.each([
+    ['America/Los_Angeles', 480],
+    ['Asia/Shanghai', -480]
+  ] as const)('%s 的今天截稿仍在期内，昨天只有未完成单计入逾期', async (zone, offset) => {
+    vi.stubEnv('TZ', zone)
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 11, 12))
+      expect(new Date().getTimezoneOffset()).toBe(offset)
+      stubDeadNetwork()
+      const deadlines = [
+        ['in_progress', '2026-12-10'], ['in_progress', '2026-12-11'], ['in_progress', '2026-12-12'],
+        ['done', '2026-12-10'], ['delivered', '2026-12-10'], ['in_progress', null], ['in_progress', 'invalid']
+      ] as const
+      vi.spyOn(artistApi, 'fetchTodos').mockResolvedValue({ items: deadlines.map(([status, deadline], id) => ({
+        id, status, deadline, orderNo: String(id), clientName: null, tag: ''
+      })) })
+      ;({ root, app } = await mountHome(true))
+      const summary = root!.querySelector('.glance')?.textContent
+      expect(summary).toContain('7 件事在案')
+      expect(summary).toContain('1 笔逾期')
+    } finally {
+      vi.restoreAllMocks()
+      vi.useRealTimers()
+      vi.unstubAllEnvs()
+    }
   })
 })
 
