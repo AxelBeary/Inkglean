@@ -51,7 +51,7 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { sanitizeHtml } from '../../utils/sanitize'
 import { usePalette } from '../../composables/usePalette'
-import { useThemeStore } from '../../stores/theme'
+import { useArtistAccent } from '../../composables/useArtistAccent'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import ArtistBackToDirectory from '../../components/client/ArtistBackToDirectory.vue'
 
@@ -94,7 +94,10 @@ const displayArtist = computed(() => {
 // ─── R50: 预览参数（_tpl/_pal/_accent 只覆盖渲染层，不碰数据层；单点分支，不扩散到模板内部） ───
 const previewTpl = computed(() => route.query._tpl || null)
 const previewPal = computed(() => route.query._pal || null)
-const previewAccent = computed(() => route.query._accent || null)
+const previewAccent = computed(() => {
+  const value = route.query._accent
+  return Array.isArray(value) ? value[0] || null : typeof value === 'string' ? value : null
+})
 const isPreview = computed(() => !!(previewTpl.value || previewPal.value || previewAccent.value))
 
 // #57 跟进：横幅高度随文案与断点变（英文窄屏折两行 ≈57px），40px 硬编码会把导航/移动菜单压进横幅。
@@ -132,45 +135,8 @@ usePalette(paletteId)
 const ctaRaised = ref(false)
 provide('ctaRaised', ctaRaised)
 
-// ─── R49: 强调色覆盖（画师设置优先于访客 ThemePicker；离开主页时恢复访客选择） ───
-// 5 色与 theme.css data-accent="1"~"5" 一一对应（含暗色提亮变体，免费获得暗色适配）
-// 813-fq-tail-shared 战役 S：色值单源 = theme.css --accent-1..5，此处按 CSS 变量动态构建映射
-// F0311: 色值映射改为「用时计算」——暗色/换肤会改写 --accent-* 的 CSS 变量值，setup 期一次性构建会永久失效
-function accentIndex(): Record<string, string> {
-  const style = getComputedStyle(document.documentElement)
-  return Object.fromEntries(
-    ['1', '2', '3', '4', '5'].map(id => [
-      style.getPropertyValue(`--accent-${id}`).trim().toLowerCase(),
-      id
-    ])
-  )
-}
-const accentOverride = computed(() => {
-  const raw = previewAccent.value || (artist.value as VisibleArtistProfile | null)?.accentColor
-  return raw ? (accentIndex()[String(raw).toLowerCase()] || null) : null
-})
-const themeStore = useThemeStore()
-let accentApplied = false
-/**
- * #145-24: 还原访客主色。不能用在进入画师主页时的 dataset 快照——访客可能在浏览期间
- * （ThemePicker / 其它入口）刚换了主色，快照会把新选择覆盖回旧值。
- * theme store 的 accent 是访客选择的唯一事实源，按它当前值重新 apply。
- */
-function restoreVisitorAccent() {
-  document.documentElement.setAttribute('data-accent', themeStore.accent)
-}
-watch(accentOverride, (idx) => {
-  if (idx) {
-    accentApplied = true
-    document.documentElement.dataset.accent = idx
-  } else if (accentApplied) {
-    restoreVisitorAccent()
-    accentApplied = false
-  }
-}, { immediate: true })
-onUnmounted(() => {
-  if (accentApplied) restoreVisitorAccent()
-})
+// R49: 画师强调色在主页、下单和查单保持一致；离开公开流程时恢复访客当前偏好。
+useArtistAccent(computed(() => (artist.value as VisibleArtistProfile | null)?.accentColor), previewAccent)
 
 // ─── 模板注册表（defineAsyncComponent 自动处理懒加载）───
 // 布局 ID：classic / gallery / folio；旧值 default / dark-gallery / single-page 做映射兼容

@@ -1444,8 +1444,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // R58-6: QQ jump + copy
     artistQqLabel: 'Artist QQ', jumpQq: 'Open QQ', copyQq: 'Copy QQ', qqCopied: 'QQ number copied', qqJumpHint: 'Opening QQ… If nothing happens, copy the QQ number and add the artist manually',
     // F1: success-page tracking link (full text + copy + QR)
-    saveTrackHint: 'Save this link — progress checks require it',
-    copyTrackLink: 'Copy link', trackLinkCopied: 'Tracking link copied', trackQrAlt: 'QR code of the tracking link',
+    saveTrackHint: 'Keep this tracking link private. Anyone holding it can view the order; do not share it publicly.',
+    copyTrackLink: 'Copy tracking link', trackLinkCopied: 'Tracking link copied', trackQrAlt: 'QR code of the tracking link',
+    trackQrShow: 'Open on another device', trackQrHide: 'Hide QR code',
     // R58-2: step-by-step guide
     step2: 'Details', step3: 'Contact',
     step2Title: 'Describe your request', step3Title: 'Contact details',
@@ -1524,7 +1525,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     enterLink: 'Please paste a tracking link first',
     linkInvalid: 'Invalid link — paste the full tracking link saved after ordering',
     linkExpired: 'This link is no longer valid — ask the artist to resend one',
-    savedTitle: 'Saved tracking links', savedQuery: 'Check',
+    savedTitle: 'Saved tracking links', savedQuery: 'Check', switchOrder: 'Switch order',
     // WEB-13: clear-all entry for saved tracking links
     clearAll: 'Clear all',
     orderNo: 'Order No.',
@@ -1554,8 +1555,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       current: 'In progress',
       progress: '{name} {current}/{total}',
       revisionAt: 'Rolled back to “{name}”',
-      notStarted: 'Order submitted — production starts once the artist confirms',
-      orderedAt: 'Ordered: '
+      notStarted: 'Order submitted — production starts once the artist confirms'
     },
     // REQ-031 C4: timezone display
     tzBeijing: 'Beijing Time',

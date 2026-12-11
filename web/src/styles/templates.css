@@ -89,11 +89,11 @@
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  margin-top: 16px;
-  padding: 12px 16px;
+  margin-top: var(--sp-4, 16px);
+  padding: var(--sp-3, 12px) var(--sp-4, 16px);
   background: var(--pal-surface);
   border: 1px solid var(--pal-border);
-  border-radius: 8px;
+  border-radius: var(--el-border-radius-base);
   font-size: 13px;
   line-height: 1.6;
   color: var(--pal-text);
@@ -103,7 +103,7 @@
   font-size: 12px;
   font-weight: 600;
   color: var(--pal-text-dim);
-  margin-bottom: 2px;
+  margin-bottom: var(--sp-1, 4px);
 }
 
 /* ===== R58-3: 小票风格二次确认弹窗 =====
@@ -116,76 +116,136 @@
 }
 .receipt-dialog .el-dialog__header,
 .receipt-dialog .el-dialog__body { padding: 0; }
+/* 全局在 ≤768px 把对话框拉到 90%；小票要保持票据比例，不被拉成一整块宽面板 */
+@media (max-width: 768px) {
+  .el-dialog.receipt-dialog { width: min(460px, calc(100vw - 24px)) !important; }
+}
+.receipt-dialog--ticket .el-dialog__header {
+  position: absolute; width: 1px; height: 1px; margin: 0; padding: 0 !important;
+  overflow: hidden; clip-path: inset(50%);
+}
 .receipt {
-  background: #fdfbf5;
-  color: #3a3a3a;
-  padding: 28px 24px 22px;
+  --receipt-surface: var(--pal-surface, var(--bg-card, #fdfbf5));
+  --receipt-paper: color-mix(in srgb, var(--receipt-surface) 88%, var(--pal-bg, #faf8f5));
+  --receipt-ink: var(--pal-text, var(--text-primary, #3a3a3a));
+  --receipt-muted: var(--pal-text-dim, var(--text-secondary, #6b6258));
+  --receipt-line: var(--pal-border, var(--border-color, #b8b8b0));
+  background: var(--receipt-paper, var(--receipt-surface));
+  color: var(--receipt-ink);
+  padding: var(--sp-6, 32px) var(--sp-4, 16px) var(--sp-5, 24px);
   font-family: 'Courier New', Courier, monospace;
-  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  border: 1px solid var(--receipt-line);
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.2);
 }
 .receipt::before,
 .receipt::after {
   content: '';
   display: block;
   height: 10px;
-  margin: 0 -24px;
-  background: repeating-conic-gradient(#fdfbf5 0% 25%, transparent 0% 50%) 0 0 / 14px 14px;
+  margin: 0 calc(var(--sp-4, 16px) * -1);
+  background: repeating-conic-gradient(var(--receipt-paper, var(--receipt-surface)) 0% 25%, transparent 0% 50%) 0 0 / var(--sp-3, 12px) var(--sp-3, 12px);
 }
-.receipt::before { margin-top: -28px; margin-bottom: 18px; }
-.receipt::after { margin-bottom: -22px; margin-top: 18px; }
+.receipt::before { margin-top: calc(var(--sp-6, 32px) * -1); margin-bottom: var(--sp-5, 24px); }
+.receipt::after { margin-bottom: calc(var(--sp-5, 24px) * -1); margin-top: var(--sp-5, 24px); }
 .receipt-head {
   text-align: center;
   font-size: 18px; font-weight: 700;
   letter-spacing: 3px;
+  color: var(--receipt-ink);
+}
+.receipt-head--client {
+  display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3, 12px);
+  padding-bottom: var(--sp-3, 12px); border-bottom: 1px solid var(--receipt-line); margin-bottom: var(--sp-2, 8px);
+  text-align: left; letter-spacing: 0;
+}
+.receipt-head--client .receipt-artist { min-width: 0; overflow-wrap: anywhere; }
+.receipt-head--client .receipt-sub { margin-top: 0; text-align: right; letter-spacing: .04em; }
+.receipt-close {
+  flex: 0 0 44px; width: 44px; height: 44px; padding: 0;
+  border: 1px solid var(--receipt-line); border-radius: 50%;
+  background: transparent; color: var(--receipt-ink); font: inherit; font-size: 20px; line-height: 1;
+  cursor: pointer;
 }
 .receipt-sub {
   text-align: center;
   font-size: 11px; letter-spacing: 2px;
-  color: #8a8a8a;
+  color: var(--receipt-muted);
   margin-top: 4px;
 }
 .receipt-dashed {
-  border-top: 1px dashed #b8b8b0;
-  margin: 12px 0;
+  border-top: 1px dashed var(--receipt-line);
+  margin: var(--sp-3, 12px) 0;
 }
 .receipt-row {
-  display: flex; justify-content: space-between;
-  font-size: 13px; padding: 3px 0;
+  display: flex; justify-content: space-between; gap: var(--sp-3, 12px);
+  font-size: 13px; padding: var(--sp-1, 4px) 0; color: var(--receipt-muted);
 }
+.receipt-row strong { color: var(--receipt-ink); overflow-wrap: anywhere; text-align: right; }
 .receipt-total {
   display: flex; justify-content: space-between;
   font-size: 16px; font-weight: 700;
+  border-top: 1px dashed var(--receipt-line); margin-top: 4px;
 }
+.receipt-total strong { font-size: 18px; }
+.receipt-section { margin-top: 8px; }
+.receipt-section-title { font-size: 12px; color: var(--receipt-muted); margin-bottom: 4px; }
+.receipt-item {
+  display: flex; justify-content: space-between; gap: var(--sp-3, 12px); padding: var(--sp-1, 4px) 0;
+  color: var(--receipt-ink); font-size: 13px;
+}
+.receipt-item-name { min-width: 0; overflow-wrap: anywhere; }
+.receipt-item-amount { flex: 0 0 auto; font-variant-numeric: tabular-nums; }
+.receipt-divider { border-top: 1px solid var(--receipt-line); margin: var(--sp-2, 8px) 0 var(--sp-1, 4px); }
+.receipt-note { margin-top: 12px; color: var(--receipt-muted); font-size: 12px; line-height: 1.6; }
 .receipt-installments {
-  display: flex; flex-wrap: wrap; gap: 6px;
+  display: flex; flex-wrap: wrap; gap: var(--sp-2, 8px);
   justify-content: center;
   margin-top: 8px;
 }
 .receipt-inst {
   font-size: 11px;
-  border: 1px dashed #b8b8b0;
-  padding: 2px 8px;
+  border: 1px dashed var(--receipt-line);
+  padding: var(--sp-1, 4px) var(--sp-2, 8px);
 }
 .receipt-barcode {
-  height: 34px;
-  margin: 14px auto 4px;
+  height: var(--sp-6, 32px);
+  margin: var(--sp-4, 16px) auto var(--sp-1, 4px);
   width: 70%;
-  background: repeating-linear-gradient(90deg, #3a3a3a 0 2px, transparent 2px 5px, #3a3a3a 5px 6px, transparent 6px 9px);
+  background: repeating-linear-gradient(90deg, var(--receipt-ink) 0 2px, transparent 2px 5px, var(--receipt-ink) 5px 6px, transparent 6px 9px);
 }
 .receipt-actions {
-  display: flex; gap: 10px;
-  margin-top: 14px;
+  display: flex; gap: var(--sp-3, 12px);
+  margin-top: var(--sp-4, 16px);
 }
+.receipt-actions--success { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-2, 8px); }
+.receipt-actions--success .receipt-btn { min-width: 0; overflow-wrap: anywhere; }
+.receipt-actions--summary { justify-content: center; }
+.receipt-success-total { margin-top: 8px; }
 .receipt-btn {
   flex: 1;
-  padding: 10px 0;
-  font-family: inherit; font-size: 13px; font-weight: 600;
+  min-width: 0;
+  min-height: 44px;
+  padding: 12px 8px;
+  font-family: inherit; font-size: 13px; font-weight: 600; line-height: 1.4;
   cursor: pointer;
-  border: 1px solid #b8b8b0;
-  background: transparent; color: #3a3a3a;
+  border: 1px solid var(--receipt-line);
+  background: transparent; color: var(--receipt-ink);
   transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
 }
-.receipt-btn:hover:not(:disabled) { box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12); /* T 波：hover 禁位移——只留阴影加深 */ }
-.receipt-btn:active:not(:disabled) { transform: scale(0.97); /* T 波：按压保留缩放，去掉 translateY(0) 位移残留 */ }
-.receipt-btn--primary { background: #3a3a3a; color: #fdfbf5; border-color: #3a3a3a; }
+.receipt-btn:focus-visible, .receipt-link-button:focus-visible { outline: 2px solid var(--color-primary, var(--receipt-ink)); outline-offset: 2px; }
+.receipt-btn:hover:not(:disabled) { box-shadow: 0 3px 8px rgba(0, 0, 0, 0.12); /* hover 只加深阴影，不位移 */ }
+.receipt-btn:active:not(:disabled) { transform: scale(0.97); }
+.receipt-btn--primary { background: var(--receipt-ink); color: var(--receipt-paper, var(--receipt-surface)); border-color: var(--receipt-ink); }
 .receipt-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.receipt-track-private { margin-top: 8px; }
+.receipt-track-hint { margin: 0; color: var(--receipt-muted); font-size: 12px; line-height: 1.6; text-align: center; }
+.receipt-link-button {
+  display: block; min-height: 44px; margin: 4px auto 0; padding: 8px 12px;
+  border: 0; background: transparent; color: var(--color-primary, var(--receipt-ink));
+  font: inherit; font-size: 12px; cursor: pointer;
+}
+.receipt-contact { margin-top: 12px; padding-top: 8px; border-top: 1px dashed var(--receipt-line); }
+.success-track-qr {
+  display: block; max-width: 100%; margin: 12px auto 0;
+  border-radius: var(--r-s, var(--el-border-radius-small)); border: 1px solid var(--receipt-line); background: #fff;
+}

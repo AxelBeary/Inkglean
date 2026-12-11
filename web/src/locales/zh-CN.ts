@@ -1463,8 +1463,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // R58-6: QQ 跳转 + 复制
     artistQqLabel: '画师QQ', jumpQq: '跳转QQ', copyQq: '复制QQ', qqCopied: 'QQ号已复制', qqJumpHint: '正在唤起 QQ…若未打开，请复制 QQ 号手动添加好友',
     // F1 围剿：成功态追踪链接（全文 + 复制 + 二维码）
-    saveTrackHint: '请保存此链接，查询进度凭此链接',
-    copyTrackLink: '复制链接', trackLinkCopied: '追踪链接已复制', trackQrAlt: '追踪链接二维码',
+    saveTrackHint: '请私下保存专属查单链接；持有链接的人可查看订单，请勿公开分享。',
+    copyTrackLink: '复制查单链接', trackLinkCopied: '查单链接已复制', trackQrAlt: '追踪链接二维码',
+    trackQrShow: '在其他设备查看', trackQrHide: '收起二维码',
     // R58-2: 分步引导
     step2: '写需求', step3: '联系方式',
     step2Title: '描述你的需求', step3Title: '留下联系方式',
@@ -1543,7 +1544,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     enterLink: '请先粘贴追踪链接',
     linkInvalid: '链接格式不正确，请粘贴下单时保存的完整追踪链接',
     linkExpired: '链接已失效，请联系画师补发',
-    savedTitle: '已保存的追踪链接', savedQuery: '点击查询',
+    savedTitle: '已保存的追踪链接', savedQuery: '点击查询', switchOrder: '切换订单',
     // WEB-13: 清空全部已保存链接入口
     clearAll: '清空全部',
     orderNo: '订单号',
@@ -1573,8 +1574,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       current: '进行中',
       progress: '{name} {current}/{total}',
       revisionAt: '已回退到「{name}」',
-      notStarted: '订单已提交，等待画师确认后进入制作流程',
-      orderedAt: '下单时间：'
+      notStarted: '订单已提交，等待画师确认后进入制作流程'
     },
     // REQ-031 C4: 时区显示
     tzBeijing: '北京时间',

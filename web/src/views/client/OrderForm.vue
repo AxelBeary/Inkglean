@@ -230,44 +230,82 @@
     </el-dialog>
 
     <!-- 成功弹窗 -->
-    <el-dialog v-model="showSuccess" :title="$t('orderForm.successTitle')" width="380px" :close-on-click-modal="false">
-      <el-result icon="success" :title="$t('orderForm.orderNoIs') + resultNo">
-        <template #sub-title>{{ $t('orderForm.addQqHint') }}</template>
-        <template #extra>
-          <!-- F1 围剿：追踪链接一次展示（全文 + 复制 + 二维码），提示客户保存 -->
-          <div v-if="fullTrackUrl" class="success-track">
-            <p class="success-track-hint">{{ $t('orderForm.saveTrackHint') }}</p>
-            <div class="success-track-link">
-              <code>{{ fullTrackUrl }}</code>
-              <el-button size="small" @click="copyTrackLink">{{ $t('orderForm.copyTrackLink') }}</el-button>
-            </div>
-            <img
-              v-if="trackQrDataUrl"
-              :src="trackQrDataUrl"
-              class="success-track-qr"
-              :alt="$t('orderForm.trackQrAlt')"
-              :aria-label="$t('orderForm.trackQrAlt')"
-              width="160" height="160"
-            />
+    <el-dialog
+      v-model="showSuccess"
+      :title="$t('orderForm.successTitle')"
+      width="min(460px, calc(100vw - 24px))"
+      :show-close="false"
+      :close-on-click-modal="false"
+      class="receipt-dialog receipt-dialog--ticket"
+      align-center
+    >
+      <div class="receipt receipt--success" role="region" :aria-label="$t('orderForm.successTitle')">
+        <div class="receipt-head receipt-head--client">
+          <span class="receipt-artist">{{ artist?.name }}</span>
+          <ClientBrandStamp />
+          <button type="button" class="receipt-close" :aria-label="$t('common.close')" @click="showSuccess = false">×</button>
+        </div>
+        <div class="receipt-sub">{{ $t('orderForm.successTitle') }}</div>
+        <div class="receipt-dashed"></div>
+        <div class="receipt-row">
+          <span>{{ $t('orderForm.summaryOrderNo') }}</span>
+          <strong>{{ resultNo }}</strong>
+        </div>
+        <div v-if="selectedStyle?.name || selectedSize?.name" class="receipt-row">
+          <span>{{ $t('orderForm.styleStep') }}</span>
+          <strong>{{ [selectedStyle?.name, selectedSize?.name].filter(Boolean).join(' · ') }}</strong>
+        </div>
+        <div v-if="submittedTotalCents != null" class="receipt-row receipt-total receipt-success-total">
+          <span>{{ $t('orderForm.receiptTotal') }}</span>
+          <strong>{{ formatYuan(submittedTotalCents) }}</strong>
+        </div>
+        <div class="receipt-dashed"></div>
+
+        <div v-if="fullTrackUrl" class="receipt-track-private">
+          <p class="receipt-track-hint">{{ $t('orderForm.saveTrackHint') }}</p>
+          <div class="receipt-actions receipt-actions--success">
+            <button type="button" class="receipt-btn receipt-btn--primary" @click="copyTrackLink">
+              <span aria-live="polite">{{ trackLinkCopied ? $t('orderForm.trackLinkCopied') : $t('orderForm.copyTrackLink') }}</span>
+            </button>
+            <button type="button" class="receipt-btn" @click="goTrack">{{ $t('orderForm.viewProgress') }}</button>
           </div>
-          <!-- R58-6: 画师 QQ 跳转 + 复制 -->
-          <div v-if="artist?.contactQq" class="success-qq">
-            <span class="success-qq-label">{{ $t('orderForm.artistQqLabel') }}</span>
-            <code class="success-qq-no">{{ artist.contactQq }}</code>
-            <div class="success-qq-actions">
-              <el-button type="primary" @click="jumpToQq(artist.contactQq)">{{ $t('orderForm.jumpQq') }}</el-button>
-              <el-button @click="copyQq(artist.contactQq)">{{ $t('orderForm.copyQq') }}</el-button>
-            </div>
+          <button
+            v-if="trackQrDataUrl"
+            type="button"
+            class="receipt-link-button"
+            :aria-expanded="showSuccessQr"
+            aria-controls="success-track-qr"
+            @click="showSuccessQr = !showSuccessQr"
+          >
+            {{ showSuccessQr ? $t('orderForm.trackQrHide') : $t('orderForm.trackQrShow') }}
+          </button>
+          <img
+            v-if="showSuccessQr && trackQrDataUrl"
+            id="success-track-qr"
+            :src="trackQrDataUrl"
+            class="success-track-qr"
+            :alt="$t('orderForm.trackQrAlt')"
+            width="160" height="160"
+          />
+        </div>
+        <div v-else class="receipt-actions receipt-actions--success">
+          <button type="button" class="receipt-btn receipt-btn--primary" @click="goTrack">{{ $t('orderForm.viewProgress') }}</button>
+        </div>
+
+        <div v-if="artist?.contactQq" class="receipt-contact">
+          <div class="receipt-row">
+            <span>{{ $t('orderForm.artistQqLabel') }}</span>
+            <strong>{{ artist.contactQq }}</strong>
           </div>
-          <div class="success-actions">
-            <!-- R58-5: 复制约稿信息 -->
-            <el-button @click="copyOrderSummary">{{ $t('orderForm.copySummary') }}</el-button>
-            <el-button type="primary" @click="goTrack">
-              {{ $t('orderForm.viewProgress') }}
-            </el-button>
+          <div class="receipt-actions receipt-actions--success">
+            <button type="button" class="receipt-btn receipt-btn--primary" @click="jumpToQq(artist.contactQq)">{{ $t('orderForm.jumpQq') }}</button>
+            <button type="button" class="receipt-btn" @click="copyQq(artist.contactQq)">{{ $t('orderForm.copyQq') }}</button>
           </div>
-        </template>
-      </el-result>
+        </div>
+        <div class="receipt-actions receipt-actions--summary">
+          <button type="button" class="receipt-link-button" @click="copyOrderSummary">{{ $t('orderForm.copySummary') }}</button>
+        </div>
+      </div>
     </el-dialog>
   </div>
 </template>
@@ -280,6 +318,7 @@ import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
 import type { VisibleArtistProfile, PublicStyleAddon } from '../../api/types'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
+import ClientBrandStamp from '../../components/client/ClientBrandStamp.vue'
 import StepOneConsent from './order-form/StepOneConsent.vue'
 import StepIndicator from './order-form/StepIndicator.vue'
 import StylePickStep from './order-form/StylePickStep.vue'
@@ -292,6 +331,7 @@ import { hasAvailableSize } from './order-form/sizeAvailability'
 import { useOrderForm } from '../../composables/useOrderForm'
 import type { StyleAddon } from './order-form/types'
 import { usePalette } from '../../composables/usePalette'
+import { useArtistAccent } from '../../composables/useArtistAccent'
 import { formatYuan, formatYuanTrimmed } from '../../utils/money'
 import { trackEvent, flushNow } from '../../utils/track'
 
@@ -348,6 +388,7 @@ const handleRefUpload = (options: { file: File }) => rawHandleRefUpload(options 
 // M2: 流程页跟随画师 palette 配色（画师数据加载后生效，卸载时自动清理）
 const paletteId = computed(() => artist.value?.paletteId || 'paper')
 usePalette(paletteId)
+useArtistAccent(computed(() => artist.value?.accentColor))
 
 // ─── 拆分批：普通增项开关/个数变更（子组件 emit 上报，语义与原内联 handler 一致） ───
 function onAddonToggle(id: number, toggled: boolean) {
@@ -615,10 +656,20 @@ const fullTrackUrl = computed(() =>
   trackUrl.value ? new URL(trackUrl.value, window.location.origin).href : ''
 )
 const trackQrDataUrl = ref('')
+const showSuccessQr = ref(false)
+const trackLinkCopied = ref(false)
+watch(showSuccess, (visible) => {
+  if (!visible) {
+    showSuccessQr.value = false
+    trackLinkCopied.value = false
+  }
+})
 
 async function copyTrackLink() {
+  if (!fullTrackUrl.value) return
   try {
     await navigator.clipboard.writeText(fullTrackUrl.value)
+    trackLinkCopied.value = true
     ElMessage.success(t('orderForm.trackLinkCopied'))
   } catch {
     ElMessage.warning(t('common.copyFailed'))
@@ -698,40 +749,6 @@ function goTrack() {
   .step-nav { padding-bottom: 64px; }
 }
 
-/* R58-6: 成功弹窗画师 QQ 区 */
-.success-qq {
-  display: flex; flex-direction: column; align-items: center; gap: 8px;
-  margin-bottom: 16px;
-}
-.success-qq-label { font-size: 13px; color: var(--text-secondary); }
-.success-qq-no {
-  font-size: 18px; font-weight: 700; color: var(--text-primary);
-  background: var(--bg-inset); border: 1px solid var(--border-color);
-  border-radius: 8px; padding: 6px 16px;
-  font-variant-numeric: tabular-nums;
-}
-.success-qq-actions { display: flex; gap: 8px; }
-/* F1 围剿：成功态追踪链接区（克制居中） */
-.success-track {
-  display: flex; flex-direction: column; align-items: center; gap: 10px;
-  margin-bottom: 16px; padding: 12px; border-radius: 10px;
-  background: var(--el-fill-color-light);
-}
-.success-track-hint { margin: 0; font-size: 13px; color: var(--text-secondary); }
-.success-track-link {
-  display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%;
-}
-.success-track-link code {
-  font-size: 11px; color: var(--text-primary); word-break: break-all;
-  background: var(--bg-inset); border: 1px solid var(--border-color);
-  border-radius: 8px; padding: 6px 10px; line-height: 1.5;
-}
-.success-track-qr {
-  border-radius: 8px; border: 1px solid var(--border-color);
-  background: #fff;
-}
-/* R58-5: 成功弹窗按钮行 */
-.success-actions { display: flex; gap: 8px; justify-content: center; }
 /* P0 修复：加载失败错误横幅（克制居中，淡边框+主色重试） */
 .load-error-banner {
   margin: 24px auto; max-width: 420px; padding: 28px 20px; text-align: center;

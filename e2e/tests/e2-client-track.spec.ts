@@ -28,8 +28,8 @@ test('E2 客户查进度', async ({ page }) => {
   await expect(page.getByText('查询进度', { exact: true })).toBeVisible({ timeout: 10_000 })
 
   // 看到订单信息
-  // 锁定结果卡内 .my-order-no 单元素（F1 令牌化后卡内另有「订单号: xxx」 span，防 strict 双命中）
-  await expect(page.locator('.el-card', { hasText: orderNo }).locator('.my-order-no')).toBeVisible({ timeout: 10_000 })
+  // 结果卡内显示已解析订单号；历史追踪链接清单仅在存在其他订单时展开。
+  await expect(page.locator('.el-card', { hasText: orderNo }).locator('.result-order-number')).toBeVisible({ timeout: 10_000 })
   // 新订单自动接入工作流（R30d），应显示流程进度
   const timeline = page.locator('.timeline-block')
   await expect(timeline).toBeVisible({ timeout: 10_000 })
@@ -37,6 +37,6 @@ test('E2 客户查进度', async ({ page }) => {
   await expect(timeline.getByText('定稿', { exact: true })).toBeVisible()
   await expect(timeline.locator('.tl-node.current .tl-name')).toHaveText('定稿')
   await expect(timeline.locator('.stage-progress-label')).toHaveText(/定稿 \d+\/\d+/)
-  // 已保存的追踪链接清单应包含该订单
-  await expect(page.locator('.my-orders-card').getByText(orderNo)).toBeVisible()
+  // 单个当前订单无需额外展示历史订单切换列表
+  await expect(page.locator('.my-orders-card')).toHaveCount(0)
 })

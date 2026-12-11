@@ -39,7 +39,7 @@ test('E1 客户下单完整流程', async ({ page }) => {
   await page.locator('.receipt-btn--primary').click()
 
   // ── 成功 ──
-  await expect(page.getByText('约稿提交成功！')).toBeVisible({ timeout: 10_000 }) // locator-ok: successTitle 唯一（dialog 懒渲染）
-  // F1 围剿：成功页展示追踪链接保存提示（凭链接查进度）
-  await expect(page.getByText('请保存此链接，查询进度凭此链接')).toBeVisible() // locator-ok: saveTrackHint 仅在成功弹窗出现一次
+  await expect(page.getByRole('heading', { name: '约稿提交成功！' })).toBeVisible({ timeout: 10_000 })
+  // F1 围剿：成功票据展示私密追踪链接提示（凭链接查进度）
+  await expect(page.locator('.receipt-track-hint')).toBeVisible()
 })

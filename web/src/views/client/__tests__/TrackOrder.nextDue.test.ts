@@ -33,6 +33,7 @@ vi.mock('../../../composables/useArtistPublicProfile.js', () => ({
   fetchArtistPublicProfile: () => Promise.resolve(null)
 }))
 vi.mock('../../../composables/usePalette.js', () => ({ usePalette: () => {} }))
+vi.mock('../../../composables/useArtistAccent.js', () => ({ useArtistAccent: () => {} }))
 vi.mock('../../../composables/useOneTimeDownload.js', () => ({
   confirmOneTimeDownload: vi.fn(),
   downloadOneTimeFile: vi.fn()
@@ -117,7 +118,7 @@ function mountPage() {
   })
 }
 
-/** fake timers 下等 onMounted 自动查询落地（对齐 TrackOrder.refreshSignatures.test 的 settle） */
+/** fake timers 下等 onMounted 自动查询落地（对齐签名续期测试的 settle） */
 async function settle(): Promise<void> {
   await vi.advanceTimersByTimeAsync(0)
   await nextTick()

@@ -8,10 +8,15 @@ import { onMounted, onUnmounted, watch } from 'vue'
 import type { Ref } from 'vue'
 
 const VALID_PALETTES = ['paper', 'ink', 'dusk', 'moss']
+let activePaletteOwner: symbol | null = null
 
 export function usePalette(paletteIdRef?: Ref<string | null | undefined> | null) {
+  // 路由切换时新页面可能先挂载、旧页面后卸载；只允许当前持有者清理 html 属性，
+  // 避免主页卸载把下单/查单刚应用的画师配色删掉。
+  const owner = Symbol('palette-owner')
   const apply = (id: string | null | undefined) => {
     const palette = typeof id === 'string' && VALID_PALETTES.includes(id) ? id : 'paper'
+    activePaletteOwner = owner
     document.documentElement.dataset.palette = palette
   }
 
@@ -22,6 +27,8 @@ export function usePalette(paletteIdRef?: Ref<string | null | undefined> | null)
   }
 
   onUnmounted(() => {
+    if (activePaletteOwner !== owner) return
+    activePaletteOwner = null
     delete document.documentElement.dataset.palette
   })
 }
