@@ -1,6 +1,7 @@
 import { requireAuth } from '../../shared/middleware/auth.js'
 import { mkdirSync, existsSync, unlinkSync, statSync } from 'fs'
-import { join, extname, basename, resolve, relative, sep } from 'path'
+import { dirname, join, extname, basename, resolve, relative, sep } from 'path'
+import { isUploadFile, resolveScopedUploadPath, resolveUploadPath } from '../../shared/upload-path.js'
 import { pipeline } from 'stream/promises'
 import { createWriteStream } from 'fs'
 import { nanoid } from 'nanoid'
@@ -185,18 +186,6 @@ function safeExt(filename: string | undefined, allowList: string[]): string | nu
   return allowList.includes(ext) ? ext : null
 }
 
-/**
- * 参考图路径归一：限定 references/ 前缀、拒绝穿越、resolve 后必须仍在 uploads 根内。
- * 与 order-route-utils.assertReferenceFileExists 同口径；差别是这里返回 null 而不是抛错——
- * 现签接口对「签不出来」的路径一律静默略过，不向匿名调用方区分「不存在 / 不归你 / 已提交」。
- */
-function resolveReferencePath(uploadDir: string, filePath: string): string | null {
-  if (!filePath.startsWith('references/') || filePath.includes('..')) return null
-  const root = resolve(uploadDir)
-  const abs = resolve(root, filePath)
-  return abs.startsWith(root + sep) ? abs : null
-}
-
 function checkFileType(mimeType: string, fileName: string): { recommended: boolean; message: string | null } {
   const ext = extname(fileName).toLowerCase()
   const isRecommended = RECOMMENDED_TYPES.includes(mimeType) ||
@@ -224,6 +213,26 @@ interface SaveResult {
   size: number
 }
 
+/** 上传流写完才交给各类文件的内容校验；截断或写入失败都清理半文件。 */
+async function writeUpload(data: MultipartFile, subDir: string, uploadDir: string, ext: string) {
+  const filePath = join(subDir, nanoid(12) + ext).split(sep).join('/')
+  const absPath = resolveUploadPath(uploadDir, filePath)
+  if (!absPath) throw new AppError(E.ILLEGAL_PATH)
+  mkdirSync(dirname(absPath), { recursive: true })
+
+  try {
+    await pipeline(data.file, createWriteStream(absPath))
+  } catch (err) {
+    try { unlinkSync(absPath) } catch { /* 文件可能未创建 */ }
+    throw err
+  }
+  if (data.file.truncated) {
+    try { unlinkSync(absPath) } catch { /* ignore */ }
+    return null
+  }
+  return { filePath, absPath }
+}
+
 /**
  * 保存上传文件，截断时自动清理残留
  * P0-B: 路径穿越纵深防御 — 最终路径必须在 uploadDir 内
@@ -231,40 +240,15 @@ interface SaveResult {
 async function saveUpload(data: MultipartFile, subDir: string, uploadDir: string): Promise<SaveResult | null> {
   const ext = safeExt(data.filename, ALLOWED_EXTENSIONS)
   if (!ext) throw new AppError(E.ILLEGAL_FILE_TYPE)
-  const fileName = `${nanoid(12)}${ext}`
-  const fullPath = join(uploadDir, subDir)
-
-  if (!existsSync(fullPath)) mkdirSync(fullPath, { recursive: true })
-
-  const filePath = join(subDir, fileName)
-  const absPath = resolve(join(uploadDir, filePath))
-  const resolvedRoot = resolve(uploadDir)
-
-  // P0-B: 纵深防御 — 最终绝对路径必须在 uploadDir 子树内
-  if (!absPath.startsWith(resolvedRoot + sep)) {
-    throw new AppError(E.ILLEGAL_PATH)
-  }
-
-  try {
-    await pipeline(data.file, createWriteStream(absPath))
-  } catch (err) {
-    // d3 P2: 写盘失败（ENOSPC/IO）清掉半文件，避免反复上传制造垃圾
-    try { unlinkSync(absPath) } catch { /* 文件可能未创建 */ }
-    throw err
-  }
-
-  if (data.file.truncated) {
-    try { unlinkSync(absPath) } catch { /* ignore */ }
-    return null
-  }
+  const saved = await writeUpload(data, subDir, uploadDir, ext)
+  if (!saved) return null
+  const { absPath } = saved
 
   // d3 P2 + A2 + A1：真实内容必须是图片、真实格式与扩展名同族、声明像素不超预算；
   // 任一不过由守卫清掉半文件并抛 ILLEGAL_FILE_TYPE（判据见 upload-content-guards.ts）
   await assertImageContent(absPath, ext)
 
-  const size = statSync(absPath).size
-  // Windows 兼容：统一返回正斜杠路径（前端/校验均用 / 分隔）
-  return { filePath: filePath.split(sep).join('/'), absPath, size }
+  return { ...saved, size: statSync(absPath).size }
 }
 
 /**
@@ -273,30 +257,9 @@ async function saveUpload(data: MultipartFile, subDir: string, uploadDir: string
 async function saveDeliverable(data: MultipartFile, subDir: string, uploadDir: string): Promise<SaveResult | null> {
   const ext = safeExt(data.filename, DELIVER_ALLOWED)
   if (!ext) throw new AppError(E.UNSUPPORTED_FORMAT)
-  const fileName = `${nanoid(12)}${ext}`
-  const fullPath = join(uploadDir, subDir)
-
-  if (!existsSync(fullPath)) mkdirSync(fullPath, { recursive: true })
-
-  const filePath = join(subDir, fileName)
-  const absPath = resolve(join(uploadDir, filePath))
-
-  if (!absPath.startsWith(resolve(uploadDir) + sep)) {
-    throw new AppError(E.ILLEGAL_PATH)
-  }
-
-  try {
-    await pipeline(data.file, createWriteStream(absPath))
-  } catch (err) {
-    // d3 P2: 同 saveUpload——失败清理半文件
-    try { unlinkSync(absPath) } catch { /* 文件可能未创建 */ }
-    throw err
-  }
-
-  if (data.file.truncated) {
-    try { unlinkSync(absPath) } catch { /* ignore */ }
-    return null
-  }
+  const saved = await writeUpload(data, subDir, uploadDir, ext)
+  if (!saved) return null
+  const { absPath } = saved
 
   // d3 P2: 交付文件内容黑名单——绕过 MIME 头伪造的 HTML/SVG 内容同样拒绝
   if (looksLikeScriptableHead(absPath)) {
@@ -319,9 +282,7 @@ async function saveDeliverable(data: MultipartFile, subDir: string, uploadDir: s
     }
   }
 
-  const size = statSync(absPath).size
-  // Windows 兼容：统一返回正斜杠路径（前端/校验均用 / 分隔）
-  return { filePath: filePath.split(sep).join('/'), absPath, size }
+  return { ...saved, size: statSync(absPath).size }
 }
 
 export default async function uploadRoutes(fastify: FastifyInstance, opts: { uploadDir?: string }) {
@@ -512,12 +473,12 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
     for (const raw of filePaths) {
       if (typeof raw !== 'string' || seen.has(raw)) continue
       seen.add(raw)
-      const absPath = resolveReferencePath(UPLOAD_DIR, raw)
+      const absPath = resolveScopedUploadPath(UPLOAD_DIR, raw, 'references/')
       if (!absPath) continue
       const row = db.prepare('SELECT anon_id, order_id FROM reference_uploads WHERE file_path = ?')
         .get(raw) as { anon_id: number; order_id: number | null } | undefined
       if (!row || row.anon_id !== anonId || row.order_id !== null) continue
-      if (!existsSync(absPath) || !statSync(absPath).isFile()) continue
+      if (!isUploadFile(absPath)) continue
       items.push({ filePath: raw, url: signedUrl(raw) })
     }
     return { items }
@@ -662,7 +623,7 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
    * images/{artistId}/ 下的文件成为孤儿（此前全仓零删除端点）。前端只把「本弹窗 staged 未提交」
    * 的路径发来这里对账删除；服务端不主动扫盘（历史存量孤儿走运维脚本，不进本批）。
    *
-   * 安全口径（路径校验复用 resolveReferencePath / refresh-signatures 同款纵深防御）：
+   * 安全口径（路径校验复用 resolveScopedUploadPath / refresh-signatures 同款纵深防御）：
    * ① 含 .. 一律 400 拒绝（fail-closed：删除是破坏性操作，坏路径不静默跳过、整单拒）；
    * ①' F1（尾巴批 cleanup 复核）：非字符串条目同样整单 400 INVALID_FILE_PATHS——
    *    不与坏路径区别对待（静默跳过会让调用方按 200 对账时误以为该条已被清理）；
@@ -709,16 +670,8 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
       if (raw.length > CLEANUP_PATH_MAX_LEN) {
         return reply.code(400).send({ code: 'INVALID_FILE_PATHS', error: `路径超长（>${CLEANUP_PATH_MAX_LEN} 字符）` })
       }
-      if (raw.includes('..') || !raw.startsWith(allowedPrefix)) {
-        // F0200：破坏性操作 fail-closed——含穿越段或越出本人目录前缀，整单拒绝并给码
-        return reply.code(400).send({
-          code: 'ILLEGAL_CLEANUP_PATH',
-          error: '路径不合法：仅允许清理你本人上传的未引用图片'
-        })
-      }
-      // P0-B 同款纵深防御：resolve 后必须在 uploads 根子树内（前缀 + .. 双检后的第三道闸）
-      const absPath = resolve(root, raw)
-      if (!absPath.startsWith(root + sep)) {
+      const absPath = resolveScopedUploadPath(root, raw, allowedPrefix)
+      if (!absPath) {
         return reply.code(400).send({ code: 'ILLEGAL_CLEANUP_PATH', error: '路径不合法：仅允许清理你本人上传的未引用图片' })
       }
       // MEDIUM-1：查库键必须是**规范化相对路径**。`images/1//x.png` / `images/1/./x.png` 同样

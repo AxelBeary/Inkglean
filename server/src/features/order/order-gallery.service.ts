@@ -7,9 +7,9 @@ import { getRevisionRecords, logActivity } from './activity-log.service.js'
 import { createArtwork } from '../artist/artist.service.js'
 import type { OrderDetail } from '../../types/entities.js'
 import { resolvePriceCents } from '../../utils/price.js'
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, unlinkSync } from 'fs'
-import { join, resolve, sep, extname, basename } from 'path'
-import { nanoid } from 'nanoid'
+import { unlinkSync } from 'fs'
+import { resolve, extname, basename } from 'path'
+import { isUploadFile, resolveScopedUploadPath, resolveUploadPath } from '../../shared/upload-path.js'
 import { stagePublishedCopy } from './order-gallery.publish.js'
 import { FILE_TTL_MS, signedUrl } from '../../shared/file-sign.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
@@ -61,8 +61,7 @@ export function deliverOrder(orderId: number, filePath: string, fileName: string
     // P2-F8: 交付前校验文件真实存在（对齐 assertReferenceFileExists/publishArtwork 模式），
     // 防止提交不存在路径仍被推入 delivered 状态
     const uploadDir = resolve(process.env.UPLOAD_DIR || './uploads')
-    const abs = resolve(join(uploadDir, filePath))
-    if (!abs.startsWith(uploadDir + sep) || !existsSync(abs) || !statSync(abs).isFile()) {
+    if (!isUploadFile(resolveUploadPath(uploadDir, filePath))) {
       throw new AppError(E.MISSING_FILE, 400)
     }
 
@@ -672,12 +671,8 @@ function toPreviewRow(row: OrderPreviewRow): PreviewRow {
  * 这个归属校验是白赚的（只放进「前缀里有 artistId」这一层，服务层签名拿得到它）。
  */
 function assertPreviewFilePath(artistId: number, filePath: string): void {
-  if (filePath.includes('..') || !filePath.startsWith(`previews/${artistId}/`)) {
-    throw new AppError(E.ILLEGAL_PATH)
-  }
-  const uploadDir = resolve(process.env.UPLOAD_DIR || './uploads')
-  const abs = resolve(join(uploadDir, filePath))
-  if (!abs.startsWith(uploadDir + sep) || !existsSync(abs) || !statSync(abs).isFile()) {
+  const uploadDir = process.env.UPLOAD_DIR || './uploads'
+  if (!isUploadFile(resolveScopedUploadPath(uploadDir, filePath, `previews/${artistId}/`))) {
     throw new AppError(E.ILLEGAL_PATH)
   }
 }

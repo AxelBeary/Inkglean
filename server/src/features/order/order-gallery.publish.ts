@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'fs'
-import { basename, extname, join, resolve, sep } from 'path'
+import { basename, extname, join } from 'path'
+import { resolveUploadPath } from '../../shared/upload-path.js'
 import { nanoid } from 'nanoid'
 import { AppError, E } from '../../shared/errors.js'
 import { ImagePixelLimitError, sanitizePublishedCopy } from '../../shared/image-metadata.js'
@@ -14,13 +15,13 @@ export async function stagePublishedCopy(
   filePath: string,
   deliverableId: number
 ): Promise<{ destRel: string, destAbs: string }> {
-  const srcAbs = resolve(join(uploadDir, filePath))
-  if (!srcAbs.startsWith(uploadDir + sep)) throw new AppError(E.ILLEGAL_PATH)
+  const srcAbs = resolveUploadPath(uploadDir, filePath)
+  if (!srcAbs) throw new AppError(E.ILLEGAL_PATH)
   if (!existsSync(srcAbs)) throw new AppError(E.MISSING_FILE)
   const ext = extname(basename(filePath)).toLowerCase()
   const destRel = `images/${artistId}/${nanoid(12)}${ext}`
-  const destAbs = resolve(join(uploadDir, destRel))
-  if (!destAbs.startsWith(uploadDir + sep)) throw new AppError(E.ILLEGAL_PATH)
+  const destAbs = resolveUploadPath(uploadDir, destRel)
+  if (!destAbs) throw new AppError(E.ILLEGAL_PATH)
 
   // 暂存与公开目录位于同一上传卷；任何未处理的副本都不能进入 images/。
   const stagingDir = mkdtempSync(join(uploadDir, '.publish-'))

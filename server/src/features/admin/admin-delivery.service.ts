@@ -1,4 +1,5 @@
-import { realpathSync, statSync } from 'fs'
+import { realpathSync } from 'fs'
+import { isUploadFile, resolveUploadPath } from '../../shared/upload-path.js'
 import { resolve } from 'path'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
@@ -53,8 +54,8 @@ function assertStoredDeliveryFile(filePath: string, artistId: number): void {
   }
   try {
     const uploadRoot = realpathSync(resolve(process.env.UPLOAD_DIR || './uploads'))
-    const expected = resolve(uploadRoot, filePath)
-    if (realpathSync(expected) === expected && statSync(expected).isFile()) return
+    const expected = resolveUploadPath(uploadRoot, filePath)
+    if (expected && realpathSync(expected) === expected && isUploadFile(expected)) return
   } catch {
     // 文件不可用统一返回 404，响应和日志不带磁盘路径。
   }
