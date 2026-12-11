@@ -13,7 +13,8 @@ import { useLocalTemplatesStore } from '../stores/localTemplates'
 import { useAutoTimeStore } from '../stores/autoTime'
 import { formatSeconds } from '../stores/timer'
 import { localDaysLeft as daysLeft } from '../components/home/localGlance'
-import { openWithSystem, isDesktop } from '../bridge'
+import { isDesktop } from '../bridge'
+import { pickProjectFiles, openProjectFile } from '../bridge/files'
 
 const ledger = useLocalLedgerStore()
 const filesStore = useLocalFilesStore()
@@ -113,41 +114,49 @@ function advanceLabel(o: LocalOrder): string {
 const expandedId = ref<number | null>(null)
 
 function toggleFiles(o: LocalOrder) {
+  fileError.value = ''
   expandedId.value = expandedId.value === o.id ? null : o.id
 }
 
-/** 挂文件：系统多选对话框，路径交 store 落库 */
+const fileError = ref('')
+
 async function pickFiles(o: LocalOrder) {
   if (!isDesktop()) return
+  fileError.value = ''
   try {
-    const { open } = await import('@tauri-apps/plugin-dialog')
-    const picked = await open({ multiple: true, title: '选择要挂到这笔委托的文件' })
-    const paths = Array.isArray(picked) ? picked.filter((p): p is string => typeof p === 'string') : []
+    const paths = await pickProjectFiles(true, '选择要挂到这笔委托的文件')
     if (paths.length) await filesStore.addFiles(o.id, paths)
-  } catch {
-    // 取消/失败静默，界面态不变
+  } catch (err) {
+    fileError.value = String(err)
   }
 }
 
-/** 调起系统关联程序打开工程文件（丢失的不调，诚实提示） */
-async function openFile(f: LocalFile): Promise<void> {
-  if (filesStore.missing.has(f.id)) return
+async function useFile(f: LocalFile) {
+  fileError.value = ''
+  let path = f.file_path
+  const state = filesStore.availability[f.id]
   try {
-    await openWithSystem(f.file_path)
-  } catch {
-    // 调起失败静默：下次面板重开存在性校验会自愉
-  }
-}
-
-/** 丢失补救：重新指路（单选对话框） */
-async function repoint(f: LocalFile) {
-  if (!isDesktop()) return
-  try {
-    const { open } = await import('@tauri-apps/plugin-dialog')
-    const picked = await open({ multiple: false, title: `重新指路：${f.file_name}` })
-    if (typeof picked === 'string' && picked) await filesStore.repointFile(f.id, picked)
-  } catch {
-    // 取消/失败静默
+    if (state !== true) {
+      const action = state === false ? '重新指路' : '选择并打开'
+      const [picked] = await pickProjectFiles(false, `${action}：${f.file_name}`)
+      if (!picked) return
+      if (path === picked) {
+        await filesStore.checkAvailability([f])
+      } else if (!await filesStore.repointFile(f.id, picked)) {
+        fileError.value = '文件关联未能确认，请重试'
+        return
+      }
+      if (filesStore.availability[f.id] !== true) {
+        fileError.value = '无法访问所选文件，请重新确认'
+        return
+      }
+      if (state === false) return // 重新指路只更新关联，由用户另行点击打开
+      path = picked
+    }
+    await openProjectFile(path)
+  } catch (err) {
+    fileError.value = String(err)
+    await filesStore.checkAvailability([{ ...f, file_path: path }])
   }
 }
 
@@ -184,7 +193,7 @@ function unhook(f: LocalFile) {
           <button
             type="button"
             class="files-tag"
-            :class="{ 'files-tag--on': expandedId === o.id, 'files-tag--lost': (filesStore.files[o.id] ?? []).some(f => filesStore.missing.has(f.id)) }"
+            :class="{ 'files-tag--on': expandedId === o.id, 'files-tag--lost': (filesStore.files[o.id] ?? []).some(f => filesStore.availability[f.id] === false) }"
             :title="filesStore.countFor(o.id) > 0 ? '展开/收起文件' : '挂工程文件'"
             @click="toggleFiles(o)"
           >
@@ -206,13 +215,15 @@ function unhook(f: LocalFile) {
           <p v-if="(filesStore.files[o.id] ?? []).length === 0" class="files-empty">
             还没挂文件——选工程文件（CSP/PSD/PNG 等），拾绘只记位置，不动文件本体
           </p>
-          <div v-for="f in filesStore.files[o.id] ?? []" :key="f.id" class="frow" :class="{ lost: filesStore.missing.has(f.id) }">
+          <div v-for="f in filesStore.files[o.id] ?? []" :key="f.id" class="frow" :class="{ lost: filesStore.availability[f.id] === false }">
             <span class="fname" :title="f.file_path">{{ f.file_name }}</span>
-            <span v-if="filesStore.missing.has(f.id)" class="flost">找不到了</span>
-            <button v-if="!filesStore.missing.has(f.id)" type="button" class="fact" @click="openFile(f)">打开</button>
-            <button v-else type="button" class="fact" @click="repoint(f)">重新指路</button>
+            <span v-if="filesStore.availability[f.id] === false" class="flost">找不到了</span>
+            <button type="button" class="fact" @click="useFile(f)">{{
+              filesStore.availability[f.id] === false ? '重新指路' : filesStore.availability[f.id] ? '打开' : '确认并打开'
+            }}</button>
             <button type="button" class="fact fact--dim" title="仅解除关联，不删文件" @click="unhook(f)">解除</button>
           </div>
+          <p v-if="fileError" role="status">{{ fileError }}</p>
           <button type="button" class="fadd" @click="pickFiles(o)">＋ 挂文件</button>
         </div>
       </template>

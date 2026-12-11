@@ -36,8 +36,8 @@ function normalizeFile(raw: Record<string, unknown>): LocalFile {
 export const useLocalFilesStore = defineStore('desktop-local-files', () => {
   /** 按委托分组的文件表（记账行展开区消费） */
   const files = ref<Record<number, LocalFile[]>>({})
-  /** 丢失文件记录 id 集（存在性校验落定；调起前也可单查） */
-  const missing = ref<Set<number>>(new Set())
+  /** 已确认可打开 / 确认丢失 / 等待用户确认（含旧关联）。 */
+  const availability = ref<Record<number, boolean | null>>({})
   const loaded = ref(false)
   const unavailable = ref(false)
 
@@ -56,20 +56,19 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
         grouped[f.order_id].push(f)
       }
       files.value = grouped
-      // 存在性校验：批量一次走桥，失败整体降级为「无丢失态」（不误报）
-      try {
-        const exists = await checkFiles(all.map(f => f.file_path))
-        const lost = new Set<number>()
-        all.forEach((f, i) => { if (!exists[i]) lost.add(f.id) })
-        missing.value = lost
-      } catch {
-        missing.value = new Set()
-      }
+      availability.value = {}
+      await checkAvailability(all)
     } catch {
       unavailable.value = true
     } finally {
       loaded.value = true
     }
+  }
+
+  async function checkAvailability(rows: Pick<LocalFile, 'id' | 'file_path'>[]): Promise<void> {
+    let states: (boolean | null)[] = []
+    try { states = await checkFiles(rows.map(f => f.file_path)) } catch { /* 需要重新确认 */ }
+    rows.forEach((f, i) => { availability.value[f.id] = states[i] ?? null })
   }
 
   /** 挂文件（路径来自系统多选对话框）；重复路径不重复挂 */
@@ -88,7 +87,7 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
         // 查询失败退回内存快照口径，不阻塞挂文件
       }
       const ts = new Date().toISOString()
-      let added = 0
+      const added: LocalFile[] = []
       for (const path of paths) {
         if (!path || existing.has(path)) continue
         const result = await db.execute(
@@ -104,9 +103,10 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
         }
         files.value = { ...files.value, [orderId]: [row, ...(files.value[orderId] ?? [])] }
         existing.add(path)
-        added++
+        added.push(row)
       }
-      return added
+      await checkAvailability(added)
+      return added.length
     } catch {
       return 0
     }
@@ -142,17 +142,8 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
         )
       }
       files.value = next
-      // F0033: 先复验新路径确实存在，才从 missing 移除；不存在就仍标丢失，不谎称"找回了"
-      let present = false
-      try {
-        present = (await checkFiles([newPath]))[0] === true
-      } catch {
-        present = false // 复验失败按"仍丢失"保守处理
-      }
-      const lost = new Set(missing.value)
-      if (present) lost.delete(id)
-      missing.value = lost
-      return present
+      await checkAvailability([{ id, file_path: newPath }])
+      return availability.value[id] === true
     } catch {
       return false
     }
@@ -162,5 +153,5 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
     return files.value[orderId]?.length ?? 0
   }
 
-  return { files, missing, loaded, unavailable, loadAll, addFiles, removeFile, repointFile, countFor }
+  return { files, availability, loaded, unavailable, loadAll, addFiles, removeFile, repointFile, countFor, checkAvailability }
 })

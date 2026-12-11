@@ -18,7 +18,7 @@ permissions = [
 
 [[set]]
 identifier = "file-read"
-description = "读取与探测类：文件转 base64（desktop_read_file_b64，5MB 上限）、备份包读取（desktop_read_backup_b64，100MB 上限）、存在性批量校验（desktop_check_files）、字节大小读取（desktop_file_sizes）。后两条是探测面（oracle），同受白名单根约束。仅主窗"
+description = "读取与探测类：文件转 base64（desktop_read_file_b64，5MB 上限）、备份包读取（desktop_read_backup_b64，100MB 上限）、存在性批量校验（desktop_check_files）、字节大小读取（desktop_file_sizes）。工程文件可逐文件确认，授权限本次运行。仅主窗"
 permissions = [
   "allow-desktop-read-file-b64",
   "allow-desktop-read-backup-b64",
@@ -41,4 +41,10 @@ permissions = [
   "allow-desktop-export-save-b64",
   "allow-desktop-import-read-b64",
   "allow-desktop-pick-template",
+  "allow-desktop-pick-project-files",
 ]
+
+[[set]]
+identifier = "project-file-open"
+description = "使用系统关联程序打开本次运行中经原生对话框确认的单个工程文件。仅主窗"
+permissions = ["allow-desktop-open-project-file"]

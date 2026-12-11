@@ -7,6 +7,7 @@ pub mod db;
 pub mod files;
 pub mod modules;
 pub mod monitor;
+pub mod project_files;
 pub mod secure_store;
 pub mod window;
 

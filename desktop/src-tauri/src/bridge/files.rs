@@ -26,8 +26,7 @@
 // （tauri-plugin-dialog 的 Rust API），落点路径由壳侧从对话框结果取得、**不经渲染层传入**，
 // 渲染层被攻破也无法伪造「用户已选」，故 Claim6 边界不破（对话结果即用户授权，无需再过白名单根）。
 // 仍受白名单根约束的是下面的 path-命令（程序化内部写：自动备份/图缓存/local.db 覆写等）；
-// F1「关联文件」指向非个人目录时 desktop_check_files 仍按「丢失」显示——放开它需要会话级根登记，
-// 超出本批改口，调用点在 stores/panels（见 S5B 交回台账「遗留」）。
+// 工程文件的逐文件确认与打开见 project_files；其授权不供通用读写命令使用。
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::fs;
 use std::io::Write;
@@ -209,22 +208,6 @@ pub fn desktop_save_file(app: AppHandle, path: String, data_b64: String) -> Resu
     }
     let bytes = STANDARD.decode(data_b64.as_bytes()).map_err(|e| e.to_string())?;
     write_atomic(&target, &bytes)
-}
-
-/// 批量校验文件是否存在（F1 丢失提醒）：入参顺序与返回一致；
-/// 只读存在性检查，不碰文件本体（「文件保持原样在磁盘」口径）。
-/// 越界/非法路径按「查不到」处理（false），不与整批一起报错——F1 面板逐行显示，一行越界不该拖垮全表。
-#[tauri::command]
-pub fn desktop_check_files(app: AppHandle, paths: Vec<String>) -> Vec<bool> {
-    let roots = allowed_roots(&app);
-    paths
-        .iter()
-        .map(|p| {
-            resolve_within_roots(p, &roots)
-                .map(|canonical| canonical.exists())
-                .unwrap_or(false)
-        })
-        .collect()
 }
 
 /// 批量读文件字节大小（导出 manifest 用）：不存在/读失败/越界返 0，入参顺序一致。
