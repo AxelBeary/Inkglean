@@ -7,6 +7,13 @@ test('从后台直达后断网，旧 Cookie 仍在也能安全返回登录表单
   await context.setOffline(true)
   try {
     await page.getByRole('button', { name: '退出登录' }).click()
+    const actions = page.getByRole('main').getByRole('button')
+    await expect(actions).toHaveCount(2)
+    const centers = await actions.evaluateAll(buttons => buttons.map(button => {
+      const bounds = button.getBoundingClientRect()
+      return bounds.x + bounds.width / 2
+    }))
+    expect(centers[1]).toBe(centers[0])
     await page.getByRole('button', { name: '我已了解，返回登录' }).click()
     await expect(page.locator('#login-qq')).toBeVisible()
     await expect(page).toHaveURL(/\/login$/)
