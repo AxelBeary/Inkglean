@@ -34,7 +34,7 @@
  * @param subdomain 画师子域名（来自 route.params）
  * @param formRef 页面模板中 el-form 的 ref（提交时校验用）
  */
-import { ref, reactive, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted } from 'vue'
 import type { Ref } from 'vue'
 import { artistPublicApi, orderApi } from '../api/index'
 import type { ApiError } from '../api/index'
@@ -43,7 +43,7 @@ import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { sanitizeHtml } from '../utils/sanitize'
 import { loadLegalInfo } from './useLegalInfo'
-import { formatAddonPrice, formatYuanTrimmed } from '../utils/money'
+import { formatYuanTrimmed } from '../utils/money'
 import { getAnonToken } from '../utils/track'
 import { generateId } from '../utils/id'
 import { shouldRotateIdempotencyKey } from '../utils/idempotency'
@@ -51,10 +51,10 @@ import { hydrateDraftRefUrls } from './draftRefThumbs'
 import { useOrderFormDraft } from './orderFormHelpers'
 import { useOrderFormDiscount } from './orderFormDiscount'
 import { useOrderFormRefUpload, useOrderFormRefPaste } from './orderFormRefs'
-import type { AddonSelRecord } from './orderFormHelpers'
+import { useStylePricing } from './useStylePricing'
 import type {
-  ArtistPublicProfile, LegalInfo, PublicArtStyle, PublicStyleAddon, PublicPricingResult,
-  StylePriceResult, StyleAddonSelection, WorkflowStageDTO
+  ArtistPublicProfile, LegalInfo, PublicArtStyle, PublicPricingResult,
+  WorkflowStageDTO
 } from '../api/types'
 import type { InstallmentItem } from '../views/client/order-form/types'
 
@@ -82,41 +82,17 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   // ─── 画风/尺寸状态（SPEC-PRICE-2 唯一下单模型） ───
   /** 公开画风列表（GET /public/styles/:subdomain，只含 is_active=1） */
   const styles = ref<PublicArtStyle[]>([])
-  /** 画风模式：有画风数据时可用（styles.length > 0） */
-  const isStyleMode = computed(() => styles.value.length > 0)
-  /** 多画风：需要选画风步骤（styles.length > 1）；单画风退化为扁平模型 */
-  const isMultiStyle = computed(() => styles.value.length > 1)
-  /** 选中的画风 ID（单画风时自动选中唯一项） */
-  const selectedStyleId = ref<number | null>(null)
-  const selectedStyle = computed(() => styles.value.find(s => s.id === selectedStyleId.value) || null)
-  /** 选中的尺寸 ID */
-  const selectedSizeId = ref<number | null>(null)
-  const selectedSize = computed(() => selectedStyle.value?.sizes?.find(sz => sz.id === selectedSizeId.value) || null)
-  /** 当前尺寸下可用增项（后端已过滤 is_hidden；含 category 维度） */
-  const availableStyleAddons = computed(() => selectedSize.value?.addons || [])
-  /** 普通增项（多选共存） */
-  const regularAddons = computed(() => availableStyleAddons.value.filter(a => a.category === 'add'))
-  /** 用途可选项（顾客最多选一个） */
-  const usageAddons = computed(() => availableStyleAddons.value.filter(a => a.category === 'usage'))
-  /** 加急可选项（顾客最多选一个） */
-  const rushAddons = computed(() => availableStyleAddons.value.filter(a => a.category === 'rush'))
-  /**
-   * 普通增项选择状态 { [styleAddonId]: { toggled, quantity } }
-   * switch → toggled; quantity → quantity>0
-   */
-  const styleAddonSelections = reactive<Record<string, AddonSelRecord>>({})
-  /** 用途/加急单选（styleAddonId；null = 不选） */
-  const selectedUsageId = ref<number | null>(null)
-  const selectedRushId = ref<number | null>(null)
-  /** 画风价格预览（calculate-style-price 响应，全整数分口径） */
-  const stylePricePreview = ref<StylePriceResult | null>(null)
-  /** K1-3：计价失败错误文案（走 discountError 同款页内错误态，禁止静默消失） */
-  const styleCalcError = ref('')
+  const {
+    isStyleMode, isMultiStyle, selectedStyleId, selectedStyle, selectedSizeId, selectedSize, changeSize,
+    availableStyleAddons, regularAddons, usageAddons, rushAddons, selectedUsageId, selectedRushId,
+    toggleUsage, toggleRush, styleAddonSelections, initStyleAddonDefaults, buildStyleAddons,
+    formatStyleAddonPrice: styleAddonPriceText, stylePricePreview, styleCalcError, quotePending,
+    scheduleStyleCalc, stopStyleCalc
+  } = useStylePricing(styles, {
+    getSubdomain: () => subdomain,
+    getDiscountCode: (): string | null => discountResult.value ? form.discountCode.trim() || null : null
+  })
   const stylePricingExpanded = ref(false)
-  /** issue #50-1：计价请求在途 */
-  const styleCalcInFlight = ref(false)
-  /** issue #50-1：选择已变、新报价还没回来（此刻屏上的价属于旧选择） */
-  const priceStale = ref(false)
   /** issue #50-1：下单成功后服务端权威总价（分），用于校正展示与复制文案 */
   const submittedTotalCents = ref<number | null>(null)
 
@@ -225,12 +201,6 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   // ─── 计算属性 ───
   const sanitizedRules = computed(() => sanitizeHtml(rulesContent.value))
 
-  /** 增项单价展示文本（¥50 / ¥80/位 / +50%；读公开接口真实 price_mode/category） */
-  function styleAddonPriceText(a: PublicStyleAddon) {
-    // 813-fq-tail-shared 战役 S：单位缺省改走 i18n（styleManage.unitFallback），不再依赖 money.js 内置「位」
-    return formatAddonPrice(a.price, a.price_mode, { controlType: a.control_type, unitLabel: a.unit_label || t('styleManage.unitFallback') })
-  }
-
   // ─── 折扣码 ───
   // 验证/竞态序号/预估金额本体在 ./orderFormDiscount（逐字搬迁）；状态以原引用交回，对外 API 不变
   const {
@@ -241,34 +211,11 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   })
 
   // ─── 画风选择 + 计价 + 提交 ───
-  /** 画风价格计算防抖计时器与竞态序号（提前声明供 selectStyle / onUnmounted 共享） */
-  let styleCalcTimer: number | null = null
-  let styleCalcSeq = 0
-
-  /** 选择画风（多画风步骤 1） */
   function selectStyle(id: number) {
     if (selectedStyleId.value === id) return
     selectedStyleId.value = id
-    // A05-01: 切画风即作废在途/待触发计价，防旧画风报价晚到覆写新态或误清 priceStale
-    if (styleCalcTimer) {
-      clearTimeout(styleCalcTimer)
-      styleCalcTimer = null
-    }
-    styleCalcSeq++
-    styleCalcInFlight.value = false
-    priceStale.value = false
-    // 切换画风时重置尺寸、增项与用途/加急选择
-    selectedSizeId.value = null
-    resetAddonSelections()
-    stylePricePreview.value = null
-    styleCalcError.value = ''
+    changeSize(null)
     stylePricingExpanded.value = false
-  }
-
-  function resetAddonSelections() {
-    for (const key of Object.keys(styleAddonSelections)) delete styleAddonSelections[key]
-    selectedUsageId.value = null
-    selectedRushId.value = null
   }
 
   /** 选择尺寸（步骤 2）；展示态（showcase）尺寸不可选，明确提示 */
@@ -280,13 +227,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
       ElMessage.info(t('orderForm.sizeShowcaseBlocked'))
       return
     }
-    selectedSizeId.value = id
-    // 切换尺寸时重置增项选择（不同尺寸可用增项不同）
-    resetAddonSelections()
-    stylePricePreview.value = null
-    styleCalcError.value = ''
-    initStyleAddonDefaults()
-    scheduleStyleCalc()
+    changeSize(id)
   }
 
   /**
@@ -316,91 +257,6 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     }
   }
 
-  /** 初始化增项默认值（el-input-number 不接受 undefined） */
-  function initStyleAddonDefaults() {
-    for (const a of regularAddons.value) {
-      if (!styleAddonSelections[a.id]) {
-        styleAddonSelections[a.id] = { toggled: false, quantity: 0 }
-      }
-    }
-  }
-
-  /** 用途/加急单选（再点已选项 = 取消） */
-  function toggleUsage(id: number) {
-    selectedUsageId.value = selectedUsageId.value === id ? null : id
-  }
-  function toggleRush(id: number) {
-    selectedRushId.value = selectedRushId.value === id ? null : id
-  }
-
-  /** 构建已选增项列表（计价与提交共用；普通增项 + 用途/加急单选） */
-  function buildStyleAddons(): StyleAddonSelection[] {
-    const addons: StyleAddonSelection[] = []
-    for (const a of regularAddons.value) {
-      const sel = styleAddonSelections[a.id]
-      if (!sel) continue
-      if (a.control_type === 'switch' && sel.toggled) {
-        addons.push({ styleAddonId: a.id })
-      } else if (a.control_type === 'quantity' && sel.quantity > 0) {
-        addons.push({ styleAddonId: a.id, quantity: sel.quantity })
-      }
-    }
-    if (selectedUsageId.value != null) addons.push({ styleAddonId: selectedUsageId.value })
-    if (selectedRushId.value != null) addons.push({ styleAddonId: selectedRushId.value })
-    return addons
-  }
-
-  /** 画风价格计算（防抖 300ms，全走后端 calculate-style-price） */
-  function scheduleStyleCalc() {
-    // A05-01（同步 useManualOrderPricing F0238）：调度时即递增序号，防 300ms 防抖窗内
-    // 先前在途旧报价返回后通过 mySeq === styleCalcSeq 覆写报价并清掉 priceStale
-    styleCalcSeq++
-    if (styleCalcTimer) clearTimeout(styleCalcTimer)
-    // issue #50-1：从这一刻起屏上的报价属于旧选择，直到新报价回来
-    priceStale.value = true
-    styleCalcTimer = setTimeout(doStyleCalc, 300)
-  }
-
-  async function doStyleCalc() {
-    const mySeq = ++styleCalcSeq
-    const sizeId = selectedSizeId.value
-    if (!sizeId) {
-      stylePricePreview.value = null
-      styleCalcError.value = ''
-      styleCalcInFlight.value = false
-      priceStale.value = false
-      return
-    }
-    styleCalcError.value = ''
-    styleCalcInFlight.value = true
-    try {
-      const res = await artistPublicApi.calculateStylePrice({
-        subdomain,
-        styleSizeId: sizeId,
-        addons: buildStyleAddons(),
-        // issue #50-6：只带验证通过的折扣码。逐字输入时把未验证码原样送去算价，
-        // 服务端 DISCOUNT_CODE_INVALID 会让整次算价 400 → 报价塌空，合法码也得敲完才恢复。
-        discountCode: discountResult.value ? (form.discountCode.trim() || null) : null
-      })
-      if (mySeq !== styleCalcSeq) return
-      stylePricePreview.value = res
-      priceStale.value = false
-    } catch (err) {
-      if (mySeq !== styleCalcSeq) return
-      stylePricePreview.value = null
-      styleCalcError.value = (err as Error)?.message || t('orderForm.priceCalcFailed')
-      priceStale.value = false
-    } finally {
-      if (mySeq === styleCalcSeq) styleCalcInFlight.value = false
-    }
-  }
-
-  // 监听增项/用途/加急变化 → 触发计价
-  watch(styleAddonSelections, scheduleStyleCalc, { deep: true })
-  watch([selectedUsageId, selectedRushId], () => {
-    if (selectedSizeId.value) scheduleStyleCalc()
-  })
-
   /**
    * 展示价（整数分）。issue #50-2 拍板 A：取消「未计价回退尺寸基础价」——
    * 那个数漏掉全部增项/用途/加急，是个会被截图当承诺的低价。无报价一律 null，
@@ -414,13 +270,13 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
    */
   const priceBlocking = computed(() => {
     if (!isStyleMode.value || !selectedSizeId.value) return false
-    return priceStale.value || styleCalcInFlight.value || !!styleCalcError.value || stylePricePreview.value == null
+    return quotePending.value || !!styleCalcError.value || stylePricePreview.value == null
   })
 
   /** 提交按钮上的价格后缀：报价未就绪时显示状态文案而不是数字 */
   const priceStatusText = computed(() => {
     if (!isStyleMode.value || !selectedSizeId.value) return null
-    if (styleCalcInFlight.value || priceStale.value) return t('orderForm.priceUpdating')
+    if (quotePending.value) return t('orderForm.priceUpdating')
     if (styleDisplayCents.value == null) return t('orderForm.pricePending')
     return formatYuanTrimmed(styleDisplayCents.value)
   })
@@ -534,7 +390,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
 
     // CONTRACT-4：上面的两个 await（validate + 接单状态预检，后者是真实网络往返）各让出
     // 一次事件循环，期间画风/尺寸/增项选择器仍可交互（只有提交按钮被 submitting 禁用）——
-    // priceStale/styleCalcInFlight 可能刚刚变真。此处复检 #50-1 守卫，否则客户端会按旧预览价
+    // quotePending 可能刚刚变真。此处复检 #50-1 守卫，否则客户端会按旧预览价
     // 确认、以新选择下单（#50 要拦的正是这一格）。命中即释放提交锁退出。
     if (priceBlocking.value) {
       ElMessage.warning(t('orderForm.priceNotReady'))
@@ -705,11 +561,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   onUnmounted(() => {
     window.removeEventListener('beforeunload', onBeforeUnload)
     flushDraft() // issue #53-2: 清定时器前先落盘，防抖 500ms 内的最后一笔不再丢在内存里
-    if (styleCalcTimer) {
-      clearTimeout(styleCalcTimer)
-      styleCalcTimer = null
-    }
-    styleCalcSeq++ // A05-01: 卸载后在途计价响应作废
+    stopStyleCalc()
     invalidatePendingValidation() // a3: 卸载后在途验证响应作废（序号归折扣单元持有）
   })
 

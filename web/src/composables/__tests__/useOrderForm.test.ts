@@ -5,7 +5,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import type { Mock } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { ref } from 'vue'
+import { effectScope, ref } from 'vue'
 
 // ─── Mocks（vi.mock 自动提升） ───
 // t 仍返回裸 key（存量断言全按 key 写），另用 i18nCalls 记下插值参数：
@@ -67,6 +67,7 @@ vi.mock('../../utils/track.js', () => ({
 }))
 
 import { useOrderForm } from '../useOrderForm'
+import { useManualOrderPricing } from '../useManualOrderPricing'
 import { artistPublicApi, orderApi, uploadApi, legalApi } from '../../api/index'
 import { resetLegalInfoCache } from '../useLegalInfo'
 import { MAX_IMAGE_COUNT } from '../../constants/upload'
@@ -430,6 +431,43 @@ describe('增项分类与选择', () => {
     expect(of.selectedRushId.value).toBe(1116)
     of.toggleRush(1117)
     expect(of.selectedRushId.value).toBe(1117)
+  })
+
+  it('客户与画师选相同增项得到相同报价载荷，手输价和重复点画风各按入口处理', async () => {
+    const { of } = await createForm()
+    const scope = effectScope()
+    const manual = scope.run(() => useManualOrderPricing({ styles: of.styles, getSubdomain: () => 'alice' }))!
+    vi.useFakeTimers()
+    try {
+      for (const pricing of [of, manual]) {
+        pricing.selectStyle(11)
+        pricing.selectSize(111)
+        pricing.styleAddonSelections[1112].quantity = 2
+        pricing.toggleUsage(1114)
+        pricing.toggleRush(1116)
+      }
+      manual.priceInput.value = 99
+      await vi.advanceTimersByTimeAsync(300)
+      const selection = { subdomain: 'alice', styleSizeId: 111, addons: [
+        { styleAddonId: 1112, quantity: 2 }, { styleAddonId: 1114 }, { styleAddonId: 1116 }
+      ] }
+      expect(calcPriceMock.mock.calls.map(([request]) => request)).toEqual(expect.arrayContaining([
+        { ...selection, discountCode: null }, selection
+      ]))
+      expect(calcPriceMock).toHaveBeenCalledTimes(2)
+      expect(of.stylePricePreview.value).toEqual(MOCK_STYLE_CALC_RESULT)
+      expect(manual.stylePricePreview.value).toEqual(MOCK_STYLE_CALC_RESULT)
+      expect(manual.finalPriceYuan.value).toBe(99)
+      of.selectStyle(11)
+      manual.selectStyle(11)
+      expect(of.selectedSizeId.value).toBe(111)
+      expect(manual.selectedStyleId.value).toBeNull()
+      expect(manual.finalPriceYuan.value).toBeNull()
+    } finally {
+      scope.stop()
+      manual.stopStyleCalc()
+      vi.useRealTimers()
+    }
   })
 
   it('buildStyleAddons：普通增项（开关/数量）+ 用途 + 加急', async () => {
