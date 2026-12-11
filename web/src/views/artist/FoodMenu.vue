@@ -41,14 +41,9 @@
         </div>
         <!-- 墨点飘字的定位基准：飘字绝对定位在按钮周围，pointer-events:none 不挡点击 -->
         <div class="ctrl food-draw-zone">
-          <span
-            v-for="mote in motes"
-            :key="mote.id"
-            class="food-mote"
-            aria-hidden="true"
-            :style="moteStyle(mote)"
-            @animationend="removeMote(mote.id)"
-          >{{ mote.name }}</span>
+          <!-- 墨点飘字层：命令式 DOM 托管，不进 Vue vdom（动画中高频增删的兄弟节点若交给 diff，
+              生产构建的静态提升会复用已卸载节点，触发 parentNode/textContent null 的全局错误框） -->
+          <div ref="moteLayerEl" class="food-mote-layer" aria-hidden="true"></div>
           <el-button type="primary" :disabled="rolling" @click="onDraw">{{ drawLabel }}</el-button>
         </div>
       </div>
@@ -140,24 +135,13 @@ const MOTE_LIFETIME_MS = 1400
 /** 九句天意文案的 i18n key，数组顺序 = 解锁顺序（改序必须同步改测试） */
 const EGG_KEYS = ['one', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine'] as const
 
-/** 墨点飘字的一条残影（偏移/字号/透明度/旋转都在生成时定死，CSS 只吃变量） */
-interface Mote {
-  id: number
-  name: string
-  mx: number
-  my: number
-  scale: number
-  opacity: number
-  rotate: number
-}
-
 const rolling = ref(false)
 /** 滚动中露出的中间菜名（始终不同于最终菜，避免「先看见答案再落定」） */
 const preview = ref<FoodDish | null>(null)
 /** 上一道落定菜：换签避免连续重复的既有口径，判定基准不能跟着 current 一起清空 */
 const lastSettled = ref<FoodDish | null>(null)
 const settleToken = ref(0)
-const motes = ref<Mote[]>([])
+const moteLayerEl = ref<HTMLElement | null>(null)
 const combo = ref(0)
 const lastDrawAt = ref(0)
 const eggOpen = ref(false)
@@ -168,7 +152,6 @@ let moteTimer: number | undefined
 let rollPool: FoodDish[] = []
 let rollFinal: FoodDish | null = null
 let rollTicks = 0
-let moteSeq = 0
 /** 按钮 DOM（焦点恢复用；不引组件模板 ref，避开实例类型） */
 let drawBtnEl: HTMLElement | null = null
 let hadButtonFocus = false
@@ -208,40 +191,29 @@ function pickPreview(pool: FoodDish[], avoid: FoodDish[]): FoodDish | null {
   return bag[Math.floor(Math.random() * bag.length)] ?? null
 }
 
-function moteStyle(m: Mote): Record<string, string> {
-  return {
-    '--mote-x': m.mx + 'px',
-    '--mote-y': m.my + 'px',
-    '--mote-scale': m.scale.toFixed(2),
-    '--mote-opacity': m.opacity.toFixed(2),
-    '--mote-rotate': m.rotate + 'deg',
-  }
-}
-
-function removeMote(id: number) {
-  motes.value = motes.value.filter(m => m.id !== id)
-}
-
-/** 墨点飘字：4–6 个随机残影从按钮附近浮起，动画结束（或兜底超时）自移除 */
+/** 墨点飘字：4–6 个随机残影从按钮附近浮起（命令式创建/移除，见模板注释的根因） */
 function spawnMotes(pool: FoodDish[]) {
+  const layer = moteLayerEl.value
+  if (!layer) return
+  layer.replaceChildren()
   const count = MOTE_MIN + Math.floor(Math.random() * (MOTE_MAX - MOTE_MIN + 1))
-  const batch: Mote[] = []
   for (let i = 0; i < count; i++) {
     const dish = pool[Math.floor(Math.random() * pool.length)]
-    batch.push({
-      id: ++moteSeq,
-      name: dish?.name ?? '',
-      mx: Math.round((Math.random() - 0.5) * 150),
-      my: -Math.round(24 + Math.random() * 56),
-      scale: 0.85 + Math.random() * 0.4,
-      opacity: 0.18 + Math.random() * 0.24,
-      rotate: Math.round((Math.random() - 0.5) * 24),
-    })
+    const el = document.createElement('span')
+    el.className = 'food-mote'
+    el.setAttribute('aria-hidden', 'true')
+    el.textContent = dish?.name ?? ''
+    el.style.setProperty('--mote-x', Math.round((Math.random() - 0.5) * 150) + 'px')
+    el.style.setProperty('--mote-y', -Math.round(24 + Math.random() * 56) + 'px')
+    el.style.setProperty('--mote-scale', (0.85 + Math.random() * 0.4).toFixed(2))
+    el.style.setProperty('--mote-opacity', (0.18 + Math.random() * 0.24).toFixed(2))
+    el.style.setProperty('--mote-rotate', Math.round((Math.random() - 0.5) * 24) + 'deg')
+    el.addEventListener('animationend', () => el.remove(), { once: true })
+    layer.appendChild(el)
   }
-  motes.value = batch
   if (moteTimer !== undefined) window.clearTimeout(moteTimer)
   moteTimer = window.setTimeout(() => {
-    motes.value = []
+    layer.replaceChildren()
     moteTimer = undefined
   }, MOTE_LIFETIME_MS)
 }
@@ -357,13 +329,15 @@ function selectMode(mode: string) {
   lastDrawAt.value = 0
   eggOpen.value = false
   eggIndex.value = -1
-  motes.value = []
+  moteLayerEl.value?.replaceChildren()
+  if (moteTimer !== undefined) { window.clearTimeout(moteTimer); moteTimer = undefined }
   stopRoll()
 }
 
 onBeforeUnmount(() => {
   if (rollTimer !== undefined) window.clearInterval(rollTimer)
   if (moteTimer !== undefined) window.clearTimeout(moteTimer)
+  moteLayerEl.value?.replaceChildren()
 })
 </script>
 
@@ -427,6 +401,7 @@ onBeforeUnmount(() => {
 
 /* ===== 抽签区：墨点飘字（绝对定位在按钮周围，不参与布局、不挡点击） ===== */
 .food-draw-zone { position: relative; }
+.food-mote-layer { position: absolute; inset: 0; pointer-events: none; }
 .food-mote {
   position: absolute; left: 50%; top: 0;
   z-index: 2;
