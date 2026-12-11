@@ -65,6 +65,16 @@ describe('version.service 更新检查（0818 方案 A）', () => {
     expect(versionService.getCurrentVersion().commit).toBe('unknown')
   })
 
+  it('部署标记为 JSON null 时保留包版本，提交号从环境读取', () => {
+    const marker = join(tmpDir, 'version.json')
+    writeFileSync(marker, 'null')
+    process.env.VERSION_FILE = marker
+    process.env.APP_COMMIT = 'fallback'
+    expect(versionService.getCurrentVersion()).toMatchObject({
+      version: expect.stringMatching(/^\d+\./), commit: 'fallback', deployedAt: null
+    })
+  })
+
   it('TC-VER-03: GitHub 拉取成功 → ok:true 带 sha/date', async () => {
     const latest = await versionService.getLatestCommit()
     expect(latest).toEqual({ ok: true, sha: GITHUB_OK.sha, date: '2026-08-18T10:00:00Z' })
