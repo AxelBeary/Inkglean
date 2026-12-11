@@ -10,7 +10,7 @@
 全部 6 个 woff2 都拉下来。本脚本改成**两级分层**：
 
   00 首包（首屏层）：首屏确定会渲染出来的字，一个包搞定
-      a) web/src/locales/zh-CN.ts 里出现过的全部汉字（i18n 文案的绝对主体）；
+      a) Web 和 shared 中文词典里出现过的全部汉字（i18n 文案的绝对主体）；
       b) _unicodes.txt 里的全部非汉字码位 —— ASCII 可见字符（0x20-0x7E）、中文标点
          （U+3000-U+303F）、全角形式（U+FF01-U+FF5E）、°·×÷ 等常用符号；
       c) 首屏路由（/ = LandingPage）及其 Landing* 组件里硬编码的汉字的补充（多数已在 a 里）。
@@ -70,7 +70,7 @@ FONT_DIR = os.path.join(ROOT, 'web', 'src', 'assets', 'fonts', 'wencai')
 UNICODES_FILE = os.path.join(FONT_DIR, '_unicodes.txt')
 COVERAGE_FILE = os.path.join(FONT_DIR, 'coverage.json')
 CSS_FILE = os.path.join(FONT_DIR, 'font.css')
-ZH_LOCALE = os.path.join(ROOT, 'web', 'src', 'locales', 'zh-CN.ts')
+ZH_LOCALES = [os.path.join(ROOT, package, 'src', 'locales', 'zh-CN.ts') for package in ('web', 'shared')]
 # 首屏路由 / = LandingPage.vue；其下 Landing* 组件同属首屏。glob 而不是列清单，
 # 新增 Landing 组件会自动纳入（首屏文案改了要重跑本脚本，见文件头「幂等」段）。
 FIRST_SCREEN_GLOBS = [
@@ -123,7 +123,7 @@ def build_layers(codepoints, tail_chunks):
     declared = set(codepoints)
 
     # a) i18n 文案里的全部汉字
-    zh_han = han_of_file(ZH_LOCALE) & declared
+    zh_han = set().union(*(han_of_file(path) for path in ZH_LOCALES)) & declared
     # b) _unicodes.txt 里的全部非汉字码位（ASCII/中文标点/全角/符号）
     symbols = set(cp for cp in declared if not is_han(cp))
     tier0 = set(symbols) | set(zh_han)
@@ -326,8 +326,11 @@ def main():
              ', '.join('U+%04X' % c for c in phantom[:8]) or '无'))
 
     # d) 首屏命中数：i18n 文案用到的字是否都在 00
-    zh_text = open(ZH_LOCALE, encoding='utf-8').read()
-    zh_cps = set(ord(ch) for ch in zh_text) & set(codepoints)
+    zh_cps = set()
+    for path in ZH_LOCALES:
+        with open(path, encoding='utf-8') as source:
+            zh_cps.update(map(ord, source.read()))
+    zh_cps.intersection_update(codepoints)
     tiers = set(declared[cp] for cp in zh_cps)
     print('d) zh-CN.ts 文案命中包: %s（%d 个码位）'
           % (', '.join(sorted(tiers)) or '无', len(zh_cps)))
