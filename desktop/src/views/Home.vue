@@ -140,15 +140,9 @@ interface GlancePart { text: string; tone: 'od' | 'ok' | '' }
 const glanceParts = computed<GlancePart[]>(() => {
   if (!cloud.value) return buildLocalGlance(ledger.orders, ledger.paidThisMonth)
   const parts: GlancePart[] = []
-  const overdue = (todos.value ?? []).filter(t => {
-    if (t.status === 'done' || t.status === 'delivered' || !t.deadline) return false
-    const d = new Date(t.deadline)
-    if (Number.isNaN(d.getTime())) return false
-    const n = new Date()
-    const a = new Date(n.getFullYear(), n.getMonth(), n.getDate()).getTime()
-    const b = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-    return b < a
-  }).length
+  const overdue = (todos.value ?? []).filter(t =>
+    t.status !== 'done' && t.status !== 'delivered' && (localDaysLeft(t.deadline) ?? 0) < 0
+  ).length
   const total = todos.value?.length ?? 0
   if (overdue > 0) parts.push({ text: `${overdue} 笔逾期`, tone: 'od' })
   if (total > 0) parts.push({ text: `${total} 件事在案`, tone: 'ok' })
