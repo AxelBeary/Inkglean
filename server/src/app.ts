@@ -17,6 +17,7 @@ import { gcDatabaseTtl as gcDatabaseTtlModule } from './db/gc-database-ttl.js'
 import { createOrphanUploadGc } from './db/gc-uploads.js'
 import { verifyFileTokenDetailed, isPublicUploadPath, safeDecodeUploadPath } from './shared/file-sign.js'
 import { consumeAdminDeliverableDownload, consumeCustomerDeliverableDownload, isAdminDeliveryNonce, trackDeliverableTransfer } from './features/order/order-gallery.service.js'
+import { readServerVersion } from './shared/server-package.js'
 import { isWeakSessionSecret } from './shared/secrets.js'
 import { isSiteInfoComplete } from './features/legal/site-info.service.js'
 import { ERROR_MESSAGES } from './shared/errors.js'
@@ -463,21 +464,7 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   if (sentryDsn && shouldEnableSentry(process.env.NODE_ENV)) {
     let release = 'unknown'
     try {
-      // 同 WEB_DIST 的坑：源码跑是 server/src/app.ts（../package.json → server/package.json），
-      // 预编译后是 server/dist/src/app.js，../package.json 会指到 server/dist/package.json（不存在）。
-      // 这里向上找第一个有 name 字段的 package.json。
-      let pkgDir = import.meta.dirname
-      let pkgPath = ''
-      for (let i = 0; i < 5; i++) {
-        const candidate = join(pkgDir, 'package.json')
-        if (existsSync(candidate)) { pkgPath = candidate; break }
-        const parent = dirname(pkgDir)
-        if (parent === pkgDir) break
-        pkgDir = parent
-      }
-      if (!pkgPath) throw new Error('找不到 package.json')
-      const pkg = JSON.parse(readFileSync(pkgPath, 'utf8'))
-      release = pkg.version || release
+      release = readServerVersion()
     } catch (err) { app.log.warn({ err }, '读取 package.json 版本号失败（不影响启动）') }
     Sentry.init({
       dsn: sentryDsn,

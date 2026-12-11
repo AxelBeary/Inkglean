@@ -10,7 +10,7 @@
  */
 import { readFileSync, existsSync } from 'fs'
 import { resolve } from 'path'
-import { REPO_ROOT } from '../../db/connection.js'
+import { readServerVersion, serverPackageDir } from '../../shared/server-package.js'
 
 export const REPO_URL = 'https://github.com/AxelBeary/Inkglean'
 const GITHUB_API_LATEST = 'https://api.github.com/repos/AxelBeary/Inkglean/commits/master'
@@ -27,13 +27,12 @@ interface DeployMarker {
 export function getCurrentVersion(): { version: string; commit: string; deployedAt: string | null } {
   let version = 'unknown'
   try {
-    const pkg = JSON.parse(readFileSync(resolve(REPO_ROOT, 'server/package.json'), 'utf8')) as { version?: string }
-    if (typeof pkg.version === 'string' && pkg.version) version = pkg.version
+    version = readServerVersion()
   } catch { /* package.json 不可读 → unknown 兜底 */ }
-  const markerFile = process.env.VERSION_FILE || resolve(REPO_ROOT, 'data/version.json')
+  const markerFile = process.env.VERSION_FILE || (serverPackageDir && resolve(serverPackageDir, '../data/version.json'))
   let marker: DeployMarker = {}
   try {
-    if (existsSync(markerFile)) marker = JSON.parse(readFileSync(markerFile, 'utf8')) as DeployMarker
+    if (markerFile && existsSync(markerFile)) marker = JSON.parse(readFileSync(markerFile, 'utf8')) as DeployMarker
   } catch { /* 标记文件损坏按无标记处理 */ }
   return {
     version,
