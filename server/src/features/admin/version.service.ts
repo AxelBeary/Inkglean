@@ -29,10 +29,10 @@ export function getCurrentVersion(): { version: string; commit: string; deployed
   try {
     version = readServerVersion()
   } catch { /* package.json 不可读 → unknown 兜底 */ }
-  const markerFile = process.env.VERSION_FILE || (serverPackageDir && resolve(serverPackageDir, '../data/version.json'))
+  const markerFile = process.env.VERSION_FILE || resolve(serverPackageDir, '../data/version.json')
   let marker: DeployMarker = {}
   try {
-    if (markerFile && existsSync(markerFile)) marker = JSON.parse(readFileSync(markerFile, 'utf8')) as DeployMarker
+    if (existsSync(markerFile)) marker = (JSON.parse(readFileSync(markerFile, 'utf8')) as DeployMarker | null) ?? {}
   } catch { /* 标记文件损坏按无标记处理 */ }
   return {
     version,

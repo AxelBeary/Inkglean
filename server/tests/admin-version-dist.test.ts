@@ -13,14 +13,25 @@ it('预编译部署从服务端包和同一部署的 data 读取当前版本', (
     mkdirSync(join(root, 'data'))
     copyFileSync(join(source, 'package.json'), join(server, 'package.json'))
     writeFileSync(join(root, 'data/version.json'), JSON.stringify(marker))
-    execFileSync(process.execPath, [join(source, 'node_modules/typescript/bin/tsc'),
-      '-p', 'tsconfig.build.json', '--outDir', join(server, 'dist')], { cwd: source })
+    // 使用发行构建配置，只编译版本服务及其传递依赖。
+    const config = join(root, 'tsconfig.json')
+    writeFileSync(config, JSON.stringify({
+      extends: join(source, 'tsconfig.build.json'),
+      include: [join(source, 'src/features/admin/version.service.ts')],
+      compilerOptions: { outDir: join(server, 'dist') }
+    }))
+    execFileSync(process.execPath, [join(source, 'node_modules/typescript/bin/tsc'), '-p', config], { cwd: source })
 
-    const output = execFileSync(process.execPath, ['--input-type=module', '-e',
+    const current = () => JSON.parse(execFileSync(process.execPath, ['--input-type=module', '-e',
       "import { getCurrentVersion } from './dist/src/features/admin/version.service.js'; console.log(JSON.stringify(getCurrentVersion()))"
-    ], { cwd: server, encoding: 'utf8', env: { ...process.env, DB_PATH: ':memory:', VERSION_FILE: '', APP_COMMIT: '' } })
+    ], { cwd: server, encoding: 'utf8', env: { ...process.env, DB_PATH: ':memory:', VERSION_FILE: '', APP_COMMIT: '' } }))
     const pkg = JSON.parse(readFileSync(join(server, 'package.json'), 'utf8'))
-    expect(JSON.parse(output)).toEqual({ version: pkg.version, ...marker })
+    expect(current()).toEqual({ version: pkg.version, ...marker })
+
+    // 同仓还有另一份产品清单。部署不完整时仍应独立读到标记，版本显示 unknown。
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ type: 'module', version: '9.9.9' }))
+    rmSync(join(server, 'package.json'))
+    expect(current()).toEqual({ version: 'unknown', ...marker })
   } finally {
     rmSync(root, { recursive: true, force: true })
   }
