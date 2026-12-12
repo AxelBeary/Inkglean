@@ -331,6 +331,32 @@ describe('OrderDetail 取消已收款订单确认流（R-2）', () => {
     h.msgError.mockClear()
   })
 
+  it('名额冲突保留剩余撤销机会，重试不延长五秒期限', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const order = buildOrder({ paidTotalCents: 0, remainingCents: 0 })
+    const { wrapper } = await mountDetail(order)
+    try {
+      h.cancelOrder.mockResolvedValueOnce({ ...order, status: 'cancelled', undoWindowMs: 5000 })
+      h.undoCancelOrder.mockRejectedValue(Object.assign(new Error('full'), { code: 'BATCH_FULL_ACTION' }))
+      await h.slideConfirm.trigger!()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(3000)
+      await wrapper.get('.cut-btn').trigger('click')
+      await flushPromises()
+      expect(h.msgError).toHaveBeenCalledWith('full')
+      await vi.advanceTimersByTimeAsync(1000)
+      await wrapper.get('.cut-btn').trigger('click')
+      await flushPromises()
+      expect(h.undoCancelOrder).toHaveBeenCalledTimes(2)
+      await vi.advanceTimersByTimeAsync(1000)
+      expect(wrapper.find('.cut-btn').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+      h.undoCancelOrder.mockReset()
+      vi.useRealTimers()
+    }
+  })
+
   it('未收款订单直接取消：一次请求、不带 confirmPaidCancel、不走二次确认', async () => {
     const order = buildOrder({ paidTotalCents: 0, remainingCents: 0 })
     const updated = { ...order, status: 'cancelled' }
