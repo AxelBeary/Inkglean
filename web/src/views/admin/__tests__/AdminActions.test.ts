@@ -254,8 +254,9 @@ describe('AdminActions 留痕导出按钮（R-2）', () => {
   it('无 Content-Disposition → 兜底文件名用本地日（本地凌晨不落 UTC 前一天）', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
-      // 本地 2026-12-13 00:30 → UTC 仍是 2026-12-12 16:30
-      vi.setSystemTime(new Date(2026, 11, 13, 0, 30, 0))
+      // 即使 CI 在 UTC 运行，也要能区分本地日和直接截取 ISO 的实现。
+      vi.setSystemTime(new Date('2026-12-12T16:30:00Z'))
+      const day = vi.spyOn(Date.prototype, 'getDate').mockReturnValue(13)
       fetchMock.mockResolvedValue(mockOkResponse(''))
       const anchors: HTMLAnchorElement[] = []
       const original = document.createElement.bind(document)
@@ -273,6 +274,7 @@ describe('AdminActions 留痕导出按钮（R-2）', () => {
         expect(anchors[0].download).toBe('admin-actions-2026-12-13.csv')
         wrapper.unmount()
       } finally {
+        day.mockRestore()
         spy.mockRestore()
       }
     } finally {

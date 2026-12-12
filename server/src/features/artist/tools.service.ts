@@ -1,6 +1,6 @@
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
-import { parseSqliteUtcDate, localDateRangeToUtc, toLocalDateString, assertLocalDateString, localDayEndSqlite } from '../../utils/date.js'
+import { parseSqliteUtcDate, localDateRangeToUtc, toLocalDateString, assertLocalDateString } from '../../utils/date.js'
 
 // ============================================
 // 画师工具服务（REQ-035 批A/批C + REQ-031 A1）
@@ -403,7 +403,7 @@ export function getIncomeMonthly(artistId: number, months: number): IncomeMonthR
 
   // F0124：与 getIncomeByStyle / getTopClients 共用同一完整窗口（本地月初零点 → 本地次日零点 UTC exclusive），
   // 上界不能省：当月内「未来日期」的流水（脏数据/时钟漂移）否则只在这里被计入，与 overview/导出口径分裂
-  const { startUtc, endUtcExclusive } = incomeWindowUtc(months)
+  const { startUtc, endUtcExclusive } = incomeWindowUtc(months, now)
   const paymentRows = db.prepare(`
     SELECT p.created_at, p.amount_cents
     FROM order_payments p
@@ -434,22 +434,10 @@ export function getIncomeMonthly(artistId: number, months: number): IncomeMonthR
 
 // ─── oimimo 吸纳补遗（820 worktree 批）：收入分布两聚合（与 income-monthly 同窗口同口径） ───
 
-/** 近 N 个月窗口起点（本地月初零点 → UTC），与 getIncomeMonthly 同源 */
-function incomeWindowStartUtc(months: number): string {
-  const now = new Date()
+/** 月份列表、订单和散单复用同一时刻，避免跨月时漏掉首月收入。 */
+function incomeWindowUtc(months: number, now = new Date()): { startUtc: string; endUtcExclusive: string } {
   const first = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1)
-  const key = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-01`
-  return localDateRangeToUtc(key, toLocalDateString(now)).startUtc
-}
-
-// F0124: 窗口上界（本地次日零点 → UTC exclusive）；原查询只有下界，未来日期流水（脏数据/时钟漂移）会被计入统计
-function incomeWindowEndUtc(): string {
-  return localDayEndSqlite()
-}
-
-// F0124: 两聚合共用的完整窗口 [startUtc, endUtcExclusive)，避免散落两处口径漂移
-function incomeWindowUtc(months: number): { startUtc: string; endUtcExclusive: string } {
-  return { startUtc: incomeWindowStartUtc(months), endUtcExclusive: incomeWindowEndUtc() }
+  return localDateRangeToUtc(toLocalDateString(first), toLocalDateString(now))
 }
 
 export interface IncomeByStyleRow {

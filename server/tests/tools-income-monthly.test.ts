@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, type SeededOrder } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
 import { buildApp } from '../src/app.js'
+import { getIncomeMonthly } from '../src/features/artist/tools.service.js'
 
 // ============================================
 // 月度收入趋势端点 GET /api/artist/tools/income-monthly?months=
@@ -55,6 +56,30 @@ describe('income-monthly 月度收入趋势端点', () => {
   }
 
   interface MonthRow { month: string; orderCents: number; standaloneCents: number; totalCents: number }
+
+  it('生成报表期间跨过月末，首月订单与散单仍按同一快照统计', () => {
+    addOrderPayment(artist.id, 1200, toSqliteUtc(new Date(2026, 2, 10, 12)))
+    addStandalone(artist.id, 500, '2026-03-10')
+    const last = new Date(2026, 4, 31, 23, 59, 59, 999)
+    const next = new Date(2026, 5, 1)
+    let first = true
+    const clock = new Proxy(Date, {
+      construct(target, args) {
+        if (args.length) return Reflect.construct(target, args)
+        const now = first ? last : next
+        first = false
+        return new target(now)
+      }
+    })
+    vi.stubGlobal('Date', clock)
+    try {
+      expect(getIncomeMonthly(artist.id, 3)[0]).toEqual({
+        month: '2026-03', orderCents: 1200, standaloneCents: 500, totalCents: 1700
+      })
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
 
   it('TC-IM-01: 无数据 → 默认 12 个月连续补 0', async () => {
     const res = await getMonthly()
