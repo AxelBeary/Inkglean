@@ -53,10 +53,14 @@ export function localDateKey(value: string | null | undefined): string | null {
   return d ? dateKey(d) : null
 }
 
-/** 回滚要恢复原时刻；接口只接受纯日期或带时区的 ISO，不接受 SQLite 原串。 */
-export function deadlineForUndo(value: string | null | undefined): string | null {
-  if (!value || /^\d{4}-\d{2}-\d{2}$/.test(value)) return value || null
-  return parseDate(value)?.toISOString() ?? null
+/** 服务端把纯日期存为 UTC 零点。负时区改发所选日的本地零点，避免重载退一天。
+ *  其他时区保留纯日期请求，撤销时按原 UTC 时刻恢复。 */
+export function deadlineForWrite(value: string | null | undefined): string | null {
+  if (!value) return null
+  const d = parseDate(value)
+  if (!d) return null
+  if (value.length === 10 && d.getTimezoneOffset() <= 0) return value
+  return d.toISOString()
 }
 
 /** 日期 → 'YYYY-MM-DD' 键（本地时区） */

@@ -197,7 +197,7 @@ import InkEmpty from '../visual/InkEmpty.vue'
 // 2026-08-10 拆分批：时间条状态机抽 composable（纯搬移零行为变化）
 import { useQueueTimeline } from '../../../composables/useQueueTimeline'
 import type { CalOrder, BoardOrderLite } from './queue-band'
-import { bandClass, parseDate, dateKey, localDateKey, deadlineForUndo } from './queue-band'
+import { bandClass, parseDate, dateKey, localDateKey, deadlineForWrite } from './queue-band'
 import { bandLabel as bandLabelBase, bandTooltip as bandTooltipBase } from './queue-band'
 
 const { t } = useI18n()
@@ -310,10 +310,12 @@ async function saveDateEdit() {
     let version = src?.version
     const oldStart = localDateKey(src?.startDate)
     const oldDeadline = localDateKey(src?.deadline)
-    const rollbackDeadline = deadlineForUndo(src?.deadline)
-    // 两步 PUT 带乐观锁，顺序避开后端交叉校验 400（与拖拽 onTlHandleUp 同款）
-    if (start && deadline && oldDeadline && start > oldDeadline) {
-      const first = await artistApi.updateDeadline(order.id, deadline, { version })
+    const rollbackDeadline = deadlineForWrite(src?.deadline)
+    const nextDeadline = deadlineForWrite(deadline)
+    // 浏览器与服务器对旧截稿时刻可能相差一天。两端都改时，推迟开工先解除旧上限，提前则先开工。
+    const changeBoth = start !== null && start !== oldStart && deadline !== oldDeadline
+    if (changeBoth && (!oldStart || start > oldStart)) {
+      const first = await artistApi.updateDeadline(order.id, nextDeadline, { version })
       version = first?.version
       try {
         const second = await artistApi.updateStartDate(order.id, start, { version })
@@ -323,11 +325,11 @@ async function saveDateEdit() {
         try { await artistApi.updateDeadline(order.id, rollbackDeadline, { version: first?.version }) } catch { /* 由 refresh-all 拉回真相 */ }
         throw err
       }
-    } else if (start && deadline && oldStart && deadline < oldStart) {
+    } else if (changeBoth) {
       const first = await artistApi.updateStartDate(order.id, start, { version })
       version = first?.version
       try {
-        const second = await artistApi.updateDeadline(order.id, deadline, { version })
+        const second = await artistApi.updateDeadline(order.id, nextDeadline, { version })
         version = second?.version
       } catch (err) {
         // F0220: 同上，回滚已写入的开工日
@@ -340,7 +342,7 @@ async function saveDateEdit() {
         version = res?.version
       }
       if (deadline !== oldDeadline) {
-        const res = await artistApi.updateDeadline(order.id, deadline, { version })
+        const res = await artistApi.updateDeadline(order.id, nextDeadline, { version })
         version = res?.version
       }
     }

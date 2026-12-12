@@ -57,7 +57,7 @@ function nextMonth(): void { cursor.value = shiftMonth(cursor.value, 1) }
 onMounted(() => { void sched.load() })
 function reload(): void {
   invalidateUndo()
-  void sched.load(true)
+  sched.requestReload()
 }
 
 // ─── 波2 拖拽接线（写与回滚全在 store，本层只发意图 + 说人话）───
