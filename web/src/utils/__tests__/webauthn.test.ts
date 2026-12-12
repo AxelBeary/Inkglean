@@ -101,7 +101,7 @@ describe('toCredentialCreationOptions（create 下发方向）', () => {
       user: { id: 'dXNlcg', name: '123', displayName: '测试' },
       pubKeyCredParams: [{ type: 'public-key', alg: -7 }],
       excludeCredentials: [{ id: 'Zm9v', type: 'public-key', transports: ['internal'] }],
-      authenticatorSelection: { residentKey: 'preferred', userVerification: 'preferred' },
+      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'preferred' },
       attestation: 'none'
     })
     expect(opts.challenge).toBeInstanceOf(ArrayBuffer)
@@ -110,7 +110,8 @@ describe('toCredentialCreationOptions（create 下发方向）', () => {
     expect(new TextDecoder().decode(opts.user.id)).toBe('user')
     expect(opts.excludeCredentials?.[0].id).toBeInstanceOf(ArrayBuffer)
     expect(new TextDecoder().decode(opts.excludeCredentials![0].id)).toBe('foo')
-    expect(opts.authenticatorSelection?.residentKey).toBe('preferred')
+    expect(opts.authenticatorSelection?.residentKey).toBe('required')
+    expect(opts.authenticatorSelection?.requireResidentKey).toBe(true)
     expect(opts.authenticatorSelection?.userVerification).toBe('preferred')
     expect(opts.attestation).toBe('none')
   })

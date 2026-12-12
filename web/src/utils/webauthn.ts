@@ -83,6 +83,7 @@ export function toCredentialCreationOptions(options: WebAuthnRegisterOptions): P
       selection.authenticatorAttachment = sel.authenticatorAttachment as AuthenticatorAttachment
     }
     if (sel.residentKey !== undefined) selection.residentKey = sel.residentKey as ResidentKeyRequirement
+    if (sel.requireResidentKey !== undefined) selection.requireResidentKey = sel.requireResidentKey
     if (sel.userVerification !== undefined) {
       selection.userVerification = sel.userVerification as UserVerificationRequirement
     }
