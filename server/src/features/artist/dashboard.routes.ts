@@ -43,7 +43,7 @@ export default async function dashboardRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/artist/dashboard/schedule
-   * 近 7 日排期条（窗口 = 本地今日-1 天 ~ 本地今日+6 天）
+   * 排期接口含昨日到今日+6 共八个本地日；网页七列只展示到今日+5。
    */
   fastify.get('/api/artist/dashboard/schedule', {
     preHandler: requireAuth
