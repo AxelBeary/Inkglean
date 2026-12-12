@@ -143,6 +143,90 @@ describe('取消 5 秒撤销（815 拍板 #1）', () => {
   })
 })
 
+describe('取消撤销与分区名额', () => {
+  beforeEach(() => cleanDb())
+
+  function setupQueue(formal: number, buffer: number, autoPromote = true) {
+    const artist = seedArtist()
+    db.prepare('UPDATE artists SET batch_limit = ?, buffer_limit = ?, auto_promote = ? WHERE id = ?')
+      .run(formal, buffer, Number(autoPromote), artist.id)
+    const create = () => orderService.createOrder({ artistId: artist.id, clientQq: '123456', source: 'manual' }).id
+    const undo = (id: number) => orderService.undoCancelOrder(id, artist.id)
+    const zone = (id: number) => orderService.getOrder(id)?.queue_zone
+    return { artist, create, undo, zone }
+  }
+
+  it('候补空位被新单占用则拒绝恢复；不消费窗口，扩容后可重试', () => {
+    const { artist, create, undo, zone } = setupQueue(1, 1)
+    create()
+    const b = create()
+    const cancelled = orderService.cancelOrderWithUndo(b)
+    const c = create()
+    expect(zone(c)).toBe('buffer')
+    expect(() => undo(b)).toThrow(expect.objectContaining({ code: 'BATCH_FULL_ACTION', statusCode: 409 }))
+    expect(orderService.getOrder(b)).toMatchObject({ status: 'cancelled', version: cancelled.version })
+    db.prepare('UPDATE artists SET buffer_limit = 2 WHERE id = ?').run(artist.id)
+    expect(undo(b)).toMatchObject({ status: 'pending', queue_zone: 'buffer' })
+  })
+
+  it('关闭名额限制后，旧候补仍可恢复', () => {
+    const { artist, create, undo } = setupQueue(1, 1)
+    create()
+    const b = create()
+    orderService.cancelOrderWithUndo(b)
+    db.prepare('UPDATE artists SET batch_limit = NULL, buffer_limit = 0 WHERE id = ?').run(artist.id)
+    expect(undo(b)).toMatchObject({ status: 'pending', queue_zone: 'buffer' })
+  })
+
+  it('连续取消正式单只补旧空位，最新取消可撤销', () => {
+    const { create, undo, zone } = setupQueue(2, 2)
+    const a = create(), b = create(), c = create(), d = create()
+    orderService.cancelOrderWithUndo(a)
+    orderService.cancelOrderWithUndo(b)
+    expect(zone(c)).toBe('formal')
+    expect(zone(d)).toBe('buffer')
+    expect(undo(b)).toMatchObject({ status: 'pending', queue_zone: 'formal' })
+    expect(zone(d)).toBe('buffer')
+  })
+
+  it('连续取消后最新窗口过期，结算补满余位', () => {
+    const { artist, create, zone } = setupQueue(2, 2)
+    const a = create(), b = create(), c = create(), d = create()
+    orderService.cancelOrderWithUndo(a)
+    orderService.cancelOrderWithUndo(b)
+    expect(zone(d)).toBe('buffer')
+    db.prepare('UPDATE cancel_undo_windows SET expires_at = ? WHERE order_id = ?').run(Date.now() - 1, b)
+    orderService.settleExpiredUndoWindows(artist.id)
+    expect([zone(c), zone(d)]).toEqual(['formal', 'formal'])
+  })
+
+  it.each([true, false])('过期后直接建单，按自动递补开关分区（autoPromote=%s）', autoPromote => {
+    const { create, zone } = setupQueue(1, 1, autoPromote)
+    const a = create(), b = create()
+    orderService.cancelOrderWithUndo(a)
+    db.prepare('UPDATE cancel_undo_windows SET expires_at = ? WHERE order_id = ?').run(Date.now() - 1, a)
+    const c = create()
+    expect([zone(b), zone(c)]).toEqual(autoPromote ? ['formal', 'buffer'] : ['buffer', 'formal'])
+  })
+
+  it('未过期时建单不提前触发自动递补', () => {
+    const { create, zone } = setupQueue(1, 1)
+    const a = create(), b = create()
+    orderService.cancelOrderWithUndo(a)
+    const c = create()
+    expect([zone(b), zone(c)]).toEqual(['buffer', 'formal'])
+  })
+
+  it('第二次取消的是候补单，不应保留正式名额', () => {
+    const { create, undo, zone } = setupQueue(1, 2)
+    const a = create(), b = create(), c = create()
+    orderService.cancelOrderWithUndo(a)
+    orderService.cancelOrderWithUndo(b)
+    expect(zone(c)).toBe('formal')
+    expect(undo(b)).toMatchObject({ status: 'pending', queue_zone: 'buffer' })
+  })
+})
+
 describe('取消撤销路由层（815 拍板 #1）', () => {
   let app: FastifyInstance
 
