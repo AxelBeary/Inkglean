@@ -120,7 +120,10 @@ export function getArtistMessages(artistId: number, page: number = 1, pageSize: 
 
 /** 通过留言（归属校验：不匹配返回 null） */
 export function approveMessage(artistId: number, messageId: number): GuestbookMessage | null | undefined {
-  return bulkUpdateMessages(artistId, 'approve', [messageId]) ? getMessageById(messageId) : null
+  const result = db.prepare(
+    "UPDATE guestbook_messages SET status = 'approved' WHERE id = ? AND artist_id = ? AND deleted_by_admin = 0"
+  ).run(messageId, artistId)
+  return result.changes ? getMessageById(messageId) : null
 }
 
 /**
@@ -139,7 +142,10 @@ export function bulkUpdateMessages(artistId: number, action: 'approve' | 'reject
 
 /** 拒绝留言（静默，归属校验） */
 export function rejectMessage(artistId: number, messageId: number): GuestbookMessage | null | undefined {
-  return bulkUpdateMessages(artistId, 'reject', [messageId]) ? getMessageById(messageId) : null
+  const result = db.prepare(
+    "UPDATE guestbook_messages SET status = 'rejected' WHERE id = ? AND artist_id = ? AND deleted_by_admin = 0"
+  ).run(messageId, artistId)
+  return result.changes ? getMessageById(messageId) : null
 }
 
 /** 画师回复（归属校验） */

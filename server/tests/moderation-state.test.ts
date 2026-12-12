@@ -7,7 +7,7 @@ import { restoreArtistHome, setArtistBanned, takedownArtistHome } from '../src/f
 describe('处置后各入口同步生效', () => {
   beforeEach(() => {
     cleanDb()
-    vi.stubEnv('DOMAIN', 'example.test')
+    vi.stubEnv('DOMAIN', 'inkglean.example')
     clearOgCache()
   })
   afterEach(() => {
