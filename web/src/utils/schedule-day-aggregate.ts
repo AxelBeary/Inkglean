@@ -2,7 +2,7 @@
  * 排期块天维度聚合（自定义首页批二·子代理 F：排期块四款式切换）
  *
  * 口径（用户拍板）：
- * - 7 日窗口：本地今日-1 〜 今日+6，与后端 /artist/dashboard/schedule 窗口及 ScheduleScroll 一致
+ * - 7 日窗口：本地今日-1 〜 今日+5，接口额外返回的一天不占网页展示名额
  * - 跨日单出现在其覆盖的每一天；无 startDate 按 deadline 落位；两者皆无则不进天维度视图
  * - 天维度每款上限 3 条，超出折 +N（点 +N 跳排期看板，不做就地展开）；纸签款全局限 8 签
  * - 状态色语义：进行中花青 / 未开工浅花青 / 逾期朱砂 / 临期藤黄 / 完成石绿
@@ -62,7 +62,7 @@ export function localDayKey(d: Date): number {
   return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
 }
 
-/** 7 日窗口：今日-1 〜 今日+6（第 2 天为今日） */
+/** 7 日窗口：今日-1 〜 今日+5（第 2 天为今日） */
 export function buildScheduleWindow(now: Date): WindowDay[] {
   const out: WindowDay[] = []
   for (let i = 0; i < SCHEDULE_WINDOW_DAYS; i++) {
@@ -162,7 +162,11 @@ export function aggregateScheduleTags(
   bars: ScheduleBar[],
   now: Date
 ): { tags: DayEntry[]; hiddenCount: number } {
-  const sorted = sortBars(bars)
+  const days = buildScheduleWindow(now)
+  const sorted = sortBars(bars.filter(bar => {
+    const span = barDaySpan(bar)
+    return !span || (span.start <= days[days.length - 1].key && span.end >= days[0].key)
+  }))
   const all = sorted.map((bar) => ({ bar, tone: barTone(bar, now) }))
   const { visible, hiddenCount } = foldDayEntries(all, PTAG_LIMIT)
   return { tags: visible, hiddenCount }

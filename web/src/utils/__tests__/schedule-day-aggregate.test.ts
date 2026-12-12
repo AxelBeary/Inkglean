@@ -150,6 +150,17 @@ describe('超限折叠：每天上限 3 条折 +N；纸签全局限 8 签', () =
     expect(foldDayEntries(entries.slice(0, 3)).hiddenCount).toBe(0)
   })
 
+  it('纸签只收录七日内、与窗口相交或无日期的单，额外一天不计入折叠数量', () => {
+    const bars = [
+      mkBar({ id: 1, deadline: '2026-08-27T12:00:00' }),
+      mkBar({ id: 2, startDate: '2026-08-26', deadline: '2026-08-27T12:00:00' }),
+      mkBar({ id: 3 }),
+    ]
+    const { tags, hiddenCount } = aggregateScheduleTags(bars, NOW)
+    expect(tags.map(({ bar }) => bar.id)).toEqual([2, 3])
+    expect(hiddenCount).toBe(0)
+  })
+
   it('纸签款：10 单 → 可见 8 签、hiddenCount 2', () => {
     const bars = Array.from({ length: 10 }, (_, i) =>
       mkBar({ id: i + 1, deadline: `2026-08-2${Math.min(i % 6, 6)}T10:00:00` })

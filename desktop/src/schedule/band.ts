@@ -24,7 +24,9 @@ export function parseDate(s: string | null | undefined): Date | null {
     if (d.getFullYear() !== y || d.getMonth() !== m - 1 || d.getDate() !== day) return null
     return d
   }
-  const d = new Date(s)
+  // SQLite 空格时间串是 UTC；已有时区的 ISO 和无时区的本地 T 串保持原义。
+  const sqlite = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(s)
+  const d = new Date(sqlite ? s.replace(' ', 'T') + 'Z' : s)
   return Number.isNaN(d.getTime()) ? null : d
 }
 

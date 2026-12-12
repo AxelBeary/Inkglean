@@ -112,6 +112,23 @@ describe('shiftDate（日期串加减 N 天；非法返 null 交调用方决定"
 
 // ─── 拖后区间 + 两条硬钳制（口径 4） ───
 
+describe('带时刻的云端截稿日', () => {
+  const deadline = new Date(2026, 9, 12, 1, 30).toISOString().slice(0, 19).replace('T', ' ')
+  it('左端拖过截稿日，开工日钳到本地纯日期，未改的截稿时刻不重写', () => {
+    const plan = planDragRange(drag({ deadline, edge: 'start', deltaDays: 20 }))
+    expect(plan.startDate).toBe('2026-10-12')
+    expect(plan.changed).toEqual(['startDate'])
+  })
+  it('右端拖到原日不触发写入，撤销时按接口接受的 ISO 恢复原时刻', () => {
+    const before = { startDate: '2026-10-05', deadline }
+    const plan = planDragRange(drag({ ...before, edge: 'end', deltaDays: 0 }))
+    expect(planWrites(before, plan)).toEqual([])
+    expect(planWrites({ ...before, deadline: '2026-10-14' }, before)).toEqual([
+      { field: 'deadline', value: new Date(2026, 9, 12, 1, 30).toISOString() }
+    ])
+  })
+})
+
 describe('planDragRange · edge = move（整条平移）', () => {
   it('未来区间平移 +3 天：两端同移、长度不变、不钳制', () => {
     expect(planDragRange(drag({ edge: 'move', deltaDays: 3 }))).toEqual({
