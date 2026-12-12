@@ -84,6 +84,21 @@ describe('ScheduleScroll 案头横格', () => {
     expect(wrapper!.find('.sched-meta').text()).toBe('dashboard.scheduleWindowMeta:{"n":2}')
   })
 
+  it('仅统计并绘制与七列相交的排期，跨出末列的订单仍保留', async () => {
+    const deadline = new Date(localDateStr(6) + 'T12:00:00').toISOString()
+    await mountScroll([
+      { id: 1, orderNo: 'OUT', status: 'wip', startDate: null, deadline },
+      { id: 2, orderNo: 'CROSS', status: 'wip', startDate: localDateStr(5), deadline },
+      { id: 3, orderNo: 'PAST', status: 'wip', startDate: localDateStr(-2), deadline: null }
+    ])
+
+    const bars = wrapper!.findAll('.tl-bar')
+    expect(bars).toHaveLength(1)
+    expect(bars[0].text()).toContain('CROSS')
+    expect((bars[0].element as HTMLElement).style.gridColumn.replaceAll(' ', '')).toBe('7/8')
+    expect(wrapper!.find('.sched-meta').text()).toBe('dashboard.scheduleWindowMeta:{"n":1}')
+  })
+
   it('落格覆盖闭区间截稿日（三天单占三格、当日单占一格）', async () => {
     // 窗口起点 = 昨日，故「今日+N」的索引 = N + 1
     await mountScroll([
