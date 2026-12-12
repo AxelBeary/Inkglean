@@ -81,6 +81,25 @@ function adultPanel(wrapper: ReturnType<typeof mount>) {
   return el as HTMLElement
 }
 
+it.each(['single', 'multi'] as const)('%s 条款漏勾时先显示第一步再滚动', async mode => {
+  const wrapper = await mountForm(mode)
+  const vm = wrapper.vm as unknown as OrderFormVM & {
+    openReceipt: () => Promise<void>
+    formRef: { validate: () => Promise<boolean>, scrollToField: (key: string) => void }
+  }
+  vm.step = mode === 'multi' ? 5 : 4
+  await nextTick()
+  expect(adultPanel(wrapper).style.display).toBe('none')
+  const scrollToField = vi.fn(() => adultPanel(wrapper).style.display)
+  vm.formRef.validate = () => Promise.reject({ termsAgreed: [] })
+  vm.formRef.scrollToField = scrollToField
+  await vm.openReceipt()
+  expect(scrollToField).toHaveBeenCalledWith('termsAgreed')
+  expect(scrollToField.mock.results[0]?.value).not.toBe('none')
+  expect(vm.step).toBe(1)
+  wrapper.unmount()
+})
+
 describe('下单流程只剩 2 个必勾（U1/U2）', () => {
   it('全流程 checkbox 恰好 2 个：A（第 1 步）+ B（上传区），没有第三个', async () => {
     const wrapper = await mountForm('multi')

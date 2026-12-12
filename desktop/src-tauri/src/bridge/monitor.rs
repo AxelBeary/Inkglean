@@ -3,6 +3,28 @@
 // 逃生门：非 Windows 平台返 Err（前端降级为纯手动计时）。
 use tauri::AppHandle;
 
+// 两个时钟都是 32 位毫秒计数，约 49.7 天回绕一次；先按同一位宽求差再取整秒。
+#[cfg(any(windows, test))]
+fn idle_seconds(now: u32, last_input: u32) -> u32 {
+    now.wrapping_sub(last_input) / 1000
+}
+
+#[cfg(test)]
+mod tests {
+    use super::idle_seconds;
+
+    #[test]
+    fn idle_seconds_truncates_partial_seconds() {
+        assert_eq!(idle_seconds(1999, 1000), 0);
+        assert_eq!(idle_seconds(3000, 1000), 2);
+    }
+
+    #[test]
+    fn idle_seconds_crosses_tick_wrap() {
+        assert_eq!(idle_seconds(500, u32::MAX - 1499), 2);
+    }
+}
+
 #[cfg(windows)]
 mod win {
     use windows::Win32::System::SystemInformation::GetTickCount;
@@ -36,7 +58,7 @@ mod win {
                 return Err("GetLastInputInfo 失败".to_string());
             }
             let now = GetTickCount();
-            Ok(now.saturating_sub(lii.dwTime) / 1000)
+            Ok(super::idle_seconds(now, lii.dwTime))
         }
     }
 }

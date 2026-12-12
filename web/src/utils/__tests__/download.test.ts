@@ -35,6 +35,16 @@ describe('downloadAsset 的 blob URL 释放时机', () => {
     delete (URL as unknown as { revokeObjectURL?: unknown }).revokeObjectURL
   })
 
+  it('点击失败立即回收并传递原异常', async () => {
+    fetchMock.mockResolvedValue(new Response('file'))
+    const failure = new Error('click failed')
+    anchorClickSpy.mockImplementationOnce(() => { throw failure })
+    await expect(downloadAsset('/file')).rejects.toBe(failure)
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-download')
+    await vi.advanceTimersByTimeAsync(REVOKE_DELAY_MS)
+    expect(revokeObjectURL).toHaveBeenCalledTimes(1)
+  })
+
   it('同步不注销 blob URL，60s 后注销且恰好一次', async () => {
     // 用字符串体（不是 Blob 体）：只借 Response 的 ok/blob 形状，body 类型越基础越不容易踩 happy-dom 边界
     fetchMock.mockResolvedValue(new Response('fake-png', { status: 200 }))

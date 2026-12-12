@@ -10,6 +10,17 @@ function item(name: string, qty: number, priceYuan: number | null, gift = false)
 }
 
 describe('receipt 计算口径（shared 事实源）', () => {
+  it('按整数数量筛选有效行，保留一件以上的小数输入', () => {
+    const keep = item('头像', 1.5, 100)
+    expect(validItems([item('贴纸', 0.8, 10), item('赠', 0.1, null, true), keep])).toEqual([keep])
+  })
+
+  it('非法折扣按原价展示，与实际应收一致', () => {
+    expect(discountLabel('percent', NaN, 'zh-CN')).toBe('10 折')
+    expect(discountLabel('percent', Infinity, 'en')).toBe('0% off')
+    expect(computeReceiptTotals([item('头像', 1, 100)], 'percent', NaN, null).totalCents).toBe(10000)
+  })
+
   it('小计 = 数量×单价，赠品计 0，无效行不进', () => {
     const items = [item('头像', 2, 100), item('贴纸', 1, null, true), item('', 1, 50), item('立绘', 0, 600)]
     const t = computeReceiptTotals(items, 'none', 0, null)

@@ -311,7 +311,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onUnmounted, h } from 'vue'
+import { ref, computed, watch, onUnmounted, h, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -597,7 +597,11 @@ async function openReceipt() {
       }
       // 弹窗关闭后滚动到第一个未通过字段
       const firstField = Object.keys(invalidFields)[0]
-      if (firstField) formRef.value!.scrollToField(firstField)
+      if (firstField === 'termsAgreed' && step.value !== 1) {
+        step.value = 1
+        await nextTick()
+      }
+      if (firstField) formRef.value?.scrollToField(firstField)
     }
     trackEvent('order_form_submit_fail', { reason: 'validation', pricing_model: trackingPricingModel(), total_steps: stepDefs.value.length })
     return

@@ -143,6 +143,19 @@ describe('setup store 先判 ok 后解析（issue #52-7）', () => {
     }
   })
 
+  it('确认失败保留重试信息，成功后清空临时安装数据', async () => {
+    const store = useSetupStore()
+    store.setupToken = store.totpSecret = store.otpauthUri = store.adminQq = 'temporary'
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(new Response('{}', { status: 400 }))
+      .mockResolvedValueOnce(new Response('{}')))
+    await expect(store.confirmTotp('123456')).rejects.toThrow()
+    expect(store.totpSecret).toBe('temporary')
+    await store.confirmTotp('123456')
+    expect([store.setupToken, store.totpSecret, store.otpauthUri, store.adminQq]).toEqual(['', '', '', ''])
+    expect(store.initialized).toBe(true)
+  })
+
   it('成功路径不受影响：ok 才解析并回填管理员字段', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve(new Response(JSON.stringify({
       artist: { qqNumber: '10001', name: '画师A' },

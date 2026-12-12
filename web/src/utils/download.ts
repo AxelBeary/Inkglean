@@ -38,10 +38,15 @@ export async function downloadAsset(url: string, fileName?: string): Promise<voi
   }
   // 先取出 URL 存局部：延迟注销不再依赖 <a> 的存活与 a.href 的可读性（原实现读的就是 a.href）
   const objectUrl = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = objectUrl
-  a.download = fileName || 'download'
-  a.click()
+  try {
+    const a = document.createElement('a')
+    a.href = objectUrl
+    a.download = fileName || 'download'
+    a.click()
+  } catch (err) {
+    URL.revokeObjectURL(objectUrl)
+    throw err
+  }
   // 延迟释放（理由见文件头）：只注销自己的 objectUrl，不碰全局 URL 状态
   setTimeout(() => URL.revokeObjectURL(objectUrl), 60_000)
 }

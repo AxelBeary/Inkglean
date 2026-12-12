@@ -8,7 +8,7 @@ import { ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
 import type { Artist, Order, OrderDetail, WorkflowStage } from '../../types/entities.js'
 import { getOrder } from './order-read.js'
 import { updateOrderChecked } from './order-fields.js'
-import { checkOrderConservation } from './order-pricing.js'
+import { checkOrderConservation, refreshInstallmentLocks } from './order-pricing.js'
 
 // ============================================
 // 订单服务 - 状态机与队列子域（从 order.service.ts 拆出）
@@ -76,6 +76,9 @@ export function updateOrderStatus(orderId: number, newStatus: string, confirmPai
       db.prepare('UPDATE orders SET completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP) WHERE id = ?')
         .run(orderId)
     }
+
+    // 手动完结与推进到末节点使用同一套完成锁定规则。
+    if (newStatus === 'done') refreshInstallmentLocks(orderId)
 
     if (['delivered', 'cancelled'].includes(newStatus)) {
       compactQueue(order.artist_id)
@@ -183,8 +186,9 @@ export function promoteOrder(orderId: number, expectedVersion?: number): OrderDe
     // D-1: 递补是正式位语义变更（zone/position），带版本守卫防旧快照重复递补
     updateOrderChecked(orderId, expectedVersion, "queue_zone = 'formal', queue_position = ?", newPos)
 
-    // 递补后生成付款节点（按下单时报价快照）
+    // 缓冲期间可能已收款或推进流程，生成分期后按当前进度锁定。
     generateInstallmentsForOrder(orderId)
+    refreshInstallmentLocks(orderId)
 
     // 系统备注
     db.prepare("INSERT INTO order_notes (order_id, content, created_by) VALUES (?, ?, 'system')")
@@ -346,9 +350,12 @@ export function settleExpiredUndoWindows(artistId?: number): void {
     ? db.prepare('SELECT DISTINCT artist_id FROM cancel_undo_windows WHERE consumed = 0 AND expires_at <= ?').all(now) as Array<{ artist_id: number }>
     : db.prepare('SELECT DISTINCT artist_id FROM cancel_undo_windows WHERE consumed = 0 AND expires_at <= ? AND artist_id = ?').all(now, artistId) as Array<{ artist_id: number }>
   for (const row of rows) {
-    db.prepare('UPDATE cancel_undo_windows SET consumed = 2 WHERE artist_id = ? AND consumed = 0 AND expires_at <= ?').run(row.artist_id, now)
-    compactQueue(row.artist_id)
-    // SPEC-004: 名额释放后的自动递补在窗口过后才发生（撤销期内不动队列）
-    tryAutoPromote(row.artist_id)
+    // 重排失败时保留未消费窗口，供下次扫描重试。
+    db.transaction(() => {
+      db.prepare('UPDATE cancel_undo_windows SET consumed = 2 WHERE artist_id = ? AND consumed = 0 AND expires_at <= ?').run(row.artist_id, now)
+      compactQueue(row.artist_id)
+      // SPEC-004: 名额释放后的自动递补在窗口过后才发生（撤销期内不动队列）
+      tryAutoPromote(row.artist_id)
+    })()
   }
 }

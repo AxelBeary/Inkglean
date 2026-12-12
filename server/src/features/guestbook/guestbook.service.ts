@@ -120,10 +120,7 @@ export function getArtistMessages(artistId: number, page: number = 1, pageSize: 
 
 /** 通过留言（归属校验：不匹配返回 null） */
 export function approveMessage(artistId: number, messageId: number): GuestbookMessage | null | undefined {
-  const msg = getMessageById(messageId)
-  if (!msg || msg.artist_id !== artistId) return null
-  db.prepare("UPDATE guestbook_messages SET status = 'approved' WHERE id = ?").run(messageId)
-  return getMessageById(messageId)
+  return bulkUpdateMessages(artistId, 'approve', [messageId]) ? getMessageById(messageId) : null
 }
 
 /**
@@ -135,29 +132,24 @@ export function bulkUpdateMessages(artistId: number, action: 'approve' | 'reject
   const status = action === 'approve' ? 'approved' : 'rejected'
   const placeholders = ids.map(() => '?').join(',')
   const res = db.prepare(
-    `UPDATE guestbook_messages SET status = ? WHERE artist_id = ? AND id IN (${placeholders})`
+    `UPDATE guestbook_messages SET status = ? WHERE artist_id = ? AND deleted_by_admin = 0 AND id IN (${placeholders})`
   ).run(status, artistId, ...ids)
   return res.changes
 }
 
 /** 拒绝留言（静默，归属校验） */
 export function rejectMessage(artistId: number, messageId: number): GuestbookMessage | null | undefined {
-  const msg = getMessageById(messageId)
-  if (!msg || msg.artist_id !== artistId) return null
-  db.prepare("UPDATE guestbook_messages SET status = 'rejected' WHERE id = ?").run(messageId)
-  return getMessageById(messageId)
+  return bulkUpdateMessages(artistId, 'reject', [messageId]) ? getMessageById(messageId) : null
 }
 
 /** 画师回复（归属校验） */
 export function replyMessage(artistId: number, messageId: number, reply: string): GuestbookMessage | null | undefined {
-  const msg = getMessageById(messageId)
-  if (!msg || msg.artist_id !== artistId) return null
   // F-5（P3-18）: 回复入库前最小清洗（与留言内容同口径）
   const safeReply = sanitizeStoredText(reply)
-  db.prepare(
-    'UPDATE guestbook_messages SET artist_reply = ?, replied_at = CURRENT_TIMESTAMP WHERE id = ?'
-  ).run(safeReply, messageId)
-  return getMessageById(messageId)
+  const result = db.prepare(
+    'UPDATE guestbook_messages SET artist_reply = ?, replied_at = CURRENT_TIMESTAMP WHERE id = ? AND artist_id = ? AND deleted_by_admin = 0'
+  ).run(safeReply, messageId, artistId)
+  return result.changes ? getMessageById(messageId) : null
 }
 
 /** 管理员强制删除（软删除，不物理删） */

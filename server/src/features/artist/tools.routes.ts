@@ -288,7 +288,7 @@ export default async function toolsRoutes(fastify: FastifyInstance) {
       }
     }
   }, async (request: FastifyRequest) => {
-    const months = (request.query as { months?: number }).months ?? 12
+    const months = clampInt((request.query as { months?: number }).months, 12, 3, 24)
     return { months: toolsService.getIncomeMonthly(request.artist.id, months) }
   })
 
@@ -308,7 +308,7 @@ export default async function toolsRoutes(fastify: FastifyInstance) {
       }
     }
   }, async (request: FastifyRequest) => {
-    const months = (request.query as { months?: number }).months ?? 12
+    const months = clampInt((request.query as { months?: number }).months, 12, 3, 24)
     return { styles: toolsService.getIncomeByStyle(request.artist.id, months) }
   })
 

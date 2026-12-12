@@ -269,7 +269,10 @@ function applyParseResult() {
 const validateForm = (() => formRef.value?.validate()) as unknown as () => Promise<boolean>
 
 const rules = {
-  clientQq: [{ required: true, message: () => t('manualOrder.fillClientQq'), trigger: 'blur' }]
+  clientQq: [
+    { required: true, message: () => t('manualOrder.fillClientQq'), trigger: 'blur' },
+    { validator: () => qqValid.value, message: () => t('manualOrder.invalidClientQq'), trigger: 'blur' }
+  ]
 }
 
 // 多画风判定（草稿内容判定使用；右栏 UI 联动在 ManualOrderRight 内部）

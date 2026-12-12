@@ -154,6 +154,10 @@ export const useSetupStore = defineStore('setup', () => {
       return await res.json() as Record<string, unknown>
     })
     initialized.value = true
+    totpSecret.value = ''
+    otpauthUri.value = ''
+    setupToken.value = ''
+    adminQq.value = ''
     return data
   }
 
