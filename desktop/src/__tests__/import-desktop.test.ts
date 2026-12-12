@@ -32,8 +32,10 @@ vi.mock('../bridge/db', () => ({
 
 vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
 vi.mock('../tools/confirm', () => ({ confirmDialog: vi.fn() }))
+vi.mock('@tauri-apps/plugin-dialog', () => ({ message: vi.fn() }))
 
 import JSZip from 'jszip'
+import { message } from '@tauri-apps/plugin-dialog'
 import { createPinia } from 'pinia'
 import { createApp, nextTick } from 'vue'
 import ExportTool from '../views/tools/ExportTool.vue'
@@ -138,9 +140,14 @@ function dbWriteIndex(): number {
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
+  sessionStorage.clear()
 })
 
-describe('数据导入按钮 · 空库的工具草稿', () => {
+describe('数据导入按钮 · 空库的本地数据', () => {
+  const moduleKey = 'shihui-module-storage:test'
+  const timerKey = 'shihui-desktop-timer-v1'
+  const moduleData = JSON.stringify({ name: '🎨', amount: null })
+  const paused = JSON.stringify({ v: 1, date: '2026-12-13', acc: 3600, running: false, startedAt: null, beatAt: null })
   const receipt = 'huiyue_receipt_draft'
   const priceCard = 'huiyue_price_card_draft'
   const local = { title: '本地草稿' }
@@ -164,6 +171,60 @@ describe('数据导入按钮 · 空库的工具草稿', () => {
       app.unmount()
     }
   }
+
+  it.each([
+    [moduleKey, moduleData, '模块'],
+    [timerKey, paused, '计时'],
+    [timerKey, JSON.stringify({ acc: 0, running: true, startedAt: Date.now() }), '计时']
+  ])('%s 将被移除时确认，备份原值后才替换', async (key, value, label) => {
+    localStorage.setItem(key, value)
+    await importFromPage({ 'shihui-onboarded-v1': '1' })
+    expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining(label) }))
+    expect(dbWriteIndex()).toBe(1)
+    const backup = await JSZip.loadAsync(vi.mocked(saveFile).mock.calls[0][1])
+    expect(JSON.parse(await backup.file('prefs.json')!.async('string'))[key]).toBe(value)
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+
+  it('写库失败的提示保留完整备份位置，用户可读完再关闭', async () => {
+    writeDraft(receipt, local)
+    vi.mocked(saveFile).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk full'))
+    await importFromPage({ [moduleKey]: moduleData })
+    const backupPath = vi.mocked(saveFile).mock.calls[0][0]
+    expect(message).toHaveBeenCalledWith(expect.stringContaining(backupPath), expect.objectContaining({ kind: 'error' }))
+    expect(vi.mocked(message).mock.calls[0][0]).toContain('原设置已恢复')
+    expect(localStorage.getItem(receipt)).toBe(JSON.stringify(local))
+  })
+
+  it('模块同名变值和计时累计同时提示，取消不写盘', async () => {
+    localStorage.setItem(moduleKey, moduleData)
+    localStorage.setItem(timerKey, paused)
+    await importFromPage({ [moduleKey]: '{}', [timerKey]: '{}' }, false)
+    expect(confirmDialog).toHaveBeenCalledTimes(1)
+    expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringMatching(/模块.*计时|计时.*模块/) }))
+    expect(broadcastCloseAllDb).not.toHaveBeenCalled()
+    expect(saveFile).not.toHaveBeenCalled()
+    expect(localStorage.getItem(moduleKey)).toBe(moduleData)
+    expect(localStorage.getItem(timerKey)).toBe(paused)
+  })
+
+  it.each([null, { [moduleKey]: moduleData, [timerKey]: paused }])('旧包或相同内容不额外确认且原值不变：%j', async prefs => {
+    localStorage.setItem(moduleKey, moduleData)
+    localStorage.setItem(timerKey, paused)
+    await importFromPage(prefs)
+    expect(confirmDialog).not.toHaveBeenCalled()
+    expect(dbWriteIndex()).toBe(0)
+    expect(localStorage.getItem(moduleKey)).toBe(moduleData)
+    expect(localStorage.getItem(timerKey)).toBe(paused)
+  })
+
+  it('已清零的空计时器和包内新增模块不触发冲突', async () => {
+    localStorage.setItem(timerKey, JSON.stringify({ acc: 0, running: false }))
+    await importFromPage({ [moduleKey]: moduleData })
+    expect(confirmDialog).not.toHaveBeenCalled()
+    expect(dbWriteIndex()).toBe(0)
+    expect(localStorage.getItem(moduleKey)).toBe(moduleData)
+  })
 
   it.each([receipt, priceCard])('%s 将被清除时先确认，自动备份保留原稿后才覆写库', async key => {
     writeDraft(key, local)
@@ -201,6 +262,145 @@ describe('数据导入按钮 · 空库的工具草稿', () => {
     expect(confirmDialog).not.toHaveBeenCalled()
     expect(dbWriteIndex()).toBe(0)
     expect(localStorage.getItem(receipt)).toBe(JSON.stringify(local))
+  })
+})
+
+describe('runImport · 替换故障', () => {
+  const draft = 'huiyue_receipt_draft'
+  const moduleKey = 'shihui-module-storage:test'
+  const onboard = 'shihui-onboarded-v1'
+  const preview = { ...validPreview(), prefs: { [onboard]: '1', [moduleKey]: 'new' } }
+
+  beforeEach(() => {
+    localStorage.setItem(draft, 'original')
+    localStorage.setItem('unrelated', 'keep')
+  })
+
+  function rejectWrites(...keys: string[]) {
+    for (const name of ['localStorage', 'sessionStorage'] as const) {
+      const storage = window[name]
+      vi.stubGlobal(name, {
+        get length() { return storage.length },
+        key: storage.key.bind(storage),
+        getItem: storage.getItem.bind(storage),
+        removeItem: storage.removeItem.bind(storage),
+        clear: storage.clear.bind(storage),
+        setItem(key: string, value: string) {
+          if (keys.includes(key)) throw new DOMException('full', 'QuotaExceededError')
+          storage.setItem(key, value)
+        }
+      } satisfies Storage)
+    }
+  }
+
+  it('第二项设置失败：不写库，撤销第一项，原稿和备份可取回，无成功通知', async () => {
+    rejectWrites(moduleKey)
+    const notify = vi.spyOn(BroadcastChannel.prototype, 'postMessage')
+    try {
+      const r = await runImport([], [], preview, true)
+      expect(r.ok).toBe(false)
+      expect(r.reason).toContain('数据库未替换')
+      expect(r.reason).toContain('原设置已恢复')
+      expect(dbWriteIndex()).toBe(-1)
+      expect(r.backupPath).toContain('替换前')
+      const backup = await JSZip.loadAsync(vi.mocked(saveFile).mock.calls[0][1])
+      expect(JSON.parse(await backup.file('prefs.json')!.async('string'))[draft]).toBe('original')
+      expect(localStorage.getItem(draft)).toBe('original')
+      expect(localStorage.getItem('unrelated')).toBe('keep')
+      expect(localStorage.getItem(onboard)).toBeNull()
+      expect(notify).not.toHaveBeenCalled()
+      expect(takeBackupReceipt()).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+      notify.mockRestore()
+    }
+  })
+
+  it('数据库写入时已应用新设置，桥失败后恢复全部原设置', async () => {
+    let atWrite: string | null = null
+    vi.mocked(saveFile).mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+      atWrite = localStorage.getItem(moduleKey)
+      throw new Error('disk full')
+    })
+    const r = await runImport([], [], preview, true)
+    expect(atWrite).toBe('new')
+    expect(r.ok).toBe(false)
+    expect(r.reason).toContain('数据库写入失败')
+    expect(r.reason).toContain('原设置已恢复')
+    expect(localStorage.getItem(draft)).toBe('original')
+    expect(localStorage.getItem(onboard)).toBeNull()
+    expect(localStorage.getItem(moduleKey)).toBeNull()
+    expect(takeBackupReceipt()).toBeNull()
+  })
+
+  it('回滚也失败时告知设置未完全恢复及备份位置，不误报成功', async () => {
+    rejectWrites(moduleKey, draft)
+    try {
+      const r = await runImport([], [], preview, true)
+      expect(r.ok).toBe(false)
+      expect(r.reason).toContain('数据库未替换')
+      expect(r.reason).toContain('原设置未完全恢复')
+      expect(r.reason).toContain(r.backupPath)
+      expect(r.backupPath).toContain('替换前')
+      expect(dbWriteIndex()).toBe(-1)
+      expect(takeBackupReceipt()).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('写库失败后回滚某项失败，剩余项仍逐个恢复并提示备份位置', async () => {
+    localStorage.setItem('shihui-after', 'keep')
+    rejectWrites(draft)
+    vi.mocked(saveFile).mockResolvedValueOnce(undefined).mockRejectedValueOnce(new Error('disk full'))
+    try {
+      const r = await runImport([], [], preview, true)
+      expect(r.ok).toBe(false)
+      expect(r.reason).toContain('数据库写入失败')
+      expect(r.reason).toContain('原设置未完全恢复')
+      expect(r.reason).toContain(r.backupPath)
+      expect(localStorage.getItem('shihui-after')).toBe('keep')
+      expect(localStorage.getItem(moduleKey)).toBeNull()
+      expect(takeBackupReceipt()).toBeNull()
+    } finally {
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('写库后通知失败，提示已导入、需重启，不回滚设置', async () => {
+    const notify = vi.spyOn(BroadcastChannel.prototype, 'postMessage').mockImplementationOnce(() => { throw new Error('closed') })
+    try {
+      const r = await runImport([], [], preview, true)
+      expect(r.ok).toBe(true)
+      expect(r.reason).toContain('重启')
+      expect(localStorage.getItem(moduleKey)).toBe('new')
+      expect(dbWriteIndex()).toBe(1)
+    } finally {
+      notify.mockRestore()
+    }
+  })
+
+  it('旧包写库失败不动本地设置，不误报设置回滚', async () => {
+    vi.mocked(saveFile).mockRejectedValueOnce(new Error('disk full'))
+    const r = await runImport([], [], validPreview(), false)
+    expect(r.ok).toBe(false)
+    expect(r.reason).toContain('数据库写入失败')
+    expect(r.reason).not.toContain('恢复')
+    expect(localStorage.getItem(draft)).toBe('original')
+  })
+
+  it('写成功回执失败仍发重载通知，不能将已提交的导入报成失败', async () => {
+    rejectWrites('backup-restore-receipt')
+    const notify = vi.spyOn(BroadcastChannel.prototype, 'postMessage')
+    try {
+      const r = await runImport([], [], preview, true)
+      expect(r.ok).toBe(true)
+      expect(notify).toHaveBeenCalledTimes(1)
+      expect(localStorage.getItem(moduleKey)).toBe('new')
+    } finally {
+      vi.unstubAllGlobals()
+      notify.mockRestore()
+    }
   })
 })
 

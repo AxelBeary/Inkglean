@@ -8,7 +8,7 @@ import { isDesktop } from '../bridge'
 import { broadcastCloseAllDb, deleteDbSidecar, validateBackupDb } from '../bridge/db'
 import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
-import { buildBackupBlob, importBackupFileName } from './exportData'
+import { buildBackupBlob, dumpLocalPrefs, importBackupFileName } from './exportData'
 
 import { b64ToBytes, failedBackupPreview, hasSqliteHeader, inspectBackup } from './backupPreview'
 import type { BackupPreview } from './backupPreview'
@@ -47,26 +47,49 @@ export async function parseBackup(zipB64: string): Promise<BackupPreview> {
   }
 }
 
-/** 设置恢复（替换口径）：清掉现有 shihui-/huiyue_ 键再回写包内快照 */
-export function restorePrefs(prefs: Record<string, string>, storage: Storage): void {
-  const doomed: string[] = []
-  for (let i = 0; i < storage.length; i++) {
-    const key = storage.key(i)
-    if (key && (key.startsWith('shihui-') || key.startsWith('huiyue_'))) doomed.push(key)
+/** 只替换导出范围内的设置。先释放变更项的空间，避免原样数据因配额或回滚失败而丢失。 */
+export function restorePrefs(prefs: Record<string, string>, storage: Storage, mode: 'import' | 'rollback' = 'import'): void {
+  const current = dumpLocalPrefs(storage)
+  let failed = false
+  // 导入遇错立即停止，回滚时则尽量救回其余各项。
+  function apply(change: () => void) {
+    try {
+      change()
+    } catch (error) {
+      if (mode === 'import') throw error
+      failed = true
+    }
   }
-  for (const key of doomed) storage.removeItem(key)
+  for (const [key, value] of Object.entries(current)) {
+    if (prefs[key] !== value) apply(() => storage.removeItem(key))
+  }
   for (const [key, value] of Object.entries(prefs)) {
-    if (typeof value === 'string') storage.setItem(key, value)
+    if (!key.startsWith('shihui-') && !key.startsWith('huiyue_')) continue
+    if (typeof value === 'string' && current[key] !== value) apply(() => storage.setItem(key, value))
+  }
+  if (failed) throw new Error('原设置未完全恢复')
+}
+
+function hasTimerData(raw: string): boolean {
+  try {
+    const timer = JSON.parse(raw)
+    return timer?.running === true || timer?.acc > 0
+  } catch {
+    return false // 无法加载的计时记录与计时器自身一样按空值处理
   }
 }
 
-/** 旧包不替换设置。只检查工具草稿，不让引导标记、默认偏好触发确认。 */
-export function hasDraftConflict(prefs: BackupPreview['prefs'], storage: Storage): boolean {
-  if (!prefs) return false
-  return ['huiyue_receipt_draft', 'huiyue_price_card_draft'].some(key => {
-    const local = storage.getItem(key)
-    return local !== null && local !== prefs[key]
-  })
+/** 只列会被清除或改写的本地内容；无设置的旧包、默认偏好和新加的数据均不冲突。 */
+export function preferenceConflicts(prefs: BackupPreview['prefs'], storage: Storage): string[] {
+  if (!prefs) return []
+  const conflicts = new Set<string>()
+  for (const [key, value] of Object.entries(dumpLocalPrefs(storage))) {
+    if (value === prefs[key]) continue
+    if (key === 'huiyue_receipt_draft' || key === 'huiyue_price_card_draft') conflicts.add('工具草稿')
+    if (key.startsWith('shihui-module-storage:')) conflicts.add('模块数据')
+    if (key === 'shihui-desktop-timer-v1' && hasTimerData(value)) conflicts.add('手动计时')
+  }
+  return [...conflicts]
 }
 
 /** 「是否有本地数据」判定入参（波2 DSK-08）：不再只看 orders，档案/模板/工时任一有数据即算「有」 */
@@ -101,8 +124,8 @@ function floatingNameOf(label: string): string {
   }
 }
 
-/** 执行导入（替换）：①有本地数据先自动备份 → ②跨窗广播关连接并等逐窗回执 → 清边车 + 覆写库 → ③恢复设置。
- *  hasLocal：调用方按 DSK-08 全量判定（数据库记录或将被替换的工具草稿）后传入；
+/** 执行导入（替换）：跨窗关连接 → 有本地数据先备份 → 清边车 → 恢复设置 → 覆写库。
+ *  hasLocal：调用方按 DSK-08 全量判定（数据库记录或将被替换的本地内容）后传入；
  *  缺省回退旧口径（orders/files 任一非空）以兼容既有调用。
  *  调用方在之后须重载各 store（loaded 复位 + loadAll）让界面吃到新数据。 */
 export async function runImport(
@@ -179,12 +202,33 @@ export async function runImport(
       backupPath
     }
   }
-  await saveFile(dbPath, b64ToBytes(dbB64))
+  // ④ 设置先行。写库是最后的提交点，失败时用内存中的原值补偿，不依赖是否有自动备份。
+  const bytes = b64ToBytes(dbB64)
+  let original: Record<string, string> | undefined
+  let reason = '设置写入失败，数据库未替换'
+  try {
+    if (preview.prefs) {
+      original = dumpLocalPrefs(localStorage)
+      restorePrefs(preview.prefs, localStorage)
+    }
+    reason = '数据库写入失败'
+    await saveFile(dbPath, bytes)
+  } catch {
+    if (original) {
+      try {
+        restorePrefs(original, localStorage, 'rollback')
+        reason += '，原设置已恢复'
+      } catch {
+        reason += '，原设置未完全恢复'
+      }
+    }
+    if (backupPath) reason += '。\n替换前备份：' + backupPath
+    return { ok: false, reason, backupPath }
+  }
 
-  // ④ 恢复设置（替换口径：先清后写）
-  if (preview.prefs) {
-    restorePrefs(preview.prefs, localStorage)
-    notifyBackupRestored(backupPath)
+  // 库和设置已经提交，通知失败不能回滚设置或让用户重复导入。
+  if (preview.prefs && !notifyBackupRestored(backupPath)) {
+    return { ok: true, reason: '已导入，请重启拾绘以刷新数据', backupPath }
   }
 
   return { ok: true, reason: '', backupPath }
