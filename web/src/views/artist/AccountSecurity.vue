@@ -253,6 +253,7 @@ import { useArtistStore } from '../../stores/artist'
 import { webauthnApi, totpRebindApi, artistApi } from '../../api/index'
 import { WarningFilled, Loading } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { usePasskeySupport } from './usePasskeySupport'
 import { useCalendarFeed } from './useCalendarFeed'
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../../utils/storage'
 import {
@@ -275,17 +276,15 @@ const store = useArtistStore()
 const profile = computed(() => (store.profile ?? null) as PublicArtistDTO | null)
 
 // ─── Passkey 支持检测 ───
-const passkeySupported = ref(window.PublicKeyCredential !== undefined && window.isSecureContext === true)
+const { passkeySupported, platformStatus, canUsePlatform } = usePasskeySupport()
 
 // ─── 凭据管理 ───
 const credentials = ref<WebAuthnCredential[]>([])
 const loading = ref(false)
 const registering = ref<AuthenticatorAttachment | null>(null)
-const platformStatus = ref<'checking' | 'available' | 'unavailable' | 'unknown'>('checking')
 const enrollmentCode = ref('')
 const canRegisterPasskey = computed(() => !registering.value && /^[0-9]{6}$/.test(enrollmentCode.value))
-const canRegisterLocal = computed(() => canRegisterPasskey.value &&
-  (platformStatus.value === 'available' || platformStatus.value === 'unknown'))
+const canRegisterLocal = computed(() => canRegisterPasskey.value && canUsePlatform.value)
 const editingId = ref<number | null>(null)
 /** a1: 改名/删除在途标记——双击/连点防重复请求 */
 const savingNameId = ref<number | null>(null)
@@ -593,16 +592,6 @@ function formatDate(dateStr: string): string {
   return formatDeviceDate(dateStr)
 }
 
-async function checkPlatformAvailability() {
-  try {
-    const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable?.()
-    platformStatus.value = available === undefined ? 'unknown' : available ? 'available' : 'unavailable'
-  } catch {
-    // 探测失败时仍允许用户通过浏览器尝试。
-    platformStatus.value = 'unknown'
-  }
-}
-
 onMounted(() => {
   // 817 修复：直链/刷新进入账号页时 store 可能尚无 profile（登录标记在 localStorage，
   // profile 只在登录/仪表盘等路径加载）；补齐拉取，避免账号信息行（如 QQ）误显「-」。
@@ -610,10 +599,7 @@ onMounted(() => {
   if (!store.profile) {
     store.fetchProfile().catch(() => { /* 拉取失败不阻塞页面，行内仍以「-」兜底 */ })
   }
-  if (passkeySupported.value) {
-    void checkPlatformAvailability()
-    loadCredentials()
-  }
+  if (passkeySupported) loadCredentials()
   loadFeed()
   loadDevices()
   // 冷却键按画师 id 命名，profile 到位（含直链异步拉取）后再读；后续每秒按 Date.now 重算
