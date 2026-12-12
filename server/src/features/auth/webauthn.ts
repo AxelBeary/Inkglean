@@ -503,13 +503,11 @@ export function deleteCredential(credentialPkId: number, artistId: number): void
 // ─── 设备名生成 ───
 
 export function generateDeviceNameFromUA(ua?: string, attachment?: unknown): string {
-  if (!ua) return '设备 ' + crypto.randomUUID().slice(0, 8)
-  const browser = extractBrowser(ua)
+  const browser = ua ? extractBrowser(ua) : '设备 ' + crypto.randomUUID().slice(0, 8)
   // 仅作注册时的显示标签。外部验证器无法从浏览器 UA 推断设备系统。
   if (attachment === 'cross-platform') return `${browser} · 外部验证器`
   if (attachment === 'platform') return `${browser} · 本机验证器`
-  const os = extractOS(ua)
-  return `${browser} · ${os}`
+  return ua ? `${browser} · ${extractOS(ua)}` : browser
 }
 
 function extractBrowser(ua: string): string {

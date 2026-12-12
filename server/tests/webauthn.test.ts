@@ -92,6 +92,12 @@ describe('WebAuthn Passkey (REQ-040)', () => {
       expect(generateDeviceNameFromUA(ua, 'unknown')).toBe('Edge · Windows 10')
     })
 
+    it('缺少浏览器标识时仍保留验证器类型', () => {
+      expect(generateDeviceNameFromUA(undefined, 'platform')).toMatch(/ · 本机验证器$/)
+      expect(generateDeviceNameFromUA('', 'cross-platform')).toMatch(/ · 外部验证器$/)
+      expect(generateDeviceNameFromUA()).toMatch(/^设备 [a-f0-9]{8}$/)
+    })
+
     it('新画师凭据列表应为空', () => {
       const creds = getCredentials(artist.id)
       expect(creds).toHaveLength(0)

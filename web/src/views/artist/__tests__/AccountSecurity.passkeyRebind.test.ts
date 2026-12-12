@@ -12,6 +12,8 @@ const h = vi.hoisted(() => ({
     user: { id: 'YWJj', name: 'test', displayName: 'Test' }, pubKeyCredParams: [],
     authenticatorSelection: { residentKey: 'required', userVerification: 'required' }
   })),
+  getCredentials: vi.fn(async () => ({ credentials: [{ id: 1, credential_id: 'Zm9v' }] })),
+  registerVerify: vi.fn(),
   available: vi.fn(async () => true),
   create: vi.fn(),
   get: vi.fn(),
@@ -26,9 +28,9 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('../../../api/index.js', () => ({
   webauthnApi: {
-    getCredentials: vi.fn(() => Promise.resolve({ credentials: [{ id: 1, credential_id: 'Zm9v' }] })),
+    getCredentials: h.getCredentials,
     loginOptions: h.loginOptions,
-    registerOptions: h.registerOptions, registerVerify: vi.fn(), loginVerify: vi.fn(),
+    registerOptions: h.registerOptions, registerVerify: h.registerVerify, loginVerify: vi.fn(),
     updateCredential: vi.fn(), deleteCredential: vi.fn()
   },
   totpRebindApi: { verifyCurrent: h.verifyCurrent, rebindInit: h.rebindInit, rebindConfirm: h.rebindConfirm },
@@ -59,7 +61,7 @@ function mountPage() {
       stubs: {
         RouterLink: true, ElTable: true,
         ElButton: { props: ['disabled'], template: '<button :disabled="disabled"><slot /></button>' },
-        ElInput: { template: '<input @input="$emit(\'update:modelValue\', $event.target.value)" />' }
+        ElInput: { props: ['modelValue'], template: '<input :value="modelValue" @input="$emit(\'update:modelValue\', $event.target.value)" />' }
       }
     }
   })
@@ -96,6 +98,57 @@ describe('AccountSecurity Passkey', () => {
     wrapper.unmount()
   })
 
+  it('凭据未加载好时禁止验证，加载失败后点击可重试', async () => {
+    let rejectList!: (reason: Error) => void
+    h.getCredentials.mockImplementationOnce(() => new Promise((_, reject) => { rejectList = reject }))
+    const { wrapper, button } = mountPage()
+    await button('totpRebind').trigger('click')
+    await flushPromises()
+    expect(button('passkeyVerifyExisting').element.disabled).toBe(true)
+    rejectList(new Error('offline'))
+    await flushPromises()
+    expect(h.msgError).toHaveBeenCalledWith('account.passkeyLoadFailed')
+    h.getCredentials.mockResolvedValueOnce({ credentials: [] })
+    await button('passkeyVerifyExisting').trigger('click')
+    await flushPromises()
+    expect(h.loginOptions).not.toHaveBeenCalled()
+    expect(h.get).not.toHaveBeenCalled()
+    await button('passkeyVerifyExisting').trigger('click')
+    await flushPromises()
+    expect(h.get.mock.calls[0][0].publicKey.allowCredentials).toHaveLength(1)
+    wrapper.unmount()
+  })
+
+  it('服务端确认重复注册时提示并刷新设备列表', async () => {
+    h.create.mockResolvedValueOnce({ authenticatorAttachment: 'cross-platform' })
+    h.registerVerify.mockRejectedValueOnce({ code: 'WEBAUTHN_CREDENTIAL_EXISTS' })
+    const { wrapper, button } = mountPage()
+    await wrapper.get('input').setValue('123456')
+    await button('passkeyExternal').trigger('click')
+    await flushPromises()
+    expect(h.info).toHaveBeenCalledWith('account.passkeyAlreadyRegistered')
+    expect(h.msgError).not.toHaveBeenCalled()
+    expect(h.getCredentials).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+
+  it('本机检测未结束时保留口令，检测失败后仍可交给浏览器', async () => {
+    let rejectProbe!: (reason: Error) => void
+    h.available.mockImplementationOnce(() => new Promise((_, reject) => { rejectProbe = reject }))
+    const { wrapper, button } = mountPage()
+    const input = wrapper.get('input')
+    await input.setValue('123456')
+    await input.trigger('keyup.enter')
+    expect(button('passkeyRegister').element.disabled).toBe(true)
+    expect(button('passkeyExternal').element.disabled).toBe(false)
+    expect(h.registerOptions).not.toHaveBeenCalled()
+    expect(input.element.value).toBe('123456')
+    rejectProbe(new Error('unknown'))
+    await flushPromises()
+    expect(button('passkeyRegister').element.disabled).toBe(false)
+    wrapper.unmount()
+  })
+
   it.each([['passkeyRegister', 'platform'], ['passkeyExternal', 'cross-platform']])('注册入口 %s 保留验证要求', async (label, attachment) => {
     const { wrapper, button } = mountPage()
     expect(button(label).element.disabled).toBe(true)
@@ -123,6 +176,13 @@ describe('AccountSecurity Passkey', () => {
     expect(button('passkeyRegister').element.disabled).toBe(true)
     expect(button('passkeyExternal').element.disabled).toBe(false)
     expect(wrapper.text()).toContain('account.passkeyLocalUnavailable')
+    expect(input.element.value).toBe('123456')
+    h.create.mockResolvedValueOnce({ authenticatorAttachment: 'cross-platform' })
+    await button('passkeyExternal').trigger('click')
+    await flushPromises()
+    expect(h.registerOptions).toHaveBeenCalledWith('123456')
+    expect(h.create.mock.calls[0][0].publicKey.authenticatorSelection.authenticatorAttachment).toBe('cross-platform')
+    expect(h.registerVerify).toHaveBeenCalledWith({ id: 'cred-1', authenticatorAttachment: 'cross-platform' })
     wrapper.unmount()
   })
 })

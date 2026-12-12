@@ -59,7 +59,7 @@
           <p v-else class="step-hint">{{ t('account.totpRebindCodeHint') }}</p>
 
           <template v-if="rebindMethod === 'passkey'">
-            <el-button type="primary" @click="verifyWithPasskey" :loading="rebindLoading">
+            <el-button type="primary" @click="verifyWithPasskey" :loading="rebindLoading" :disabled="loading">
               {{ t('account.passkeyVerifyExisting') }}
             </el-button>
           </template>
@@ -120,14 +120,14 @@
               :disabled="!!registering"
               @keyup.enter="registerPasskey('platform')"
             />
-            <el-button type="primary" :loading="registering === 'platform'" :disabled="!canRegisterPasskey || platformUnavailable" @click="registerPasskey('platform')">
+            <el-button type="primary" :loading="registering === 'platform'" :disabled="!canRegisterLocal" @click="registerPasskey('platform')">
               {{ registering === 'platform' ? t('account.passkeyRegistering') : t('account.passkeyRegister') }}
             </el-button>
             <el-button :loading="registering === 'cross-platform'" :disabled="!canRegisterPasskey" @click="registerPasskey('cross-platform')">
               {{ registering === 'cross-platform' ? t('account.passkeyRegistering') : t('account.passkeyExternal') }}
             </el-button>
           </div>
-          <p v-if="platformUnavailable" class="empty-hint" role="status">{{ t('account.passkeyLocalUnavailable') }}</p>
+          <p v-if="platformStatus === 'unavailable'" class="empty-hint" role="status">{{ t('account.passkeyLocalUnavailable') }}</p>
           <p v-else-if="passkeySupported && !credentials.length && !loading" class="empty-hint">{{ t('account.passkeyEmpty') }}</p>
         </div>
       </div>
@@ -281,9 +281,11 @@ const passkeySupported = ref(window.PublicKeyCredential !== undefined && window.
 const credentials = ref<WebAuthnCredential[]>([])
 const loading = ref(false)
 const registering = ref<AuthenticatorAttachment | null>(null)
-const platformUnavailable = ref(false)
+const platformStatus = ref<'checking' | 'available' | 'unavailable' | 'unknown'>('checking')
 const enrollmentCode = ref('')
 const canRegisterPasskey = computed(() => !registering.value && /^[0-9]{6}$/.test(enrollmentCode.value))
+const canRegisterLocal = computed(() => canRegisterPasskey.value &&
+  (platformStatus.value === 'available' || platformStatus.value === 'unknown'))
 const editingId = ref<number | null>(null)
 /** a1: 改名/删除在途标记——双击/连点防重复请求 */
 const savingNameId = ref<number | null>(null)
@@ -295,8 +297,11 @@ async function loadCredentials() {
   try {
     const res = await webauthnApi.getCredentials()
     credentials.value = res.credentials
+    return true
   } catch {
+    credentials.value = []
     ElMessage.error(t('account.passkeyLoadFailed'))
+    return false
   }
   finally { loading.value = false }
 }
@@ -317,7 +322,7 @@ function rejectIfRpIdProblem(rpId: string | undefined): boolean {
 }
 
 async function registerPasskey(attachment: AuthenticatorAttachment) {
-  if (!canRegisterPasskey.value || (attachment === 'platform' && platformUnavailable.value)) return
+  if (attachment === 'platform' ? !canRegisterLocal.value : !canRegisterPasskey.value) return
   const code = enrollmentCode.value
   enrollmentCode.value = ''
   await passkeyCreateFlow(async () => {
@@ -502,22 +507,26 @@ async function startRebind() {
 }
 
 async function verifyWithPasskey() {
+  if (loading.value || rebindLoading.value) return
   await passkeyCreateFlow(async () => {
     const qq = profile.value?.qq_number
     if (!qq) {
       ElMessage.error(t('account.totpRebindFailed'))
       return PASSKEY_FLOW_HANDLED
     }
+    // 首次加载失败或列表为空时允许重试，避免退回到无设备列表的公开登录流程。
+    if (!credentials.value.length && !await loadCredentials()) return PASSKEY_FLOW_HANDLED
+    if (!credentials.value.length) {
+      ElMessage.error(t('account.passkeyEmpty'))
+      return PASSKEY_FLOW_HANDLED
+    }
+    const allowCredentials = credentials.value.map(({ credential_id }) => ({
+      type: 'public-key' as const, id: base64UrlToBuffer(credential_id)
+    }))
     const options = await webauthnApi.loginOptions(qq)
     // 认证选项的 rpId 可选，缺省时浏览器回落当前域名（checkRpId 内部已按此放行）
     if (rejectIfRpIdProblem(options.rpId)) return PASSKEY_FLOW_HANDLED
-    // 仅在已登录的重绑页指定本账号的凭据，兼容以前注册的不可发现凭据。
-    const publicKey = toCredentialRequestOptions(options)
-    if (credentials.value.length) {
-      publicKey.allowCredentials = credentials.value.map(({ credential_id }) => ({
-        type: 'public-key', id: base64UrlToBuffer(credential_id)
-      }))
-    }
+    const publicKey = { ...toCredentialRequestOptions(options), allowCredentials }
     const credential = await navigator.credentials.get({ publicKey })
     if (!credential) return null
     rebindPasskeyCredential.value = publicKeyCredentialToJSON(credential as PublicKeyCredential)
@@ -584,6 +593,16 @@ function formatDate(dateStr: string): string {
   return formatDeviceDate(dateStr)
 }
 
+async function checkPlatformAvailability() {
+  try {
+    const available = await PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable?.()
+    platformStatus.value = available === undefined ? 'unknown' : available ? 'available' : 'unavailable'
+  } catch {
+    // 探测失败时仍允许用户通过浏览器尝试。
+    platformStatus.value = 'unknown'
+  }
+}
+
 onMounted(() => {
   // 817 修复：直链/刷新进入账号页时 store 可能尚无 profile（登录标记在 localStorage，
   // profile 只在登录/仪表盘等路径加载）；补齐拉取，避免账号信息行（如 QQ）误显「-」。
@@ -592,10 +611,7 @@ onMounted(() => {
     store.fetchProfile().catch(() => { /* 拉取失败不阻塞页面，行内仍以「-」兜底 */ })
   }
   if (passkeySupported.value) {
-    // 缺少探测 API 或探测失败时保留两个入口，让浏览器处理。
-    PublicKeyCredential.isUserVerifyingPlatformAuthenticatorAvailable?.()
-      .then(available => { platformUnavailable.value = !available })
-      .catch(() => { /* 能力未知 */ })
+    void checkPlatformAvailability()
     loadCredentials()
   }
   loadFeed()
