@@ -35,6 +35,7 @@
 	# latest.json 禁缓存保证客户端每次拿到最新清单，更新包本身可缓存；目录由 compose 只读挂载。
 	handle_path /desktop/* {
 		root * /srv/desktop-updates
+		header X-Content-Type-Options "nosniff"
 		@manifest path /latest.json
 		header @manifest Cache-Control "no-cache"
 		file_server

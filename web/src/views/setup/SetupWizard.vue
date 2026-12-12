@@ -1,7 +1,7 @@
 <template>
   <div class="setup-page">
     <div class="setup-backdrop"></div>
-    <div ref="containerRef" class="setup-container">
+    <div ref="containerRef" class="setup-container" :class="{ 'admin-step': currentStep === STEP.admin }">
       <!-- B1: 向导头部文字按钮式中/EN 切换（对齐登录页 LoginPrefs 语言区：文字标签、aria-pressed） -->
       <div class="setup-lang" role="group" :aria-label="$t('setup.step1Lang')">
         <button type="button" :aria-pressed="locale === 'zh-CN'" @click="onSwitchLang('zh-CN')">中</button>
@@ -100,6 +100,10 @@
               </span>
             </label>
           </div>
+          <label v-if="setupStore.tokenRequired" class="field-group">
+            <span class="field-label">{{ $t('setup.step1TokenLabel') }}</span>
+            <input v-model="setupStore.setupToken" type="password" autocomplete="off" class="field-input" :placeholder="$t('setup.step1TokenPlaceholder')" />
+          </label>
           <p v-if="modeError" class="error-banner">{{ modeError }}</p>
           <div class="btn-row">
             <button class="btn-secondary" @click="currentStep = STEP.admin">{{ $t('setup.prevStep') }}</button>
@@ -295,10 +299,17 @@ async function submitAdmin() {
  * 失败绝不静默前进（M-11 口径）：错误就地展示，用户可原样重试；只有服务端确认成功才进扫码步。
  */
 async function submitMode() {
+  if (modeSubmitting.value) return
+  const { setupToken: token } = setupStore
+  if (setupStore.tokenRequired && !token) {
+    modeError.value = t('setup.step1TokenPlaceholder')
+    return
+  }
   modeError.value = ''
   modeSubmitting.value = true
   try {
-    await setupApi.setOnboardingMode(onboardingMode.value)
+    if (token) await setupApi.setOnboardingMode(onboardingMode.value, token)
+    else await setupApi.setOnboardingMode(onboardingMode.value)
     // 已落库：把进度标记推进到扫码步。否则刷新后仍按「入驻方式未提交」恢复，用户会重走本步
     //（或按旧实现的直跳逻辑被静默跳过，见 2026-12-08 深调 m3）。
     savePendingTotp(STEP.totp)
@@ -410,7 +421,6 @@ onMounted(async () => {
   --setup-hq-d: var(--hq-d, #1F4340);
   --setup-zs: var(--zs, #A84F4F);
   --setup-sl: var(--sl, #5B8C7A);
-  --setup-r-paper: var(--r-paper, 14px);
   position: relative;
   min-height: 100vh;
   font-family: var(--f-b, sans-serif);
@@ -443,57 +453,73 @@ onMounted(async () => {
 .step-circle { width: 28px; height: 28px; border-radius: 50%; background: var(--setup-line); color: var(--setup-ink2); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; transition: all var(--dur-slow) var(--ease-out); }
 .step-item.active .step-circle { background: var(--setup-hq); color: #fff; }
 .step-item.done .step-circle { background: var(--setup-sl); color: #fff; }
-.step-label { font-size: 12px; color: var(--setup-ink); text-align: center; white-space: normal; line-height: 1.4; }
+.step-label { font-size: 12px; color: var(--setup-ink); text-align: center; white-space: normal; overflow-wrap: anywhere; hyphens: auto; line-height: 1.4; }
 .step-item.active .step-label { color: var(--setup-hq); font-weight: 600; }
-.setup-card { background: var(--setup-card); border: 1px solid var(--setup-line); border-radius: var(--setup-r-paper); padding: 36px 32px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
+.setup-card { background: var(--setup-card); border: 1px solid var(--setup-line); border-radius: var(--r-paper); padding: 36px 32px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
 .step-panel { animation: fadeIn var(--dur-slow) var(--ease-out); }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
 .panel-title { font-size: 22px; font-weight: 700; margin: 0 0 8px; color: var(--setup-ink); }
 .panel-desc { font-size: 14px; color: var(--setup-ink2); margin: 0 0 28px; line-height: 1.6; }
 .field-group { margin-bottom: 20px; }
-.field-label { display: block; font-size: 13px; font-weight: 600; color: var(--setup-ink); margin-bottom: 6px; }
+.field-label { display: block; font-size: 13px; font-weight: 600; color: var(--setup-ink); margin-bottom: 4px; }
 .field-label .required { color: var(--setup-zs); }
 .field-label-checkbox { display: flex; align-items: center; gap: 8px; font-size: 14px; cursor: pointer; color: var(--setup-ink); }
 .field-label-checkbox input[type="checkbox"] { width: 16px; height: 16px; accent-color: var(--setup-hq); }
-.field-input { width: 100%; padding: 10px 12px; border: 1px solid var(--setup-line); border-radius: 8px; background: transparent; font-size: 14px; color: var(--setup-ink); transition: border-color var(--dur-mid); box-sizing: border-box; }
+.field-input { width: 100%; padding: 8px 12px; min-height: 40px; border: 1px solid var(--setup-line); border-radius: var(--r-m); background: transparent; font-size: 14px; color: var(--setup-ink); transition: border-color var(--dur-mid); box-sizing: border-box; }
 .field-input:focus { outline: none; border-color: var(--setup-hq); }
-.field-input::placeholder { color: var(--setup-ink2); opacity: 0.7; }
+.field-input::placeholder { color: var(--setup-ink2); opacity: 1; }
 .code-input { font-size: 20px; letter-spacing: 6px; text-align: center; }
 .field-error-text { margin: 4px 0 0; font-size: 12px; color: var(--setup-zs); }
 .lang-switch { display: flex; gap: 8px; }
-.lang-switch button { padding: 6px 20px; border: 1px solid var(--setup-line); border-radius: 20px; background: transparent; color: var(--setup-ink); font-size: 13px; cursor: pointer; transition: all var(--dur-mid); }
+.lang-switch button { padding: 8px 20px; border: 1px solid var(--setup-line); border-radius: var(--r-pill); background: transparent; color: var(--setup-ink); font-size: 13px; cursor: pointer; transition: all var(--dur-mid); }
 .lang-switch button.active { background: var(--setup-hq); color: #fff; border-color: var(--setup-hq); }
-.btn-primary { display: inline-flex; align-items: center; justify-content: center; width: 100%; padding: 12px 0; border: 0; border-radius: var(--setup-r-paper); background: var(--setup-hq); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; transition: background var(--dur-mid); text-decoration: none; }
+.btn-primary { display: inline-flex; align-items: center; justify-content: center; width: 100%; padding: 12px 0; border: 0; border-radius: var(--r-paper); background: var(--setup-hq); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; transition: background var(--dur-mid); text-decoration: none; }
 .btn-primary:hover:not(:disabled) { background: var(--setup-hq-d); }
 .btn-primary:disabled { opacity: 0.6; cursor: default; }
-.btn-secondary { display: inline-flex; align-items: center; justify-content: center; padding: 12px 24px; border: 1px solid var(--setup-line); border-radius: var(--setup-r-paper); background: transparent; color: var(--setup-ink); font-size: 15px; cursor: pointer; transition: all var(--dur-mid); }
+.btn-secondary { display: inline-flex; align-items: center; justify-content: center; padding: 12px 24px; border: 1px solid var(--setup-line); border-radius: var(--r-paper); background: transparent; color: var(--setup-ink); font-size: 15px; cursor: pointer; transition: all var(--dur-mid); }
 .btn-secondary:hover { border-color: var(--setup-hq); color: var(--setup-hq); }
 .btn-row { display: flex; gap: 12px; margin-top: 24px; }
 .btn-row .btn-primary, .btn-row .btn-secondary { flex: 1; }
 .qr-section { display: flex; justify-content: center; margin: 16px 0 24px; }
 .qr-wrap { display: flex; justify-content: center; align-items: center; }
-.qr-image { width: 200px; height: 200px; border: 1px solid var(--setup-line); border-radius: 8px; }
-.qr-placeholder { width: 200px; height: 200px; border: 2px dashed var(--setup-line); border-radius: 8px; display: flex; align-items: center; justify-content: center; color: var(--setup-ink2); cursor: pointer; font-size: 14px; background: transparent; font-family: inherit; }
+.qr-image { width: 200px; height: 200px; border: 1px solid var(--setup-line); border-radius: var(--r-m); }
+.qr-placeholder { width: 200px; height: 200px; border: 2px dashed var(--setup-line); border-radius: var(--r-m); display: flex; align-items: center; justify-content: center; color: var(--setup-ink2); cursor: pointer; font-size: 14px; background: transparent; font-family: inherit; }
 .qr-placeholder:focus-visible { outline: 2px solid var(--setup-hq); outline-offset: 2px; }
-.error-banner { margin: 12px 0 0; padding: 10px 14px; background: rgba(168, 79, 79, 0.08); border: 1px solid rgba(168, 79, 79, 0.2); border-radius: 8px; color: var(--setup-zs); font-size: 13px; }
+.error-banner { margin: 12px 0 0; padding: 12px; background: rgba(168, 79, 79, 0.08); border: 1px solid rgba(168, 79, 79, 0.2); border-radius: var(--r-m); color: var(--setup-zs); font-size: 13px; }
 .done-icon { font-size: 48px; text-align: center; margin-bottom: 16px; color: var(--setup-sl); }
 .done-actions { margin-top: 28px; }
 .done-actions .btn-primary { display: block; text-align: center; }
-.studio-fields { padding: 16px; background: rgba(0,0,0,0.02); border-radius: 8px; margin-bottom: 8px; }
+.studio-fields { padding: 12px; background: rgba(0,0,0,0.02); border-radius: var(--r-m); }
+.studio-fields .field-group:last-child { margin-bottom: 0; }
+/* 创建工作室默认展开，收紧第二步的纵向留白，让说明、输入框和操作行一起落在首屏。 */
+.admin-step { padding-block: 16px; }
+.admin-step .setup-lang { margin-bottom: 8px; }
+.admin-step .setup-steps { margin-bottom: 16px; }
+.admin-step .setup-card { padding: 24px; }
+.admin-step .field-group { margin-bottom: 12px; }
+.admin-step .btn-row { margin-top: 16px; }
+@media (max-width: 520px) {
+  .admin-step { padding: 8px 12px; }
+  .admin-step .setup-card { padding: 16px; }
+  .admin-step .setup-lang { margin-bottom: 4px; }
+  .admin-step .setup-steps { margin-bottom: 12px; }
+  .admin-step .btn-secondary { padding-inline: 12px; }
+}
 /* 823：前置提醒（虚线纸签，与向导卡内柔和底色同手法） */
 .prep-notice {
   margin: -16px 0 24px;
-  padding: 12px 14px;
+  padding: 12px;
   border: 1px dashed var(--setup-line);
-  border-radius: 8px;
+  border-radius: var(--r-m);
   font-size: 13px;
   line-height: 1.7;
   color: var(--setup-ink2);
 }
-/* 9/12 余批：入驻方式二选一（取值全部复用本文件既有值：1px 细边 + 8px 内嵌圆角 + 12px/14px 内边距，
+.admin-step .prep-notice { margin-bottom: 16px; padding: 8px 12px; line-height: 1.5; }
+/* 9/12 余批：入驻方式二选一（取值全部复用本文件既有值：1px 细边 + 中号圆角 + 12px 内边距，
    与 .prep-notice、.studio-fields 同族，不新增野生圆角与离栅间距） */
 .mode-options { display: flex; flex-direction: column; gap: 12px; margin-bottom: 20px; }
-.mode-option { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--setup-line); border-radius: 8px; cursor: pointer; transition: border-color var(--dur-mid); }
+.mode-option { display: flex; align-items: flex-start; gap: 12px; padding: 12px; border: 1px solid var(--setup-line); border-radius: var(--r-m); cursor: pointer; transition: border-color var(--dur-mid); }
 .mode-option:hover { border-color: var(--setup-hq); }
 .mode-option.active { border-color: var(--setup-hq); background: rgba(0,0,0,0.02); }
 .mode-option input[type="radio"] { width: 16px; height: 16px; margin: 4px 0 0; flex: none; accent-color: var(--setup-hq); }

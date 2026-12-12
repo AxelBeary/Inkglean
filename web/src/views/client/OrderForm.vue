@@ -13,10 +13,18 @@
         <el-button type="primary" size="small" @click="retryLoad">{{ $t('common.loadRetry') }}</el-button>
       </div>
 
+      <!-- 后退只恢复已完成的回执，关闭后可以重开，不展示一份空白但已锁定的表单。 -->
+      <el-result v-if="returnedReceipt" icon="success" :title="$t('orderForm.successTitle')" :sub-title="resultNo">
+        <template #extra>
+          <el-button type="primary" @click="showSuccess = true">{{ $t('common.detail') }}</el-button>
+          <el-button @click="$router.push(`/artist/${subdomain}`)">{{ $t('orderForm.backHome') }}</el-button>
+        </template>
+      </el-result>
+
       <!-- issue #50-7：画师非 open（full/break/hidden）→ POST /api/orders 必 400 ARTIST_NOT_OPEN，
            提前出空态，别让客户填完整张表才被拒。判据只认服务端回显的 status，
            不用 effectiveStatus——那是额度展示口径，服务端下单不据此拦单 -->
-      <div v-if="artistNotOpen" class="closed-banner">
+      <div v-else-if="artistNotOpen" class="closed-banner">
         <el-empty :description="$t('errors.ARTIST_NOT_OPEN')" :image-size="60" />
         <div class="step-nav step-nav--end">
           <el-button @click="$router.push(`/artist/${subdomain}`)">{{ $t('orderForm.backHome') }}</el-button>
@@ -251,9 +259,9 @@
           <span>{{ $t('orderForm.summaryOrderNo') }}</span>
           <strong>{{ resultNo }}</strong>
         </div>
-        <div v-if="selectedStyle?.name || selectedSize?.name" class="receipt-row">
+        <div v-if="receiptStyle" class="receipt-row">
           <span>{{ $t('orderForm.styleStep') }}</span>
-          <strong>{{ [selectedStyle?.name, selectedSize?.name].filter(Boolean).join(' · ') }}</strong>
+          <strong>{{ receiptStyle }}</strong>
         </div>
         <div v-if="submittedTotalCents != null" class="receipt-row receipt-total receipt-success-total">
           <span>{{ $t('orderForm.receiptTotal') }}</span>
@@ -319,6 +327,7 @@ import QRCode from 'qrcode'
 import type { VisibleArtistProfile, PublicStyleAddon } from '../../api/types'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import ClientBrandStamp from '../../components/client/ClientBrandStamp.vue'
+import { receiptFor, visitProgress } from './order-form/receiptReturn'
 import StepOneConsent from './order-form/StepOneConsent.vue'
 import StepIndicator from './order-form/StepIndicator.vue'
 import StylePickStep from './order-form/StylePickStep.vue'
@@ -371,6 +380,9 @@ const {
   // v0.35 F4: 预选摘要横幅文案（入口 A 预选可见，可回上一步改）
   preselectBannerText
 } = useOrderForm(subdomain, formRef as unknown as Parameters<typeof useOrderForm>[1], route.query)
+
+const returnedReceipt = receiptFor(route.fullPath)
+const receiptStyle = computed(() => returnedReceipt?.style ?? [selectedStyle.value?.name, selectedSize.value?.name].filter(Boolean).join(' · '))
 
 // 模板读取的 artist 字段（revisionNote/notifyEnabled/contactQq/paletteId/inspirationTags）均属完整公开形状；
 // hidden 最小形状（HiddenArtistProfile）不会进入本页渲染链路，此处联合类型收敛为完整形状
@@ -504,7 +516,7 @@ function trackingEmitStep(stepNo: number, prevStepNo: number | null) {
 }
 // artist 数据加载完成 → 漏斗起点：start + 初始步骤 view（含入口 A 预选跳步场景）
 watch(loading, (v) => {
-  if (v) return
+  if (v || returnedReceipt) return
   trackEvent('order_form_start', { pricing_model: trackingPricingModel(), total_steps: stepDefs.value.length })
   trackingEmitStep(step.value, null)
 }, { once: true })
@@ -520,7 +532,7 @@ watch(step, (v, old) => {
 })
 // 提交成功（showSuccess 变 true）：漏斗成功 + 转化基线双事件（REQ-033 §3.2 拍板 A 沿用第三方原名）
 // 成功事件只报一次：锁定后点提交会重新打开成功弹窗（见 openReceipt），不得重复计成交（PR146 审计 m1）
-let successTracked = false
+let successTracked = !!returnedReceipt
 watch(showSuccess, (v) => {
   if (!v || successTracked) return
   successTracked = true
@@ -531,6 +543,8 @@ watch(showSuccess, (v) => {
   }
   trackEvent('order_form_submit_success', payload)
   trackEvent('order_submit_success', payload)
+})
+watch(trackUrl, () => {
   // F1 围剿：成功态生成追踪链接二维码（绝对 URL，供扫码直达）
   if (fullTrackUrl.value) {
     QRCode.toDataURL(fullTrackUrl.value, { width: 160, margin: 1, errorCorrectionLevel: 'M' })
@@ -558,7 +572,7 @@ onUnmounted(() => window.removeEventListener('beforeunload', trackingEmitAbandon
 // （画风+尺寸都选中 → 直接进增项步骤；仅画风选中 → 进选尺寸步骤）
 watch(loading, (v) => {
   if (v) return
-  if (!isStyleMode.value) return
+  if (returnedReceipt || !isStyleMode.value) return
   if (queryPreselect.sizeId) {
     step.value = addonStep.value
   } else if (queryPreselect.styleId && isMultiStyle.value) {
@@ -615,7 +629,7 @@ async function confirmSubmit() {
 }
 
 // ─── R58-5: 复制约稿信息（订单号 + 画风/尺寸 + 明细 + 总价） ───
-async function copyOrderSummary() {
+function buildOrderSummary() {
   const lines = [
     `${t('orderForm.summaryOrderNo')}${resultNo.value}`,
     `${t('orderForm.styleStep')}: ${selectedStyle.value?.name || ''}${selectedSize.value?.name ? ` · ${selectedSize.value.name}` : ''}`
@@ -631,7 +645,11 @@ async function copyOrderSummary() {
   // issue #50-1：复制出去的总价以服务端回执为准，预估价只作兜底
   const totalCents = submittedTotalCents.value ?? styleDisplayCents.value
   lines.push(`${t('orderForm.receiptTotal')}: ${totalCents == null ? t('orderForm.pricePending') : formatYuanTrimmed(totalCents)}`)
-  const text = lines.join('\n')
+  return lines.join('\n')
+}
+
+async function copyOrderSummary() {
+  const text = returnedReceipt?.summary ?? buildOrderSummary()
   try {
     await navigator.clipboard.writeText(text)
     ElMessage.success(t('orderForm.summaryCopied'))
@@ -680,12 +698,20 @@ async function copyTrackLink() {
   }
 }
 
+if (returnedReceipt) {
+  orderSubmitted.value = true
+  resultNo.value = returnedReceipt.orderNo
+  trackUrl.value = returnedReceipt.trackUrl
+  submittedTotalCents.value = returnedReceipt.total
+  showSuccess.value = true
+}
+
 function goTrack() {
-  if (trackUrl.value) {
-    router.push(trackUrl.value)
-  } else {
-    router.push(`/artist/${subdomain}/track?no=${resultNo.value}`)
-  }
+  const progressPath = trackUrl.value || `/artist/${subdomain}/track?no=${resultNo.value}`
+  return visitProgress(router, route.fullPath, progressPath, returnedReceipt ?? {
+    trackUrl: trackUrl.value, orderNo: resultNo.value, total: submittedTotalCents.value,
+    style: receiptStyle.value, summary: buildOrderSummary()
+  })
 }
 </script>
 

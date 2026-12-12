@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
-import { db, cleanDb } from './setup.js'
+import { cleanDb } from './setup.js'
 import { buildApp } from '../src/app.js'
 import { resetRateLimitBuckets } from '../src/shared/middleware/rate-limit.js'
 import * as ghService from '../src/features/portal/github-version.service.js'

@@ -88,6 +88,7 @@ export default async function pricingRoutes(fastify: FastifyInstance) {
         // MN-1: 上限随折扣类型分档（percent ≤100、fixed ≤99999 元），if/then 只补 maximum，不复制整段 properties
         allOf: [{
           if: { properties: { discountType: { const: 'fixed' } }, required: ['discountType'] },
+          // oxlint-disable-next-line unicorn/no-thenable -- JSON Schema 的 then 是条件子模式，值为对象，不能调用。
           then: { properties: { discountValue: { type: 'number', maximum: 99999 } } },
           else: { properties: { discountValue: { type: 'number', maximum: 100 } } }
         }]

@@ -292,20 +292,25 @@ describe('事件流水幕布 ActivityFeed', () => {
     void w
   })
 
-  it('TC-AF-15: 首请求未落地即卸载 → 续体不得再起表/挂监听（零残留）', async () => {
-    // 回归：onMounted 的 await 续体在卸载后才恢复执行，曾无条件 startTimer()+addEventListener，
-    // 清理入口（onUnmounted）早已跑完 → 轮询与监听器在整页会话里永久泄漏。
-    let resolveFirst!: (v: unknown) => void
-    hoisted.getActivityEvents.mockImplementationOnce(() => new Promise(r => { resolveFirst = r }))
-    let api: ReturnType<typeof useActivityFeed> | null = null
+  function mountFeedHost() {
+    let api!: ReturnType<typeof useActivityFeed>
     const Host = defineComponent({
       setup() {
         api = useActivityFeed()
         return () => h('div')
       }
     })
-    const addSpy = vi.spyOn(document, 'addEventListener')
     const w = mount(Host)
+    return { w, api }
+  }
+
+  it('TC-AF-15: 首请求未落地即卸载 → 续体不得再起表/挂监听（零残留）', async () => {
+    // 回归：onMounted 的 await 续体在卸载后才恢复执行，曾无条件 startTimer()+addEventListener，
+    // 清理入口（onUnmounted）早已跑完 → 轮询与监听器在整页会话里永久泄漏。
+    let resolveFirst!: (v: unknown) => void
+    hoisted.getActivityEvents.mockImplementationOnce(() => new Promise(r => { resolveFirst = r }))
+    const addSpy = vi.spyOn(document, 'addEventListener')
+    const { w, api } = mountFeedHost()
     await flushPromises() // 首请求仍在飞：尚未起表、尚未挂监听
     w.unmount()
     await nextTick()
@@ -313,7 +318,7 @@ describe('事件流水幕布 ActivityFeed', () => {
     await flushPromises()
 
     expect(addSpy.mock.calls.filter(([ev]) => ev === 'visibilitychange')).toHaveLength(0)
-    expect(api!.__hasTimer()).toBe(false)
+    expect(api.__hasTimer()).toBe(false)
     vi.advanceTimersByTime(ACTIVITY_POLL_MS * 3)
     await flushPromises()
     expect(hoisted.getActivityEvents).toHaveBeenCalledTimes(1) // 只有最初那一次
@@ -323,53 +328,39 @@ describe('事件流水幕布 ActivityFeed', () => {
     // 回归（PR #146 复审 M3）：disposed 守卫只放在 onMounted 时，retry()/togglePause() 的 await 续体
     // 在卸载后恢复仍会 startTimer()，轮询照样泄漏；守卫须在 startTimer 本身
     hoisted.getActivityEvents.mockRejectedValueOnce(new Error('boom'))
-    let api: ReturnType<typeof useActivityFeed> | null = null
-    const Host = defineComponent({
-      setup() {
-        api = useActivityFeed()
-        return () => h('div')
-      }
-    })
-    const w = mount(Host)
+    const { w, api } = mountFeedHost()
     await flushPromises()
-    expect(api!.status.value).toBe('error') // 首请求失败：错误态，不轮询
+    expect(api.status.value).toBe('error') // 首请求失败：错误态，不轮询
 
     let resolveRetry!: (v: unknown) => void
     hoisted.getActivityEvents.mockImplementationOnce(() => new Promise(r => { resolveRetry = r }))
-    const retrying = api!.retry()
+    const retrying = api.retry()
     w.unmount()
     resolveRetry({ rows: [row()], nextBeforeId: null, hasMore: false })
     await retrying
     await flushPromises()
 
-    expect(api!.__hasTimer()).toBe(false)
+    expect(api.__hasTimer()).toBe(false)
     vi.advanceTimersByTime(ACTIVITY_POLL_MS * 3)
     await flushPromises()
     expect(hoisted.getActivityEvents).toHaveBeenCalledTimes(2) // 首屏 + 重试，卸载后零新增
   })
 
   it('TC-AF-17: 暂停后点「恢复」、请求未落地即卸载 → togglePause 续体不得再起表', async () => {
-    let api: ReturnType<typeof useActivityFeed> | null = null
-    const Host = defineComponent({
-      setup() {
-        api = useActivityFeed()
-        return () => h('div')
-      }
-    })
-    const w = mount(Host)
+    const { w, api } = mountFeedHost()
     await flushPromises()
-    await api!.togglePause() // 暂停：停表
-    expect(api!.__hasTimer()).toBe(false)
+    await api.togglePause() // 暂停：停表
+    expect(api.__hasTimer()).toBe(false)
 
     let resolveResume!: (v: unknown) => void
     hoisted.getActivityEvents.mockImplementationOnce(() => new Promise(r => { resolveResume = r }))
-    const resuming = api!.togglePause() // 恢复：先拉一次再起表
+    const resuming = api.togglePause() // 恢复：先拉一次再起表
     w.unmount()
     resolveResume({ rows: [row()], nextBeforeId: null, hasMore: false })
     await resuming
     await flushPromises()
 
-    expect(api!.__hasTimer()).toBe(false)
+    expect(api.__hasTimer()).toBe(false)
     vi.advanceTimersByTime(ACTIVITY_POLL_MS * 3)
     await flushPromises()
     expect(hoisted.getActivityEvents).toHaveBeenCalledTimes(2)
@@ -377,18 +368,11 @@ describe('事件流水幕布 ActivityFeed', () => {
 
   it('TC-AF-14: 组合式函数直接调用——卸载后 __hasTimer() 为 false（定时器句柄被清）', async () => {
     // 用一个最小宿主组件包住 composable，断言句柄本身，不只断言"没再发请求"
-    let api: ReturnType<typeof useActivityFeed> | null = null
-    const Host = defineComponent({
-      setup() {
-        api = useActivityFeed()
-        return () => h('div')
-      }
-    })
-    const w = mount(Host)
+    const { w, api } = mountFeedHost()
     await flushPromises()
-    expect(api!.__hasTimer()).toBe(true)
+    expect(api.__hasTimer()).toBe(true)
     w.unmount()
     await nextTick()
-    expect(api!.__hasTimer()).toBe(false)
+    expect(api.__hasTimer()).toBe(false)
   })
 })

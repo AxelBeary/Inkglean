@@ -41,13 +41,6 @@ export async function ping(): Promise<string> {
   return await invoke<string>('bridge_ping')
 }
 
-/** 用系统关联程序打开文件或文件夹（如调起 CSP/PS 打开工程文件） */
-export async function openWithSystem(target: string): Promise<void> {
-  requireDesktop('openWithSystem')
-  const { openPath } = await import('@tauri-apps/plugin-opener')
-  await openPath(target)
-}
-
 /** 桌面壳跨窗事件广播（纯浏览器环境下静默跳过） */
 export async function emitDesktopEvent(event: string, payload?: unknown): Promise<void> {
   if (!isDesktop()) return

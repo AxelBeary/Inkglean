@@ -1,5 +1,5 @@
 import { requireAuth } from '../../shared/middleware/auth.js'
-import { mkdirSync, existsSync, unlinkSync, statSync } from 'fs'
+import { mkdirSync, unlinkSync, statSync } from 'fs'
 import { dirname, join, extname, basename, resolve, relative, sep } from 'path'
 import { isUploadFile, resolveScopedUploadPath, resolveUploadPath } from '../../shared/upload-path.js'
 import { pipeline } from 'stream/promises'

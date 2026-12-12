@@ -1,4 +1,4 @@
-# ============================================
+﻿# ============================================
 # restore-uploads.ps1 —— uploads 备份恢复（P2-E，2026-08-14）
 #
 # 与 rollback.ps1 互补：rollback.ps1 只恢复 DB，本脚本只恢复 uploads 文件。
@@ -59,7 +59,13 @@ if ($unsafe.Count -gt 0) {
 }
 
 Write-Host "归档内容 $($entries.Count) 项，开始解压到 $UploadsDir ..."
-& tar.exe -xzf $Archive -C $UploadsDir
+# server-backup.sh 打包整个 uploads/ 目录。应用内备份只写文件的相对路径，
+# 即使所有文件恰好位于同名子目录，也不能在缺少根目录条目时剥掉一层。
+$strip = @()
+if (($entries -ccontains 'uploads/') -and -not ($entries -cnotmatch '^uploads/')) {
+  $strip = @('--strip-components', '1')
+}
+& tar.exe -xzf $Archive -C $UploadsDir @strip
 if ($LASTEXITCODE -ne 0) {
   Write-Error "解压失败（tar 退出码 $LASTEXITCODE）"
   exit 1
