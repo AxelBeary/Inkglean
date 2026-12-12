@@ -116,8 +116,8 @@ const router = useRouter()
 
 const state = ref<'loading' | 'ok' | 'error'>('loading')
 /** 近 7 日日期头（第 2 列固定为今日）：日序大字 + 星期小字 */
-const windowDays = buildScheduleWindow(new Date())
-const days = computed(() => windowDays.map(({ key, date }) => ({
+const windowDays = ref<ReturnType<typeof buildScheduleWindow>>([])
+const days = computed(() => windowDays.value.map(({ key, date }) => ({
   key,
   day: String(date.getDate()),
   week: date.toLocaleDateString(locale.value === 'zh-CN' ? 'zh-CN' : 'en-US', { weekday: 'short' })
@@ -132,7 +132,7 @@ function computePlaced(bars: ScheduleBar[]): Placed[] {
     const span = barDaySpan(bar)
     if (!span) continue
     // 只绘制与七列相交的部分；窗外的单不能挤到首列或末列。
-    const visible = windowDays.filter(day => span.start <= day.key && day.key <= span.end)
+    const visible = windowDays.value.filter(day => span.start <= day.key && day.key <= span.end)
     if (visible.length) out.push({ bar, start: visible[0].index, end: visible[visible.length - 1].index })
   }
   return out
@@ -157,6 +157,7 @@ async function load() {
   state.value = 'loading'
   try {
     const res = await artistApi.getDashboardSchedule()
+    windowDays.value = buildScheduleWindow(new Date())
     placed.value = computePlaced(res.bars || [])
     state.value = 'ok'
   } catch {

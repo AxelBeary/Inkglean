@@ -75,6 +75,25 @@ describe('ScheduleScroll 案头横格', () => {
     expect(days[1].find('span').text().length).toBeGreaterThan(0)
   })
 
+  it('首次加载失败后跨年重试，日期头和末列按成功当天更新', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 31, 23, 59))
+      h.getDashboardSchedule.mockRejectedValueOnce(new Error('offline'))
+      const view = await mountScroll([])
+      vi.setSystemTime(new Date(2027, 0, 1, 0, 1))
+      h.getDashboardSchedule.mockResolvedValueOnce({
+        bars: [{ id: 1, orderNo: 'JAN06', status: 'wip', startDate: '2027-01-06' }]
+      })
+      await view.get('.retry-btn').trigger('click')
+      await flushPromises()
+      expect(view.get('.day.is-today b').text()).toBe('1')
+      expect(view.get('.tl-bar').text()).toContain('JAN06')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('表头副文案带出窗内单量', async () => {
     await mountScroll([
       { id: 1, orderNo: 'A', status: 'wip', startDate: localDateStr(1), deadline: localDeadlineStr(2) },
