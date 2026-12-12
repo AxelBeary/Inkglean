@@ -108,6 +108,74 @@ describe('备份设置与运行中的窗口', () => {
     expect(takeBackupReceipt()).toBe('导入成功')
   })
 
+  it.each(['清除', '暂停', '在跑', '写库失败'])('在跑计时导入：%s，写库期间和完成后不复活旧心跳', async scenario => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    vi.setSystemTime(new Date(2026, 11, 13, 10))
+    const key = 'shihui-desktop-timer-v1'
+    const timer = useTimerStore(createPinia())
+    timer.start()
+    const before = localStorage.getItem(key)
+    const running = scenario === '在跑'
+    const imported = JSON.stringify({
+      ...timer.state, acc: 3600, running,
+      startedAt: running ? Date.now() - 60_000 : null, beatAt: running ? Date.now() : null
+    })
+    const prefs: Record<string, string> = scenario === '清除' ? {} : { [key]: imported }
+    let during: string | null = null
+    vi.mocked(saveFile).mockResolvedValueOnce(undefined).mockImplementationOnce(async () => {
+      vi.advanceTimersByTime(scenario === '写库失败' ? 316_000 : 16_000)
+      during = localStorage.getItem(key)
+      if (scenario === '写库失败') throw new Error('disk full')
+    })
+    try {
+      const r = await runImport([], [], { ...validPreview(), prefs }, true)
+      expect(r.ok).toBe(scenario !== '写库失败')
+      expect(dbWriteIndex()).toBe(1)
+      const backup = await JSZip.loadAsync(vi.mocked(saveFile).mock.calls[0][1])
+      expect(JSON.parse(await backup.file('prefs.json')!.async('string'))[key]).toBe(before)
+      if (running) expect(JSON.parse(during ?? '{}')).toMatchObject({ acc: 3600, running: true })
+      else expect(during).toBe(scenario === '清除' ? null : imported)
+      if (scenario === '写库失败') {
+        const reopened = useTimerStore(createPinia())
+        expect(reopened.running).toBe(true)
+        expect(reopened.todaySeconds).toBe(316)
+      }
+      vi.advanceTimersByTime(31_000)
+      if (scenario === '写库失败') {
+        expect(timer.running).toBe(true)
+        expect(timer.todaySeconds).toBe(347)
+        const resumed = JSON.parse(localStorage.getItem(key)!)
+        expect(resumed).toMatchObject({ acc: 0, running: true })
+        expect(resumed.beatAt).toBeGreaterThan(Date.now() - 15_000)
+      } else if (running) {
+        expect(timer.todaySeconds).toBe(3707)
+        expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({ acc: 3600, running: true })
+      } else {
+        expect(timer.running).toBe(false)
+        expect(timer.todaySeconds).toBe(scenario === '清除' ? 0 : 3600)
+        expect(localStorage.getItem(key)).toBe(scenario === '清除' ? null : imported)
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('快速写库成功后无需等页面重载，旧计时立刻停止且下个心跳不回写', async () => {
+    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
+    const timer = useTimerStore(createPinia())
+    timer.start()
+    try {
+      vi.advanceTimersByTime(14_000)
+      const result = await runImport([], [], { ...validPreview(), prefs: {} }, true)
+      expect(result.ok).toBe(true)
+      expect(timer.running).toBe(false)
+      vi.advanceTimersByTime(32_000)
+      expect(localStorage.getItem('shihui-desktop-timer-v1')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('只有数据库的旧备份保留本机设置', async () => {
     const current = windowStores()
     current.prefs.setFontSize(18)
@@ -174,6 +242,15 @@ describe('数据导入按钮 · 空库的本地数据', () => {
 
   it.each([
     [moduleKey, moduleData, '模块'],
+    ['shihui-module-prefs-v1', JSON.stringify({ settings: { paint: { ink: 'blue' } } }), '模块'],
+    ['shihui-module-prefs-v1', JSON.stringify({ disabled: ['paint'] }), '模块'],
+    ['shihui-module-packs-v1', JSON.stringify({ paint: { installedAt: '2026-01-01' } }), '模块'],
+    ['shihui-desktop-prefs-v1', JSON.stringify({ theme: 'dark' }), '偏好'],
+    ['shihui-desktop-close-behavior-v1', 'tray', '偏好'],
+    ['shihui-desktop-plaque-v1', 'break', '偏好'],
+    ['shihui-desktop-local-mode-v1', '1', '偏好'],
+    ['shihui-future-setting', 'original', '偏好'],
+    ['huiyue_future_setting', 'original', '偏好'],
     [timerKey, paused, '计时'],
     [timerKey, JSON.stringify({ acc: 0, running: true, startedAt: Date.now() }), '计时']
   ])('%s 将被移除时确认，备份原值后才替换', async (key, value, label) => {
@@ -184,6 +261,39 @@ describe('数据导入按钮 · 空库的本地数据', () => {
     const backup = await JSZip.loadAsync(vi.mocked(saveFile).mock.calls[0][1])
     expect(JSON.parse(await backup.file('prefs.json')!.async('string'))[key]).toBe(value)
     expect(localStorage.getItem(key)).toBeNull()
+  })
+
+  it('模块设置同名变值可取消，未修改其他偏好', async () => {
+    const key = 'shihui-module-prefs-v1'
+    const original = JSON.stringify({ settings: { paint: { ink: 'blue' } } })
+    localStorage.setItem(key, original)
+    await importFromPage({ [key]: '{}' }, false)
+    expect(confirmDialog).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(key)).toBe(original)
+    expect(saveFile).not.toHaveBeenCalled()
+  })
+
+  it('仅有真实默认桌面/模块/关闭偏好、空安装账及相同自定义内容时免确认', async () => {
+    const defaults = windowStores()
+    localStorage.setItem('shihui-desktop-prefs-v1', JSON.stringify(defaults.prefs.prefs))
+    localStorage.setItem('shihui-module-prefs-v1', JSON.stringify(defaults.modules.prefs))
+    localStorage.setItem('shihui-module-packs-v1', '{}')
+    localStorage.setItem('shihui-desktop-close-behavior-v1', 'quit')
+    localStorage.setItem('huiyue_future_setting', 'keep')
+    await importFromPage({ huiyue_future_setting: 'keep' })
+    expect(confirmDialog).not.toHaveBeenCalled()
+    expect(dbWriteIndex()).toBe(0)
+    expect(localStorage.getItem('huiyue_future_setting')).toBe('keep')
+  })
+
+  it('包内有非法设置时，页面不确认、不关库、不写盘，所有原值不变', async () => {
+    localStorage.setItem(moduleKey, moduleData)
+    await importFromPage(JSON.parse('{"shihui-onboarded-v1":"1","shihui-module-storage:test":null}'))
+    expect(confirmDialog).not.toHaveBeenCalled()
+    expect(broadcastCloseAllDb).not.toHaveBeenCalled()
+    expect(saveFile).not.toHaveBeenCalled()
+    expect(localStorage.getItem(moduleKey)).toBe(moduleData)
+    expect(localStorage.getItem('shihui-onboarded-v1')).toBeNull()
   })
 
   it('写库失败的提示保留完整备份位置，用户可读完再关闭', async () => {
@@ -314,6 +424,19 @@ describe('runImport · 替换故障', () => {
       vi.unstubAllGlobals()
       notify.mockRestore()
     }
+  })
+
+  it('直调 runImport 也必须在备份、关库或写入前拒绝非法设置', async () => {
+    const prefs = JSON.parse('{"shihui-onboarded-v1":"1","huiyue_receipt_draft":42}')
+    const result = await runImport([], [], { ...validPreview(), prefs }, true)
+    expect(result.ok).toBe(false)
+    expect(result.reason).toContain('设置')
+    expect(validateBackupDb).not.toHaveBeenCalled()
+    expect(broadcastCloseAllDb).not.toHaveBeenCalled()
+    expect(deleteDbSidecar).not.toHaveBeenCalled()
+    expect(saveFile).not.toHaveBeenCalled()
+    expect(localStorage.getItem(draft)).toBe('original')
+    expect(localStorage.getItem(onboard)).toBeNull()
   })
 
   it('数据库写入时已应用新设置，桥失败后恢复全部原设置', async () => {

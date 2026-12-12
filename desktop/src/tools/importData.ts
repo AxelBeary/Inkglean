@@ -6,11 +6,12 @@ import { closeLocalDb, localDbPath, saveFile, shihuiHome, importReadB64, fileSiz
 import type { ImportReadOutcome } from '../bridge'
 import { isDesktop } from '../bridge'
 import { broadcastCloseAllDb, deleteDbSidecar, validateBackupDb } from '../bridge/db'
+import { holdTimerWrites } from '../stores/timer'
 import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
 import { buildBackupBlob, dumpLocalPrefs, importBackupFileName } from './exportData'
 
-import { b64ToBytes, failedBackupPreview, hasSqliteHeader, inspectBackup } from './backupPreview'
+import { b64ToBytes, failedBackupPreview, hasSqliteHeader, inspectBackup, INVALID_PREFS, isPreferenceSnapshot } from './backupPreview'
 import type { BackupPreview } from './backupPreview'
 import { notifyBackupRestored } from './backupRestore'
 
@@ -49,6 +50,7 @@ export async function parseBackup(zipB64: string): Promise<BackupPreview> {
 
 /** 只替换导出范围内的设置。先释放变更项的空间，避免原样数据因配额或回滚失败而丢失。 */
 export function restorePrefs(prefs: Record<string, string>, storage: Storage, mode: 'import' | 'rollback' = 'import'): void {
+  if (!isPreferenceSnapshot(prefs)) throw new Error(INVALID_PREFS)
   const current = dumpLocalPrefs(storage)
   let failed = false
   // 导入遇错立即停止，回滚时则尽量救回其余各项。
@@ -64,10 +66,30 @@ export function restorePrefs(prefs: Record<string, string>, storage: Storage, mo
     if (prefs[key] !== value) apply(() => storage.removeItem(key))
   }
   for (const [key, value] of Object.entries(prefs)) {
-    if (!key.startsWith('shihui-') && !key.startsWith('huiyue_')) continue
-    if (typeof value === 'string' && current[key] !== value) apply(() => storage.setItem(key, value))
+    if (current[key] !== value) apply(() => storage.setItem(key, value))
   }
   if (failed) throw new Error('原设置未完全恢复')
+}
+
+// 仅豁免已知的空状态。新增字段或未知键保守按用户偏好保护，不在导入时重做各 store 的归一化。
+const emptyPreferences: Record<string, Record<string, unknown>> = {
+  'shihui-desktop-prefs-v1': { hidden: [], mount: 'plain', torn: [], focus: false, fontSize: 16, theme: 'auto', mainView: 'todo' },
+  'shihui-module-prefs-v1': { disabled: [], settings: {}, violations: {} },
+  'shihui-module-packs-v1': {}
+}
+
+function isDefaultPreference(key: string, raw: string): boolean {
+  if (key === 'shihui-onboarded-v1') return raw === '1'
+  if (key === 'shihui-desktop-close-behavior-v1') return raw === 'quit'
+  const defaults = emptyPreferences[key]
+  if (!defaults) return false
+  try {
+    const fields: unknown = JSON.parse(raw)
+    return fields !== null && typeof fields === 'object' && !Array.isArray(fields) &&
+      Object.entries(fields).every(([field, stored]) => JSON.stringify(stored) === JSON.stringify(defaults[field]))
+  } catch {
+    return false
+  }
 }
 
 function hasTimerData(raw: string): boolean {
@@ -84,10 +106,16 @@ export function preferenceConflicts(prefs: BackupPreview['prefs'], storage: Stor
   if (!prefs) return []
   const conflicts = new Set<string>()
   for (const [key, value] of Object.entries(dumpLocalPrefs(storage))) {
-    if (value === prefs[key]) continue
-    if (key === 'huiyue_receipt_draft' || key === 'huiyue_price_card_draft') conflicts.add('工具草稿')
-    if (key.startsWith('shihui-module-storage:')) conflicts.add('模块数据')
-    if (key === 'shihui-desktop-timer-v1' && hasTimerData(value)) conflicts.add('手动计时')
+    if (value === prefs[key] || isDefaultPreference(key, value)) continue
+    if (key === 'shihui-desktop-timer-v1') {
+      if (hasTimerData(value)) conflicts.add('手动计时')
+    } else if (key === 'huiyue_receipt_draft' || key === 'huiyue_price_card_draft') {
+      conflicts.add('工具草稿')
+    } else if (key.startsWith('shihui-module-')) {
+      conflicts.add('模块数据与偏好')
+    } else {
+      conflicts.add('本地偏好')
+    }
   }
   return [...conflicts]
 }
@@ -141,6 +169,9 @@ export async function runImport(
   // 校验必须在「自动备份 + 关连接 + 清边车 + 覆写」之前，坏包一个字节都不该碰本地库
   if (!hasSqliteHeader(dbB64)) {
     return { ok: false, reason: '包内 local.db 不是有效的 SQLite 数据库（文件头不符），已拒绝导入', backupPath: '' }
+  }
+  if (preview.prefs !== null && !isPreferenceSnapshot(preview.prefs)) {
+    return { ok: false, reason: INVALID_PREFS, backupPath: '' }
   }
   if (!isDesktop()) return { ok: false, reason: '导入仅在桌面壳内可用', backupPath: '' }
 
@@ -205,6 +236,9 @@ export async function runImport(
   // ④ 设置先行。写库是最后的提交点，失败时用内存中的原值补偿，不依赖是否有自动备份。
   const bytes = b64ToBytes(dbB64)
   let original: Record<string, string> | undefined
+  // 确认和自动备份完成后才隔离心跳。旧包不替换设置，不干预计时。
+  const releaseTimer = preview.prefs ? holdTimerWrites() : null
+  let committed = false
   let reason = '设置写入失败，数据库未替换'
   try {
     if (preview.prefs) {
@@ -213,6 +247,7 @@ export async function runImport(
     }
     reason = '数据库写入失败'
     await saveFile(dbPath, bytes)
+    committed = true
   } catch {
     if (original) {
       try {
@@ -224,6 +259,8 @@ export async function runImport(
     }
     if (backupPath) reason += '。\n替换前备份：' + backupPath
     return { ok: false, reason, backupPath }
+  } finally {
+    releaseTimer?.(committed)
   }
 
   // 库和设置已经提交，通知失败不能回滚设置或让用户重复导入。
