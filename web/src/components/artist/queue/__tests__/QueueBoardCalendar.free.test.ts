@@ -10,6 +10,7 @@ interface CalCell {
 }
 
 interface QueueOrder {
+  created_at?: string
   id: number
   status: string
   deadline: string
@@ -109,6 +110,22 @@ afterEach(() => {
 })
 
 describe('QueueBoardCalendar 可接单/逾期判定（a1-6/a1-7）', () => {
+  it('未设开工日按创建时刻的本地日占格，截稿按本地日含端', () => {
+    const utc = (day: number) => new Date(2026, 7, day, 1, 30).toISOString().slice(0, 19).replace('T', ' ')
+    const wrapper = mountCal([{
+      id: 1, status: 'wip', order_no: 'A', client_name: 'x', tier_name: 't', _zone: 'formal',
+      created_at: utc(17), deadline: utc(18)
+    }])
+    const cells = (wrapper.vm as unknown as CalVm).calCells
+    expect(cells.filter(c => c.inMonth && c.day >= 15 && !c.free).map(c => c.day)).toEqual([17, 18])
+  })
+
+  it('第 3 天晚间截稿仍按 3 个日历日判临期', () => {
+    const deadline = new Date(2026, 7, 18, 23).toISOString()
+    const order = { id: 1, status: 'wip', deadline, order_no: 'A', client_name: 'x', tier_name: 't', _zone: 'formal' }
+    expect((mountCal().vm as unknown as CalVm).bandClass(order)).toContain('cal-band--soon')
+  })
+
   it('a1-6: 已过去的无单日期不标记 free；今天与未来无单日期标记 free', () => {
     const wrapper = mountCal()
     const cells = (wrapper.vm as unknown as CalVm).calCells

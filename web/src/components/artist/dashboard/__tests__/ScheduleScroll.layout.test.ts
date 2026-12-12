@@ -118,6 +118,14 @@ describe('ScheduleScroll 案头横格', () => {
     expect(wrapper!.find('.sched-meta').text()).toBe('dashboard.scheduleWindowMeta:{"n":1}')
   })
 
+  it('接口只返回第八天截稿单时，七列保持空态', async () => {
+    await mountScroll([
+      { id: 1, orderNo: 'NEXT', status: 'wip', startDate: null, deadline: localDeadlineStr(6) }
+    ])
+    expect(wrapper!.findAll('.tl-bar')).toHaveLength(0)
+    expect(wrapper!.find('.scroll-empty').exists()).toBe(true)
+  })
+
   it('落格覆盖闭区间截稿日（三天单占三格、当日单占一格）', async () => {
     // 窗口起点 = 昨日，故「今日+N」的索引 = N + 1
     await mountScroll([

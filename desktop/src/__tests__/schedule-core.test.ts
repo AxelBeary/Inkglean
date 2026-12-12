@@ -71,6 +71,14 @@ describe('bandTone（六态判定顺序，照网页端 queue-band 平移）', ()
 })
 
 describe('daysLeft / parseDate / bandLabel', () => {
+  it('云端无开工日时按 UTC 创建时刻回退，截稿同口径，纯日期保留本地零点', () => {
+    const [order] = fromQueueRows([queueRow({ created_at: '2026-12-12 17:30:00', deadline: '2026-12-17 16:00:00' })], [])
+    const span = orderSpan(order, new Date(2026, 11, 31))
+    expect(span?.start).toEqual(new Date('2026-12-12T17:30:00Z'))
+    expect(span?.end).toEqual(new Date('2026-12-17T16:00:00Z'))
+    expect(parseDate('2026-12-13')).toEqual(new Date(2026, 11, 13))
+    expect(parseDate('2026-12-13T01:30:00+08:00')).toEqual(new Date('2026-12-12T17:30:00Z'))
+  })
   it('今天 0、未来正、过去负、空与非法 null', () => {
     expect(daysLeft(iso(0))).toBe(0)
     expect(daysLeft(iso(3))).toBe(3)

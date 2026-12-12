@@ -139,6 +139,12 @@ describe('ScheduleList 拖排：可拖态才给可供性', () => {
     expect(root.querySelector('.grip')).toBeNull()
   })
 
+  it('带 UTC 时间的截稿日按本地日期读屏', async () => {
+    const deadline = new Date(2026, 8, 20, 1).toISOString().slice(0, 19).replace('T', ' ')
+    const { root } = await mountList({ orders: [cloud({ deadline })], reorderable: false })
+    expect(rowsOfZone(root, '正式区')[0].getAttribute('aria-label')).toBe('第 1 位，桃桃·OC立绘，截稿 2026-09-20')
+  })
+
   it('读屏文案逐字段为真：位次 + 客户·档位 + 截稿日（走文本插值，不硬编码在模板里）', async () => {
     const { root } = await mountList({
       orders: [
