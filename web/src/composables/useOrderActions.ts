@@ -168,6 +168,8 @@ export function useOrderActions({ order, routeId, statusAction, prevPriority, lo
   // seq：同一订单二次取消也要重挂提示（issue #53-4，宿主按 seq 给 key，否则倒计时沿用上一笔）
   const cancelUndo = ref<{ visible: boolean; orderId: number | string | null; label: string; windowMs: number; seq: number }>({ visible: false, orderId: null, label: '', windowMs: 5000, seq: 0 })
 
+  let undoExpiresAt = 0
+
   /** 取消成功后亮撤销提示 */
   function showCancelUndo(updated: { id?: number; order_no?: string }, windowMs: number | undefined) {
     cancelUndo.value = {
@@ -177,18 +179,24 @@ export function useOrderActions({ order, routeId, statusAction, prevPriority, lo
       windowMs: windowMs ?? 5000,
       seq: cancelUndo.value.seq + 1
     }
+    undoExpiresAt = Date.now() + cancelUndo.value.windowMs
   }
 
   /** 撤销取消：成功恢复订单；窗口已过（410）提示 */
   async function onUndoCancel() {
-    const id = cancelUndo.value.orderId
-    cancelUndo.value.visible = false
-    if (id == null) return
+    const current = cancelUndo.value
+    const id = current.orderId
+    if (id == null || !current.visible) return
+    current.visible = false
     try {
       applyOrder(await artistApi.undoCancelOrder(Number(id))) // M-9: 统一写入口（旧快照拒收）
       ElMessage.success(t('orderDetail.cancelUndone'))
     } catch (err) {
       const e = err as ApiErrShape
+      // 名额冲突不会消耗服务端窗口；只重挂当前这笔的剩余时间，不能盖掉更新的取消。
+      if (e.code === 'BATCH_FULL_ACTION' && cancelUndo.value === current && undoExpiresAt > Date.now()) {
+        cancelUndo.value = { ...current, visible: true, windowMs: undoExpiresAt - Date.now(), seq: current.seq + 1 }
+      }
       ElMessage.error(e.code === 'CANCEL_UNDO_EXPIRED' ? t('orderDetail.cancelUndoExpired') : e.message)
       await loadOrder()
     }

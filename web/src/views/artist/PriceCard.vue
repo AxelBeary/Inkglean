@@ -139,10 +139,10 @@ async function onRequestImport({ hasContent }: { hasContent: boolean }) {
       // 这里曾写成不存在的 'visible'，过滤恒假 → tiers 恒空 → 一键导入永远 0 条且不报错。
       for (const size of style.sizes.filter(s => s.display_status === 'available')) {
         tiers.push({
-          name: size.name.slice(0, 24),
+          name: size.name,
           priceYuan: size.base_price,
-          note: (size.description || '').slice(0, 40),
-          group: style.name.slice(0, 24)
+          note: size.description ?? '',
+          group: style.name
         })
       }
     }

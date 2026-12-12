@@ -12,7 +12,7 @@ import { fetchBufferQueue, fetchProfile, fetchQueue, reorderQueue, updateDeadlin
 import { apiErrorMessage, isOrderConflict, isSessionExpired } from '../api/errors'
 import type { ArtistProfile, OrderWriteResult } from '../api/types'
 import { computeCanAccept } from '../schedule/accept'
-import { canDragBar, planDragRange, planWrites } from '../schedule/drag'
+import { canDragBar, deadlineForWrite, planDragRange, planWrites } from '../schedule/drag'
 import type { DragEdge, WriteStep } from '../schedule/drag'
 import { buildSchedStrip } from '../schedule/strip'
 import type { StripDay } from '../schedule/strip'
@@ -161,7 +161,23 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
    *  （同文件 :88 同义）。两条链路各留一套号防不住这种跨链路互踩。 */
   let writeSeq = 0
   /** 有写在途：页面据此禁拖，不给「拖了没反应」的假手感 */
-  const writing = ref(false)
+  const activeWrite = ref(0)
+  const writing = computed(() => activeWrite.value !== 0)
+
+  // 标题栏重载不能抢在提交前读取旧快照。连点合并到同一笔写；写流程自己的
+  // load(true) 仍直接执行并取新序号，已重拉或已换账号时不再补拉。
+  let reloadAfterWrite = 0
+  function requestReload(): void {
+    if (writing.value) reloadAfterWrite = activeWrite.value
+    else void load(true)
+  }
+
+  function finishWrite(seq: number): void {
+    if (seq !== activeWrite.value) return
+    activeWrite.value = 0
+    if (reloadAfterWrite === seq && writeSeq === seq) void load(true)
+    reloadAfterWrite = 0
+  }
 
   /** 正式区 id 序列（拖排入参必须就是它按新序排一遍） */
   const formalIds = computed<number[]>(() =>
@@ -193,11 +209,14 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     steps: WriteStep[],
     startVersion: number | undefined
   ): Promise<number | null> {
+    const seq = activeWrite.value
     let version = startVersion
     for (const s of steps) {
       const res: OrderWriteResult = s.field === 'deadline'
-        ? await updateDeadline(orderId, s.value, { version })
+        ? await updateDeadline(orderId, deadlineForWrite(s.value), { version })
         : await updateStartDate(orderId, s.value, { version })
+      // 换号或已有新写：交给调用方按序号丢弃，不再续写第二步或触发缺版本重拉。
+      if (seq !== activeWrite.value) break
       if (typeof res?.version !== 'number') {
         await load(true)
         return null
@@ -225,7 +244,7 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     const steps = planWrites(before, { startDate: plan.startDate, deadline: plan.deadline })
     if (steps.length === 0) return { ok: false, skipped: true, clamped: plan.clampedDays > 0 }
     const mySeq = ++writeSeq
-    writing.value = true
+    activeWrite.value = mySeq
     try {
       const version = await runSteps(orderId, steps, row.version)
       // 没拿到新版本号：不猜（猜错必吃 409且现场更难解释），runSteps 已重拉，语义交页面说真话
@@ -251,7 +270,7 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     } catch (err) {
       return await failWrite(err, mySeq)
     } finally {
-      writing.value = false
+      finishWrite(mySeq)
     }
   }
 
@@ -264,7 +283,7 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     )
     if (steps.length === 0) return { ok: false, skipped: true }
     const mySeq = ++writeSeq
-    writing.value = true
+    activeWrite.value = mySeq
     try {
       const version = await runSteps(snap.orderId, steps, snap.newVersion)
       if (version === null) return { ok: false, refreshed: true }
@@ -274,7 +293,7 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     } catch (err) {
       return await failWrite(err, mySeq)
     } finally {
-      writing.value = false
+      finishWrite(mySeq)
     }
   }
 
@@ -289,7 +308,7 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     const set = new Set(current)
     if (!orderedIds.every(id => set.has(id))) return { ok: false, skipped: true }
     const mySeq = ++writeSeq
-    writing.value = true
+    activeWrite.value = mySeq
     try {
       await reorderQueue(orderedIds)
       if (mySeq !== writeSeq) return { ok: false, skipped: true }
@@ -298,14 +317,15 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     } catch (err) {
       return await failWrite(err, mySeq)
     } finally {
-      writing.value = false
+      finishWrite(mySeq)
     }
   }
 
-  // 模式切换（登录进云端 / 切出回本地）即作废旧数据并重取：
-  // 双模式完全分离是铁律，绝不让上一个模式的客户名留在下一个模式的月历上
-  watch(mode, (m) => {
-    if (loadedMode.value === m) return
+  // 切换模式或账号即作废旧写与重载意图，清空旧数据后重新取数。
+  watch([mode, () => auth.artist?.id], ([m, artistId], [, previousId]) => {
+    if (loadedMode.value === m && artistId === previousId) return
+    activeWrite.value = 0
+    reloadAfterWrite = 0
     cloudOrders.value = []
     profile.value = null
     loaded.value = false
@@ -329,6 +349,7 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     timelineAvailable,
     stripDays,
     load,
+    requestReload,
     // 波2 写路径
     writing,
     canWriteList,

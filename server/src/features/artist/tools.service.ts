@@ -1,6 +1,6 @@
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
-import { parseSqliteUtcDate, localDateRangeToUtc, toLocalDateString, assertLocalDateString, localDayEndSqlite } from '../../utils/date.js'
+import { parseSqliteUtcDate, localDateRangeToUtc, toLocalDateString, assertLocalDateString } from '../../utils/date.js'
 
 // ============================================
 // 画师工具服务（REQ-035 批A/批C + REQ-031 A1）
@@ -386,6 +386,8 @@ export interface IncomeMonthRow {
  * 仅把区间 SUM 换成按本地月归属：
  * - 订单收款 created_at 存 UTC → 应用层本地换算（P2-1 同口径），按到账日归属月份（对标 oimimo 现金口径）
  * - 散单 income_date 本身即本地日期
+ * F0124：窗口 = [本地月初零点, 本地次日零点 UTC exclusive)，与 getIncomeByStyle /
+ * getTopClients 的 incomeWindowUtc 同源；缺上界会让当月内未来日期的流水只在这里被计入。
  */
 export function getIncomeMonthly(artistId: number, months: number): IncomeMonthRow[] {
   const now = new Date()
@@ -399,25 +401,28 @@ export function getIncomeMonthly(artistId: number, months: number): IncomeMonthR
     keys.map(k => [k, { month: k, orderCents: 0, standaloneCents: 0, totalCents: 0 }])
   )
 
-  // 订单收款流水：起点 = 最早月份 1 号的本地零点（UTC），终点不设（超出窗口的行自然落不进 map）
-  const { startUtc } = localDateRangeToUtc(`${keys[0]}-01`, toLocalDateString(now))
+  // F0124：与 getIncomeByStyle / getTopClients 共用同一完整窗口（本地月初零点 → 本地次日零点 UTC exclusive），
+  // 上界不能省：当月内「未来日期」的流水（脏数据/时钟漂移）否则只在这里被计入，与 overview/导出口径分裂
+  const { startUtc, endUtcExclusive } = incomeWindowUtc(months, now)
   const paymentRows = db.prepare(`
     SELECT p.created_at, p.amount_cents
     FROM order_payments p
     JOIN orders o ON p.order_id = o.id
-    WHERE o.artist_id = ? AND p.created_at >= ?
-  `).all(artistId, startUtc) as Array<{ created_at: string; amount_cents: number }>
+    WHERE o.artist_id = ? AND p.created_at >= ? AND p.created_at < ?
+  `).all(artistId, startUtc, endUtcExclusive) as Array<{ created_at: string; amount_cents: number }>
   for (const r of paymentRows) {
     const row = map.get(toLocalDateString(parseSqliteUtcDate(r.created_at)).slice(0, 7))
     if (row) row.orderCents += r.amount_cents
   }
 
-  // 散单记账：income_date 本地日期直接切月
+  // 散单记账：income_date 本地日期直接切月；上界 = 本地今日（含端），
+  // 与订单收款同口径排除「用户预填的未来日期」（未来月份的键本就不在 map 里，但当月内的未来日会漏进来）
+  const todayLocal = toLocalDateString(now)
   const standaloneRows = db.prepare(`
     SELECT income_date, amount_cents
     FROM standalone_incomes
-    WHERE artist_id = ? AND income_date >= ?
-  `).all(artistId, `${keys[0]}-01`) as Array<{ income_date: string; amount_cents: number }>
+    WHERE artist_id = ? AND income_date >= ? AND income_date <= ?
+  `).all(artistId, `${keys[0]}-01`, todayLocal) as Array<{ income_date: string; amount_cents: number }>
   for (const r of standaloneRows) {
     const row = map.get(r.income_date.slice(0, 7))
     if (row) row.standaloneCents += r.amount_cents
@@ -429,22 +434,10 @@ export function getIncomeMonthly(artistId: number, months: number): IncomeMonthR
 
 // ─── oimimo 吸纳补遗（820 worktree 批）：收入分布两聚合（与 income-monthly 同窗口同口径） ───
 
-/** 近 N 个月窗口起点（本地月初零点 → UTC），与 getIncomeMonthly 同源 */
-function incomeWindowStartUtc(months: number): string {
-  const now = new Date()
+/** 月份列表、订单和散单复用同一时刻，避免跨月时漏掉首月收入。 */
+function incomeWindowUtc(months: number, now = new Date()): { startUtc: string; endUtcExclusive: string } {
   const first = new Date(now.getFullYear(), now.getMonth() - (months - 1), 1)
-  const key = `${first.getFullYear()}-${String(first.getMonth() + 1).padStart(2, '0')}-01`
-  return localDateRangeToUtc(key, toLocalDateString(now)).startUtc
-}
-
-// F0124: 窗口上界（本地次日零点 → UTC exclusive）；原查询只有下界，未来日期流水（脏数据/时钟漂移）会被计入统计
-function incomeWindowEndUtc(): string {
-  return localDayEndSqlite()
-}
-
-// F0124: 两聚合共用的完整窗口 [startUtc, endUtcExclusive)，避免散落两处口径漂移
-function incomeWindowUtc(months: number): { startUtc: string; endUtcExclusive: string } {
-  return { startUtc: incomeWindowStartUtc(months), endUtcExclusive: incomeWindowEndUtc() }
+  return localDateRangeToUtc(toLocalDateString(first), toLocalDateString(now))
 }
 
 export interface IncomeByStyleRow {

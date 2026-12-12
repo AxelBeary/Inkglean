@@ -49,7 +49,7 @@ export function shiftDate(dateStr: string | null | undefined, days: number): str
 export interface DragRangeInput {
   /** 拖前开工日 YYYY-MM-DD（必填——缺端子的单 canDragBar 已挡在外面） */
   startDate: string
-  /** 拖前截稿日 YYYY-MM-DD */
+  /** 拖前截稿日：纯日期或云端原始 UTC 时刻 */
   deadline: string
   edge: DragEdge
   deltaDays: number
@@ -96,7 +96,7 @@ export function planDragRange(input: DragRangeInput): DragPlan {
       // F0028: 先施「开工日不得越过截稿日」上限，再施「开工日不得早于今天」下限。
       // 顺序不能反：逾期单（截稿日已过）上若先钳今天再被截稿日拉回，会写出过去的开工日，
       // 且 clampedDays 虚报成"钳到今天"。今天下限最后生效才作准，clampedDays 才如实。
-      if (dayGap(s, old.deadline) < 0) s = old.deadline
+      if (dayGap(s, old.deadline) < 0) s = shiftDate(old.deadline, 0) ?? s
       const back = dayGap(today, s)
       if (back < 0) {
         clampedDays = -back // 如实记录被今天下限挡掉的天数
@@ -116,6 +116,8 @@ export function planDragRange(input: DragRangeInput): DragPlan {
     if (e) clamped.deadline = dayGap(clamped.startDate, e) < 0 ? clamped.startDate : e
   }
 
+  // 拖回原日或钳制后未动，保留原时刻，不要把日期格式变化当成改期。
+  if (clamped.deadline === shiftDate(old.deadline, 0)) clamped.deadline = old.deadline
   const changed: DragPlan['changed'] = []
   if (clamped.startDate !== old.startDate) changed.push('startDate')
   if (clamped.deadline !== old.deadline) changed.push('deadline')
@@ -130,6 +132,13 @@ function dayGap(a: string, b: string): number {
   const x = new Date(da.getFullYear(), da.getMonth(), da.getDate()).getTime()
   const y = new Date(db.getFullYear(), db.getMonth(), db.getDate()).getTime()
   return Math.round((y - x) / 86_400_000)
+}
+
+/** 纯日期会按 UTC 零点入库，负时区改发所选日的本地零点。已带时刻的撤销值保持原样。 */
+export function deadlineForWrite(value: string): string {
+  if (value.length !== 10) return value
+  const local = parseDate(value)
+  return local && local.getTimezoneOffset() > 0 ? local.toISOString() : value
 }
 
 export type WriteField = 'startDate' | 'deadline'
@@ -150,12 +159,14 @@ export function planWrites(
   const startChanged = after.startDate !== before.startDate
   const deadlineChanged = after.deadline !== before.deadline
   if (!startChanged && !deadlineChanged) return []
+  // 撤销时可能拿到原始 SQLite UTC 时刻，写接口要求带时区的 ISO 或纯日期。
+  const deadline = after.deadline.includes(' ') ? parseDate(after.deadline)?.toISOString() ?? after.deadline : after.deadline
   const deadlineLater = !deadlineChanged || dayGap(before.deadline, after.deadline) >= 0
   if (startChanged && deadlineChanged && !deadlineLater) {
     steps.push({ field: 'startDate', value: after.startDate })
-    steps.push({ field: 'deadline', value: after.deadline })
+    steps.push({ field: 'deadline', value: deadline })
   } else {
-    if (deadlineChanged) steps.push({ field: 'deadline', value: after.deadline })
+    if (deadlineChanged) steps.push({ field: 'deadline', value: deadline })
     if (startChanged) steps.push({ field: 'startDate', value: after.startDate })
   }
   return steps

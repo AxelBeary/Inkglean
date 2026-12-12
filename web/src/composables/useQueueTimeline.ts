@@ -11,6 +11,7 @@
 import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount } from 'vue'
 import type { Ref } from 'vue'
 import { artistApi } from '../api/index'
+import { deadlineForWrite } from '../components/artist/queue/queue-band'
 import type { ApiError } from '../api/index'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -74,7 +75,6 @@ interface TlUndoState {
   oldStartDate: string | null
   oldDeadline: string | null
   newStart: string
-  newEnd: string
   newVersion: number | undefined
 }
 
@@ -204,6 +204,11 @@ function calendarDayDiff(a: Date, b: Date): number {
   return Math.round((ua - ub) / 86_400_000)
 }
 
+/** 按本地日历平移，夏令时结束当天可能有 25 小时。 */
+function shiftDay(date: Date, days: number) {
+  return new Date(date.getFullYear(), date.getMonth(), date.getDate() + days)
+}
+
 const tlCanvasDays = computed(() =>
   calendarDayDiff(tlCanvasEnd.value, tlCanvasStart.value) + 1
 )
@@ -299,7 +304,7 @@ const tlRows = computed(() => {
       return {
         order,
         left: tlX(clipStart),
-        width: (Math.round((clipEnd.getTime() - clipStart.getTime()) / 86_400_000) + 1) * tlDayWidth.value - 4,
+        width: (calendarDayDiff(clipEnd, clipStart) + 1) * tlDayWidth.value - 4,
         // v0.28 拖拽用：真实起止日（startOfDay 归一）+ 是否被窗口裁剪
         startDate: start,
         endDate: end,
@@ -350,7 +355,7 @@ function keepTlCenter(prevDayWidth: number) {
   if (!el) return
   const dw = prevDayWidth || tlDayWidth.value
   const centerX = el.scrollLeft + el.clientWidth / 2
-  const centerDate = new Date(tlCanvasStart.value.getTime() + Math.round(centerX / dw) * 86_400_000)
+  const centerDate = shiftDay(tlCanvasStart.value, Math.round(centerX / dw))
   nextTick(() => {
     const x = tlX(centerDate)
     el.scrollLeft = Math.max(0, Math.min(x - el.clientWidth / 2, el.scrollWidth - el.clientWidth))
@@ -528,13 +533,13 @@ const tlDragLabelText = computed(() => {
   if (!d) return ''
   // REQ-019: 整体平移显示两端日期
   if (d.edge === 'move') {
-    const s = new Date(d.startDate.getTime() + d.dayDelta * 86_400_000)
-    const e = new Date(d.endDate.getTime() + d.dayDelta * 86_400_000)
+    const s = shiftDay(d.startDate, d.dayDelta)
+    const e = shiftDay(d.endDate, d.dayDelta)
     const fmt = (dt: Date) => `${dt.getMonth() + 1}/${dt.getDate()}`
     return t('queue.tlDragMove', { s: fmt(s), e: fmt(e) })
   }
   const base = d.edge === 'deadline' ? d.endDate : d.startDate
-  const target = new Date(base.getTime() + d.dayDelta * 86_400_000)
+  const target = shiftDay(base, d.dayDelta)
   const dStr = `${target.getMonth() + 1}/${target.getDate()}`
   return d.edge === 'deadline' ? t('queue.tlDragDeadline', { d: dStr }) : t('queue.tlDragStart', { d: dStr })
 })
@@ -549,7 +554,7 @@ function tlMakeDrag(row: TlRow, edge: TlDragState['edge'], e: PointerEvent): TlD
     noDeadline: row.noDeadline,
     // 旧值快照：开工日原本缺失（fallback 显示）时记 null，撤销恢复为 null
     oldStartDate: row.order.startDate ? dateKey(row.startDate) : null,
-    oldDeadline: row.noDeadline ? null : dateKey(row.endDate),
+    oldDeadline: row.noDeadline ? null : deadlineForWrite(row.order.deadline),
     startX: e.clientX,
     dayDelta: 0,
     pointerX: e.clientX,
@@ -577,14 +582,14 @@ function onTlHandleMove(e: PointerEvent) {
   const d = tlDrag.value
   if (!d) return
   let delta = Math.round((e.clientX - d.startX) / tlDayWidth.value)
-  const spanDays = Math.round((d.endDate.getTime() - d.startDate.getTime()) / 86_400_000)
+  const spanDays = calendarDayDiff(d.endDate, d.startDate)
   // 吸附约束：截稿日 ≥ 开工日；开工日 ≤ 截稿日（未设截稿时开工日右移不受限）
   if (d.edge === 'deadline') delta = Math.max(delta, -spanDays)
   else if (d.edge === 'start' && !d.noDeadline) delta = Math.min(delta, spanDays)
   // REQ-019: 整体平移——开工日不早于今天（触达边界停止，不弹错误）
   else if (d.edge === 'move') {
     const today = startOfDay(new Date())
-    const minDelta = Math.ceil((today.getTime() - d.startDate.getTime()) / 86_400_000)
+    const minDelta = calendarDayDiff(today, d.startDate)
     // BUG-6 修复：恒执行钳制（原版 if (minDelta > 0) 只在开工日已在过去时生效，
     // 开工日在未来时左拖可把开工日拖进过去，错误排期静默持久化）
     delta = Math.max(delta, minDelta)
@@ -606,21 +611,20 @@ const tlFmtMD = (dt: Date) => `${dt.getMonth() + 1}/${dt.getDate()}`
 function showTlUndoToast(d: TlDragState, version: number | undefined) {
   let msg: string
   if (d.edge === 'move') {
-    const s = tlFmtMD(new Date(d.startDate.getTime() + d.dayDelta * 86_400_000))
-    const e = tlFmtMD(new Date(d.endDate.getTime() + d.dayDelta * 86_400_000))
+    const s = tlFmtMD(shiftDay(d.startDate, d.dayDelta))
+    const e = tlFmtMD(shiftDay(d.endDate, d.dayDelta))
     msg = t('queue.tlUndoMove', { s, e })
   } else if (d.edge === 'deadline') {
-    msg = t('queue.tlUndoDeadline', { d: tlFmtMD(new Date(d.endDate.getTime() + d.dayDelta * 86_400_000)) })
+    msg = t('queue.tlUndoDeadline', { d: tlFmtMD(shiftDay(d.endDate, d.dayDelta)) })
   } else {
-    msg = t('queue.tlUndoStart', { d: tlFmtMD(new Date(d.startDate.getTime() + d.dayDelta * 86_400_000)) })
+    msg = t('queue.tlUndoStart', { d: tlFmtMD(shiftDay(d.startDate, d.dayDelta)) })
   }
   tlUndoState = {
     orderId: d.orderId,
     edge: d.edge,
     oldStartDate: d.oldStartDate,
     oldDeadline: d.oldDeadline,
-    newStart: dateKey(new Date(d.startDate.getTime() + d.dayDelta * 86_400_000)),
-    newEnd: dateKey(new Date(d.endDate.getTime() + d.dayDelta * 86_400_000)),
+    newStart: dateKey(shiftDay(d.startDate, d.dayDelta)),
     // D-1: 拖拽成功后的最新 version——撤销同样两步 PUT 用旧值起步、响应新值接力
     newVersion: version
   }
@@ -636,9 +640,8 @@ async function onTlUndo() {
   if (!u) return
   try {
     if (u.edge === 'move') {
-      // 两次 PUT 恢复顺序与拖拽时 dayDelta 正负分支对称，避免交叉校验 400：
-      // 旧开工日晚于当前截稿日（拖右的撤销）→ 先恢复截稿日再恢复开工日
-      if ((u.oldStartDate as string) > u.newEnd) {
+      // 恢复到更晚的开工日先写截稿，反向先写开工，避免依赖服务器时区。
+      if (u.oldStartDate && u.oldStartDate > u.newStart) {
         const first = await artistApi.updateDeadline(u.orderId, u.oldDeadline, { version: u.newVersion })
         const second = await artistApi.updateStartDate(u.orderId, u.oldStartDate, { version: first?.version })
         void second
@@ -675,7 +678,7 @@ async function onTlHandleUp() {
   markDragHappened() // 抑制拖拽松手后的 click 跳转（标记宿主持有，goOrder 消费）
 
   const base = d.edge === 'deadline' ? d.endDate : d.startDate
-  const target = new Date(base.getTime() + d.dayDelta * 86_400_000)
+  const target = shiftDay(base, d.dayDelta)
   const dateStr = dateKey(target)
 
   // 兜底校验（正常在 move 阶段被吸附约束拦住，此处防御）
@@ -692,8 +695,8 @@ async function onTlHandleUp() {
     let newVersion: number | undefined
     if (d.edge === 'move') {
       // REQ-019: 整体平移——一次性更新开工日+截稿日
-      const newStart = dateKey(new Date(d.startDate.getTime() + d.dayDelta * 86_400_000))
-      const newEnd = dateKey(new Date(d.endDate.getTime() + d.dayDelta * 86_400_000))
+      const newStart = dateKey(shiftDay(d.startDate, d.dayDelta))
+      const newEnd = dateKey(shiftDay(d.endDate, d.dayDelta))
       // 往右拖（延后）：先更新截稿日再更新开工日，避免交叉校验 400（newStart > 旧 deadline）
       // 往左拖（提前）：先更新开工日再更新截稿日，避免 newEnd < 旧 startDate
       // D-1: 两步 PUT 带乐观锁——第一步用行内 version，第一步响应（getOrder）带回新 version 供第二步；
@@ -702,7 +705,7 @@ async function onTlHandleUp() {
       const baseVersion = src?.version
       // F0246: 两步 PUT 非事务——第二步失败时第一步已生效，会留下半截日期；用拖拽原始值补偿回滚第一步
       if (d.dayDelta > 0) {
-        const first = await artistApi.updateDeadline(d.orderId, newEnd, { version: baseVersion } as VersionedOptions)
+        const first = await artistApi.updateDeadline(d.orderId, deadlineForWrite(newEnd), { version: baseVersion } as VersionedOptions)
         try {
           const second = await artistApi.updateStartDate(d.orderId, newStart, { version: first?.version })
           newVersion = second?.version ?? first?.version
@@ -714,7 +717,7 @@ async function onTlHandleUp() {
       } else {
         const first = await artistApi.updateStartDate(d.orderId, newStart, { version: baseVersion } as VersionedOptions)
         try {
-          const second = await artistApi.updateDeadline(d.orderId, newEnd, { version: first?.version })
+          const second = await artistApi.updateDeadline(d.orderId, deadlineForWrite(newEnd), { version: first?.version })
           newVersion = second?.version ?? first?.version
         } catch (err) {
           // F0246: 回滚已写入的开工日（best-effort）
@@ -725,7 +728,7 @@ async function onTlHandleUp() {
       if (src) { src.startDate = newStart; src.deadline = newEnd; src.version = newVersion }
     } else if (d.edge === 'deadline') {
       const src = findOrder(d.orderId)
-      const res = await artistApi.updateDeadline(d.orderId, dateStr, { version: src?.version } as VersionedOptions)
+      const res = await artistApi.updateDeadline(d.orderId, deadlineForWrite(dateStr), { version: src?.version } as VersionedOptions)
       if (src) { src.deadline = dateStr; src.version = res?.version }
       newVersion = res?.version
     } else {

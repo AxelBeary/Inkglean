@@ -8,12 +8,22 @@ export function listenForBackupRestore(reload: () => void): () => void {
   return () => channel.close()
 }
 
-export function notifyBackupRestored(backupPath: string): void {
-  // sessionStorage 只属导入窗。重载后即使守卫转去登录/引导页，仍能看到成功回执。
-  sessionStorage.setItem(RECEIPT, backupPath ? '导入成功（替换前数据已自动备份）' : '导入成功')
-  const channel = new BroadcastChannel(CHANNEL)
-  channel.postMessage(null)
-  channel.close()
+export function notifyBackupRestored(backupPath: string): boolean {
+  try {
+    const channel = new BroadcastChannel(CHANNEL)
+    try {
+      channel.postMessage(null)
+    } finally {
+      channel.close()
+    }
+  } catch {
+    return false
+  }
+  // 消息异步投递；重载前尽力留下成功回执。回执空间不足不能阻断各窗口刷新。
+  try {
+    sessionStorage.setItem(RECEIPT, backupPath ? '导入成功（替换前数据已自动备份）' : '导入成功')
+  } catch { /* 不影响已提交的数据 */ }
+  return true
 }
 
 export function takeBackupReceipt(): string | null {

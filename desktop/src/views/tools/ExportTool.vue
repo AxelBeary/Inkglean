@@ -10,7 +10,7 @@ import { useLocalFilesStore } from '../../stores/localFiles'
 import { useLocalProfileStore } from '../../stores/localProfile'
 import { useLocalTemplatesStore } from '../../stores/localTemplates'
 import { runExport } from '../../tools/exportData'
-import { hasLocalData, parseBackup, pickAndReadBackup, runImport } from '../../tools/importData'
+import { hasLocalData, parseBackup, pickAndReadBackup, preferenceConflicts, runImport } from '../../tools/importData'
 import { buildWorklogCsv } from '../../tools/worklogCsv'
 import type { WorklogDayRow, WorklogOrderRow } from '../../tools/worklogCsv'
 import { useToolToast } from '../../tools/host'
@@ -125,7 +125,8 @@ async function doImport() {
       templates: Object.keys(templates.bindings).length,
       timeLogDays: await countTimeLogDays()
     }
-    const hasLocal = hasLocalData(parts)
+    const conflicts = preferenceConflicts(preview.prefs, localStorage)
+    const hasLocal = hasLocalData(parts) || conflicts.length > 0
     if (hasLocal) {
       const bits = [
         `记账 ${parts.orders} 笔`,
@@ -134,15 +135,27 @@ async function doImport() {
         `工时 ${parts.timeLogDays} 天`
       ]
       if (parts.hasProfile) bits.push('档案已建')
+      bits.push(...conflicts)
       const msg = `⚠️ 你本地已有数据（${bits.join(' · ')}）。导入将替换它们。\n替换前会把当前数据自动备份为备份包，万一后悔可恢复。\n\n确定替换？`
       if (!(await confirmDialog({ message: msg, danger: true }))) return
     }
     const r = await runImport(allFiles, ledger.orders, preview, hasLocal)
     if (!r.ok) {
+      // 单行提示容不下完整备份路径，留在消息框中方便核对。
+      if (r.backupPath) {
+        try {
+          const { message } = await import('@tauri-apps/plugin-dialog')
+          await message(r.reason, { title: '数据导入', kind: 'error' })
+          return
+        } catch { /* 原生对话框不可用时仍展示失败原因 */ }
+      }
       toast.show(r.reason, 'err')
       return
     }
-    if (preview.prefs) return // 含设置的快照已通知各窗重新启动，成功提示随导入窗恢复
+    if (preview.prefs) {
+      if (r.reason) toast.show(r.reason) // 重载通知不可用，提示手动重启
+      return
+    }
     // 只有数据库的旧备份保留当前设置，原地更新数据
     await ledger.loadAll()
     await filesStore.loadAll()

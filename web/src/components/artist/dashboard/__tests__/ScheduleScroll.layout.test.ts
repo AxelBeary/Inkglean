@@ -21,10 +21,9 @@ vi.mock('../../../../utils/datetime.js', () => ({ formatDateTime: (s: string) =>
 
 import ScheduleScroll from '../ScheduleScroll.vue'
 
-/** 相对今天偏移 days 天的 SQLite 存值形态（空格 + 00:00:00，与 orders.deadline 同形）
- * 裸日期串 'YYYY-MM-DD' 会被 JS 按 UTC 零点解析，负偏移时区机器上本地日历日退一天 → 落格断言假红 */
+/** 取目标日的本地正午，再按 SQLite 的 UTC 形态输出，避免负时区退回前一天。 */
 function localDeadlineStr(days: number): string {
-  return localDateStr(days) + ' 00:00:00'
+  return new Date(localDateStr(days) + 'T12:00:00').toISOString().slice(0, 19).replace('T', ' ')
 }
 
 /** 相对今天偏移 days 天的本地日历日（与 start_date 存储口径一致） */
@@ -75,6 +74,25 @@ describe('ScheduleScroll 案头横格', () => {
     expect(days[1].find('span').text().length).toBeGreaterThan(0)
   })
 
+  it('首次加载失败后跨年重试，日期头和末列按成功当天更新', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 31, 23, 59))
+      h.getDashboardSchedule.mockRejectedValueOnce(new Error('offline'))
+      const view = await mountScroll([])
+      vi.setSystemTime(new Date(2027, 0, 1, 0, 1))
+      h.getDashboardSchedule.mockResolvedValueOnce({
+        bars: [{ id: 1, orderNo: 'JAN06', status: 'wip', startDate: '2027-01-06' }]
+      })
+      await view.get('.retry-btn').trigger('click')
+      await flushPromises()
+      expect(view.get('.day.is-today b').text()).toBe('1')
+      expect(view.get('.tl-bar').text()).toContain('JAN06')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('表头副文案带出窗内单量', async () => {
     await mountScroll([
       { id: 1, orderNo: 'A', status: 'wip', startDate: localDateStr(1), deadline: localDeadlineStr(2) },
@@ -82,6 +100,29 @@ describe('ScheduleScroll 案头横格', () => {
     ])
 
     expect(wrapper!.find('.sched-meta').text()).toBe('dashboard.scheduleWindowMeta:{"n":2}')
+  })
+
+  it('仅统计并绘制与七列相交的排期，跨出末列的订单仍保留', async () => {
+    const deadline = new Date(localDateStr(6) + 'T12:00:00').toISOString()
+    await mountScroll([
+      { id: 1, orderNo: 'OUT', status: 'wip', startDate: null, deadline },
+      { id: 2, orderNo: 'CROSS', status: 'wip', startDate: localDateStr(5), deadline },
+      { id: 3, orderNo: 'PAST', status: 'wip', startDate: localDateStr(-2), deadline: null }
+    ])
+
+    const bars = wrapper!.findAll('.tl-bar')
+    expect(bars).toHaveLength(1)
+    expect(bars[0].text()).toContain('CROSS')
+    expect((bars[0].element as HTMLElement).style.gridColumn.replaceAll(' ', '')).toBe('7/8')
+    expect(wrapper!.find('.sched-meta').text()).toBe('dashboard.scheduleWindowMeta:{"n":1}')
+  })
+
+  it('接口只返回第八天截稿单时，七列保持空态', async () => {
+    await mountScroll([
+      { id: 1, orderNo: 'NEXT', status: 'wip', startDate: null, deadline: localDeadlineStr(6) }
+    ])
+    expect(wrapper!.findAll('.tl-bar')).toHaveLength(0)
+    expect(wrapper!.find('.scroll-empty').exists()).toBe(true)
   })
 
   it('落格覆盖闭区间截稿日（三天单占三格、当日单占一格）', async () => {

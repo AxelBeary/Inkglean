@@ -77,7 +77,7 @@ import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { complianceApi } from '../../api/index'
 import type { AdminActionItem } from '../../api/types'
-import { formatDateTime } from '../../utils/datetime'
+import { formatDateTime, todayStr } from '../../utils/datetime'
 import { useArtistStore } from '../../stores/artist'
 
 const { t } = useI18n()
@@ -176,7 +176,8 @@ async function doExport() {
     a.href = url
     a.download = filenameFromDisposition(
       res.headers.get('Content-Disposition'),
-      `admin-actions-${new Date().toISOString().slice(0, 10)}.csv`
+      // F0124：兜底文件名取本地日（todayStr 单源），曾用 toISOString 本地 0~8 点落前一天
+      `admin-actions-${todayStr()}.csv`
     )
     a.click()
     // 延迟注销（与 utils/download.ts 同口径）：Firefox/旧 Safari/WKWebView 的下载导航异步消费 blob URL，

@@ -249,6 +249,39 @@ describe('AdminActions 留痕导出按钮（R-2）', () => {
     }
   })
 
+  // F0124：服务端未回 Content-Disposition 时的兜底文件名也用本地日。
+  // 曾用 toISOString，本地 0~8 点导出落前一天（与 utils/datetime.todayStr 的单源口径相反）。
+  it('无 Content-Disposition → 兜底文件名用本地日（本地凌晨不落 UTC 前一天）', async () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      // 即使 CI 在 UTC 运行，也要能区分本地日和直接截取 ISO 的实现。
+      vi.setSystemTime(new Date('2026-12-12T16:30:00Z'))
+      const day = vi.spyOn(Date.prototype, 'getDate').mockReturnValue(13)
+      fetchMock.mockResolvedValue(mockOkResponse(''))
+      const anchors: HTMLAnchorElement[] = []
+      const original = document.createElement.bind(document)
+      const spy = vi.spyOn(document, 'createElement').mockImplementation(((tag: string, opts?: unknown) => {
+        const el = original(tag, opts as ElementCreationOptions | undefined) as HTMLElement
+        if (tag === 'a') anchors.push(el as HTMLAnchorElement)
+        return el
+      }) as typeof document.createElement)
+      try {
+        const wrapper = await mountPage()
+        const btn = wrapper.findAll('button').find(b => b.text().includes('compliance.admin.adminActionsExport'))
+        await btn!.trigger('click')
+        await flushPromises()
+        expect(anchors).toHaveLength(1)
+        expect(anchors[0].download).toBe('admin-actions-2026-12-13.csv')
+        wrapper.unmount()
+      } finally {
+        day.mockRestore()
+        spy.mockRestore()
+      }
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('导出失败 → 错误提示非静默', async () => {
     fetchMock.mockResolvedValue({
       ok: false,

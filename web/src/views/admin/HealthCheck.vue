@@ -126,7 +126,7 @@ import { useI18n } from 'vue-i18n'
 import { useArtistStore } from '../../stores/artist'
 // 0818 方案 A：更新命令复制走公共剪贴板封装（同 ScheduleSharePage 口径）
 import { copyText as copyToClipboard } from '../../utils/clipboard'
-import { formatDateTime } from '../../utils/datetime'
+import { formatDateTime, todayStr } from '../../utils/datetime'
 // v0.34 任务3：状态 emoji 改 SVG（保留状态语义色）
 import { CircleCheck, Warning, CircleClose, QuestionFilled, ArrowDown } from '@element-plus/icons-vue'
 
@@ -256,7 +256,8 @@ async function downloadReport() {
     a.href = url
     a.download = filenameFromDisposition(
       res.headers.get('Content-Disposition'),
-      `health-report-${new Date().toISOString().slice(0, 10)}.json`
+      // F0124：兜底文件名取本地日（todayStr 单源），曾用 toISOString 本地 0~8 点落前一天
+      `health-report-${todayStr()}.json`
     )
     a.click()
     // 延迟注销（与 utils/download.ts 同口径）：非 Chromium 内核的下载导航异步消费 blob URL，

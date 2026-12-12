@@ -203,16 +203,16 @@ export function promoteOrder(orderId: number, expectedVersion?: number): OrderDe
 
 /**
  * 自动递补（auto_promote=1 时，正式区空位后触发）
- * 从缓冲区取最早一单递补，循环直到正式区满或缓冲区空
+ * 从缓冲区按顺序递补至可用正式位满或缓冲区空；仅连续取消补结旧窗口时可预留一位。
  */
-export function tryAutoPromote(artistId: number): void {
+export function tryAutoPromote(artistId: number, reservedFormalSlots: 0 | 1 = 0): void {
   const artist = db.prepare('SELECT * FROM artists WHERE id = ?').get(artistId) as Artist | undefined
   if (!artist || !artist.auto_promote || artist.batch_limit == null) return
 
-  const N = artist.batch_limit
+  const target = artist.batch_limit - reservedFormalSlots
   for (;;) {
     const formalCount = countActiveZoneOrders(artistId, 'formal')
-    if (formalCount >= N) break
+    if (formalCount >= target) break
 
     const next = db.prepare(`
       SELECT id FROM orders WHERE artist_id = ? AND queue_zone = 'buffer' AND ${ACTIVE_ORDER_SQL}
@@ -254,6 +254,8 @@ interface UndoWindowRow {
 export function cancelOrderWithUndo(orderId: number, confirmPaidCancel: boolean = false, expectedVersion?: number): OrderDetail {
   const order = getOrder(orderId)
   if (!order) throw new AppError(E.ORDER_NOT_FOUND)
+  // 重复请求不能把撤销前的状态改写为 cancelled，也不能作废另一单的撤销窗口。
+  if (order.status === 'cancelled') throw new AppError(E.ORDER_CONFLICT, 409)
   // audit-a R-2 同款：已收款取消必须显式确认
   if ((order.paid_total_cents ?? 0) > 0 && !confirmPaidCancel) {
     throw new AppError(E.CANCEL_WITH_PAYMENT, 409, { paidCents: order.paid_total_cents })
@@ -270,7 +272,8 @@ export function cancelOrderWithUndo(orderId: number, confirmPaidCancel: boolean 
     ).all(order.artist_id) as Array<{ artist_id: number }>
     db.prepare('UPDATE cancel_undo_windows SET consumed = 2 WHERE artist_id = ? AND consumed = 0').run(order.artist_id)
 
-    updateOrderChecked(orderId, expectedVersion, 'status = ?, completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)', 'cancelled')
+    // 未传版本也只允许取消刚才校验的快照，避免并发请求覆盖已提交的撤销窗口。
+    updateOrderChecked(orderId, expectedVersion ?? order.version, 'status = ?, completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)', 'cancelled')
     logActivity(orderId, 'status_change', 'artist', { from: order.status, to: 'cancelled', undoWindow: true })
 
     db.prepare('INSERT INTO cancel_undo_windows (order_id, artist_id, prev_status, expires_at) VALUES (?, ?, ?, ?)')
@@ -281,8 +284,8 @@ export function cancelOrderWithUndo(orderId: number, confirmPaidCancel: boolean 
     // 注意：本次取消自己的窗口仍延迟结算（撤销期内不动自己那份队列，原设计不变）
     for (const row of superseded) {
       compactQueue(row.artist_id)
-      // SPEC-004: 名额释放后的自动递补一并补上
-      tryAutoPromote(row.artist_id)
+      // 只在这次补结旧窗口时为刚取消的正式单留一位，后续手动递补等操作不受限。
+      tryAutoPromote(row.artist_id, order.queue_zone === 'formal' ? 1 : 0)
     }
 
     return getOrder(orderId)!
@@ -311,15 +314,13 @@ export function undoCancelOrder(orderId: number, artistId: number): OrderDetail 
 
     // 恢复原状态：撤销是回滚操作，不走 STATUS_TRANSITIONS 前向断言（cancelled 无前向出路）；
     // version 不带守卫（窗口同事务新写入，无并发覆盖面）
-    // 审计 #21 补充 B：窗口期内正式名额可能已被递补占用——恢复正式区订单会越 batch_limit，拒绝并提示
-    if (order.queue_zone === 'formal') {
-      const artist = db.prepare('SELECT batch_limit FROM artists WHERE id = ?').get(order.artist_id) as { batch_limit: number | null } | undefined
-      if (artist?.batch_limit != null) {
-        const formalCount = countActiveZoneOrders(order.artist_id, 'formal')
-        if (formalCount >= artist.batch_limit) {
-          throw new AppError(E.BATCH_FULL_ACTION, 409, { limit: artist.batch_limit, current: formalCount })
-        }
-      }
+    // 撤销回到原分区；窗口内名额可能已被新单或递补占用。与建单一致，未启用名额时不设限。
+    const artist = db.prepare('SELECT batch_limit, buffer_limit FROM artists WHERE id = ?')
+      .get(artistId) as Pick<Artist, 'batch_limit' | 'buffer_limit'> | undefined
+    if (artist?.batch_limit != null) {
+      const limit = order.queue_zone === 'formal' ? artist.batch_limit : (artist.buffer_limit ?? 0)
+      const current = countActiveZoneOrders(artistId, order.queue_zone)
+      if (current >= limit) throw new AppError(E.BATCH_FULL_ACTION, 409, { limit, current })
     }
     if (win.prev_status === 'done') {
       updateOrderChecked(orderId, undefined, 'status = ?', win.prev_status)
@@ -342,7 +343,7 @@ export function undoCancelOrder(orderId: number, artistId: number): OrderDetail 
 
 /**
  * 过期窗口结算：标记 consumed=2 + 补执行队列重排/递补。
- * 两个触发点：队列读入口懒清理（传 artistId）与启动时全局扫描（拍板⑥，复用迁移崩溃恢复思路）。
+ * 队列读取、启用自动递补时的建单分区前按画师结算；启动时全局扫描。
  */
 export function settleExpiredUndoWindows(artistId?: number): void {
   const now = Date.now()

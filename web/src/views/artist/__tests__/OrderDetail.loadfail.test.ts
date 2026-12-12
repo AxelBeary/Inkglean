@@ -231,6 +231,19 @@ describe('OrderDetail 首载失败错误态 + 骨架（REQ-037 F1/F2）', () => 
     h.msgError.mockClear()
   })
 
+  it('详情卸载后刷新失败不在下一页弹错', async () => {
+    const order = buildOrder()
+    h.getOrder.mockResolvedValueOnce(order)
+    const wrapper = await mountDetail(order)
+    let reject!: (error: Error) => void
+    h.getOrder.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
+    const pending = (wrapper.vm as unknown as { loadOrder(): Promise<void> }).loadOrder()
+    wrapper.unmount()
+    reject(new Error('offline'))
+    await pending
+    expect(h.msgError).not.toHaveBeenCalled()
+  })
+
   it('getOrder reject：渲染页内错误态（loadFailed 文案 + 重试按钮），不弹 toast', async () => {
     h.getOrder.mockRejectedValueOnce(new Error('load boom'))
     const wrapper = await mountDetail(null)

@@ -34,11 +34,33 @@ export interface BoardOrderLite {
   _zone?: string
 }
 
-/** 解析后端日期字符串为本地 Date（兼容 'YYYY-MM-DD' 与 ISO） */
-export function parseDate(str: string | null | undefined): Date | null {
-  if (!str) return null
-  const d = new Date(str)
-  return isNaN(d.getTime()) ? null : d
+/** 纯日期是本地日历日（不能让负时区退一天），创建和截稿时刻才换算时区。 */
+export function parseDate(s: string | null | undefined): Date | null {
+  if (!s) return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) {
+    const d = new Date(s + 'T00:00:00')
+    return dateKey(d) === s ? d : null
+  }
+  // SQLite 空格时间串是 UTC；已有时区的 ISO 和无时区的本地 T 串保持原义。
+  const sqlite = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(s)
+  const d = new Date(sqlite ? s.replace(' ', 'T') + 'Z' : s)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+
+/** 看板标签、日期选择器和变更比较都使用本地日。 */
+export function localDateKey(value: string | null | undefined): string | null {
+  const d = parseDate(value)
+  return d ? dateKey(d) : null
+}
+
+/** 服务端把纯日期存为 UTC 零点。负时区改发所选日的本地零点，避免重载退一天。
+ *  其他时区保留纯日期请求，撤销时按原 UTC 时刻恢复。 */
+export function deadlineForWrite(value: string | null | undefined): string | null {
+  if (!value) return null
+  const d = parseDate(value)
+  if (!d) return null
+  if (value.length === 10 && d.getTimezoneOffset() <= 0) return value
+  return d.toISOString()
 }
 
 /** 日期 → 'YYYY-MM-DD' 键（本地时区） */
@@ -66,8 +88,8 @@ export function bandClass(order: BoardOrderLite) {
   }
   if (['delivered', 'done'].includes(order.status)) return ['cal-band--done', 'band-done']
   const deadline = parseDate(order.deadline)
-  // 围狫 a1-7: 逾期判定按本地日归零比较（parseDate('YYYY-MM-DD') 是 UTC 零点，UTC+8 下今天截稿当天不应显逾期；
-  // 同 OrderDetail daysLeft 写法）
+  // 逾期和临期只按本地日比较，晚间截稿也不能多算一天。
+  deadline?.setHours(0, 0, 0, 0)
   const todayStart = new Date()
   todayStart.setHours(0, 0, 0, 0)
   if (deadline && deadline < todayStart && !['delivered', 'done'].includes(order.status)) {
@@ -87,8 +109,6 @@ export function bandClass(order: BoardOrderLite) {
 
 /** hover tooltip：订单号 + 截稿日 + 状态 */
 export function bandTooltip(order: BoardOrderLite, t: (key: string) => string) {
-  const deadline = order.deadline
-    ? String(order.deadline).slice(0, 10)
-    : t('queue.calNoDeadline')
+  const deadline = localDateKey(order.deadline) ?? t('queue.calNoDeadline')
   return `#${order.order_no} · ${deadline} · ${t(`common.orderStatus.${order.status}`)}`
 }

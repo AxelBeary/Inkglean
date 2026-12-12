@@ -2,6 +2,7 @@ import { requireAdmin } from '../../shared/middleware/auth.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
 import { runHealthChecks, buildDiagnosticReport } from './health.service.js'
 import { MIGRATIONS } from '../../db/init.js'
+import { toLocalDateString } from '../../utils/date.js'
 import type { FastifyInstance } from 'fastify'
 
 // ============================================
@@ -25,7 +26,8 @@ export default async function healthRoutes(fastify: FastifyInstance) {
   fastify.get('/api/admin/health/download', { preHandler: requireAdmin }, async (_request, reply) => {
     const report = await buildDiagnosticReport(LATEST_VERSION)
     const json = JSON.stringify(report, null, 2)
-    const filename = `health-report-${new Date().toISOString().slice(0, 10)}.json`
+    // F0124：文件名日期戳取本地日（曾用 toISOString → UTC+8 本地 0~8 点下载落前一天）
+    const filename = `health-report-${toLocalDateString(new Date())}.json`
     reply.header('Content-Type', 'application/json; charset=utf-8')
     reply.header('Content-Disposition', `attachment; filename="${filename}"`)
     return reply.send(json)

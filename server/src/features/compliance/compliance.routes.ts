@@ -8,7 +8,7 @@ import { E } from '../../shared/errors.js'
 import * as artistService from '../artist/artist.service.js'
 // R-2 抽取：CSV 出口口径（含公式注入中和）与收入导出共用 shared/csv.ts 单一事实源
 import { csvHeader, csvLine, CSV_BOM, CSV_CONTENT_TYPE, CSV_CRLF } from '../../shared/csv.js'
-import { localDateRangeToUtc } from '../../utils/date.js'
+import { localDateRangeToUtc, toLocalDateString } from '../../utils/date.js'
 import { Readable } from 'stream'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 
@@ -24,6 +24,20 @@ import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 
 /** 本地日历日的形态约束（R-2 导出时间范围用；历法合法性由 utils/date 的 assertLocalDateString 兜底） */
 const DATE_PATTERN = '^\\d{4}-\\d{2}-\\d{2}$'
+
+/**
+ * 管理动作导出文件名：日期戳取**本地日**（F0124）。
+ * 曾用 toISOString().slice(0,10)，UTC+8 本地 0~8 点导出会落前一天，与账本「导出日」对不上。
+ * 文件名只含安全字符（数字/连字符），不进 header 注入面。
+ */
+export function buildAdminActionsExportFilename(
+  q: { from?: string; to?: string },
+  now: Date = new Date()
+): string {
+  const stamp = toLocalDateString(now).replace(/-/g, '')
+  const range = q.from && q.to ? `-${q.from.replace(/-/g, '')}-${q.to.replace(/-/g, '')}` : ''
+  return `admin-actions${range}-${stamp}.csv`
+}
 
 export default async function complianceRoutes(fastify: FastifyInstance) {
 
@@ -147,14 +161,6 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
     })
   }
 
-  /** 导出文件名：带时间戳与筛选标记，避免多次导出互相覆盖（文件名只含安全字符，不进 header 注入面） */
-  function buildExportFilename(q: {
-    from?: string; to?: string
-  }): string {
-    const stamp = new Date().toISOString().slice(0, 10).replace(/-/g, '')
-    const range = q.from && q.to ? `-${q.from.replace(/-/g, '')}-${q.to.replace(/-/g, '')}` : ''
-    return `admin-actions${range}-${stamp}.csv`
-  }
 
   /**
    * POST /api/public/reports
@@ -320,7 +326,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
       request.ip
     )
 
-    const filename = buildExportFilename(q)
+    const filename = buildAdminActionsExportFilename(q)
     reply.header('Content-Type', CSV_CONTENT_TYPE)
     reply.header('Content-Disposition', `attachment; filename="${filename}"`)
     // 审计类导出不允许被中间层缓存（CDN/反代），否则同一份留痕可能被非管理员从缓存取到

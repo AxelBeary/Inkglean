@@ -9,7 +9,7 @@
  *
  * 认证范式照抄 tests/admin-actions-audit.test.ts（setAdmin + authH，step-up 需 admin_verified）
  */
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, type ArtistRow } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
@@ -131,6 +131,21 @@ describe('R-2 管理动作留痕导出（GET /api/admin/admin-actions/export）'
     // 数据行包含被导出的动作与导出自身的留痕（导出先记账再取数，故自身也在这一份里）
     expect(lines.some(l => l.includes('artist_ban') && l.includes('恶意引流'))).toBe(true)
     expect(lines.some(l => l.includes('admin_actions_export'))).toBe(true)
+  })
+
+  // F0124：文件名日期戳取本地日。曾用 toISOString，UTC+8 本地 0~8 点导出会落前一天，
+  // 导出账本按文件名的「导出日」归档就对不上当天。
+  it('TC-EXP-04b: 文件名日期取本地日（本地凌晨导出不落 UTC 前一天）', async () => {
+    // 本地 2026-12-13 00:30 → UTC 仍是 2026-12-12 16:30；文件名必须是 20261213
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 13, 0, 30, 0))
+      const res = await get('/api/admin/admin-actions/export')
+      expect(res.statusCode).toBe(200)
+      expect(res.headers['content-disposition']).toBe('attachment; filename="admin-actions-20261213.csv"')
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('TC-EXP-05: 空结果 → 只有表头一行（仍是合法 CSV，不是 404/500）', async () => {

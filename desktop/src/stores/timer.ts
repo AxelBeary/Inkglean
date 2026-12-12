@@ -93,9 +93,25 @@ function normalize(raw: unknown, now = Date.now()): TimerState {
   return ensureToday(live, now)
 }
 
-function load(now = Date.now()): TimerState {
+// 本窗写 localStorage 不会收到 storage 事件。设置暂存期间只走内存心跳，
+// 成功后立即采用导入值，失败后保留本地在跑段（包括等待写库期间的时间）。
+const TIMER_RESTORE_END = 'desktop-timer-restore-end'
+let restoring = false
+
+export function holdTimerWrites(): (committed: boolean) => void {
+  restoring = true
+  return committed => {
+    restoring = false
+    if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent(TIMER_RESTORE_END, { detail: committed }))
+  }
+}
+
+function readTimer(): string | null {
+  try { return localStorage.getItem(STORAGE_KEY) } catch { return null }
+}
+
+function load(raw: string | null, now = Date.now()): TimerState {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY)
     return normalize(raw ? JSON.parse(raw) : null, now)
   } catch {
     return defaultState(now)
@@ -112,13 +128,28 @@ export function formatSeconds(total: number): string {
 }
 
 export const useTimerStore = defineStore('desktop-timer', () => {
-  const state = ref<TimerState>(load())
+  let lastRaw = readTimer()
+  const state = ref<TimerState>(load(lastRaw))
   /** 心跳刻度（计时中每秒刷新一次，驱动在跑段的实时显示；暂停时由常驻体检每 30 秒推一次） */
   const now = ref(Date.now())
   let ticker: ReturnType<typeof setInterval> | null = null
 
+  let pendingWrite = false
   function persist() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state.value)) } catch { /* 写失败静默，计时非关键路径 */ }
+    if (restoring) {
+      pendingWrite = true
+      return
+    }
+    try {
+      // 另一个窗口可能已经替换或清空计时数据，而 storage 事件还在排队。
+      if (localStorage.getItem(STORAGE_KEY) !== lastRaw) {
+        reloadTimer()
+        return
+      }
+      const raw = JSON.stringify(state.value)
+      localStorage.setItem(STORAGE_KEY, raw)
+      lastRaw = raw
+    } catch { /* 写失败静默，计时非关键路径 */ }
   }
 
   /** 体检（DSK-04/05）：先把「应用曾关闭 / 系统曾休眠」的时长按最后一跳收掉，再把归属日校正到本地今天。
@@ -159,19 +190,24 @@ export const useTimerStore = defineStore('desktop-timer', () => {
     }
   }
 
+  function reloadTimer() {
+    lastRaw = readTimer()
+    now.value = Date.now()
+    state.value = load(lastRaw, now.value)
+    syncTicker()
+  }
+
   /** 跨窗口同步：另一窗口 start/pause/stop 或心跳落盘后，storage 事件触发本窗口回读 */
   function onStorage(e: StorageEvent) {
-    if (e.key !== STORAGE_KEY) return
-    state.value = load()
-    now.value = Date.now()
-    syncTicker()
+    if (e.key === STORAGE_KEY && !restoring) reloadTimer()
   }
 
   /** 窗口隐藏/关闭前补一跳（DSK-04）：让「最后活着的时刻」贴近真实关窗时刻
    *  （强杀/断电来不及跑这里，仍有 BEAT_MS 心跳兜底，最坏多算一跳） */
   function onHide(): void {
     // 他窗或本窗导入刚替换了快照时，旧内存的在跑段不能借关窗心跳写回去。
-    const st = load()
+    if (restoring) return
+    const st = load(readTimer())
     if (!st.running) return
     const n = Date.now()
     now.value = n
@@ -187,6 +223,11 @@ export const useTimerStore = defineStore('desktop-timer', () => {
 
   if (typeof window !== 'undefined') {
     window.addEventListener('storage', onStorage)
+    window.addEventListener(TIMER_RESTORE_END, event => {
+      if ((event as CustomEvent<boolean>).detail) reloadTimer()
+      else if (pendingWrite) persist() // 长时间写库失败，立即补回等待期间的心跳，防重开误判休眠
+      pendingWrite = false
+    })
     window.addEventListener('pagehide', onHide)
   }
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible)

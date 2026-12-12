@@ -68,6 +68,43 @@ describe('HealthCheck 诊断包下载', () => {
     delete (URL as unknown as { revokeObjectURL?: unknown }).revokeObjectURL
   })
 
+  // F0124：服务端未回 Content-Disposition 时的兜底文件名用本地日，
+  // 曾用 toISOString → 本地 0~8 点下载落前一天。
+  it('无 Content-Disposition → 兜底文件名用本地日（本地凌晨不落 UTC 前一天）', async () => {
+    // 本地 2026-12-13 00:30 → UTC 仍是 2026-12-12 16:30
+    vi.setSystemTime(new Date(2026, 11, 13, 0, 30, 0))
+    fetchMock.mockResolvedValue({
+      ok: true,
+      status: 200,
+      headers: { get: () => null },
+      blob: () => Promise.resolve(new Blob(['{}'], { type: 'application/json' }))
+    })
+    const anchors: HTMLAnchorElement[] = []
+    const original = document.createElement.bind(document)
+    const spy = vi.spyOn(document, 'createElement').mockImplementation(((tag: string, opts?: unknown) => {
+      const el = original(tag, opts as ElementCreationOptions | undefined) as HTMLElement
+      if (tag === 'a') anchors.push(el as HTMLAnchorElement)
+      return el
+    }) as typeof document.createElement)
+    try {
+      const wrapper = mountPage()
+      await flushPromises()
+      await wrapper.findAll('button').find(b => b.text().includes('admin.health.start'))!.trigger('click')
+      await flushPromises()
+
+      const dl = wrapper.findAll('button').find(b => b.text() === 'admin.health.download')
+      expect(dl, '下载按钮必须渲染').toBeTruthy()
+      await dl!.trigger('click')
+      await flushPromises()
+
+      expect(anchors).toHaveLength(1)
+      expect(anchors[0].download).toBe('health-report-2026-12-13.json')
+      wrapper.unmount()
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
   it('下载后不立即注销 blob URL，60s 后才注销', async () => {
     const wrapper = mountPage()
     await flushPromises()
