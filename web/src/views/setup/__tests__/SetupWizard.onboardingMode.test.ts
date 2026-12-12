@@ -83,6 +83,28 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+describe('创建管理员首屏', () => {
+  it.each(['zh-CN', 'en'] as const)('%s：仅第二步启用紧凑布局，保留提示和默认工作室选项', async (locale) => {
+    const wrapper = mountWizard(locale)
+    const labels = locale === 'en' ? enCopy : copy
+    expect(wrapper.find('.admin-step').exists()).toBe(false)
+    await wrapper.get('.step-panel .btn-primary').trigger('click')
+    const panel = wrapper.get('.admin-step')
+    expect(panel.get('.prep-notice').text()).toBe(labels.step2Prep)
+    expect(panel.findAll('.field-input')).toHaveLength(4)
+    expect(panel.get('.btn-row .btn-primary').text()).toBe(labels.step2Submit)
+    const studio = panel.get<HTMLInputElement>('input[type="checkbox"]')
+    expect(studio.element.checked).toBe(true)
+    await studio.setValue(false)
+    expect(panel.find('.studio-fields').exists()).toBe(false)
+    await studio.setValue(true)
+    expect(panel.findAll('.studio-fields .field-input')).toHaveLength(2)
+    await panel.get('.btn-secondary').trigger('click')
+    expect(wrapper.find('.admin-step').exists()).toBe(false)
+    wrapper.unmount()
+  })
+})
+
 describe('开箱向导步进器与新增步的对齐', () => {
   it('步进器渲染 5 格，第 3 格就是「画师入驻方式」，末格仍是「设置完成」', () => {
     const wrapper = mountWizard('zh-CN')
@@ -224,6 +246,26 @@ describe('上一步链路闭环', () => {
 })
 
 describe('在入驻方式步刷新：进度恢复不跳过该步', () => {
+  it('安装口令不落进度标记，刷新后可在本步重新填写并继续', async () => {
+    const key = 'inkglean-setup-pending-totp'
+    window.sessionStorage.setItem(key, JSON.stringify({
+      totpSecret: 'sample', otpauthUri: 'sample', adminQq: '12345678', step: 3, onboardingMode: 'manual'
+    }))
+    const wrapper = mountWizard('zh-CN')
+    await flushPromises()
+    useSetupStore().tokenRequired = true
+    await wrapper.vm.$nextTick()
+    await navButton(wrapper, copy.stepModeSubmit).trigger('click')
+    expect(h.setOnboardingMode).not.toHaveBeenCalled()
+    await wrapper.get('input[type="password"]').setValue('sample-input')
+    await navButton(wrapper, copy.stepModeSubmit).trigger('click')
+    await flushPromises()
+    expect(h.setOnboardingMode).toHaveBeenCalledWith('manual', 'sample-input')
+    expect(window.sessionStorage.getItem(key)).not.toContain('sample-input')
+    expect(useSetupStore().currentStep).toBe(4)
+    wrapper.unmount()
+  })
+
   it('标记停在入驻方式步 → 刷新后回到本步并还原已选 manual（不再直跳扫码步）', async () => {
     // 回归（2026-12-08 深调 m3）：旧恢复逻辑只要见到 pending 标记就 currentStep=扫码，
     // onboarding_mode 从未 POST，且全仓没有第二处 UI 能改它。

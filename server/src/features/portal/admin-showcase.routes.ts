@@ -3,7 +3,7 @@ import * as showcaseService from './showcase.service.js'
 import * as complianceService from '../compliance/compliance.service.js'
 import { requireAdmin } from '../../shared/middleware/auth.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
-import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 // ============================================
 // 管理端展示位编排（v88）
@@ -57,7 +57,7 @@ export default async function adminShowcaseRoutes(fastify: FastifyInstance): Pro
         }
       }
     }
-  }, async (request: FastifyRequest, reply: FastifyReply) => {
+  }, async (request: FastifyRequest) => {
     const { artistIds } = request.body as { artistIds: number[] }
 
     // 写库与留痕必须同成同败：writeAdminAction 不自开事务，外层开一个让它挂进来

@@ -45,8 +45,8 @@ export const stepUpApi = {
 // ─── REQ-038/039: 开箱向导（仅未初始化阶段可用） ───
 export const setupApi = {
   /** 写入画师入驻方式（9/12 余批补的部署期写入通道；初始化完成后服务端永久 410，届时本向导路由也已销毁） */
-  setOnboardingMode: (mode: OnboardingMode): Promise<SetOnboardingModeResult> =>
-    postJson('/setup/onboarding-mode', { mode })
+  setOnboardingMode: (mode: OnboardingMode, token?: string): Promise<SetOnboardingModeResult> =>
+    postJson('/setup/onboarding-mode', { mode, token })
 }
 
 // ─── REQ-039: 邀请码注册（公开） ───

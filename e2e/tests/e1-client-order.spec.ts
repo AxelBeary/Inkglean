@@ -3,6 +3,10 @@ import { test, expect } from '../fixtures/auth.js'
 // E1: 客户下单 — 下单页 → 选尺寸 → 选增项 → 填表 → 提交 → 成功提示
 // SPEC-PRICE-2：画风模型唯一（单画风退化为 4 步：选尺寸→选增项→写需求→联系方式）
 test('E1 客户下单完整流程', async ({ page }) => {
+  let submissions = 0
+  page.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/orders') submissions++
+  })
   await page.goto('/artist/alice/order')
   await expect(page.locator('.step-indicator')).toBeVisible()
 
@@ -42,4 +46,33 @@ test('E1 客户下单完整流程', async ({ page }) => {
   await expect(page.getByRole('heading', { name: '约稿提交成功！' })).toBeVisible({ timeout: 10_000 })
   // F1 围剿：成功票据展示私密追踪链接提示（凭链接查进度）
   await expect(page.locator('.receipt-track-hint')).toBeVisible()
+
+  // 浏览器后退必须回到同一张回执，前进再后退也不能丢失或重提。
+  const ticket = page.locator('.receipt--success')
+  const rows = ticket.locator('.receipt-row strong')
+  const [orderNo, styleSize, total] = await rows.allTextContents()
+  expect(orderNo).toBeTruthy()
+  expect(styleSize).toContain('头像')
+  expect(total).toContain('50.00')
+  await ticket.locator('.receipt-track-private .receipt-btn:not(.receipt-btn--primary)').click()
+  for (let i = 0; i < 2; i++) {
+    if (i > 0) await page.goForward()
+    await expect(page.locator('.result-order-number')).toContainText(orderNo)
+    await page.goBack()
+    await expect(ticket).toBeVisible()
+    await expect(rows.first()).toHaveText(orderNo)
+    await expect(rows.nth(1)).toHaveText(styleSize)
+    await expect(ticket.locator('.receipt-success-total strong')).toHaveText(total)
+    await expect(ticket.locator('.receipt-track-private .receipt-link-button')).toHaveAttribute('aria-expanded', 'false')
+  }
+
+  // 从画师主页主动开新单，应拿到全新的表单。
+  await page.goForward()
+  await expect(page.locator('.result-order-number')).toContainText(orderNo)
+  await page.locator('.track-page .el-page-header__back').click()
+  await page.locator('.artist-home .classic-cta').click()
+  await expect(page.locator('.size-pick').first()).toBeVisible()
+  await expect(ticket).toBeHidden()
+  await expect(page.locator('.consent-adult-check input')).not.toBeChecked()
+  expect(submissions).toBe(1)
 })

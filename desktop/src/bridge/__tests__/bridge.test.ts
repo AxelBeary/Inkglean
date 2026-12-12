@@ -5,7 +5,6 @@ import { describe, it, expect, afterEach } from 'vitest'
 import {
   isDesktop,
   ping,
-  openWithSystem,
   BridgeUnavailableError,
   notify,
   setCloseBehavior,
@@ -37,8 +36,10 @@ describe('原生能力逃生门', () => {
     await expect(ping()).rejects.toThrow(BridgeUnavailableError)
   })
 
-  it('openWithSystem 在浏览器环境抛 BridgeUnavailableError', async () => {
-    await expect(openWithSystem('C:\\test.clip')).rejects.toThrow(BridgeUnavailableError)
+  it('工程文件由专用桥打开，主窗口不再申请通用打开路径权限', async () => {
+    const { default: main } = await import('../../../src-tauri/capabilities/default.json')
+    expect(main.permissions).not.toContain('opener:allow-open-path')
+    expect(main.permissions).toContain('opener:default')
   })
 
   it('错误信息带能力名便于排查', async () => {

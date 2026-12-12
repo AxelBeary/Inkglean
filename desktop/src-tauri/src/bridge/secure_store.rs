@@ -85,6 +85,23 @@ pub(crate) fn check_readable_key(window_label: &str, key: &str) -> Result<(), St
     }
 }
 
+/// 接管成功调用返回的系统缓冲区，空结果不构造空指针切片。
+///
+/// # Safety
+/// 仅传入系统刚分配的输出，调用后不再使用原缓冲区。
+unsafe fn take_output(blob: DATA_BLOB) -> Result<Vec<u8>, String> {
+    if blob.pbData.is_null() {
+        return if blob.cbData == 0 {
+            Ok(Vec::new())
+        } else {
+            Err("系统返回的数据不完整".to_string())
+        };
+    }
+    let bytes = unsafe { std::slice::from_raw_parts(blob.pbData, blob.cbData as usize) }.to_vec();
+    let _ = unsafe { LocalFree(HLOCAL(blob.pbData.cast())) };
+    Ok(bytes)
+}
+
 fn dpapi_protect(data: &[u8]) -> Result<Vec<u8>, String> {
     unsafe {
         let in_blob = DATA_BLOB {
@@ -102,9 +119,7 @@ fn dpapi_protect(data: &[u8]) -> Result<Vec<u8>, String> {
             &mut out_blob,
         )
         .map_err(|e| format!("加密失败: {e}"))?;
-        let out = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize).to_vec();
-        let _ = LocalFree(HLOCAL(out_blob.pbData as *mut std::ffi::c_void));
-        Ok(out)
+        take_output(out_blob)
     }
 }
 
@@ -125,9 +140,7 @@ fn dpapi_unprotect(data: &[u8]) -> Result<Vec<u8>, String> {
             &mut out_blob,
         )
         .map_err(|e| format!("解密失败: {e}"))?;
-        let out = std::slice::from_raw_parts(out_blob.pbData, out_blob.cbData as usize).to_vec();
-        let _ = LocalFree(HLOCAL(out_blob.pbData as *mut std::ffi::c_void));
-        Ok(out)
+        take_output(out_blob)
     }
 }
 
@@ -137,7 +150,10 @@ pub fn secure_save(app: tauri::AppHandle, key: String, value: String) -> Result<
     check_writable_key(&key)?;
     let path = secrets_dir(&app)?.join(format!("{key}.bin"));
     let encrypted = dpapi_protect(value.as_bytes())?;
-    std::fs::write(path, encrypted).map_err(|e| e.to_string())
+    if encrypted.is_empty() {
+        return Err("加密结果为空，已保留原文件".to_string());
+    }
+    super::files::write_atomic(&path, &encrypted)
 }
 
 /// 读取并解密；不存在返回 None，密文损坏视为无值（重新登录即可）
@@ -179,6 +195,16 @@ pub fn secure_delete(app: tauri::AppHandle, key: String) -> Result<(), String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn empty_output_and_synthetic_data_round_trip() {
+        assert_eq!(unsafe { take_output(DATA_BLOB::default()) }.unwrap(), b"");
+        for sample in [b"".as_slice(), b"sample"] {
+            let protected = dpapi_protect(sample).unwrap();
+            assert!(!protected.is_empty());
+            assert_eq!(dpapi_unprotect(&protected).unwrap(), sample);
+        }
+    }
 
     /// 非白名单 key 一律拒（旧口径只查字符集，等于允许拿任意 key 去试解 secrets/ 下的文件）
     #[test]

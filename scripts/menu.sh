@@ -220,8 +220,8 @@ act_verify_backup() {
 act_restore() {
   title "从备份恢复数据库"
   need_docker || return 1
-  bad "这会用备份覆盖当前数据库，磁盘上的现有数据将丢失"
-  info "恢复脚本自身会先做一份 pre-restore 快照（不会自动回滚）"
+  bad "这会停止运行中的 web 并用备份覆盖当前数据库"
+  info "恢复失败时请先核对回滚结果，再手动启动 web"
   local dir="data/backups"
   local list
   list=$(ls -t "$dir"/commission.db.bak-* 2>/dev/null | grep -vE 'bak-pre-update-|bak-weekly-' | head -8 || true)
@@ -244,24 +244,50 @@ act_restore() {
   if [ "$idx" -lt 0 ] || [ "$idx" -ge "${#arr[@]}" ]; then bad "序号超出范围"; return 1; fi
   local target="${arr[$idx]}"
   local base; base=$(basename "$target")
-  if ! confirm_danger "用 $base 覆盖当前数据库" "当前数据会先快照，但不会自动回滚"; then
+  if ! confirm_danger "用 $base 覆盖当前数据库" "原库会移到 pre-restore 留存，复制或校验失败时尝试自动回滚"; then
     info "已取消"
     return 0
   fi
-  # 新镜像里是预编译 JS；旧镜像只有 TS，两条都试
-  # 2026-12-05 起镜像内已删 npm/npx，回退路径改走 node_modules/.bin/tsx（不依赖包管理器）
-  if ! docker compose exec -T -w /app/server web node dist/scripts/restore-db.js "/app/$target"; then
-    warn "precompiled 路径失败，回退 tsx 路径再试"
-    docker compose exec -T -w /app/server web ./node_modules/.bin/tsx scripts/restore-db.ts "/app/$target"
+  # 本部署为单 web 实例。无容器、多个实例或状态不明时都不能确认离线。
+  local cid state rc
+  if ! cid=$(docker compose ps -aq web) || [ -z "$cid" ] || [[ "$cid" == *$'\n'* ]]; then
+    bad "无法确认唯一的 web 容器，已中止恢复"
+    return 1
   fi
-  local rc=$?
-  if [ $rc -eq 0 ]; then
-    ok "恢复完成，重启容器生效"
-    docker compose restart web >/dev/null 2>&1 || warn "容器重启失败，请手动 docker compose restart web"
+  state=$(docker inspect --format '{{.State.Status}}' "$cid") || { bad "无法确认 web 状态"; return 1; }
+  case "$state" in
+    running)
+      docker compose stop web || { bad "停止 web 失败，已中止恢复"; return 1; }
+      ;;
+    exited|created) ;;
+    *) bad "web 状态为 $state，已中止恢复"; return 1 ;;
+  esac
+  local current
+  if ! current=$(docker compose ps -aq web) || [ "$current" != "$cid" ] ||
+     ! current=$(docker inspect --format '{{.State.Status}}' "$cid") ||
+     [[ "$current" != exited && "$current" != created ]]; then
+    bad "无法确认 web 已停止，已中止恢复"
+    return 1
+  fi
+
+  # 绕过默认启动入口。仅缺少编译产物时选择 TS，恢复执行失败绝不换入口重试。
+  docker compose run --rm --no-deps --pull never -T -w /app/server --entrypoint sh web -c '
+    if [ -f dist/scripts/restore-db.js ]; then
+      exec node dist/scripts/restore-db.js "$1"
+    fi
+    exec ./node_modules/.bin/tsx scripts/restore-db.ts "$1"
+  ' restore "/app/$target"
+  rc=$?
+  if [ "$rc" -ne 0 ]; then
+    bad "恢复失败（退出码 $rc），未启动 web，请核对原库和回滚结果"
+    return "$rc"
+  fi
+  if [ "$state" = running ]; then
+    docker compose start web || { bad "数据库已恢复，但 web 启动失败"; return 1; }
+    ok "数据库已恢复，已执行 web 启动命令"
   else
-    bad "恢复失败（退出码 $rc）"
+    ok "数据库已恢复，web 保持停机"
   fi
-  return $rc
 }
 
 act_swap() {

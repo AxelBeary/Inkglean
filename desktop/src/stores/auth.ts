@@ -116,7 +116,8 @@ export const useAuthStore = defineStore('auth', () => {
     const noteCleanupFailure = (scope: string, err: unknown): void => {
       const detail = err instanceof Error ? err.message : String(err)
       cleanupErrors.push(`${scope}: ${detail}`)
-      console.error(`[auth] ${scope}: ${detail}`) // delete 失败如实上报，不静默吞
+      // eslint-disable-next-line no-console -- 后续写入成功时不会抛错，仍需保留清理失败的本机诊断。
+      console.error(`[auth] ${scope}: ${detail}`)
     }
     const clearBothKeys = async (): Promise<void> => {
       for (const key of [KEY_TOKEN, KEY_ARTIST]) {
