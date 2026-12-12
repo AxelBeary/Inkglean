@@ -20,7 +20,6 @@
             prefix-icon="Search"
             class="ol-search"
             @input="onSearchInput"
-            @clear="onSearchClear"
           />
         </div>
       </div>
@@ -55,7 +54,7 @@
   </div>
 
   <!-- P0-3: 移动端卡片视图（≤768px 替代表格；点击进详情） -->
-  <div class="order-cards">
+  <div v-if="!loading && !loadFailed" class="order-cards">
     <router-link
       v-for="row in displayedOrders" :key="row.id"
       class="order-card"
@@ -77,7 +76,7 @@
   </div>
 
   <!-- 订单列表（巡检修复批 B7: 窄屏允许横向滚动，列宽合计 1004px） -->
-  <!-- M3: 加载期骨架屏（不遮罩已渲染内容），表格 v-if="!loading" -->
+  <!-- M3: 加载期骨架屏（不遮罩已渲染内容），隐藏表格时保留排序状态 -->
   <!-- #58 返工 3：骨架要与内容同形。>768px 内容是表格 → 镜像行式骨架；
        ≤768px 内容整体换成 .order-cards（P0-3 卡片视图）→ 恢复卡片骨架 HySkeleton，
        两者由同一个容器查询互斥切换，不再让行式骨架在窄屏与卡片内容错位 -->
@@ -88,7 +87,11 @@
   <div v-if="loading" class="order-skeleton-cards" aria-hidden="true">
     <HySkeleton count="6" />
   </div>
-  <div class="order-table-wrap" v-if="!loading">
+  <div v-if="loadFailed" role="alert">
+    {{ $t('orderDetail.loadFailed') }}
+    <el-button class="ol-retry" @click="loadOrders">{{ $t('orderDetail.loadFailedRetry') }}</el-button>
+  </div>
+  <div class="order-table-wrap" v-show="!loading && !loadFailed">
     <el-table :data="displayedOrders" stripe style="width: 100%; margin-top: 16px" @row-click="onRowClick" @sort-change="onSortChange">
       <!-- R16: 缩略图列（焦点图优先，无则 —） -->
       <el-table-column :label="$t('orderList.colImage')" width="64" class-name="thumb-col">
@@ -150,10 +153,10 @@
   </div>
 
   <!-- REQ-020 F1: 搜索无结果提示（v0.38: 统一墨线空态） -->
-  <InkEmpty v-if="!loading && orders.length === 0 && searchQuery.trim()" :title="$t('orderList.noSearchResult')" />
+  <InkEmpty v-if="!loading && !loadFailed && orders.length === 0 && searchQuery.trim()" :title="$t('orderList.noSearchResult')" />
 
   <!-- S-10: 分页 -->
-  <div style="display: flex; justify-content: flex-end; margin-top: 16px">
+  <div v-if="!loadFailed" style="display: flex; justify-content: flex-end; margin-top: 16px">
     <el-pagination
       v-model:current-page="page"
       v-model:page-size="pageSize"
@@ -184,6 +187,7 @@ const route = useRoute()
 const router = useRouter()
 const orders = ref<ArtistOrderItem[]>([])
 const loading = ref(true)
+const loadFailed = ref(false)
 const filter = ref('')
 // REQ-020 F1: 搜索（300ms debounce）
 const searchQuery = ref('')
@@ -204,13 +208,10 @@ function onSearchInput() {
   // 等待输入稳定期间也不能让上次请求写入缓存或继续翻页。
   invalidateLoad()
   invalidateFullOrdersCache()
-  searchTimer = setTimeout(() => { page.value = 1; loadOrders() }, 300)
-}
-function onSearchClear() {
-  clearTimeout(searchTimer ?? undefined)
-  invalidateFullOrdersCache()
+  // 清空按钮也会触发 input，空值只在这里立即查询一次。
   page.value = 1
-  loadOrders()
+  if (!searchQuery.value) void loadOrders()
+  else searchTimer = setTimeout(loadOrders, 300)
 }
 onUnmounted(() => {
   clearTimeout(searchTimer ?? undefined)
@@ -307,6 +308,8 @@ async function fetchAllOrders(seq: number, q: string | undefined, sort: string |
 }
 
 async function loadOrders() {
+  clearTimeout(searchTimer ?? undefined)
+  loadFailed.value = false
   const mySeq = invalidateLoad()
   const q = searchQuery.value.trim() || undefined
   const sort = sortMode.value || undefined
@@ -327,6 +330,8 @@ async function loadOrders() {
     total.value = res.total ?? orders.value.length
   } catch (err) {
     if (mySeq !== loadSeq) return
+    orders.value = []
+    loadFailed.value = true
     ElMessage.error(err instanceof Error ? err.message : String(err))
   } finally {
     // F0298: 复合筛选全量拉取失败也要清进度，避免进度条卡在中间值
