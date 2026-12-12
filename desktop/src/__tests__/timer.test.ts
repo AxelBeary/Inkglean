@@ -89,6 +89,18 @@ describe('计时与持久化', () => {
     expect(timer2.running).toBe(false)
   })
 
+  it('另一窗口替换快照后，即使 storage 事件还未送达，旧心跳也不能覆盖暂停累计', () => {
+    const timer = freshStore()
+    timer.start()
+    vi.advanceTimersByTime(14_000)
+    const paused = JSON.stringify({ ...timer.state, acc: 600, running: false, startedAt: null, beatAt: null })
+    localStorage.setItem(KEY, paused)
+    vi.advanceTimersByTime(16_000)
+    expect(localStorage.getItem(KEY)).toBe(paused)
+    expect(timer.todaySeconds).toBe(600)
+    expect(timer.running).toBe(false)
+  })
+
   it('跨天自动清零（今日累计口径）', () => {
     const timer = freshStore()
     timer.start()

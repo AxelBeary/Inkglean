@@ -57,6 +57,16 @@ describe('hasLocalData（DSK-08：本地数据判定不再只看 orders）', () 
 })
 
 describe('restorePrefs（替换口径：先清后写）', () => {
+  it.each(['null', '[]', '{"shihui-a":1}', '{"huiyue_a":null}', '{"shihui-a":"new","huiyue_b":[]}'])(
+    '直接恢复非法快照 %s 也要先拒绝，原设置一个键都不动', raw => {
+      localStorage.setItem('shihui-a', 'original')
+      localStorage.setItem('huiyue_b', 'keep')
+      expect(() => restorePrefs(JSON.parse(raw), localStorage)).toThrow(/设置/)
+      expect(localStorage.getItem('shihui-a')).toBe('original')
+      expect(localStorage.getItem('huiyue_b')).toBe('keep')
+    }
+  )
+
   it('清掉现有前缀键再回写快照', () => {
     localStorage.setItem('shihui-desktop-prefs-v1', 'old')
     localStorage.setItem('huiyue_price_card_draft', 'old')
@@ -158,10 +168,21 @@ describe('inspectBackup（解包预检）', () => {
     })
   })
 
-  it('预算内的坏 JSON 仍可跳过', async () => {
+  it.each([
+    '{', 'null', '0', 'false', '"text"', '[]', '["value"]', '{"other-key":"value"}',
+    '{"shihui-x":1}', '{"shihui-x":null}', '{"huiyue_x":false}', '{"shihui-x":[]}', '{"huiyue_x":{}}'
+  ])('存在设置文件但快照非法时拒绝整个包：%s', async raw => {
     const zip = new JSZip()
     zip.file('local.db', SQLITE_DB_TEXT)
-    zip.file('prefs.json', '{')
+    zip.file('prefs.json', raw)
+    const preview = await inspectBackup(await zip.generateAsync({ type: 'base64' }))
+    expect(preview).toMatchObject({ ok: false, prefs: null, dbB64: null })
+    expect(preview.reason).toContain('设置')
+  })
+
+  it('旧包没有设置文件时，预算内的坏清单 JSON 仍可跳过', async () => {
+    const zip = new JSZip()
+    zip.file('local.db', SQLITE_DB_TEXT)
     zip.file('manifest.json', '[')
     const b64 = await zip.generateAsync({ type: 'base64' })
     expect(await inspectBackup(b64)).toMatchObject({ ok: true, prefs: null, manifestCount: null })

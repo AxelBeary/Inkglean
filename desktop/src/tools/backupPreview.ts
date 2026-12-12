@@ -66,6 +66,16 @@ export function countZipEntries(bytes: Uint8Array): number {
   return 0
 }
 
+export const INVALID_PREFS = '备份包内的设置格式无效，已拒绝导入'
+
+/** 与 dumpLocalPrefs 的导出契约一致：空对象可清空设置，其他内容必须逐项合法。 */
+export function isPreferenceSnapshot(value: unknown): value is Record<string, string> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false
+  return Object.entries(value).every(([key, item]) =>
+    (key.startsWith('shihui-') || key.startsWith('huiyue_')) && typeof item === 'string'
+  )
+}
+
 export function failedBackupPreview(reason: string): BackupPreview {
   return { ok: false, reason, dbB64: null, prefs: null, manifestCount: null }
 }
@@ -132,7 +142,7 @@ async function readOptionalJson(entry: JSZip.JSZipObject | null, budget: { remai
   try {
     return JSON.parse(new TextDecoder('utf-8', { ignoreBOM: true }).decode(await readEntry(entry, budget)))
   } catch (error) {
-    // 保留坏 JSON 可跳过的旧行为；超限必须拒绝整包。
+    // 清单解析失败可跳过；已有设置文件却读不到有效快照时由调用方拒绝整包。
     if (error instanceof ExpandedBackupLimitError) throw error
     return null
   }
@@ -156,13 +166,20 @@ export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPAN
     if (String.fromCharCode(...db.subarray(0, 16)) !== SQLITE_HEADER_MAGIC) {
       return failedBackupPreview('包内 local.db 不是有效的 SQLite 数据库（文件头不符），已拒绝导入')
     }
-    const prefs = await readOptionalJson(zip.file('prefs.json'), budget)
+    // 仅缺少设置文件才是保留本机偏好的旧包，显式 null、坏 JSON 等不能按旧包放行。
+    let prefs: BackupPreview['prefs'] = null
+    const prefsFile = zip.file('prefs.json')
+    if (prefsFile) {
+      const snapshot = await readOptionalJson(prefsFile, budget)
+      if (!isPreferenceSnapshot(snapshot)) return failedBackupPreview(INVALID_PREFS)
+      prefs = snapshot
+    }
     const manifest = await readOptionalJson(zip.file('manifest.json'), budget)
     return {
       ok: true,
       reason: '',
       dbB64: encodeBase64(db),
-      prefs: prefs && typeof prefs === 'object' ? prefs as Record<string, string> : null,
+      prefs,
       manifestCount: Array.isArray(manifest) ? manifest.length : null
     }
   } catch (error) {
