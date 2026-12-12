@@ -50,41 +50,33 @@ pub fn desktop_list_module_dirs(app: AppHandle) -> Result<Vec<String>, String> {
     Ok(out)
 }
 
-/// 读模块 manifest.json 原文（校验归前端 parseManifest；读不到给原因）
-#[tauri::command]
-pub fn desktop_read_module_manifest(app: AppHandle, dir_name: String) -> Result<String, String> {
-    if !is_safe_dir_name(&dir_name) {
+fn read_module_file(root: &Path, dir_name: &str, name: &str, limit_kb: u64) -> Result<String, String> {
+    if !is_safe_dir_name(dir_name) {
         return Err("模块目录名非法".to_string());
     }
-    let manifest = modules_dir(&app)?.join(&dir_name).join("manifest.json");
-    if !manifest.is_file() {
-        return Err("缺少 manifest.json".to_string());
+    let root = dunce::canonicalize(root).map_err(|e| e.to_string())?;
+    let path = root.join(dir_name).join(name);
+    if !path.is_file() {
+        return Err(format!("缺少 {name}"));
     }
-    // 限长读取：超大 manifest 视为非法（防资源滥用；正常声明远小于此）
-    const MAX_MANIFEST_BYTES: u64 = 64 * 1024;
-    let meta = fs::metadata(&manifest).map_err(|e| e.to_string())?;
-    if meta.len() > MAX_MANIFEST_BYTES {
-        return Err("manifest 超过 64KB 上限".to_string());
+    let path = dunce::canonicalize(path).map_err(|e| e.to_string())?;
+    if !path.starts_with(&root) {
+        return Err("模块路径越界".to_string());
     }
-    fs::read_to_string(&manifest).map_err(|e| e.to_string())
+    if fs::metadata(&path).map_err(|e| e.to_string())?.len() > limit_kb * 1024 {
+        return Err(format!("{name} 超过 {limit_kb}KB 上限"));
+    }
+    fs::read_to_string(path).map_err(|e| e.to_string())
 }
 
-/// 读模块入口文件原文（entry 已钉死 panel.js；校验归前端；限长防滥用）
+#[tauri::command]
+pub fn desktop_read_module_manifest(app: AppHandle, dir_name: String) -> Result<String, String> {
+    read_module_file(&modules_dir(&app)?, &dir_name, "manifest.json", 64)
+}
+
 #[tauri::command]
 pub fn desktop_read_module_entry(app: AppHandle, dir_name: String) -> Result<String, String> {
-    if !is_safe_dir_name(&dir_name) {
-        return Err("模块目录名非法".to_string());
-    }
-    let entry = modules_dir(&app)?.join(&dir_name).join("panel.js");
-    if !entry.is_file() {
-        return Err("缺少 panel.js".to_string());
-    }
-    const MAX_ENTRY_BYTES: u64 = 512 * 1024;
-    let meta = fs::metadata(&entry).map_err(|e| e.to_string())?;
-    if meta.len() > MAX_ENTRY_BYTES {
-        return Err("panel.js 超过 512KB 上限".to_string());
-    }
-    fs::read_to_string(&entry).map_err(|e| e.to_string())
+    read_module_file(&modules_dir(&app)?, &dir_name, "panel.js", 512)
 }
 
 // ─── 示例模块「稿情气象台」（波17 五件）：随壳内嵌，一键装进 modules 目录 ───
@@ -183,6 +175,9 @@ mod tests {
         let reserved = install_pack(&root, "Mood-Weather", "", "", "");
         let reserved_created_root = root.exists();
         install_pack(&root, id, original[0].1, original[1].1, original[2].1).unwrap();
+        assert_eq!(read_module_file(&root, id, "manifest.json", 64).unwrap(), original[0].1);
+        assert_eq!(read_module_file(&root, id, "panel.js", 512).unwrap(), original[1].1);
+        assert!(read_module_file(&root, id, "panel.js", 0).is_err());
         let duplicate = install_pack(&root, id, "second", "second", "second");
         // Windows CI 使用默认不区分大小写的文件系统；同时保留区分大小写目录上的合法行为。
         let alias_is_occupied = root.join(alias).exists();

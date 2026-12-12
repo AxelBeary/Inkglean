@@ -274,15 +274,19 @@ pub fn desktop_delete_cache_file(app: AppHandle, path: String) -> Result<(), Str
     }
 }
 
-/// 删除本地库的 -wal/-shm 边车文件（波2 DSK-09 导入整库覆写前清场）：
+/// 删除本地库的 -wal/-shm/-journal 边车文件（波2 DSK-09 导入整库覆写前清场）：
 /// WAL 模式下覆写 local.db 而残留旧 -wal/-shm，下次开库会把旧边车套到新库上致脏库/损坏。
 /// 自卫口径＝路径全部由 app_data_dir 内部推导（不收前端入参，杜绝路径穿越）；
-/// 文件名固定 local.db-wal / local.db-shm（须与 bridge/db.rs desktop_local_db_path 的 local.db 同源）；
+/// 文件名固定 local.db-wal / local.db-shm / local.db-journal（须与 bridge/db.rs desktop_local_db_path 的 local.db 同源）；
 /// 文件不在视为成功（幂等：连接干净关闭时 SQLite 本会自删边车，此处兜底崩溃残留）。
 #[tauri::command]
 pub fn desktop_delete_db_sidecar(app: AppHandle) -> Result<(), String> {
     let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    for name in ["local.db-wal", "local.db-shm"] {
+    delete_db_sidecars(&dir)
+}
+
+fn delete_db_sidecars(dir: &Path) -> Result<(), String> {
+    for name in ["local.db-wal", "local.db-shm", "local.db-journal"] {
         match fs::remove_file(dir.join(name)) {
             Ok(()) => {}
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -541,6 +545,23 @@ mod tests {
                 None => return,
             };
             let _ = fs::remove_dir_all(&own_base);
+        }
+    }
+
+    #[test]
+    fn restore_removes_only_local_db_sidecars() {
+        let tree = TempTree::new("restore-sidecars");
+        let files = ["local.db-wal", "local.db-shm", "local.db-journal", "local.db", "other.db-journal"];
+        for name in files {
+            fs::write(tree.root.join(name), b"demo").unwrap();
+        }
+        delete_db_sidecars(&tree.root).unwrap();
+        delete_db_sidecars(&tree.root).unwrap();
+        for name in &files[..3] {
+            assert!(!tree.root.join(name).exists(), "{name}");
+        }
+        for name in &files[3..] {
+            assert_eq!(fs::read(tree.root.join(name)).unwrap(), b"demo");
         }
     }
 

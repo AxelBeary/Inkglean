@@ -83,6 +83,7 @@ describe('交付文件一次性下载（815 拍板 #4）', () => {
     const after = row()
     expect(after.download_locked).toBe(0)
     expect(after.cooldown_until).toBeGreaterThan(Date.now())
+    expect(after.download_nonce).toBeNull()
     expect(after.download_attempts).toBe(0) // 本段计数清零
     expect(after.download_fail_total).toBe(3) // 累计保留
     expect(noteCount('已暂停 5 分钟')).toBe(1)
@@ -93,6 +94,7 @@ describe('交付文件一次性下载（815 拍板 #4）', () => {
   })
 
   it('TC-DL-07: 累计 9 次半途 → 彻底锁定（防故意刷）', () => {
+    orderGalleryService.startDeliverableDownload(order.id, fileId)
     // 模拟已走完两轮冷却、累计 8 次后的第三次半途
     db.prepare('UPDATE deliverables SET download_attempts = 2, download_fail_total = 8, last_started_at = ? WHERE id = ?')
       .run(Date.now(), fileId)
@@ -101,6 +103,7 @@ describe('交付文件一次性下载（815 拍板 #4）', () => {
     const after = row()
     expect(after.download_locked).toBe(1)
     expect(after.download_fail_total).toBe(9)
+    expect(after.download_nonce).toBeNull()
     expect(noteCount('已彻底锁定')).toBe(1)
   })
 

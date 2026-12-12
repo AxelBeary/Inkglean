@@ -3,7 +3,7 @@
 //   - POST /api/setup/onboarding-mode（setup 阶段专用守卫 + 生命周期 410）
 //   - 直接改库模拟 manual 的行为测试在 invite.test.ts TC-INV-12（另一码事）
 // ============================================
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist } from './setup.js'
 import { initDatabase } from '../src/db/init.js'
@@ -36,7 +36,20 @@ describe('P1 余批：POST /api/setup/onboarding-mode 写入通道', () => {
     await app.ready()
   })
 
+  it('配置安装口令时，入驻方式沿用同一校验，未填写时不改模式', async () => {
+    const sample = crypto.randomUUID()
+    vi.stubEnv('SETUP_TOKEN', sample)
+    const save = (token?: string) => app.inject({
+      method: 'POST', url: '/api/setup/onboarding-mode', payload: { mode: 'manual', token }
+    })
+    expect((await save()).statusCode).toBe(403)
+    expect(readMode()).toBe('invite')
+    expect((await save(sample)).statusCode).toBe(200)
+    expect(readMode()).toBe('manual')
+  })
+
   afterEach(async () => {
+    vi.unstubAllEnvs()
     await app.close()
   })
 

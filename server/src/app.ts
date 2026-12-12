@@ -380,14 +380,14 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
         return reply.code(403).send({ error: '文件链接无效或已过期' })
       }
       const row = db.prepare(
-        'SELECT download_locked, download_nonce FROM deliverables WHERE id = ?'
-      ).get(verified.claims.deliverableId) as { download_locked: number; download_nonce: string | null } | undefined
+        'SELECT download_locked, download_nonce, cooldown_until FROM deliverables WHERE id = ?'
+      ).get(verified.claims.deliverableId) as { download_locked: number; download_nonce: string | null; cooldown_until: number | null } | undefined
       if (!row) {
         return reply.code(403).send({ error: '文件链接无效或已过期' })
       }
       if (verified.claims.nonce) {
-        // 下载模式：锁定/nonce 不符 → 403
-        if (row.download_locked === 1 || row.download_nonce !== verified.claims.nonce) {
+        // 兼容旧数据中尚有下载标记的冷却期。
+        if (row.download_locked === 1 || (row.cooldown_until ?? 0) > Date.now() || row.download_nonce !== verified.claims.nonce) {
           return reply.code(403).send({ error: '文件链接无效或已过期' })
         }
         // HEAD 只读元数据。GET 由 onSend 等静态文件打开后消费。

@@ -549,7 +549,7 @@ export function startDeliverableDownload(orderId: number, fileId: number): { fil
       const failTotal = d.download_fail_total + 1
       if (failTotal >= HARD_LOCK_FAIL_TOTAL) {
         db.prepare(
-          'UPDATE deliverables SET download_locked = 1, download_attempts = ?, download_fail_total = ?, cooldown_until = NULL, last_started_at = NULL WHERE id = ?'
+          'UPDATE deliverables SET download_locked = 1, download_attempts = ?, download_fail_total = ?, cooldown_until = NULL, last_started_at = NULL, download_nonce = NULL WHERE id = ?'
         ).run(attempts, failTotal, d.id)
         db.prepare("INSERT INTO order_notes (order_id, content, created_by) VALUES (?, ?, 'system')")
           .run(orderId, `🔒 交付文件「${d.original_name}」累计 ${failTotal} 次未完成下载，已彻底锁定；如需再次下载请画师再许可`)
@@ -558,7 +558,7 @@ export function startDeliverableDownload(orderId: number, fileId: number): { fil
       if (attempts >= MAX_PARTIAL_ATTEMPTS) {
         const cooldownMs = DOWNLOAD_COOLDOWN_MS
         db.prepare(
-          'UPDATE deliverables SET download_attempts = 0, download_fail_total = ?, cooldown_until = ?, last_started_at = NULL WHERE id = ?'
+          'UPDATE deliverables SET download_attempts = 0, download_fail_total = ?, cooldown_until = ?, last_started_at = NULL, download_nonce = NULL WHERE id = ?'
         ).run(failTotal, now + cooldownMs, d.id)
         db.prepare("INSERT INTO order_notes (order_id, content, created_by) VALUES (?, ?, 'system')")
           .run(orderId, `⏸ 交付文件「${d.original_name}」连续 ${attempts} 次未完成下载，已暂停 5 分钟；稍后可重试（累计 ${failTotal} 次）`)

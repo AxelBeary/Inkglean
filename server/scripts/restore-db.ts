@@ -11,7 +11,7 @@
 //
 // 成功输出：RESTORE_OK <备份路径>；失败输出：RESTORE_FAILED <原因>（entrypoint 自愈据此中止启动）
 // ============================================
-import { copyFileSync, existsSync, openSync, readdirSync, readSync, renameSync, unlinkSync, closeSync } from 'fs'
+import { copyFileSync, existsSync, openSync, readdirSync, readSync, renameSync, lstatSync, rmSync, closeSync } from 'fs'
 import { resolve, dirname, join } from 'path'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
@@ -80,16 +80,18 @@ function assertSqliteMagic(dbPath: string): void {
 function validateDb(dbPath: string): void {
   assertSqliteMagic(dbPath)
   const db = new Database(dbPath, { readonly: true })
-  db.pragma('busy_timeout = 5000')
-  const integrity = db.pragma('integrity_check', { simple: true })
-  if (integrity !== 'ok') {
+  try {
+    db.pragma('busy_timeout = 5000')
+    const integrity = db.pragma('integrity_check', { simple: true })
+    if (integrity !== 'ok') {
+      throw new Error(`integrity_check 未通过: ${String(integrity)}`)
+    }
+    const fkViolations = db.pragma('foreign_key_check')
+    if (fkViolations.length > 0) {
+      throw new Error(`foreign_key_check 发现 ${fkViolations.length} 处悬空引用: ${JSON.stringify(fkViolations.slice(0, 3))}`)
+    }
+  } finally {
     db.close()
-    throw new Error(`integrity_check 未通过: ${String(integrity)}`)
-  }
-  const fkViolations = db.pragma('foreign_key_check')
-  db.close()
-  if (fkViolations.length > 0) {
-    throw new Error(`foreign_key_check 发现 ${fkViolations.length} 处悬空引用: ${JSON.stringify(fkViolations.slice(0, 3))}`)
   }
 }
 
@@ -130,20 +132,41 @@ export function restoreDb(opts: { dbPath: string; backupDir: string; backupFile?
     }
 
     const stamp = new Date().toISOString().replace(/[:.]/g, '-')
-    const preRestorePath = existsSync(opts.dbPath) ? `${opts.dbPath}.bak-pre-restore-${stamp}` : null
-    if (preRestorePath) renameSync(opts.dbPath, preRestorePath)
-
+    const saved = `${opts.dbPath}.bak-pre-restore-${stamp}`
+    const moved: string[] = []
+    // 只在离线时操作。旧日志可能含尚未写回主库的事务，即使主库缺失也要留存。
+    const suffixes = ['', '-wal', '-shm', '-journal']
+    let copying = false
     try {
+      for (const suffix of suffixes) {
+        if (lstatSync(saved + suffix, { throwIfNoEntry: false })) {
+          throw new Error(`留存文件已存在: ${saved + suffix}`)
+        }
+        const source = opts.dbPath + suffix
+        const file = lstatSync(source, { throwIfNoEntry: false })
+        if (!file) continue
+        if (!file.isFile()) throw new Error(`无法移动非普通文件: ${source}`)
+        renameSync(source, saved + suffix)
+        moved.push(suffix)
+      }
+      copying = true
       copyFileSync(backupPath, opts.dbPath)
       validateDb(opts.dbPath)
     } catch (err) {
-      // 复制后校验失败 → 回滚：删复制出来的坏库，把原库移回，继续试下一份
-      try { unlinkSync(opts.dbPath) } catch { /* 复制可能未完成，无需处理 */ }
-      if (preRestorePath) renameSync(preRestorePath, opts.dbPath)
+      try {
+        // 移动未完成时仍有原文件在位。只有开始复制后才可清理新库及校验产生的日志。
+        if (copying) {
+          for (const suffix of suffixes) rmSync(opts.dbPath + suffix, { force: true })
+        }
+        for (const suffix of moved.reverse()) renameSync(saved + suffix, opts.dbPath + suffix)
+      } catch (rollbackError) {
+        throw new Error(`恢复失败（${(err as Error).message}），回滚未完成，请勿启动，检查 ${saved} 及原路径: ${(rollbackError as Error).message}`)
+      }
+      if (!copying) throw err
       errors.push(`${backupPath}: 复制后校验失败（${(err as Error).message}）`)
       continue
     }
-    return { restoredFrom: backupPath, preRestorePath }
+    return { restoredFrom: backupPath, preRestorePath: moved.includes('') ? saved : null }
   }
   throw new Error(`全部候选备份均不可用（${candidates.length} 份）：${errors.join('；')}`)
 }

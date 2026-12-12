@@ -1,7 +1,7 @@
 // ============================================
 // 开箱设置路由（REQ-038）
 // ============================================
-import { getSetupStatus, createAdminArtist, confirmTotpAndComplete, isSetupCompleted, setOnboardingMode } from './setup.service.js'
+import { getSetupStatus, createAdminArtist, confirmTotpAndComplete, isSetupCompleted, setOnboardingMode, validateSetupToken } from './setup.service.js'
 import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { AppError, E, ERROR_MESSAGES } from '../../shared/errors.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
@@ -164,7 +164,8 @@ export default async function setupRoutes(fastify: FastifyInstance) {
         type: 'object',
         required: ['mode'],
         properties: {
-          mode: { type: 'string' }
+          mode: { type: 'string' },
+          token: { type: 'string' }
         },
         additionalProperties: false
       }
@@ -173,9 +174,10 @@ export default async function setupRoutes(fastify: FastifyInstance) {
     guardSetupGone()
     guardRateLimit(`setup-onboarding-mode:${request.ip}`, 20, 5 * 60_000)
 
-    const { mode } = request.body as { mode: string }
+    const { mode, token } = request.body as { mode: string; token?: string }
 
     try {
+      if (!validateSetupToken(token)) throw new AppError(E.SETUP_TOKEN_INVALID, 403)
       const saved = setOnboardingMode(mode)
       return reply.code(200).send({ ok: true, mode: saved })
     } catch (err) {

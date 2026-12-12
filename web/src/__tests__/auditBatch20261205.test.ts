@@ -248,6 +248,17 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+function mountComposable<T>(use: () => T) {
+  let ctx!: T
+  const wrapper = mount(defineComponent({
+    setup() {
+      ctx = use()
+      return () => vh('div')
+    }
+  }))
+  return { wrapper, ctx }
+}
+
 describe('A07-01: 内置浏览器识别与一次性下载拦截', () => {
   it('detectInAppBrowser 准确区分微信 / 手 Q / 微博与独立浏览器', () => {
     const wechatIos = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 MicroMessenger/8.0.45'
@@ -317,13 +328,7 @@ describe('A07-01: 内置浏览器识别与一次性下载拦截', () => {
 
   it('useTrackDownloads 在手 Q UA 下拦截下载、置位弹窗状态且不消耗 nonce', async () => {
     setUserAgent('Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) Mobile/15E148 QQ/9.0.10.608')
-    let downloads!: ReturnType<typeof useTrackDownloads>
-    const wrapper = mount(defineComponent({
-      setup() {
-        downloads = useTrackDownloads()
-        return () => vh('div')
-      }
-    }))
+    const { wrapper, ctx: downloads } = mountComposable(useTrackDownloads)
     downloads.showDownloadOrder({ orderNo: 'ALICE-001', token: 'tok-123' })
     await downloads.downloadDeliverable(7, 'final.png')
 
@@ -341,14 +346,7 @@ describe('A05-01: useOrderForm 300ms 防抖窗内旧报价不覆写 priceStale',
       resolvers.push(resolve)
     }))
 
-    let of!: ReturnType<typeof useOrderForm>
-    const wrapper = mount(defineComponent({
-      setup() {
-        const formRef = ref(null)
-        of = useOrderForm('alice', formRef)
-        return () => vh('div')
-      }
-    }))
+    const { wrapper, ctx: of } = mountComposable(() => useOrderForm('alice', ref(null)))
     await flushPromises()
 
     // 选画风 11 + 尺寸 111 → 300ms 后发起第 1 次报价请求（在途）
@@ -383,15 +381,9 @@ describe('A05-01: useOrderForm 300ms 防抖窗内旧报价不覆写 priceStale',
 
 describe('A05-02: useManualOrderPricing customAddonsTotal 整数分精度', () => {
   it('0.1 + 0.2 - 0.3 精确归零且 0.1 + 0.2 精确等于 0.3', () => {
-    let pricing!: ReturnType<typeof useManualOrderPricing>
-    const wrapper = mount(defineComponent({
-      setup() {
-        pricing = useManualOrderPricing({
-          styles: ref<PublicArtStyle[]>([]),
-          getSubdomain: () => 'alice'
-        })
-        return () => vh('div')
-      }
+    const { wrapper, ctx: pricing } = mountComposable(() => useManualOrderPricing({
+      styles: ref<PublicArtStyle[]>([]),
+      getSubdomain: () => 'alice'
     }))
 
     pricing.customAddonName.value = '项 A'
@@ -445,18 +437,11 @@ describe('A05-05: http.ts buildUrl 过滤 NaN / Infinity', () => {
 
 describe('A05-04: useSignatureRefresh pageshow(persisted) 与 online 补刷', () => {
   function mountRefreshHost() {
-    let ctx!: ReturnType<typeof useSignatureRefresh>
-    const wrapper = mount(defineComponent({
-      setup() {
-        ctx = useSignatureRefresh({
-          collect: () => ['a.png'],
-          apply: () => {},
-          request: h.refreshSignatures
-        })
-        return () => vh('div')
-      }
+    return mountComposable(() => useSignatureRefresh({
+      collect: () => ['a.png'],
+      apply: () => {},
+      request: h.refreshSignatures
     }))
-    return { wrapper, ctx }
   }
 
   it('pageshow 仅在 persisted=true 且超过阈值时补刷；卸载后清理监听', async () => {
@@ -550,19 +535,13 @@ describe('A06-01: changePriority 同步 order.version 与 PreviewPanel settings-
     })
     h.updatePriority.mockResolvedValue({ ...order.value, priority: 'high', version: 8 })
 
-    let actions!: ReturnType<typeof useOrderActions>
-    const wrapper = mount(defineComponent({
-      setup() {
-        actions = useOrderActions({
-          order,
-          routeId: 1,
-          statusAction: ref(''),
-          prevPriority: ref('medium'),
-          loadOrder: async () => {},
-          applyOrder
-        })
-        return () => vh('div')
-      }
+    const { wrapper, ctx: actions } = mountComposable(() => useOrderActions({
+      order,
+      routeId: 1,
+      statusAction: ref(''),
+      prevPriority: ref('medium'),
+      loadOrder: async () => {},
+      applyOrder
     }))
 
     await actions.changePriority('high')

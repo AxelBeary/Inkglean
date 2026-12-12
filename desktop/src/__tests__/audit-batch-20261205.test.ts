@@ -6,7 +6,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createApp, nextTick } from 'vue'
 import type { App } from 'vue'
-import { createPinia, setActivePinia } from 'pinia'
+import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import FloatDeadline from '../components/home/FloatDeadline.vue'
 import {
   LOCAL_LEDGER_UPDATED_EVENT,
@@ -58,6 +58,21 @@ const win = window as unknown as Record<string, unknown>
 let app: App | null = null
 let root: HTMLElement | null = null
 
+async function mountDeadline(pinia: Pinia, mode: 'local' | 'cloud') {
+  root = document.createElement('div')
+  document.body.appendChild(root)
+  app = createApp(FloatDeadline, { mode })
+  app.use(pinia)
+  app.mount(root)
+  await flushMicrotasks()
+  return root
+}
+
+function unmountDeadline() {
+  app?.unmount()
+  app = null
+}
+
 async function flushMicrotasks(rounds = 8): Promise<void> {
   for (let i = 0; i < rounds; i++) await Promise.resolve()
   await nextTick()
@@ -104,7 +119,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  if (app) { app.unmount(); app = null }
+  unmountDeadline()
   if (root) { root.remove(); root = null }
   delete win.__TAURI_INTERNALS__
   vi.useRealTimers()
@@ -211,12 +226,7 @@ describe('A09-05 · FloatDeadline 跨窗同步与卸载清理', () => {
       ledger.loaded = true
     })
 
-    root = document.createElement('div')
-    document.body.appendChild(root)
-    app = createApp(FloatDeadline, { mode: 'local' })
-    app.use(pinia)
-    app.mount(root)
-    await flushMicrotasks()
+    const container = await mountDeadline(pinia, 'local')
 
     expect(loadSpy).not.toHaveBeenCalled()
     const handlers = hoisted.listeners.get(LOCAL_LEDGER_UPDATED_EVENT) ?? []
@@ -230,11 +240,10 @@ describe('A09-05 · FloatDeadline 跨窗同步与卸载清理', () => {
 
     expect(loadSpy).toHaveBeenCalledTimes(1)
     expect(loadSpy).toHaveBeenCalledWith(true)
-    expect(root.textContent).toContain('新同步客户')
+    expect(container.textContent).toContain('新同步客户')
 
     // 卸载时解绑监听
-    app.unmount()
-    app = null
+    unmountDeadline()
     expect(hoisted.listeners.get(LOCAL_LEDGER_UPDATED_EVENT) ?? []).toHaveLength(0)
   })
 
@@ -245,12 +254,7 @@ describe('A09-05 · FloatDeadline 跨窗同步与卸载清理', () => {
     const ledger = useLocalLedgerStore(pinia)
     const loadSpy = vi.spyOn(ledger, 'loadAll').mockResolvedValue()
 
-    root = document.createElement('div')
-    document.body.appendChild(root)
-    app = createApp(FloatDeadline, { mode: 'cloud' })
-    app.use(pinia)
-    app.mount(root)
-    await flushMicrotasks()
+    await mountDeadline(pinia, 'cloud')
 
     const handlers = hoisted.listeners.get(LOCAL_LEDGER_UPDATED_EVENT) ?? []
     expect(handlers).toHaveLength(1)
@@ -273,16 +277,10 @@ describe('A09-05 · FloatDeadline 跨窗同步与卸载清理', () => {
     const ledger = useLocalLedgerStore(pinia)
     ledger.loaded = true
 
-    root = document.createElement('div')
-    document.body.appendChild(root)
-    app = createApp(FloatDeadline, { mode: 'local' })
-    app.use(pinia)
-    app.mount(root)
-    await flushMicrotasks()
+    await mountDeadline(pinia, 'local')
 
     expect(hoisted.listenMock).toHaveBeenCalledTimes(1)
-    app.unmount()
-    app = null
+    unmountDeadline()
 
     resolveListen(unlistenSpy)
     await flushMicrotasks()
