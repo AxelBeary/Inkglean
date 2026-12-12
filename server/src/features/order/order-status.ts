@@ -272,7 +272,8 @@ export function cancelOrderWithUndo(orderId: number, confirmPaidCancel: boolean 
     ).all(order.artist_id) as Array<{ artist_id: number }>
     db.prepare('UPDATE cancel_undo_windows SET consumed = 2 WHERE artist_id = ? AND consumed = 0').run(order.artist_id)
 
-    updateOrderChecked(orderId, expectedVersion, 'status = ?, completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)', 'cancelled')
+    // 未传版本也只允许取消刚才校验的快照，避免并发请求覆盖已提交的撤销窗口。
+    updateOrderChecked(orderId, expectedVersion ?? order.version, 'status = ?, completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)', 'cancelled')
     logActivity(orderId, 'status_change', 'artist', { from: order.status, to: 'cancelled', undoWindow: true })
 
     db.prepare('INSERT INTO cancel_undo_windows (order_id, artist_id, prev_status, expires_at) VALUES (?, ?, ?, ?)')

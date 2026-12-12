@@ -4,7 +4,8 @@
 // ⑤窗口期内队列不动、结算后重排 ⑥路由层 cancel/cancel-undo 契约
 // ⑦撤销复活后补队列重排防撞号（M-2）⑧作废旧窗口立即补结队列（L-10）——审计批 260830
 // ============================================
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import * as orderRead from '../src/features/order/order-read.js'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, seedOrder, type ArtistRow } from './setup.js'
 import { buildApp } from '../src/app.js'
@@ -55,6 +56,22 @@ describe('取消 5 秒撤销（815 拍板 #1）', () => {
     ).all(order.id) as LogRow[]
     const undoLog = logs.filter(l => l.detail_json && JSON.parse(l.detail_json).undo === true)
     expect(undoLog).toHaveLength(1)
+  })
+
+  it('两个请求读到同一活动快照时，未传版本的后写不能替换先写的撤销窗口', () => {
+    const order = seedOrder(artist.id, { order_no: 'CU-RACE', status: 'wip' })
+    const snapshot = orderRead.getOrder(order.id)!
+    orderService.cancelOrderWithUndo(order.id)
+    const windows = windowRows(order.id)
+    // 模拟第二个写入者在第一个事务提交前已读过这一单。
+    const read = vi.spyOn(orderRead, 'getOrder').mockReturnValueOnce(snapshot)
+    try {
+      expect(() => orderService.cancelOrderWithUndo(order.id)).toThrow('ORDER_CONFLICT')
+      expect(windowRows(order.id)).toEqual(windows)
+    } finally {
+      read.mockRestore()
+    }
+    expect(orderService.undoCancelOrder(order.id, artist.id).status).toBe('wip')
   })
 
   it.each(['omitted', 'current', 'stale'])('重复取消不替换可撤销窗口（%s）', mode => {
