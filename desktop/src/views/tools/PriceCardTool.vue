@@ -3,6 +3,7 @@
 // 「price=0 的草稿不进均价分母」。命名导出住普通 <script> 块（与 shared/PriceCard.vue 同款做法），
 // <script setup> 内直接调用（编译后同处模块作用域）。
 import type { ImportedTier } from '@inkglean/shared'
+import { truncateCardText } from '@inkglean/shared'
 import type { LocalOrder } from '../../stores/localLedger'
 
 /**
@@ -22,7 +23,7 @@ export function aggregateImportTiers(orders: LocalOrder[]): ImportedTier[] {
     byTitle.set(key, cur)
   }
   return [...byTitle.entries()].slice(0, 12).map(([name, v]) => ({
-    name: name.slice(0, 24),
+    name: truncateCardText(name, 24),
     priceYuan: Math.round((v.sum / v.n) * 100) / 100,
     note: `本地记账 ${v.n} 笔均价`,
     group: '本地记账'

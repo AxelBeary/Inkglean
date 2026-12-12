@@ -123,6 +123,30 @@ describe('PriceCard oimimo 吸纳批三', () => {
     expect(vm.form.tiers[0]).toMatchObject({ name: '大头', priceYuan: 180, group: '头像' })
   })
 
+  it('取消导入保护未定价草稿，确认后名称、说明、分组均不拆开表情', async () => {
+    const name = '图'.repeat(23)
+    const group = '组'.repeat(23)
+    const note = '注'.repeat(39)
+    getPricing.mockResolvedValue({ styles: [{ name: group + '🎨', sizes: [
+      { name: name + '🎨', base_price: 180, description: note + '🎨', display_status: 'available' }
+    ] }] })
+    const { vm, wrapper } = mountPriceCard()
+    await wrapper.get('.pc-note').setValue('待补')
+    const key = 'huiyue_price_card_draft'
+    const before = localStorage.getItem(key)
+    expect(before).toContain('待补')
+    msgBoxConfirm.mockRejectedValueOnce(new Error('cancel'))
+    vm.requestImport()
+    await flushAsync()
+    expect(msgBoxConfirm).toHaveBeenCalledTimes(1)
+    expect(getPricing).not.toHaveBeenCalled()
+    expect(localStorage.getItem(key)).toBe(before)
+
+    vm.requestImport()
+    await flushAsync()
+    expect(vm.form.tiers[0]).toMatchObject({ name, note, group, priceYuan: 180 })
+  })
+
   it('TC-PL3-03: 作品库例图勾选最多 4 张，可移除', async () => {
     getArtworks.mockResolvedValue(
       [1, 2, 3, 4, 5].map(id => ({ id, image_path: `images/a${id}.png`, title: `作品${id}`, size_tag_ids: [] }))
