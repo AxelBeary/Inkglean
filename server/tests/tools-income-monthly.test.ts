@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, type SeededOrder } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
@@ -70,19 +70,29 @@ describe('income-monthly 月度收入趋势端点', () => {
   })
 
   it('TC-IM-02: 订单收款（含退款负数）+ 散单按到账月归属', async () => {
-    addOrderPayment(artist.id, 10000, toSqliteUtc(localNoon(0)))
-    addOrderPayment(artist.id, -2000, toSqliteUtc(localNoon(0, 16)))
-    addOrderPayment(artist.id, 6000, toSqliteUtc(localNoon(-1)))
-    addStandalone(artist.id, 5000, `${monthKey(0)}-10`)
+    // F0124：趋势窗口上界 = 本地今日，本用例的 15/16 日流水必须是「已过去」的，
+    // 否则会被新上界正确排除 → 固定到本月 20 日 10:00，断言值保持原口径不变
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 20, 10, 0, 0))
+      // 假时钟可能晚于 beforeEach 签发的会话有效期 → 在假时钟下补签，避免 401 干扰断言
+      token = createSession(artist.id, artist.token_version)
+      addOrderPayment(artist.id, 10000, toSqliteUtc(localNoon(0)))
+      addOrderPayment(artist.id, -2000, toSqliteUtc(localNoon(0, 16)))
+      addOrderPayment(artist.id, 6000, toSqliteUtc(localNoon(-1)))
+      addStandalone(artist.id, 5000, `${monthKey(0)}-10`)
 
-    const months = (await getMonthly()).json().months as MonthRow[]
-    const cur = months.find(m => m.month === monthKey(0))!
-    const prev = months.find(m => m.month === monthKey(-1))!
-    expect(cur.orderCents).toBe(8000) // 10000 - 2000
-    expect(cur.standaloneCents).toBe(5000)
-    expect(cur.totalCents).toBe(13000)
-    expect(prev.orderCents).toBe(6000)
-    expect(prev.totalCents).toBe(6000)
+      const months = (await getMonthly()).json().months as MonthRow[]
+      const cur = months.find(m => m.month === monthKey(0))!
+      const prev = months.find(m => m.month === monthKey(-1))!
+      expect(cur.orderCents).toBe(8000) // 10000 - 2000
+      expect(cur.standaloneCents).toBe(5000)
+      expect(cur.totalCents).toBe(13000)
+      expect(prev.orderCents).toBe(6000)
+      expect(prev.totalCents).toBe(6000)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('TC-IM-03: 画师隔离——他人收款不进本表', async () => {
@@ -106,5 +116,28 @@ describe('income-monthly 月度收入趋势端点', () => {
     addOrderPayment(artist.id, 10000, toSqliteUtc(localNoon(-13)))
     const months = (await getMonthly()).json().months as MonthRow[]
     expect(months.every(m => m.totalCents === 0)).toBe(true)
+  })
+
+  // F0124：趋势窗口必须与 getIncomeByStyle/getTopClients 同口径，上界 = 本地今日，
+  // 否则当月「未来日期」的流水（脏数据/时钟漂移/散单预填）只在这里被计入，与 overview/导出口径分裂。
+  it('TC-IM-06: 当月未来日期流水不计入（订单收款与散单都有上界）', async () => {
+    // 固定「本月 15 日 10:00」：15 日必在当月，20 日必是当月内的未来日期（不受真实日期/月长影响）
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.setSystemTime(new Date(2026, 11, 15, 10, 0, 0))
+      addOrderPayment(artist.id, 10000, toSqliteUtc(localNoon(0, 15)))
+      addOrderPayment(artist.id, 7000, toSqliteUtc(localNoon(0, 20)))
+      addStandalone(artist.id, 5000, `${monthKey(0)}-15`)
+      addStandalone(artist.id, 9000, `${monthKey(0)}-20`)
+
+      const months = (await getMonthly()).json().months as MonthRow[]
+      const cur = months.find(m => m.month === '2026-12')!
+      // 今天（15 日）的流水照常计入；20 日的未来流水必须排除
+      expect(cur.orderCents).toBe(10000)
+      expect(cur.standaloneCents).toBe(5000)
+      expect(cur.totalCents).toBe(15000)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
