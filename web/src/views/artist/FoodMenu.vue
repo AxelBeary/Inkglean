@@ -399,28 +399,8 @@ onBeforeUnmount(() => {
 
 .food-disclaimer { margin-top: 12px; font-size: 12px; color: var(--ink3); }
 
-/* ===== 抽签区：墨点飘字（绝对定位在按钮周围，不参与布局、不挡点击） ===== */
+/* ===== 抽签区：飘字层与残影样式在文件末尾的非 scoped 块（见那里的根因注释） ===== */
 .food-draw-zone { position: relative; }
-.food-mote-layer { position: absolute; inset: 0; pointer-events: none; }
-.food-mote {
-  position: absolute; left: 50%; top: 0;
-  z-index: 2;
-  font-size: calc(13px * var(--mote-scale, 1));
-  color: var(--ink3);
-  white-space: nowrap;
-  pointer-events: none;
-  user-select: none;
-  will-change: transform, opacity;
-  animation: food-mote-drift 1.1s ease-out forwards;
-}
-@keyframes food-mote-drift {
-  0% { opacity: 0; transform: translate(-50%, 0) rotate(var(--mote-rotate, 0deg)) scale(.9); }
-  20% { opacity: var(--mote-opacity, .3); }
-  100% {
-    opacity: 0;
-    transform: translate(calc(-50% + var(--mote-x, 0px)), var(--mote-y, -60px)) rotate(var(--mote-rotate, 0deg)) scale(var(--mote-scale, 1));
-  }
-}
 
 /* 签筒滚动：虚线纸筒 + 菜名快速跳字 */
 .food-roller {
@@ -532,12 +512,11 @@ onBeforeUnmount(() => {
   border: 1px dashed var(--line2); border-radius: var(--r-m, 8px);
 }
 
-/* 减少动效：CSS 侧兜底（JS 侧 isReducedMotion 已跳过滚动与飘字） */
+/* 减少动效：CSS 侧兜底（JS 侧 isReducedMotion 已跳过滚动与飘字；.food-mote 在非 scoped 块） */
 @media (prefers-reduced-motion: reduce) {
-  .food-mote, .food-roller-name, .food-fate, .food-card--settle, .food-seal { animation: none; }
+  .food-roller-name, .food-fate, .food-card--settle, .food-seal { animation: none; }
   .food-seal { opacity: 1; }
 }
-html[data-reduce-motion] .food-mote,
 html[data-reduce-motion] .food-roller-name,
 html[data-reduce-motion] .food-fate,
 html[data-reduce-motion] .food-card--settle,
@@ -547,4 +526,39 @@ html[data-reduce-motion] .food-seal { animation: none; opacity: 1; }
 @container (max-width: 720px) {
   .row { grid-template-columns: 1fr; }
 }
+</style>
+
+<!--
+  墨点飘字必须走非 scoped 块：
+    spawnMotes() 用 document.createElement 造残影，元素拿不到 SFC 作用域属性（data-v-******），
+    而 scoped 样式会被编译成 .food-mote[data-v-******]——一条都命中不了，残影就退化成
+    「按钮旁边一坨不会动的菜名」（2026-12-12 线上反馈：飘字特效没了）。
+  收口手段：选择器一律带 .food-mote-layer 前缀，只作用于本页这一个动画层，不扩散到全站。
+-->
+<style>
+.food-mote-layer { position: absolute; inset: 0; pointer-events: none; }
+.food-mote {
+  position: absolute; left: 50%; top: 0;
+  z-index: 2;
+  font-size: calc(13px * var(--mote-scale, 1));
+  color: var(--ink3);
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+  will-change: transform, opacity;
+  animation: food-mote-drift 1.1s ease-out forwards;
+}
+@keyframes food-mote-drift {
+  0% { opacity: 0; transform: translate(-50%, 0) rotate(var(--mote-rotate, 0deg)) scale(.9); }
+  20% { opacity: var(--mote-opacity, .3); }
+  100% {
+    opacity: 0;
+    transform: translate(calc(-50% + var(--mote-x, 0px)), var(--mote-y, -60px)) rotate(var(--mote-rotate, 0deg)) scale(var(--mote-scale, 1));
+  }
+}
+/* 减少动效时残影不该留在原地堆成一坨：直接隐形（JS 侧也不生成，这里是兜底） */
+@media (prefers-reduced-motion: reduce) {
+  .food-mote-layer .food-mote { animation: none; opacity: 0; }
+}
+html[data-reduce-motion] .food-mote-layer .food-mote { animation: none; opacity: 0; }
 </style>
