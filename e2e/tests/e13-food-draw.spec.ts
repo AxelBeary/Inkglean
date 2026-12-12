@@ -14,6 +14,34 @@ test('E13 抽签页连抽三次不触发全局错误框，且第三次出天意�
 
   for (let i = 1; i <= 3; i += 1) {
     await draw.click()
+    if (i === 1) {
+      // 2026-12-12 线上回归：飘字改命令式 DOM 后残影拿不到 SFC 作用域属性，scoped 样式
+      // 一条都不命中 → 残影退化成按钮旁一坨静止菜名。这里读构建后 CSS 的真实计算样式，
+      // 「静止 + 无动画」会真的变红（jsdom 单测算不到样式，只能在这一层守）。
+      const moteStyle = await artistPage.evaluate(
+        () =>
+          new Promise<{ position: string; animation: string } | null>(resolve => {
+            const startedAt = Date.now()
+            const read = () => {
+              const el = document.querySelector('.food-mote')
+              if (el) {
+                const cs = getComputedStyle(el)
+                resolve({ position: cs.position, animation: cs.animationName })
+                return
+              }
+              if (Date.now() - startedAt > 900) {
+                resolve(null)
+                return
+              }
+              requestAnimationFrame(read)
+            }
+            read()
+          })
+      )
+      expect(moteStyle).not.toBeNull()
+      expect(moteStyle?.position).toBe('absolute')
+      expect(moteStyle?.animation).toContain('food-mote-drift')
+    }
     await expect(artistPage.locator('.food-card')).toBeVisible({ timeout: 5000 })
     await artistPage.waitForTimeout(720)
   }
