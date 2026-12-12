@@ -16,6 +16,7 @@ import {
   deleteCredential,
   hasPasskeyCredentials,
   getExistingCredentialIds,
+  generateDeviceNameFromUA,
   isCounterRegression,
   createBoundedTtlStore,
   assertWebauthnConfig,
@@ -50,6 +51,12 @@ describe('WebAuthn Passkey (REQ-040)', () => {
       expect(options.authenticatorSelection?.userVerification).toBe('required')
     })
 
+    it('新凭据必须可被无凭据列表的公开登录发现，兼容旧浏览器', async () => {
+      const options = await generateRegisterOptions(artist)
+      expect(options.authenticatorSelection).toMatchObject({ residentKey: 'required', requireResidentKey: true })
+      expect((await generateLoginOptions()).allowCredentials).toBeUndefined()
+    })
+
     it('注册验证应拒绝无效 challenge', async () => {
       const fakeCredential = {
         id: 'fake-id',
@@ -78,6 +85,19 @@ describe('WebAuthn Passkey (REQ-040)', () => {
   })
 
   describe('凭据管理', () => {
+    it('设备标签使用报告的验证器类型，未知类型回落旧名', () => {
+      const ua = 'Windows NT 10.0 Edg/120'
+      expect(generateDeviceNameFromUA(ua, 'platform')).toBe('Edge · 本机验证器')
+      expect(generateDeviceNameFromUA(ua, 'cross-platform')).toBe('Edge · 外部验证器')
+      expect(generateDeviceNameFromUA(ua, 'unknown')).toBe('Edge · Windows 10')
+    })
+
+    it('缺少浏览器标识时仍保留验证器类型', () => {
+      expect(generateDeviceNameFromUA(undefined, 'platform')).toMatch(/ · 本机验证器$/)
+      expect(generateDeviceNameFromUA('', 'cross-platform')).toMatch(/ · 外部验证器$/)
+      expect(generateDeviceNameFromUA()).toMatch(/^设备 [a-f0-9]{8}$/)
+    })
+
     it('新画师凭据列表应为空', () => {
       const creds = getCredentials(artist.id)
       expect(creds).toHaveLength(0)

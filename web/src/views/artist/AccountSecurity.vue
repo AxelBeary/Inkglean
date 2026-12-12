@@ -59,8 +59,8 @@
           <p v-else class="step-hint">{{ t('account.totpRebindCodeHint') }}</p>
 
           <template v-if="rebindMethod === 'passkey'">
-            <el-button type="primary" @click="verifyWithPasskey" :loading="rebindLoading">
-              {{ t('account.passkeyRegister') }}
+            <el-button type="primary" @click="verifyWithPasskey" :loading="rebindLoading" :disabled="loading">
+              {{ t('account.passkeyVerifyExisting') }}
             </el-button>
           </template>
           <template v-else>
@@ -108,7 +108,7 @@
             <span>{{ t('account.passkeyNotSupported') }}</span>
           </div>
 
-          <template v-else>
+          <div v-else class="passkey-actions">
             <el-input
               v-model="enrollmentCode"
               :aria-label="t('account.passkeyCodeLabel')"
@@ -117,17 +117,18 @@
               inputmode="numeric"
               maxlength="6"
               class="code-input"
-              :disabled="registering"
-              @keyup.enter="registerPasskey"
+              :disabled="!!registering"
+              @keyup.enter="registerPasskey('platform')"
             />
-            <el-button type="primary" size="small" @click="registerPasskey" :loading="registering" :disabled="!canRegisterPasskey">
-              {{ registering ? t('account.passkeyRegistering') : t('account.passkeyRegister') }}
+            <el-button type="primary" :loading="registering === 'platform'" :disabled="!canRegisterLocal" @click="registerPasskey('platform')">
+              {{ registering === 'platform' ? t('account.passkeyRegistering') : t('account.passkeyRegister') }}
             </el-button>
-
-            <div v-if="credentials.length === 0 && !loading" class="empty-hint">
-              {{ t('account.passkeyEmpty') }}
-            </div>
-          </template>
+            <el-button :loading="registering === 'cross-platform'" :disabled="!canRegisterPasskey" @click="registerPasskey('cross-platform')">
+              {{ registering === 'cross-platform' ? t('account.passkeyRegistering') : t('account.passkeyExternal') }}
+            </el-button>
+          </div>
+          <p v-if="platformStatus === 'unavailable'" class="empty-hint" role="status">{{ t('account.passkeyLocalUnavailable') }}</p>
+          <p v-else-if="passkeySupported && !credentials.length && !loading" class="empty-hint">{{ t('account.passkeyEmpty') }}</p>
         </div>
       </div>
 
@@ -252,9 +253,11 @@ import { useArtistStore } from '../../stores/artist'
 import { webauthnApi, totpRebindApi, artistApi } from '../../api/index'
 import { WarningFilled, Loading } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
+import { usePasskeySupport } from './usePasskeySupport'
 import { useCalendarFeed } from './useCalendarFeed'
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../../utils/storage'
 import {
+  base64UrlToBuffer,
   toCredentialCreationOptions,
   toCredentialRequestOptions,
   publicKeyCredentialToJSON,
@@ -273,14 +276,15 @@ const store = useArtistStore()
 const profile = computed(() => (store.profile ?? null) as PublicArtistDTO | null)
 
 // ─── Passkey 支持检测 ───
-const passkeySupported = ref(window.PublicKeyCredential !== undefined && window.isSecureContext === true)
+const { passkeySupported, platformStatus, canUsePlatform } = usePasskeySupport()
 
 // ─── 凭据管理 ───
 const credentials = ref<WebAuthnCredential[]>([])
 const loading = ref(false)
-const registering = ref(false)
+const registering = ref<AuthenticatorAttachment | null>(null)
 const enrollmentCode = ref('')
 const canRegisterPasskey = computed(() => !registering.value && /^[0-9]{6}$/.test(enrollmentCode.value))
+const canRegisterLocal = computed(() => canRegisterPasskey.value && canUsePlatform.value)
 const editingId = ref<number | null>(null)
 /** a1: 改名/删除在途标记——双击/连点防重复请求 */
 const savingNameId = ref<number | null>(null)
@@ -292,8 +296,11 @@ async function loadCredentials() {
   try {
     const res = await webauthnApi.getCredentials()
     credentials.value = res.credentials
+    return true
   } catch {
+    credentials.value = []
     ElMessage.error(t('account.passkeyLoadFailed'))
+    return false
   }
   finally { loading.value = false }
 }
@@ -313,8 +320,8 @@ function rejectIfRpIdProblem(rpId: string | undefined): boolean {
   return true
 }
 
-async function registerPasskey() {
-  if (!canRegisterPasskey.value) return
+async function registerPasskey(attachment: AuthenticatorAttachment) {
+  if (attachment === 'platform' ? !canRegisterLocal.value : !canRegisterPasskey.value) return
   const code = enrollmentCode.value
   enrollmentCode.value = ''
   await passkeyCreateFlow(async () => {
@@ -325,16 +332,23 @@ async function registerPasskey() {
     })
     if (!options) return PASSKEY_FLOW_HANDLED
     if (rejectIfRpIdProblem(options.rp.id)) return PASSKEY_FLOW_HANDLED
-    const credential = await navigator.credentials.create({ publicKey: toCredentialCreationOptions(options) })
+    const publicKey = toCredentialCreationOptions(options)
+    publicKey.authenticatorSelection = { ...publicKey.authenticatorSelection, authenticatorAttachment: attachment }
+    const credential = await navigator.credentials.create({ publicKey })
     if (!credential) return null
     const pubCred = credential as PublicKeyCredential
-    await webauthnApi.registerVerify(publicKeyCredentialToJSON(pubCred))
+    await webauthnApi.registerVerify({
+      ...publicKeyCredentialToJSON(pubCred),
+      authenticatorAttachment: pubCred.authenticatorAttachment
+    })
     await loadCredentials()
     return credential
   }, {
-    setBusy: (busy) => { registering.value = busy },
-    // 812-B5: 设备已注册 → 刷新列表
-    onInvalidState: async () => { await loadCredentials() }
+    setBusy: (busy) => { registering.value = busy ? attachment : null },
+    onInvalidState: async () => {
+      ElMessage.info(t('account.passkeyAlreadyRegistered'))
+      await loadCredentials()
+    }
   })
 }
 
@@ -492,16 +506,27 @@ async function startRebind() {
 }
 
 async function verifyWithPasskey() {
+  if (loading.value || rebindLoading.value) return
   await passkeyCreateFlow(async () => {
     const qq = profile.value?.qq_number
     if (!qq) {
       ElMessage.error(t('account.totpRebindFailed'))
       return PASSKEY_FLOW_HANDLED
     }
+    // 首次加载失败或列表为空时允许重试，避免退回到无设备列表的公开登录流程。
+    if (!credentials.value.length && !await loadCredentials()) return PASSKEY_FLOW_HANDLED
+    if (!credentials.value.length) {
+      ElMessage.error(t('account.passkeyEmpty'))
+      return PASSKEY_FLOW_HANDLED
+    }
+    const allowCredentials = credentials.value.map(({ credential_id }) => ({
+      type: 'public-key' as const, id: base64UrlToBuffer(credential_id)
+    }))
     const options = await webauthnApi.loginOptions(qq)
     // 认证选项的 rpId 可选，缺省时浏览器回落当前域名（checkRpId 内部已按此放行）
     if (rejectIfRpIdProblem(options.rpId)) return PASSKEY_FLOW_HANDLED
-    const credential = await navigator.credentials.get({ publicKey: toCredentialRequestOptions(options) })
+    const publicKey = { ...toCredentialRequestOptions(options), allowCredentials }
+    const credential = await navigator.credentials.get({ publicKey })
     if (!credential) return null
     rebindPasskeyCredential.value = publicKeyCredentialToJSON(credential as PublicKeyCredential)
     // F0289: 复用 startRebind 阶段 init 的二维码/tempKey，不再二次 rebindInit（避免首个 secret 变孤儿）
@@ -574,9 +599,7 @@ onMounted(() => {
   if (!store.profile) {
     store.fetchProfile().catch(() => { /* 拉取失败不阻塞页面，行内仍以「-」兜底 */ })
   }
-  if (passkeySupported.value) {
-    loadCredentials()
-  }
+  if (passkeySupported) loadCredentials()
   loadFeed()
   loadDevices()
   // 冷却键按画师 id 命名，profile 到位（含直链异步拉取）后再读；后续每秒按 Date.now 重算
@@ -686,6 +709,15 @@ onUnmounted(() => {
   font-size: calc(var(--font-scale, 1) * 13px);
   color: var(--ink2);
 }
+.passkey-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.passkey-actions .code-input { width: 200px; }
+.passkey-actions .el-button { margin-inline-start: 0; }
+.passkey-actions + .empty-hint { max-width: 460px; }
 .code-input {
   max-width: 200px;
 }

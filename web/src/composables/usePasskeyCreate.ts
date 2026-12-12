@@ -15,7 +15,7 @@
  */
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
-import { isWebAuthnCancellation, isWebAuthnUnsupported, isWebAuthnSecurityError } from '../utils/webauthn'
+import { isBackendError, isWebAuthnCancellation, isWebAuthnUnsupported, isWebAuthnSecurityError } from '../utils/webauthn'
 
 /** 仪式内已自行处理（含特定提示），flow 不再追加默认提示 */
 export const PASSKEY_FLOW_HANDLED = Symbol('passkey-flow-handled')
@@ -46,7 +46,8 @@ export function usePasskeyCreate() {
       }
       return result
     } catch (err) {
-      if (err instanceof Error && err.name === 'InvalidStateError') {
+      if ((err instanceof Error && err.name === 'InvalidStateError') ||
+          (isBackendError(err) && err.code === 'WEBAUTHN_CREDENTIAL_EXISTS')) {
         await onInvalidState?.()
         return null
       }
