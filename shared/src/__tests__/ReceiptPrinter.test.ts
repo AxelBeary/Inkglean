@@ -58,6 +58,36 @@ describe('ReceiptPrinter 小票哑组件（shared）', () => {
     expect(draft.discountType).toBe('none')
   })
 
+  it.each([
+    ['1', '', '100.00'],
+    ['1', '0', '0.00'],
+    ['0', '100', '20.00'],
+    ['', '100', '20.00'],
+    ['0.8', '100', '20.00'],
+    ['2', '90', '162.00']
+  ])('数量「%s」、百分比「%s」连续恢复两次后应收仍为 %s', async (qty, percent, expected) => {
+    let wrapper = mountReceipt()
+    for (const [i, name] of ['头像', '表情'].entries()) {
+      await wrapper.findAll('.rc-item-name')[i].setValue(name)
+      await wrapper.findAll('.rc-item-price')[i].setValue(i === 0 ? '80' : '20')
+    }
+    await wrapper.find('.rc-item-qty').setValue(qty)
+    await wrapper.find('.rc-seg').findAll('button')[1].trigger('click')
+    await wrapper.find('.rc-money-input').setValue(percent)
+    for (let round = 0; round <= 2; round++) {
+      if (round > 0) {
+        const initialDraft = JSON.parse(JSON.stringify(lastDraft(wrapper)))
+        wrapper.unmount()
+        wrapper = mountReceipt({ initialDraft })
+        await wrapper.vm.$nextTick()
+      }
+      await wrapper.findAll('.rc-actions button')[1].trigger('click')
+      const { text } = wrapper.emitted('copy-text')![0][0] as { text: string }
+      expect(text).toContain(`receipt.totalLine ¥${expected}`)
+    }
+    wrapper.unmount()
+  })
+
   it('样式分段切换（retro → hand）走自绘分段控件', async () => {
     const wrapper = mountReceipt()
     // 第一组 .rc-seg 是折扣，第二组是样式

@@ -209,14 +209,16 @@ function loadDraft() {
   if (typeof d.title === 'string') form.title = d.title.slice(0, 24)
   if (typeof d.bottomNote === 'string') form.bottomNote = d.bottomNote.slice(0, 40)
   if (d.discountType === 'percent' || d.discountType === 'amount' || d.discountType === 'none') form.discountType = d.discountType
-  if (typeof d.discountValue === 'number' && Number.isFinite(d.discountValue)) form.discountValue = d.discountValue
+  // 数字输入清空后 v-model.number 会保存空串。沿用计价规则，空百分比按原价，显式 0 仍为零折。
+  form.discountValue = Number.isFinite(d.discountValue) ? d.discountValue : form.discountType === 'percent' ? 100 : 0
   if (typeof d.depositYuan === 'number' && Number.isFinite(d.depositYuan)) form.depositYuan = d.depositYuan
   if (d.style === 'retro' || d.style === 'list' || d.style === 'hand') form.style = d.style
   if (Array.isArray(d.items) && d.items.length) {
     form.items = (d.items as Array<Partial<ReceiptItem>>).slice(0, MAX_ITEMS).map((it): ReceiptItem => ({
       id: it.id || emptyItem().id,
       name: typeof it.name === 'string' ? it.name.slice(0, 20) : '',
-      qty: typeof it.qty === 'number' && it.qty > 0 ? clampQty(it.qty) : 1,
+      // 仅旧草稿缺字段时补一件。清空或不足一件的行保持不计费。
+      qty: it.qty === undefined ? 1 : clampQty(it.qty),
       priceYuan: typeof it.priceYuan === 'number' && Number.isFinite(it.priceYuan) ? it.priceYuan : null,
       gift: !!it.gift
     }))
