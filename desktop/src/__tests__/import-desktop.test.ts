@@ -6,6 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 
 vi.mock('../bridge', () => ({
   isDesktop: () => true,
+  emitDesktopEvent: vi.fn(),
   localDbPath: vi.fn(async () => '/appdata/local.db'),
   readBackupB64: vi.fn(async () => btoa('backup-db-bytes')),
   // DSK-02 哨兵：旧 5MB 通道一旦被调用即让测试炸（导出/备份不应再走它）
@@ -22,14 +23,22 @@ vi.mock('../bridge', () => ({
 }))
 
 vi.mock('../bridge/db', () => ({
+  openLocalDb: async () => ({ select: async () => [] }),
   broadcastCloseAllDb: vi.fn(async () => ({ missing: [] as string[] })),
   validateBackupDb: vi.fn<(dataB64: string) => Promise<void>>(async () => {}),
   deleteDbSidecar: vi.fn(async () => {}),
   DB_CLOSE_ALL_EVENT: 'desktop-db-close-all'
 }))
 
+vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
+vi.mock('../tools/confirm', () => ({ confirmDialog: vi.fn() }))
+
+import JSZip from 'jszip'
 import { createPinia } from 'pinia'
-import { nextTick } from 'vue'
+import { createApp, nextTick } from 'vue'
+import ExportTool from '../views/tools/ExportTool.vue'
+import { confirmDialog } from '../tools/confirm'
+import { writeDraft } from '../tools/host'
 import { listenForBackupRestore, takeBackupReceipt } from '../tools/backupRestore'
 import { useTimerStore } from '../stores/timer'
 import { usePrefsStore } from '../stores/prefs'
@@ -37,7 +46,7 @@ import { useModulesStore } from '../modules/store'
 import { useAuthStore } from '../stores/auth'
 import { runImport } from '../tools/importData'
 import type { BackupPreview } from '../tools/importData'
-import { readBackupB64, readFileB64, saveFile, closeLocalDb, checkpointWalForBackup } from '../bridge'
+import { importReadB64, readBackupB64, readFileB64, saveFile, closeLocalDb, checkpointWalForBackup } from '../bridge'
 import { broadcastCloseAllDb, deleteDbSidecar, validateBackupDb } from '../bridge/db'
 
 const DB_PATH = '/appdata/local.db'
@@ -129,6 +138,70 @@ function dbWriteIndex(): number {
 beforeEach(() => {
   vi.clearAllMocks()
   localStorage.clear()
+})
+
+describe('数据导入按钮 · 空库的工具草稿', () => {
+  const receipt = 'huiyue_receipt_draft'
+  const priceCard = 'huiyue_price_card_draft'
+  const local = { title: '本地草稿' }
+
+  async function importFromPage(prefs: Record<string, string> | null, accept = true) {
+    const zip = new JSZip()
+    zip.file('local.db', validPreview().dbB64!, { base64: true })
+    if (prefs) zip.file('prefs.json', JSON.stringify(prefs))
+    vi.mocked(importReadB64).mockResolvedValueOnce({ path: 'test.zip', dataB64: await zip.generateAsync({ type: 'base64' }) })
+    vi.mocked(confirmDialog).mockResolvedValue(accept)
+    const root = document.createElement('div')
+    const app = createApp(ExportTool).use(createPinia())
+    app.mount(root)
+    try {
+      const button = Array.from(root.querySelectorAll('button')).find(b => b.textContent?.includes('选择备份包并导入'))!
+      button.click()
+      await nextTick()
+      expect(button.disabled).toBe(true)
+      await vi.waitFor(() => expect(button.disabled).toBe(false))
+    } finally {
+      app.unmount()
+    }
+  }
+
+  it.each([receipt, priceCard])('%s 将被清除时先确认，自动备份保留原稿后才覆写库', async key => {
+    writeDraft(key, local)
+    await importFromPage({})
+    expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ danger: true, message: expect.stringContaining('草稿') }))
+    expect(dbWriteIndex()).toBe(1)
+    const [path, bytes] = vi.mocked(saveFile).mock.calls[0]
+    expect(path).toContain('替换前')
+    const backup = await JSZip.loadAsync(bytes)
+    expect(JSON.parse(await backup.file('prefs.json')!.async('string'))[key]).toBe(JSON.stringify(local))
+    expect(localStorage.getItem(key)).toBeNull()
+  })
+
+  it('同名草稿内容不同，取消后保留原稿且不关库、不写盘', async () => {
+    writeDraft(receipt, local)
+    await importFromPage({ [receipt]: JSON.stringify({ title: '包内草稿' }) }, false)
+    expect(confirmDialog).toHaveBeenCalledTimes(1)
+    expect(broadcastCloseAllDb).not.toHaveBeenCalled()
+    expect(saveFile).not.toHaveBeenCalled()
+    expect(localStorage.getItem(receipt)).toBe(JSON.stringify(local))
+  })
+
+  it('缺少设置的旧包保留草稿，不额外确认或备份', async () => {
+    writeDraft(priceCard, local)
+    await importFromPage(null)
+    expect(confirmDialog).not.toHaveBeenCalled()
+    expect(dbWriteIndex()).toBe(0)
+    expect(localStorage.getItem(priceCard)).toBe(JSON.stringify(local))
+  })
+
+  it('只有默认偏好和内容相同的草稿时直接恢复', async () => {
+    localStorage.setItem('shihui-onboarded-v1', '1')
+    writeDraft(receipt, local)
+    await importFromPage({ [receipt]: JSON.stringify(local) })
+    expect(confirmDialog).not.toHaveBeenCalled()
+    expect(dbWriteIndex()).toBe(0)
+    expect(localStorage.getItem(receipt)).toBe(JSON.stringify(local))
+  })
 })
 
 describe('runImport 桌面路径 · DSK-02（备份走 100MB 通道）', () => {

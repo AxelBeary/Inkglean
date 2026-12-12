@@ -10,7 +10,7 @@ import { useLocalFilesStore } from '../../stores/localFiles'
 import { useLocalProfileStore } from '../../stores/localProfile'
 import { useLocalTemplatesStore } from '../../stores/localTemplates'
 import { runExport } from '../../tools/exportData'
-import { hasLocalData, parseBackup, pickAndReadBackup, runImport } from '../../tools/importData'
+import { hasDraftConflict, hasLocalData, parseBackup, pickAndReadBackup, runImport } from '../../tools/importData'
 import { buildWorklogCsv } from '../../tools/worklogCsv'
 import type { WorklogDayRow, WorklogOrderRow } from '../../tools/worklogCsv'
 import { useToolToast } from '../../tools/host'
@@ -125,7 +125,8 @@ async function doImport() {
       templates: Object.keys(templates.bindings).length,
       timeLogDays: await countTimeLogDays()
     }
-    const hasLocal = hasLocalData(parts)
+    const draftConflict = hasDraftConflict(preview.prefs, localStorage)
+    const hasLocal = hasLocalData(parts) || draftConflict
     if (hasLocal) {
       const bits = [
         `记账 ${parts.orders} 笔`,
@@ -134,6 +135,7 @@ async function doImport() {
         `工时 ${parts.timeLogDays} 天`
       ]
       if (parts.hasProfile) bits.push('档案已建')
+      if (draftConflict) bits.push('工具草稿')
       const msg = `⚠️ 你本地已有数据（${bits.join(' · ')}）。导入将替换它们。\n替换前会把当前数据自动备份为备份包，万一后悔可恢复。\n\n确定替换？`
       if (!(await confirmDialog({ message: msg, danger: true }))) return
     }
