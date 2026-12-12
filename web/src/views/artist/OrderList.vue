@@ -122,7 +122,7 @@
       </el-table-column>
       <el-table-column prop="client_qq" :label="$t('orderList.colQq')" width="120" />
       <el-table-column prop="client_name" :label="$t('orderList.colName')" width="100" />
-      <el-table-column prop="priority" :label="$t('orderList.colPriority')" width="80" sortable="custom">
+      <el-table-column prop="priority" :label="$t('orderList.colPriority')" width="80" sortable="custom" :sort-orders="['descending', null]">
         <template #default="{ row }">
           <el-tag :type="priorityType(row.priority)" size="small" :class="`prio-tag prio-tag--${row.priority}`">
             {{ $t(`common.priority.${row.priority}`) }}
@@ -196,7 +196,7 @@ const sortMode = ref('')
 function onSortChange({ prop, order }: { prop?: string | null; order?: string | null }) {
   if (!order) sortMode.value = ''
   else if (prop === 'created_at') sortMode.value = order === 'ascending' ? 'time_asc' : ''
-  else if (prop === 'priority') sortMode.value = order === 'ascending' ? 'priority' : ''
+  else if (prop === 'priority') sortMode.value = 'priority'
   else return
   invalidateFullOrdersCache()
   page.value = 1

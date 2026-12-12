@@ -21,10 +21,9 @@ vi.mock('../../../../utils/datetime.js', () => ({ formatDateTime: (s: string) =>
 
 import ScheduleScroll from '../ScheduleScroll.vue'
 
-/** 相对今天偏移 days 天的 SQLite 存值形态（空格 + 00:00:00，与 orders.deadline 同形）
- * 裸日期串 'YYYY-MM-DD' 会被 JS 按 UTC 零点解析，负偏移时区机器上本地日历日退一天 → 落格断言假红 */
+/** 取目标日的本地正午，再按 SQLite 的 UTC 形态输出，避免负时区退回前一天。 */
 function localDeadlineStr(days: number): string {
-  return localDateStr(days) + ' 00:00:00'
+  return new Date(localDateStr(days) + 'T12:00:00').toISOString().slice(0, 19).replace('T', ' ')
 }
 
 /** 相对今天偏移 days 天的本地日历日（与 start_date 存储口径一致） */

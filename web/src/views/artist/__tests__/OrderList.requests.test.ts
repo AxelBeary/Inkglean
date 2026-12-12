@@ -90,6 +90,22 @@ describe('OrderList 复合筛选与请求切换', () => {
     expect(list.wrapper.find('.ol-retry').exists()).toBe(false)
   })
 
+  it('优先级只支持高到低，再次点击恢复时间排序并清除箭头', async () => {
+    route.query = {}
+    const list = mountList(true)
+    await flushPromises()
+    const heading = () => list.wrapper.findAll('th').find(th => th.text().includes('orderList.colPriority'))!
+    await heading().trigger('click')
+    await flushPromises()
+    expect(getOrders).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ sort: 'priority' }))
+    expect(heading().classes()).toContain('descending')
+    await heading().trigger('click')
+    await flushPromises()
+    expect(getOrders).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ sort: undefined }))
+    expect(heading().classes()).not.toContain('descending')
+    expect(heading().classes()).not.toContain('ascending')
+  })
+
   it('两次点击创建时间表头，先升序后降序且方向可见', async () => {
     route.query = {}
     const list = mountList(true)

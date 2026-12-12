@@ -319,7 +319,7 @@ interface ScheduleOrderRow {
 }
 
 /**
- * 近 7 日排期条（视觉批备料）
+ * 排期条数据兼容桌面端的额外一天，网页展示前七天。
  * 窗口 = [本地今日-1 天, 本地今日+6 天]；
  * start_date（本地日历日 YYYY-MM-DD）或 deadline（UTC 存储）落在窗口内即入选；
  * delivered/cancelled 排除；按 startDate（空则 deadline）升序。
