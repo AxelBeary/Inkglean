@@ -60,6 +60,15 @@ export function restorePrefs(prefs: Record<string, string>, storage: Storage): v
   }
 }
 
+/** 旧包不替换设置。只检查工具草稿，不让引导标记、默认偏好触发确认。 */
+export function hasDraftConflict(prefs: BackupPreview['prefs'], storage: Storage): boolean {
+  if (!prefs) return false
+  return ['huiyue_receipt_draft', 'huiyue_price_card_draft'].some(key => {
+    const local = storage.getItem(key)
+    return local !== null && local !== prefs[key]
+  })
+}
+
 /** 「是否有本地数据」判定入参（波2 DSK-08）：不再只看 orders，档案/模板/工时任一有数据即算「有」 */
 export interface LocalDataParts {
   orders: number
@@ -93,7 +102,7 @@ function floatingNameOf(label: string): string {
 }
 
 /** 执行导入（替换）：①有本地数据先自动备份 → ②跨窗广播关连接并等逐窗回执 → 清边车 + 覆写库 → ③恢复设置。
- *  hasLocal：调用方按 DSK-08 全量判定（orders/files/profile/templates/time_log）后传入；
+ *  hasLocal：调用方按 DSK-08 全量判定（数据库记录或将被替换的工具草稿）后传入；
  *  缺省回退旧口径（orders/files 任一非空）以兼容既有调用。
  *  调用方在之后须重载各 store（loaded 复位 + loadAll）让界面吃到新数据。 */
 export async function runImport(
