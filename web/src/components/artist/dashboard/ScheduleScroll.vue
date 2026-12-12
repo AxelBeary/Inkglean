@@ -7,7 +7,7 @@
   <section class="sched-card" :aria-label="t('dashboard.scheduleTitle')">
     <div class="sched-head">
       <span class="sched-title f-kai">{{ t('dashboard.scheduleTitle') }}</span>
-      <span v-if="state === 'ok'" class="sched-meta">{{ t('dashboard.scheduleWindowMeta', { n: bars.length }) }}</span>
+      <span v-if="state === 'ok'" class="sched-meta">{{ t('dashboard.scheduleWindowMeta', { n: placed.length }) }}</span>
       <button class="sched-more" type="button" @click="goQueue">{{ t('dashboard.scheduleExpand') }}</button>
     </div>
 
@@ -107,7 +107,7 @@ import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { artistApi } from '../../../api/index'
 import { formatDateTime } from '../../../utils/datetime'
-import { parseDeadlineDate } from '../../../utils/schedule-day-aggregate'
+import { barDaySpan, buildScheduleWindow, localDayKey, parseDeadlineDate } from '../../../utils/schedule-day-aggregate'
 import type { ScheduleBar } from '../../../api/types'
 import { useScrollLock } from '../../../composables/useScrollLock'
 
@@ -115,63 +115,25 @@ const { t, locale } = useI18n()
 const router = useRouter()
 
 const state = ref<'loading' | 'ok' | 'error'>('loading')
-const bars = ref<ScheduleBar[]>([])
-
-const WINDOW_DAYS = 7 // [今日-1, 今日+6]
-
-/** 本地日历日键（零点），时区口径与后端 date.ts 一致（JS 本地日，不用 SQLite localtime） */
-function dayKey(d: Date): number {
-  return new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()
-}
-function daysFromWindowStart(d: Date): number {
-  const start = new Date()
-  start.setDate(start.getDate() - 1)
-  return Math.round((dayKey(d) - dayKey(start)) / 86400000)
-}
-
 /** 近 7 日日期头（第 2 列固定为今日）：日序大字 + 星期小字 */
-function buildDays() {
-  const out: { key: number; day: string; week: string }[] = []
-  const base = new Date()
-  base.setDate(base.getDate() - 1)
-  for (let i = 0; i < WINDOW_DAYS; i++) {
-    const d = new Date(base)
-    d.setDate(base.getDate() + i)
-    const tag = locale.value === 'zh-CN' ? 'zh-CN' : 'en-US'
-    out.push({
-      key: dayKey(d),
-      day: String(d.getDate()),
-      week: d.toLocaleDateString(tag, { weekday: 'short' })
-    })
-  }
-  return out
-}
-const days = computed(buildDays)
+const windowDays = buildScheduleWindow(new Date())
+const days = computed(() => windowDays.map(({ key, date }) => ({
+  key,
+  day: String(date.getDate()),
+  week: date.toLocaleDateString(locale.value === 'zh-CN' ? 'zh-CN' : 'en-US', { weekday: 'short' })
+})))
 
 interface Placed { bar: ScheduleBar; start: number; end: number }
 
 /** 排期条落格：start/end 为 0-6 索引（grid 列 = 索引+1，end 为闭区间索引） */
-function computePlaced(): Placed[] {
+function computePlaced(bars: ScheduleBar[]): Placed[] {
   const out: Placed[] = []
-  for (const bar of bars.value) {
-    let sIdx: number | null = null
-    let eIdx: number | null = null
-    if (bar.startDate) {
-      const sd = new Date(`${bar.startDate}T00:00:00`)
-      sIdx = daysFromWindowStart(sd)
-    }
-    if (bar.deadline) {
-      // #145-10: 截稿是 SQLite UTC 存值（'YYYY-MM-DD HH:MM:SS'），裸 new Date 当本地时间解析会落错日；
-      // 与其余三款同走 F0277 parseDeadlineDate（空格格式补 T+Z 按 UTC 解析）
-      eIdx = daysFromWindowStart(parseDeadlineDate(bar.deadline))
-    }
-    if (sIdx == null && eIdx == null) continue
-    // 单端缺失时以另一端为准（上一行已保证至少一端非空）
-    const sFinal = sIdx ?? (eIdx as number)
-    const eFinal = eIdx ?? sFinal
-    const start = Math.min(Math.max(sFinal, 0), WINDOW_DAYS - 1)
-    const end = Math.min(Math.max(eFinal, start), WINDOW_DAYS - 1)
-    out.push({ bar, start, end })
+  for (const bar of bars) {
+    const span = barDaySpan(bar)
+    if (!span) continue
+    // 只绘制与七列相交的部分；窗外的单不能挤到首列或末列。
+    const visible = windowDays.filter(day => span.start <= day.key && day.key <= span.end)
+    if (visible.length) out.push({ bar, start: visible[0].index, end: visible[visible.length - 1].index })
   }
   return out
 }
@@ -181,7 +143,7 @@ const placed = ref<Placed[]>([])
 function isOverdue(bar: ScheduleBar): boolean {
   if (!bar.deadline) return false
   // #145-10: 与落位同口径（UTC 存值）
-  return dayKey(parseDeadlineDate(bar.deadline)) < dayKey(new Date())
+  return localDayKey(parseDeadlineDate(bar.deadline)) < localDayKey(new Date())
 }
 
 function barClass(bar: ScheduleBar) {
@@ -195,8 +157,7 @@ async function load() {
   state.value = 'loading'
   try {
     const res = await artistApi.getDashboardSchedule()
-    bars.value = res.bars || []
-    placed.value = computePlaced()
+    placed.value = computePlaced(res.bars || [])
     state.value = 'ok'
   } catch {
     state.value = 'error'
