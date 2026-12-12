@@ -55,7 +55,10 @@ function nextMonth(): void { cursor.value = shiftMonth(cursor.value, 1) }
 
 // ─── 取数 ───
 onMounted(() => { void sched.load() })
-function reload(): void { void sched.load(true) }
+function reload(): void {
+  invalidateUndo()
+  void sched.load(true)
+}
 
 // ─── 波2 拖拽接线（写与回滚全在 store，本层只发意图 + 说人话）───
 // 口径：组件只递「拖到哪」，不碰接口；store 只回语义（ok/conflict/sessionExpired/clamped），
@@ -86,10 +89,15 @@ function say(text: string, kind: 'ok' | 'err' = 'ok', ms = 2600): void {
   if (toastTimer) clearTimeout(toastTimer)
   toastTimer = setTimeout(() => { toastVisible.value = false; toastTimer = null }, ms)
 }
-/** F0042: 撤销条到点自动消失靠宿主清 undoTarget——只清 toastVisible 不生效（撤销条可见性绑的是 undoTarget） */
-function onToastTimeout(): void {
+// 重载和下一笔写入都会废弃旧快照，较早的请求即使晚返回也不能重新挂上撤销按钮。
+let actionSeq = 0
+function invalidateUndo(): number {
+  actionSeq++
+  if (toastTimer) clearTimeout(toastTimer)
+  toastTimer = null
   toastVisible.value = false
   undoTarget.value = null
+  return actionSeq
 }
 
 /** 把 store 的语义结果翻成一句人话（失败均已经重拉，措词里带“已刷新”以免误信屏上旧值） */
@@ -123,7 +131,9 @@ function moveText(snap: ScheduleUndoSnapshot): string {
 }
 
 async function onMove(payload: { orderId: number; edge: DragEdge; deltaDays: number }): Promise<void> {
+  const seq = invalidateUndo()
   const res = await sched.moveScheduleRange(payload.orderId, payload.edge, payload.deltaDays)
+  if (seq !== actionSeq) return
   if (res.ok && res.undo) {
     setUndoTarget({ kind: 'move', snap: res.undo })
     const extra = res.clamped ? '（开工日不能早于今天，已停在最早一天）' : ''
@@ -134,8 +144,10 @@ async function onMove(payload: { orderId: number; edge: DragEdge; deltaDays: num
 }
 
 async function onReorder(payload: { orderedIds: number[] }): Promise<void> {
+  const seq = invalidateUndo()
   const previous = [...sched.formalIds] // 写前取快照；写成功后 store 已重拉，本地旧序只剩这一个用处
   const res = await sched.reorderFormal(payload.orderedIds)
+  if (seq !== actionSeq) return
   if (res.ok) {
     setUndoTarget({ kind: 'reorder', ids: previous })
     say('顺序已保存。')
@@ -147,14 +159,16 @@ async function onReorder(payload: { orderedIds: number[] }): Promise<void> {
 async function onUndo(): Promise<void> {
   const target = undoTarget.value
   if (!target) return
-  undoTarget.value = null // 先取走再发请求：防连点两下撤两次
+  const seq = invalidateUndo() // 先取走再发请求，防止连点
   if (target.kind === 'move') {
     const res = await sched.undoScheduleRange(target.snap)
+    if (seq !== actionSeq) return
     if (res.ok) say('已撤销，排期回到拖之前。')
     else reportFailure(res)
     return
   }
   const res = await sched.reorderFormal(target.ids)
+  if (seq !== actionSeq) return
   if (res.ok) say('已撤销，顺序回到拖之前。')
   else reportFailure(res)
 }
@@ -270,7 +284,7 @@ const emptyText = computed(() => {
       :target-key="undoKey"
       label="撤销"
       @undo="onUndo"
-      @timeout="onToastTimeout"
+      @timeout="invalidateUndo"
     />
   </div>
 </template>

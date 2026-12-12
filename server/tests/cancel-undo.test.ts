@@ -57,6 +57,17 @@ describe('取消 5 秒撤销（815 拍板 #1）', () => {
     expect(undoLog).toHaveLength(1)
   })
 
+  it.each(['omitted', 'current', 'stale'])('重复取消不替换可撤销窗口（%s）', mode => {
+    const order = seedOrder(artist.id, { order_no: 'CU-RETRY', status: 'wip' })
+    const cancelled = orderService.cancelOrderWithUndo(order.id)
+    const windows = windowRows(order.id)
+    const version = mode === 'omitted' ? undefined : cancelled.version - Number(mode === 'stale')
+
+    expect(() => orderService.cancelOrderWithUndo(order.id, false, version)).toThrow('ORDER_CONFLICT')
+    expect(windowRows(order.id)).toEqual(windows)
+    expect(orderService.undoCancelOrder(order.id, artist.id).status).toBe('wip')
+  })
+
   it('TC-CU-02: 窗口过期后撤销 → 410', () => {
     const order = seedOrder(artist.id, { order_no: 'CU-002', status: 'wip' })
     orderService.cancelOrderWithUndo(order.id)

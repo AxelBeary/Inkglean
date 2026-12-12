@@ -254,6 +254,8 @@ interface UndoWindowRow {
 export function cancelOrderWithUndo(orderId: number, confirmPaidCancel: boolean = false, expectedVersion?: number): OrderDetail {
   const order = getOrder(orderId)
   if (!order) throw new AppError(E.ORDER_NOT_FOUND)
+  // 重复请求不能把撤销前的状态改写为 cancelled，也不能作废另一单的撤销窗口。
+  if (order.status === 'cancelled') throw new AppError(E.ORDER_CONFLICT, 409)
   // audit-a R-2 同款：已收款取消必须显式确认
   if ((order.paid_total_cents ?? 0) > 0 && !confirmPaidCancel) {
     throw new AppError(E.CANCEL_WITH_PAYMENT, 409, { paidCents: order.paid_total_cents })
