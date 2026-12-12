@@ -124,6 +124,29 @@ describe('PriceCard 约稿条哑组件（shared）', () => {
     expect(evts[evts.length - 1][0]).toEqual({ hasContent: true })
   })
 
+  it.each([{ name: '原稿' }, { priceYuan: 88 }, { note: '待补\n备注' }, { group: '水彩' }])(
+    '导入保护未填完的后续行 %o', async (tier) => {
+      const wrapper = mountCard({ initialDraft: { tiers: [{}, {}, tier] } })
+      await wrapper.findAll('.pc-tier-actions .pc-btn--ghost')[1].trigger('click')
+      expect(wrapper.emitted('request-import')).toEqual([[{ hasContent: true }]])
+    }
+  )
+
+  it('导入和恢复草稿按输入框长度保留完整表情，边界内的表情不丢', async () => {
+    const name = '图'.repeat(23)
+    const note = '注'.repeat(39)
+    const group = '组'.repeat(22) + '🎨'
+    const tier = { name: name + '🎨', note: note + '🎨', group: group + '甲', priceYuan: 88 }
+    const wrapper = mountCard()
+    const vm = wrapper.vm as unknown as PriceCardExposed
+    vm.applyImportedTiers([tier])
+    await wrapper.vm.$nextTick()
+    expect(lastDraft(wrapper).tiers[0]).toMatchObject({ name, note, group })
+    const restored = mountCard({ initialDraft: { tiers: [tier] } })
+    await restored.vm.$nextTick()
+    expect(lastDraft(restored).tiers[0]).toMatchObject({ name, note, group })
+  })
+
   it('布局分段 A↔B 切换并入 draft-change', async () => {
     const wrapper = mountCard()
     expect(wrapper.findAll('.pc-seg-btn')[0].attributes('aria-pressed')).toBe('true')
@@ -197,14 +220,15 @@ describe('issue 51-3: 0 元档口径', () => {
     expect(wrapper.emitted('copy-text')).toBeFalsy()
   })
 
-  it('0 元档不计入 request-import 的 hasContent', async () => {
+  it('0 元虽不计价，导入仍须确认；清空价格后恢复空行', async () => {
     const wrapper = mountCard()
-    const inputs = wrapper.findAll('.pc-tier-main .pc-input')
-    await inputs[0].setValue('大头')
-    await inputs[1].setValue('0')
-    const importBtn = () => wrapper.findAll('.pc-tier-actions .pc-btn--ghost')[1]
-    await importBtn().trigger('click')
-    expect(wrapper.emitted('request-import')![0][0]).toEqual({ hasContent: false })
+    const price = wrapper.get('.pc-price')
+    const importBtn = wrapper.findAll('.pc-tier-actions .pc-btn--ghost')[1]
+    await price.setValue('0')
+    await importBtn.trigger('click')
+    await price.setValue('')
+    await importBtn.trigger('click')
+    expect(wrapper.emitted('request-import')).toEqual([[{ hasContent: true }], [{ hasContent: false }]])
   })
 })
 

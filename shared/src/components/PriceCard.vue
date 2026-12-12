@@ -181,6 +181,7 @@
 import { ref, reactive, computed, watch, onMounted, onBeforeUnmount } from 'vue'
 import { formatYuan, yuanToCents } from '../utils/money'
 import { drawCard } from './pricecard/draw'
+import { truncateCardText } from './pricecard/text'
 import type { DrawCardInput } from './pricecard/draw'
 import { filledTiers, tierGroups } from './pricecard/tiers'
 import ArtworkPickerModal from './pricecard/ArtworkPickerModal.vue'
@@ -259,17 +260,17 @@ const pickedArtworkIds = computed(() =>
 function loadDraft() {
   const d = props.initialDraft
   if (!d || typeof d !== 'object') return
-  if (typeof d.title === 'string') form.title = d.title.slice(0, 40)
-  if (typeof d.contact === 'string') form.contact = d.contact.slice(0, 60)
+  if (typeof d.title === 'string') form.title = truncateCardText(d.title, 40)
+  if (typeof d.contact === 'string') form.contact = truncateCardText(d.contact, 60)
   if (d.layout === 'A' || d.layout === 'B') form.layout = d.layout
   if (Array.isArray(d.tiers)) {
     form.tiers = (d.tiers as Array<Partial<PriceCardTier>>).slice(0, MAX_TIERS).map((td): PriceCardTier => ({
       id: td.id || emptyTier().id,
-      name: typeof td.name === 'string' ? td.name.slice(0, 24) : '',
+      name: typeof td.name === 'string' ? truncateCardText(td.name, 24) : '',
       priceYuan: typeof td.priceYuan === 'number' && Number.isFinite(td.priceYuan) ? td.priceYuan : null,
-      note: typeof td.note === 'string' ? td.note.slice(0, 40) : '',
+      note: typeof td.note === 'string' ? truncateCardText(td.note, 40) : '',
       // 老草稿无 group 字段 → 未分组（兼容）
-      group: typeof td.group === 'string' ? td.group.slice(0, 24) : ''
+      group: typeof td.group === 'string' ? truncateCardText(td.group, 24) : ''
     }))
   }
   while (form.tiers.length < MIN_TIERS) form.tiers.push(emptyTier())
@@ -359,7 +360,11 @@ function togglePick(art: PriceCardArtwork) {
 
 // ─── oimimo 吸纳批三：一键导入真实档位（shared-824：确认/取数/转换归宿主，回灌走 expose） ───
 function requestImport() {
-  emit('request-import', { hasContent: filledTiers(form.tiers).length > 0 })
+  // 导入会替换整行，未达到计价条件的输入也要保护。数字框清空时 v-model.number 返回空串。
+  const hasContent = form.tiers.some(tier =>
+    tier.name || tier.note || tier.group || typeof tier.priceYuan === 'number'
+  )
+  emit('request-import', { hasContent })
 }
 
 /**
@@ -373,10 +378,10 @@ function applyImportedTiers(tiers: ImportedTier[]) {
   }
   const mapped: PriceCardTier[] = tiers.map(it => ({
     id: emptyTier().id,
-    name: it.name.slice(0, 24),
+    name: truncateCardText(it.name, 24),
     priceYuan: it.priceYuan,
-    note: (it.note || '').slice(0, 40),
-    group: (it.group || '').slice(0, 24)
+    note: truncateCardText(it.note || '', 40),
+    group: truncateCardText(it.group || '', 24)
   }))
   if (mapped.length > MAX_TIERS) {
     form.tiers = mapped.slice(0, MAX_TIERS)

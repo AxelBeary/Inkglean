@@ -64,6 +64,17 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('画布对档位文字加省略号时不留下半个表情', async () => {
+  const { ctx, texts } = makeRecordingCtx()
+  const name = '图'.repeat(22)
+  ctx.measureText = text => ({ width: text.length * 21 } as TextMetrics)
+  await drawCard(ctx, document.createElement('canvas'), {
+    title: '价目卡', contact: '', layout: 'B', picks: [], t: tStub,
+    groups: [{ name: '档位', tiers: [tier({ name: name + '🎨' })] }]
+  })
+  expect(texts).toContain(name + '…')
+})
+
 describe('A10-03 · groupRange / filledTiers 非法价格防护', () => {
   it('groupRange 空数组安全返回 { min: 0, max: 0 }，不产出 ±Infinity', () => {
     expect(groupRange([])).toEqual({ min: 0, max: 0 })

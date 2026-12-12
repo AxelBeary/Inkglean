@@ -4,6 +4,7 @@
 // 竖版长图 PNG 纸墨风：米白底 + 墨线分栏 + 朱砂「拾绘」落款
 import { formatYuan, yuanToCents } from '../../utils/money'
 import { INK_PALETTE } from '../../utils/ink-palette'
+import { truncateCardText } from './text'
 import type { ExamplePick, PriceCardTier, TierGroup, PriceCardLayout, TFn } from './types'
 
 /** 绘制入参（组件层在落笔时刻组好：标题/联系/布局/分组/例图/翻译函数） */
@@ -128,7 +129,7 @@ function fitFont(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, 
 function ellipsis(ctx: CanvasRenderingContext2D, text: string, maxWidth: number, font: number, family: string) {
   ctx.font = `${font}px ${family}`
   let out = text
-  while (out.length > 1 && ctx.measureText(out + '…').width > maxWidth) out = out.slice(0, -1)
+  while (out.length > 1 && ctx.measureText(out + '…').width > maxWidth) out = truncateCardText(out, out.length - 1)
   return out.length < text.length ? out + '…' : out
 }
 
