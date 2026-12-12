@@ -134,6 +134,13 @@ function dayGap(a: string, b: string): number {
   return Math.round((y - x) / 86_400_000)
 }
 
+/** 纯日期会按 UTC 零点入库，负时区改发所选日的本地零点。已带时刻的撤销值保持原样。 */
+export function deadlineForWrite(value: string): string {
+  if (value.length !== 10) return value
+  const local = parseDate(value)
+  return local && local.getTimezoneOffset() > 0 ? local.toISOString() : value
+}
+
 export type WriteField = 'startDate' | 'deadline'
 export interface WriteStep {
   field: WriteField

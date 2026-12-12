@@ -19,7 +19,7 @@ vi.mock('../../../../api/index.js', () => ({
 }))
 
 import { artistApi } from '../../../../api/index'
-import { parseDate } from '../queue-band'
+import { localDateKey, parseDate } from '../queue-band'
 import QueueTimelineView from '../QueueTimelineView.vue'
 
 const STUBS = {
@@ -81,9 +81,39 @@ describe('排期时间条的本地日', () => {
     vm.onTlHandleDown({ clientX: 0, stopPropagation() {}, currentTarget: { setPointerCapture() {} } }, vm.tlRows[0], 'deadline')
     vm.onTlHandleMove({ clientX: vm.tlDayWidth })
     await vm.onTlHandleUp()
-    expect(artistApi.updateDeadline).toHaveBeenLastCalledWith(1, '2026-11-02', expect.anything())
+    const sent = vi.mocked(artistApi.updateDeadline).mock.calls[0][1]!
+    const stored = new Date(sent).toISOString().slice(0, 19).replace('T', ' ')
+    expect(localDateKey(stored)).toBe('2026-11-02')
+    if (new Date(2026, 10, 2).getTimezoneOffset() <= 0) expect(sent).toBe('2026-11-02')
     await vm.onTlUndo()
     expect(artistApi.updateDeadline).toHaveBeenLastCalledWith(1, instant.toISOString(), expect.anything())
+    w.unmount()
+  })
+
+  it('旧截稿在东京已是 14 日、上海仍为 13 日，延后开工先写新截稿', async () => {
+    const w = await mountTimeline()
+    await w.setProps({ queue: [{ ...ORDER, startDate: '2026-10-12', deadline: '2026-10-13 15:30:00' }] })
+    await w.get('.tl-edit-btn').trigger('click')
+    const vm = w.vm as unknown as { dateEditStart: string; dateEditDeadline: string; saveDateEdit(): Promise<void> }
+    vm.dateEditStart = '2026-10-14'
+    vm.dateEditDeadline = '2026-10-15'
+    await vm.saveDateEdit()
+    expect(artistApi.updateDeadline).toHaveBeenCalledBefore(vi.mocked(artistApi.updateStartDate))
+    expect(artistApi.updateStartDate).toHaveBeenCalledWith(1, '2026-10-14', expect.anything())
+    const sent = vi.mocked(artistApi.updateDeadline).mock.calls[0][1]!
+    expect(localDateKey(new Date(sent).toISOString())).toBe('2026-10-15')
+    w.unmount()
+  })
+
+  it('延后开工并清空截稿时先解除旧上限', async () => {
+    const w = await mountTimeline()
+    await w.get('.tl-edit-btn').trigger('click')
+    const vm = w.vm as unknown as { dateEditStart: string; dateEditDeadline: string; saveDateEdit(): Promise<void> }
+    vm.dateEditStart = '2026-12-21'
+    vm.dateEditDeadline = ''
+    await vm.saveDateEdit()
+    expect(artistApi.updateDeadline).toHaveBeenCalledWith(1, null, expect.anything())
+    expect(artistApi.updateDeadline).toHaveBeenCalledBefore(vi.mocked(artistApi.updateStartDate))
     w.unmount()
   })
 
