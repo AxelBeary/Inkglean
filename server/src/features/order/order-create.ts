@@ -11,6 +11,7 @@ import type { Artist, OrderDetail } from '../../types/entities.js'
 import { generateCustomerToken, getOrder, hashCustomerToken } from './order-read.js'
 import { appendPriceEntry, checkOrderConservation } from './order-pricing.js'
 import { MAX_MONEY_CENTS } from './order-limits.js'
+import { settleExpiredUndoWindows } from './order-status.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
 // v86（事件流水幕布步 1）：下单进流水（事务内写，与订单同成同败）
 import { recordEvent, ACTIONS } from '../activity/activity.service.js'
@@ -143,6 +144,8 @@ export function createOrder({ artistId, clientQq, clientName, description, prior
     // ─── SPEC-004: 名额分区 ───
     let queueZone = 'formal'
     if (artist.batch_limit != null) {
+      // 队列未被读取时也要先补结过期取消，避免新单抢占旧候补的正式位。
+      if (artist.auto_promote) settleExpiredUndoWindows(artistId)
       const { formal, buffer } = getZoneCounts(artistId)
       if (formal < artist.batch_limit) {
         queueZone = 'formal'
