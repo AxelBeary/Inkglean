@@ -318,34 +318,6 @@
   </div>
 </template>
 
-<script lang="ts">
-import type { Router } from 'vue-router'
-
-interface ReceiptReturn {
-  orderPath: string
-  position: number
-  trackUrl: string
-  orderNo: string
-  total: number | null
-  style: string
-  summary: string
-}
-
-// 只保留当前下单页与相邻查单页之间的往返，不把票面或私密链接写入历史记录。
-let currentReceipt: ReceiptReturn | undefined
-function rememberReceipt(router: Router, progressPath: string, receipt: ReceiptReturn) {
-  currentReceipt = receipt
-  const stop = router.afterEach((to, _from, failure) => {
-    if (failure) return
-    const position = window.history.state?.position
-    if (position === receipt.position && to.fullPath === receipt.orderPath) return
-    if (position === receipt.position + 1 && to.fullPath === progressPath) return
-    currentReceipt = undefined
-    stop()
-  })
-}
-</script>
-
 <script setup lang="ts">
 import { ref, computed, watch, onUnmounted, h, nextTick } from 'vue'
 import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
@@ -355,6 +327,7 @@ import QRCode from 'qrcode'
 import type { VisibleArtistProfile, PublicStyleAddon } from '../../api/types'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import ClientBrandStamp from '../../components/client/ClientBrandStamp.vue'
+import { receiptFor, visitProgress } from './order-form/receiptReturn'
 import StepOneConsent from './order-form/StepOneConsent.vue'
 import StepIndicator from './order-form/StepIndicator.vue'
 import StylePickStep from './order-form/StylePickStep.vue'
@@ -408,7 +381,7 @@ const {
   preselectBannerText
 } = useOrderForm(subdomain, formRef as unknown as Parameters<typeof useOrderForm>[1], route.query)
 
-const returnedReceipt = currentReceipt
+const returnedReceipt = receiptFor(route.fullPath)
 const receiptStyle = computed(() => returnedReceipt?.style ?? [selectedStyle.value?.name, selectedSize.value?.name].filter(Boolean).join(' · '))
 
 // 模板读取的 artist 字段（revisionNote/notifyEnabled/contactQq/paletteId/inspirationTags）均属完整公开形状；
@@ -735,15 +708,10 @@ if (returnedReceipt) {
 
 function goTrack() {
   const progressPath = trackUrl.value || `/artist/${subdomain}/track?no=${resultNo.value}`
-  const position = window.history.state?.position
-  if (!currentReceipt && typeof position === 'number') {
-    rememberReceipt(router, progressPath, {
-      orderPath: route.fullPath, position, trackUrl: trackUrl.value,
-      orderNo: resultNo.value, total: submittedTotalCents.value,
-      style: receiptStyle.value, summary: buildOrderSummary()
-    })
-  }
-  router.push(progressPath)
+  return visitProgress(router, route.fullPath, progressPath, returnedReceipt ?? {
+    trackUrl: trackUrl.value, orderNo: resultNo.value, total: submittedTotalCents.value,
+    style: receiptStyle.value, summary: buildOrderSummary()
+  })
 }
 </script>
 
