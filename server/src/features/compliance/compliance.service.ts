@@ -1,3 +1,4 @@
+import { clearOgCache } from '../og/og-meta.service.js'
 import db from '../../db/connection.js'
 import * as artistService from '../artist/artist.service.js'
 import * as guestbookService from '../guestbook/guestbook.service.js'
@@ -201,6 +202,7 @@ export function takedownArtistHome(
     artistService.setHomeTakedown(artistId, reason ?? null)
     writeAdminAction(adminId, 'home_takedown', 'artist', artistId, reason, adminIp)
   })()
+  clearOgCache(artist.subdomain)
   return { success: true }
 }
 
@@ -217,6 +219,7 @@ export function restoreArtistHome(
     artistService.clearHomeTakedown(artistId)
     writeAdminAction(adminId, 'home_restore', 'artist', artistId, reason, adminIp)
   })()
+  clearOgCache(artist.subdomain)
   return { success: true }
 }
 
@@ -238,6 +241,7 @@ export function setArtistBanned(
     }
     writeAdminAction(adminId, banned ? 'artist_ban' : 'artist_unban', 'artist', artistId, reason, adminIp)
   })()
+  clearOgCache(artist.subdomain)
   return true
 }
 

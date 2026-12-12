@@ -40,9 +40,13 @@ jobs:
       - name: 解析版本号
         id: ver
         shell: pwsh
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
         run: |
-          $v = "${{ inputs.version }}"
-          if (-not $v -and "${{ github.ref_type }}" -eq "tag") { $v = "${{ github.ref_name }}" -replace '^server-v', '' }
+          $v = $env:INPUT_VERSION
+          if (-not $v -and $env:REF_TYPE -eq "tag") { $v = $env:REF_NAME -replace '^server-v', '' }
           if (-not $v) { $v = (Get-Content server/package.json -Raw | ConvertFrom-Json).version }
           if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "版本号不合法：$v" }
           "version=$v" >> $env:GITHUB_OUTPUT

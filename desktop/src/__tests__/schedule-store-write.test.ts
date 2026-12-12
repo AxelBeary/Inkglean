@@ -580,6 +580,50 @@ describe('失败三分类（409 重拉 / 401·403 不打断编辑 / 其它带原
 // ══════════════════════════════════════════════════════════════
 
 describe('在途序号守卫（旧响应不得覆盖新状态）', () => {
+  it('重拉期间完成改期：迟到的快照不能回退截稿日和版本', async () => {
+    const { store } = await bootCloud()
+    const old = activeRows('formal')
+    const gate = deferred<HandlerResult>()
+    install({ ...readRoutes(), ...writeRoutes(), [`GET ${G_QUEUE}`]: () => gate.promise })
+    const refresh = store.load(true)
+    await waitRequests(3)
+    expect((await store.moveScheduleRange(1, 'end', 3)).ok).toBe(true)
+    gate.resolve({ status: 200, body: old })
+    await refresh
+    expect(rowOf(store, 1)).toMatchObject({ deadline: '2099-05-15', version: 4 })
+    expect(getLoads()).toBe(1)
+  })
+
+  it('首读期间重复 load() 合并为一次，仍接收首读响应', async () => {
+    useAuthStore().token = TOKEN
+    const gate = deferred<HandlerResult>()
+    install({ ...readRoutes(), [`GET ${G_QUEUE}`]: () => gate.promise })
+    const store = useScheduleStore()
+    const first = store.load()
+    await waitRequests(3)
+    await store.load()
+    gate.resolve({ status: 200, body: activeRows('formal') })
+    await first
+    expect(store.formalIds).toEqual([1, 2, 4, 5])
+    expect(getLoads()).toBe(1)
+  })
+
+  it('云端读取期间切回本地，迟到的响应不能恢复队列或名额资料', async () => {
+    const { store, auth } = await bootCloud()
+    const gate = deferred<HandlerResult>()
+    install({ ...readRoutes(), [`GET ${G_QUEUE}`]: () => gate.promise })
+    const refresh = store.load(true)
+    await waitRequests(3)
+    auth.token = null
+    await Promise.resolve()
+    gate.resolve({ status: 200, body: activeRows('formal') })
+    await refresh
+    expect(store.mode).toBe('local')
+    expect(store.formalIds).toEqual([])
+    expect(store.profile).toBeNull()
+    expect(getLoads()).toBe(1)
+  })
+
   it('写响应回来前发生了重拉 → 该响应静默丢弃：skipped、本地不回写、无提示字段', async () => {
     const gate = deferred<HandlerResult>()
     const { store } = await bootCloud({ 'PUT /api/artist/orders/1/start-date': () => gate.promise })

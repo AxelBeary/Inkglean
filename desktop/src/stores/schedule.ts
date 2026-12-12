@@ -107,13 +107,15 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
   let pendingForceReload = false
 
   /** 取数。force=false 且同模式已加载过 → 立即返回（页面来回切不重复拉）。
-   *  首行必须作废在途写（照网页端 M-8 修复口径：load 也递增写号）——重拉带回来的才是服务端真相，
+   *  除合并到在途读取的普通请求外，load 仍作废在途写（包括下方缓存命中）——重拉带回来的才是服务端真相，
    *  比它早发的写响应一律不得再回写本地（否则旧响应会把新排序/新日期盖回去）。 */
   async function load(force = false): Promise<void> {
-    writeSeq++
-    // F0037: 在途 load 不能吞掉 force 重拉——记下待补拉，等当前这趟 finally 里再跑
+    // 普通请求只借用在途读取，不可取新号让唯一的响应失效。
+    if (loading.value && !force) return
+    const mySeq = ++writeSeq
+    // F0037: 强制重拉立即作废旧响应，等当前这趟 finally 里再补拉一次。
     if (loading.value) {
-      if (force) pendingForceReload = true
+      pendingForceReload = true
       return
     }
     if (!cloud.value) {
@@ -129,6 +131,8 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     loading.value = true
     try {
       const [f, b, p] = await Promise.allSettled([fetchQueue(), fetchBufferQueue(), fetchProfile()])
+      // 新写已开始或模式已切换：旧快照不能回退排期版本、名额或失败态。
+      if (mySeq !== writeSeq || !cloud.value) return
       if (f.status === 'fulfilled' && b.status === 'fulfilled') {
         cloudOrders.value = fromQueueRows(f.value, b.value)
         failed.value = false
@@ -151,7 +155,7 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
   }
 
   // ─── 波2 写路径（拖拽改期 / 列表拖排）────────────────────────────
-  /** 单一在途序号域：任何一次写与任何一次 load 都先取号，响应回来时号不是最新的一律静默丢弃。
+  /** 单一在途序号域：写与未合并的 load 共用序号，响应回来时号不是最新的一律静默丢弃。
    *  为什么两条链路共用一个号：后端 reorder 会把参与行的 version 全部 +1
    *  （server/tests/version-chain.test.ts:38 锁死），于是「刚拖完排、在途的改期请求」必吃 409
    *  （同文件 :88 同义）。两条链路各留一套号防不住这种跨链路互踩。 */

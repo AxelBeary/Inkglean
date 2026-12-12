@@ -43,10 +43,14 @@ export function clampQty(qty: unknown): number {
   return Math.min(MAX_ITEM_QTY, Math.floor(Math.max(0, n)))
 }
 
+function clampPercent(value: number): number {
+  return Math.min(100, Math.max(0, Number.isFinite(value) ? value : 100))
+}
+
 /** 有效行：名称非空且（数量>0；赠品行不要求价格） */
 export function validItems(items: ReceiptItemLike[]): ReceiptItemLike[] {
   return items.filter(i =>
-    i.name.trim() && i.qty > 0 && (i.gift || (i.priceYuan != null && i.priceYuan > 0))
+    i.name.trim() && clampQty(i.qty) > 0 && (i.gift || (i.priceYuan != null && i.priceYuan > 0))
   )
 }
 
@@ -68,7 +72,7 @@ export function computeReceiptTotals(
   let discountCents = 0
   if (discountType === 'percent') {
     // 兜底取 100（原价）：清空输入框时 v-model.number 会得到 ''，若兜底成 0 会静默把整单打成全免（X2）
-    const pct = Math.min(100, Math.max(0, Number.isFinite(discountValue) ? discountValue : 100))
+    const pct = clampPercent(discountValue)
     // SRV-17：小票 percent 四舍五入。注意 server 折扣码 discount.service.ts 用 Math.floor，两者口径不同属有意
     //（小票是画师手动对账单、折扣码是下单计价，独立子系统），差 ≤1 分无资金损坏，勿顺手统一。
     discountCents = Math.round(subtotalCents * (1 - pct / 100))
@@ -85,7 +89,7 @@ export function computeReceiptTotals(
 /** 折扣展示文案：percent → '9 折'（zh）/ '10% off'（en）；amount → '-¥xx.xx'；none → '' */
 export function discountLabel(type: ReceiptDiscountType, value: number, locale: string, clampedCents?: number): string {
   if (type === 'percent') {
-    const pct = Math.min(100, Math.max(0, value))
+    const pct = clampPercent(value)
     return locale === 'zh-CN'
       ? `${(pct / 10).toLocaleString('zh-CN', { maximumFractionDigits: 1 })} 折`
       : `${Math.round(100 - pct)}% off`

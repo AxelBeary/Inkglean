@@ -256,6 +256,7 @@ export default {
     artistToastInk: '已切换 · 墨黑', artistToastPaper: '已切换 · 宣纸'
   },
   common: {
+    loading: '加载中…',
     // 画师占位名（817 修复：原缺失键致 profile 未就绪时顶栏直显原始键 common.artist）
     artist: '画师',
     // 815 审计 P1-3：乐观锁冲突提示（双开标签页/旧快照写入被后端 409 拦下）
@@ -2096,6 +2097,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     clientNotify: '允许客户接收QQ排队提醒',
     submit: '录入订单', resultTitle: '录入成功', orderNo: '订单号: {no}', addedToQueue: '已加入排期队列',
     viewQueue: '查看排期', continueEntry: '继续录入', fillClientQq: '请填写客户QQ号',
+    invalidClientQq: 'QQ 号应为 5 至 15 位数字',
     // R51: 截稿日
     deadline: '截稿日（可选）', deadlinePlaceholder: '选择截稿日',
     // F2: 拖拽上传提示

@@ -1,4 +1,6 @@
 node_modules
+shared/node_modules
+.agents
 web/node_modules
 web/dist
 server/node_modules

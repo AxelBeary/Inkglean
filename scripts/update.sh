@@ -3,7 +3,7 @@
 # 拾绘 Inkglean · 一键更新脚本（Linux 服务器用）
 # 用法：在项目目录里运行  bash scripts/update.sh
 # 流程：更新前备份 → 拉代码 → 写版本标记 → 重建容器 → 等健康 → 体检 → 汇报
-# 纪律：备份失败给警告并留 5 秒取消窗口；任何一步失败即停并给回滚命令
+# 纪律：未能确认备份成功时终止更新；任何一步失败即停并给回滚命令
 # ============================================
 set -uo pipefail
 
@@ -30,17 +30,15 @@ mkdir -p data/backups
 chown 1000:1000 data/backups 2>/dev/null || true
 if [ -n "$CID" ] && docker inspect --format '{{.State.Running}}' "$CID" 2>/dev/null | grep -q true; then
   TS=$(date +%Y%m%d-%H%M%S)
-  BACKUP_OUT=$(docker compose exec -T -w /app/server web node -e "require('better-sqlite3')('/app/data/commission.db').prepare('VACUUM INTO ?').run('/app/data/commission.db.bak-pre-update-$TS')" 2>&1)
-  if [ $? -eq 0 ]; then
+  if docker compose exec -T -w /app/server web node - /app/data/commission.db "/app/data/commission.db.bak-pre-update-$TS" < scripts/db-snapshot.cjs; then
     ok "更新前备份完成（commission.db.bak-pre-update-$TS）"
     # 轮转：更新前备份只留最近 2 份
     docker compose exec -T web sh -c "ls -t /app/data/commission.db.bak-pre-update-* 2>/dev/null | tail -n +3 | xargs -r rm -f" >/dev/null 2>&1 || true
   else
-    warn "备份失败：$(echo "$BACKUP_OUT" | head -1)（不阻断更新；如不放心，5 秒内 Ctrl+C 取消）"
-    sleep 5
+    fail "更新前备份失败，未拉取代码。请检查数据库和磁盘空间后重试。"
   fi
 else
-  warn "容器未在运行，跳过更新前备份"
+  fail "未能确认 web 容器在运行，无法备份，已中止更新。请检查容器状态后重试。"
 fi
 
 # ── 2) 拉取最新代码 ──

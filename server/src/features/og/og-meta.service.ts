@@ -30,8 +30,9 @@ const OG_CACHE_MAX_ENTRIES = 500
 const ogCache = new Map<string, { fetchedAt: number; data: OgData }>()
 
 /** 测试/管理用：清空 OG 缓存（普通运行不需要） */
-export function clearOgCache(): void {
-  ogCache.clear()
+export function clearOgCache(subdomain?: string): void {
+  if (subdomain === undefined) ogCache.clear()
+  else ogCache.delete(subdomain)
 }
 
 /** 测试用：返回当前缓存条目数（SRV-05 回归断言用） */

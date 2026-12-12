@@ -54,23 +54,24 @@ fi
 
 # 1) 数据库：VACUUM INTO 一致性快照（不停服安全；产物经 bind mount 落在宿主机 data/backups/）
 # 注：-w /app/server 必须带——better-sqlite3 装在 /app/server/node_modules，默认工作目录 /app 找不到模块
-if docker compose exec -T -w /app/server web node -e "require('better-sqlite3')('/app/data/commission.db').prepare('VACUUM INTO ?').run('/app/data/backups/commission.db.bak-$TS')"; then
+if docker compose exec -T -w /app/server web node - /app/data/commission.db "/app/data/backups/commission.db.bak-$TS" < scripts/db-snapshot.cjs; then
   echo "[$TS] OK DB 备份：commission.db.bak-$TS（可被 restore-db 识别）"
 else
   echo "[$TS] FAIL DB 备份失败"
   exit 1
 fi
 # 轮转：每日档留 7 份（同时清理历史 bak-daily-* 遗留，避免越积越多）
-ls -t "$BK"/commission.db.bak-2* 2>/dev/null | grep -vE 'bak-weekly-|bak-pre-update-|bak-pre-restore-' | tail -n +8 | xargs -r rm -f
+ls -t "$BK"/commission.db.bak-2*Z 2>/dev/null | grep -vE 'bak-weekly-|bak-pre-update-|bak-pre-restore-' | tail -n +8 | xargs -r rm -f
 ls -t "$BK"/commission.db.bak-daily-* 2>/dev/null | tail -n +8 | xargs -r rm -f
 
 # 2) uploads 目录（留 2 份；失败不视为致命，DB 已保住）
 UP_OK=0
-if tar -czf "$BK/uploads-$TS.tar.gz" uploads 2>/dev/null; then
+if UP_TMP=$(mktemp "$BK/.uploads-$TS.XXXXXX") && tar -czf "$UP_TMP" uploads 2>/dev/null && mv -n "$UP_TMP" "$BK/uploads-$TS.tar.gz" && [ ! -e "$UP_TMP" ]; then
   UP_OK=1   # 只有打包成功才传异地：半个 tar 传上去 = 远端"有档"但恢复不出来，比没档更坏
   echo "[$TS] OK uploads 备份：uploads-$TS.tar.gz"
   ls -t "$BK"/uploads-*.tar.gz 2>/dev/null | tail -n +3 | xargs -r rm -f
 else
+  [ -z "$UP_TMP" ] || rm -f -- "$UP_TMP"
   echo "[$TS] WARN uploads 备份失败（DB 已保住，uploads 请人工查看）"
 fi
 

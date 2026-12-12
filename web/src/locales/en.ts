@@ -254,6 +254,7 @@ export default {
     artistToastInk: 'Switched · Ink', artistToastPaper: 'Switched · Paper'
   },
   common: {
+    loading: 'Loading…',
     // Artist fallback name（817 修复：同 zh-CN 成对补齐，避免原始键泄漏）
     artist: 'Artist',
     // 815 audit P1-3: optimistic lock conflict (stale snapshot write rejected by backend 409)
@@ -2077,6 +2078,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     clientNotify: 'Allow client to receive QQ queue notifications',
     submit: 'Record order', resultTitle: 'Recorded', orderNo: 'Order No: {no}', addedToQueue: 'Added to the queue',
     viewQueue: 'View queue', continueEntry: 'Enter another', fillClientQq: "Please enter the client's QQ number",
+    invalidClientQq: 'Enter a QQ number with 5 to 15 digits',
     // R51: deadline
     deadline: 'Deadline (optional)', deadlinePlaceholder: 'Pick a deadline',
     // F2: drag upload hint

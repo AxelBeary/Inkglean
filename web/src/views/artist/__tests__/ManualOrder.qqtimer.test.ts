@@ -123,6 +123,24 @@ afterEach(() => {
   vi.restoreAllMocks()
 })
 
+it('客户 QQ 只接受去除首尾空白后的 5 至 15 位数字', async () => {
+  const { wrapper, vm } = mountPage()
+  await flushPromises()
+  // 直接取挂载后传给 ElForm 的规则，用同一个校验库验证，避开 Node 对组件库 CJS 默认导出的包装。
+  const { default: Schema } = await import('async-validator')
+  const form = wrapper.findComponent({ name: 'ElForm' })
+  const validator = new Schema(form.props('rules'))
+  for (const qq of ['1234', '1234567890123456', '12a45', '12 345', '   ']) {
+    vm.form.clientQq = qq
+    await expect(validator.validate(form.props('model'))).rejects.toHaveProperty('fields.clientQq')
+  }
+  for (const qq of [' 12345 ', '123456789012345']) {
+    vm.form.clientQq = qq
+    await expect(validator.validate(form.props('model'))).resolves.toMatchObject({ clientQq: qq })
+  }
+  wrapper.unmount()
+})
+
 describe('ManualOrder QQ 历史定时器（a1-2）', () => {
   it('卸载清 qqTimer：未到期的 QQ 历史请求不再发出', async () => {
     const { wrapper, vm } = mountPage()

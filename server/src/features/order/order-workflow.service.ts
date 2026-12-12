@@ -91,7 +91,9 @@ export function advanceStage(orderId: number, stageId: number | null, expectedVe
     throw new AppError(E.INVALID_TRANSITION, 400, { from: order.status, to: stages[targetIdx].name })
   }
 
-  const newStatus = mapStageToStatus(stages, stageId)
+  // 提前开工后推进到收款的第二节点，只移动节点，保留开工状态。
+  const mappedStatus = mapStageToStatus(stages, stageId)
+  const newStatus = order.status === 'wip' && mappedStatus === 'confirmed' ? 'wip' : mappedStatus
 
   // audit-b F1: 状态机统一断言——mapStageToStatus 结果必须落在 STATUS_TRANSITIONS 合法路径内。
   // 两节点工作流 pending→done、关跟踪后 current_stage_id=null 直推末节点等机器外跳转一律拒绝
