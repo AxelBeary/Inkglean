@@ -12,7 +12,7 @@ interface Receipt {
 let pending: { path: string; position: number; receipt: Receipt } | undefined
 
 export function receiptFor(path: string) {
-  if (pending?.path === path && pending.position === window.history.state?.position) return pending.receipt
+  if (pending && pending.path === path && pending.position === window.history.state?.position) return pending.receipt
 }
 
 export function visitProgress(router: Router, path: string, progressPath: string, receipt: Receipt) {
