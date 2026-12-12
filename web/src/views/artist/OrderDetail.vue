@@ -638,6 +638,7 @@ onMounted(() => {
   })
 })
 onUnmounted(() => {
+  loadOrderSeq++
   unsubscribeReconnect?.()
 })
 </script>

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
-import { ElInput, ElRadioButton, ElRadioGroup } from 'element-plus'
+import { ElInput, ElRadioButton, ElRadioGroup, ElTable, ElTableColumn } from 'element-plus'
 import OrderList from '../OrderList.vue'
 
 const { getOrders, route } = vi.hoisted(() => ({
@@ -24,7 +24,7 @@ function pendingPage() {
   return { promise, resolve }
 }
 
-function mountList() {
+function mountList(realTable = false) {
   // 原生单选需连接 document，才能复现点击已选项时不发 change 的行为。
   const wrapper = mount(OrderList, {
     attachTo: document.body,
@@ -33,7 +33,7 @@ function mountList() {
       mocks: { $t: (key: string) => key },
       stubs: {
         'router-link': { template: '<a><slot /></a>' },
-        'el-table': true, 'el-table-column': true, 'el-pagination': true,
+        'el-table': realTable ? ElTable : true, 'el-table-column': realTable ? ElTableColumn : true, 'el-pagination': true,
         'el-button': true, 'el-progress': true, 'el-image': true, 'el-tag': true,
         InkEmpty: true, HySkeleton: true, Search: true
       }
@@ -62,6 +62,49 @@ afterEach(() => {
 })
 
 describe('OrderList 复合筛选与请求切换', () => {
+  it('清空后只发起一次查询，输入事件不会再次刷新', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const list = mountList()
+    await list.input.setValue('Bob')
+    await vi.advanceTimersByTimeAsync(300)
+    getOrders.mockClear()
+    await list.input.trigger('focus')
+    await list.wrapper.get('.el-input__clear').trigger('click')
+    await vi.advanceTimersByTimeAsync(350)
+    expect(getOrders).toHaveBeenCalledTimes(1)
+    expect(getOrders).toHaveBeenCalledWith(undefined, expect.objectContaining({ q: undefined }))
+  })
+
+  it('筛选失败隐藏旧行和分页，原条件可直接重试', async () => {
+    const list = mountList()
+    await flushPromises()
+    getOrders.mockRejectedValueOnce(new Error('offline'))
+    await list.select('pending')
+    expect(list.orderNos()).toEqual([])
+    expect(list.wrapper.find('el-pagination-stub').exists()).toBe(false)
+    getOrders.mockResolvedValueOnce({ items: [], total: 0 })
+    await list.wrapper.get('.ol-retry').trigger('click')
+    await flushPromises()
+    expect(getOrders).toHaveBeenCalledTimes(3)
+    expect(getOrders).toHaveBeenLastCalledWith('pending', expect.objectContaining({ page: 1 }))
+    expect(list.wrapper.find('.ol-retry').exists()).toBe(false)
+  })
+
+  it('两次点击创建时间表头，先升序后降序且方向可见', async () => {
+    route.query = {}
+    const list = mountList(true)
+    await flushPromises()
+    const heading = () => list.wrapper.findAll('th').find(th => th.text().includes('orderList.colTime'))!
+    await heading().trigger('click')
+    await flushPromises()
+    expect(getOrders).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ sort: 'time_asc' }))
+    expect(heading().classes()).toContain('ascending')
+    await heading().trigger('click')
+    await flushPromises()
+    expect(getOrders).toHaveBeenLastCalledWith(undefined, expect.objectContaining({ sort: undefined }))
+    expect(heading().classes()).toContain('descending')
+  })
+
   it('输入等待期旧请求完成时，仍按新词请求并只显示匹配订单', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const first = pendingPage()
