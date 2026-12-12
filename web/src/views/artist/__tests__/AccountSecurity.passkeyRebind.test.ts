@@ -1,16 +1,23 @@
-// F0290: Passkey 重绑回调测试覆盖——原 passkeyCreateFlow 在单测中被 mock 成空函数，回调从未执行。
-// 本测试捕获回调并执行，验证 passkey 路复用 init 结果、不二次 rebindInit（兼测 F0289）。
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+// 通过页面按钮触发真实 WebAuthn 选项转换，浏览器边界使用模拟验证器。
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
 const h = vi.hoisted(() => ({
   rebindInit: vi.fn(),
   verifyCurrent: vi.fn(),
   rebindConfirm: vi.fn(),
-  loginOptions: vi.fn(() => Promise.resolve({})),
-  passkeyCb: null as null | (() => Promise<unknown>),
+  loginOptions: vi.fn(async () => ({ challenge: 'YWJj' })),
+  registerOptions: vi.fn(async () => ({
+    challenge: 'YWJj', rp: { id: 'localhost', name: 'test' },
+    user: { id: 'YWJj', name: 'test', displayName: 'Test' }, pubKeyCredParams: [],
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' }
+  })),
+  available: vi.fn(async () => true),
+  create: vi.fn(),
+  get: vi.fn(),
+  info: vi.fn(),
   msgError: vi.fn(),
-  profile: { id: 7, qq_number: '10001' } as Record<string, unknown>
+  profile: { id: 7, qq_number: '10001', totp_verified: 1 }
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -19,9 +26,9 @@ vi.mock('vue-i18n', () => ({
 
 vi.mock('../../../api/index.js', () => ({
   webauthnApi: {
-    getCredentials: vi.fn(() => Promise.resolve({ credentials: [{ id: 'cred-1' }] })),
+    getCredentials: vi.fn(() => Promise.resolve({ credentials: [{ id: 1, credential_id: 'Zm9v' }] })),
     loginOptions: h.loginOptions,
-    registerOptions: vi.fn(), registerVerify: vi.fn(), loginVerify: vi.fn(),
+    registerOptions: h.registerOptions, registerVerify: vi.fn(), loginVerify: vi.fn(),
     updateCredential: vi.fn(), deleteCredential: vi.fn()
   },
   totpRebindApi: { verifyCurrent: h.verifyCurrent, rebindInit: h.rebindInit, rebindConfirm: h.rebindConfirm },
@@ -33,74 +40,89 @@ vi.mock('../../../stores/artist.js', () => ({
   useArtistStore: () => ({ profile: h.profile, isAdmin: false, fetchProfile: vi.fn(() => Promise.resolve()) })
 }))
 
-vi.mock('../../../utils/webauthn.js', () => ({
-  toCredentialCreationOptions: vi.fn(),
-  toCredentialRequestOptions: vi.fn(),
+vi.mock('../../../utils/webauthn.js', async (importOriginal) => ({
+  ...await importOriginal<typeof import('../../../utils/webauthn')>(),
   publicKeyCredentialToJSON: vi.fn(() => ({ id: 'cred-1' })),
-  isBackendError: vi.fn(() => false),
-  // 2026-11-27 报障修复：注册/重绑前置 rp.id 归因接入本组件，mock 需同口径导出。
-  // 此处返回 null（通过）——本用例只覆盖 F0289/F0290 的 init 复用，不涉域名归因（另有专测）
-  checkRpId: vi.fn(() => null)
-}))
-
-vi.mock('../../../composables/usePasskeyCreate.js', () => ({
-  // 捕获回调供测试执行（F0290）
-  usePasskeyCreate: () => ({
-    passkeyCreateFlow: vi.fn((cb: () => Promise<unknown>) => { h.passkeyCb = cb; return Promise.resolve() })
-  }),
-  PASSKEY_FLOW_HANDLED: Symbol('handled')
+  checkRpId: () => null
 }))
 
 vi.mock('element-plus', () => ({
-  ElMessage: { success: vi.fn(), error: h.msgError, warning: vi.fn(), info: vi.fn() },
+  ElMessage: { success: vi.fn(), error: h.msgError, warning: vi.fn(), info: h.info },
   ElMessageBox: { confirm: vi.fn() }
 }))
 
 import AccountSecurity from '../AccountSecurity.vue'
 
-interface VM {
-  rebindMethod: string
-  rebindStep: string
-  startRebind: () => Promise<void>
-  verifyWithPasskey: () => Promise<void>
-}
-
-const ElButtonStub = { props: ['disabled'], emits: ['click'], template: '<button type="button"><slot /></button>' }
-
 function mountPage() {
   const wrapper = mount(AccountSecurity, {
     global: {
-      mocks: { $t: (key: string) => key },
-      stubs: { RouterLink: true, 'el-button': ElButtonStub }
+      stubs: {
+        RouterLink: true, ElTable: true,
+        ElButton: { props: ['disabled'], template: '<button :disabled="disabled"><slot /></button>' },
+        ElInput: { template: '<input @input="$emit(\'update:modelValue\', $event.target.value)" />' }
+      }
     }
   })
-  return { wrapper, vm: wrapper.vm as unknown as VM }
+  const button = (name: string) => wrapper.findAll('button').find(b => b.text() === 'account.' + name)!
+  return { wrapper, button }
 }
 
-describe('AccountSecurity Passkey 重绑回调（F0290）', () => {
+describe('AccountSecurity Passkey', () => {
   beforeEach(() => {
     vi.clearAllMocks()
-    h.passkeyCb = null
+    vi.stubGlobal('isSecureContext', true)
+    vi.stubGlobal('PublicKeyCredential', { isUserVerifyingPlatformAuthenticatorAvailable: h.available })
+    Object.defineProperty(navigator, 'credentials', { configurable: true, value: { get: h.get, create: h.create } })
+    h.get.mockResolvedValue({ id: 'cred-1' })
     h.rebindInit.mockResolvedValue({ verifyMethod: 'passkey', qrDataUrl: 'data:image/png;base64,xx', tempKey: 'rebind:1' })
-    // happy-dom 无 navigator.credentials，桩一个返回凭证的实现
-    Object.defineProperty(navigator, 'credentials', {
-      configurable: true,
-      value: { get: vi.fn(() => Promise.resolve({ id: 'cred-1' })) }
-    })
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    Reflect.deleteProperty(navigator, 'credentials')
   })
 
-  it('passkey 路：捕获回调并执行后进入 scan 步，且 rebindInit 只调用一次（F0289 不产生孤儿 secret）', async () => {
-    const { vm } = mountPage()
-    await vm.startRebind()
-    expect(vm.rebindMethod).toBe('passkey')
-    expect(h.rebindInit).toHaveBeenCalledTimes(1)
-
-    await vm.verifyWithPasskey()
-    expect(h.passkeyCb).toBeTypeOf('function') // 覆盖：回调被真正捕获（原来 mock 成空函数拿不到）
-    await h.passkeyCb!()
+  it('重绑使用已有凭据 ID，复用一次 init 进入扫码步骤', async () => {
+    const { wrapper, button } = mountPage()
+    await button('totpRebind').trigger('click')
     await flushPromises()
+    await button('passkeyVerifyExisting').trigger('click')
+    await flushPromises()
+    expect(h.get).toHaveBeenCalledOnce()
+    const { allowCredentials } = h.get.mock.calls[0][0].publicKey
+    expect(new TextDecoder().decode(allowCredentials[0].id)).toBe('foo')
+    expect(h.create).not.toHaveBeenCalled()
+    expect(h.rebindInit).toHaveBeenCalledOnce()
+    expect(wrapper.text()).toContain('account.totpRebindStep2')
+    wrapper.unmount()
+  })
 
-    expect(h.rebindInit).toHaveBeenCalledTimes(1) // 不二次 init
-    expect(vm.rebindStep).toBe('scan')
+  it.each([['passkeyRegister', 'platform'], ['passkeyExternal', 'cross-platform']])('注册入口 %s 保留验证要求', async (label, attachment) => {
+    const { wrapper, button } = mountPage()
+    expect(button(label).element.disabled).toBe(true)
+    await wrapper.get('input').setValue('123456')
+    h.create.mockRejectedValueOnce(new DOMException('', 'InvalidStateError'))
+    await button(label).trigger('click')
+    await flushPromises()
+    expect(h.registerOptions).toHaveBeenCalledWith('123456')
+    expect(h.create.mock.calls[0][0].publicKey.authenticatorSelection).toEqual({
+      authenticatorAttachment: attachment, residentKey: 'required', userVerification: 'required'
+    })
+    expect(h.get).not.toHaveBeenCalled()
+    expect(h.info).toHaveBeenCalledWith('account.passkeyAlreadyRegistered')
+    wrapper.unmount()
+  })
+
+  it('本机不可用时回车不消耗动态口令，外部入口仍可用', async () => {
+    h.available.mockResolvedValueOnce(false)
+    const { wrapper, button } = mountPage()
+    await flushPromises()
+    const input = wrapper.get('input')
+    await input.setValue('123456')
+    await input.trigger('keyup.enter')
+    expect(h.registerOptions).not.toHaveBeenCalled()
+    expect(button('passkeyRegister').element.disabled).toBe(true)
+    expect(button('passkeyExternal').element.disabled).toBe(false)
+    expect(wrapper.text()).toContain('account.passkeyLocalUnavailable')
+    wrapper.unmount()
   })
 })

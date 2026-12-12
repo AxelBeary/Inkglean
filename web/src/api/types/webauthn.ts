@@ -23,7 +23,7 @@ export interface WebAuthnRegisterOptions {
   pubKeyCredParams: Array<{ type: string; alg: number }>
   timeout?: number
   excludeCredentials?: Array<{ id: string; type: string; transports?: string[] }>
-  authenticatorSelection?: { authenticatorAttachment?: string; residentKey?: string; userVerification?: string }
+  authenticatorSelection?: { authenticatorAttachment?: string; residentKey?: string; requireResidentKey?: boolean; userVerification?: string }
   attestation?: string
 }
 

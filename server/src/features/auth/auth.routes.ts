@@ -433,7 +433,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
     if (credentialRow) {
       const { updateCredentialName } = await import('./webauthn.js')
       const ua = request.headers['user-agent']
-      updateCredentialName(credentialRow.id, request.artist.id, generateDeviceNameFromUA(ua))
+      updateCredentialName(credentialRow.id, request.artist.id, generateDeviceNameFromUA(ua, credential.authenticatorAttachment))
     }
 
     return { credential: credentialRow }

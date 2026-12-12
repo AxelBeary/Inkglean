@@ -265,7 +265,8 @@ export async function generateRegisterOptions(artist: Artist, requestHostname?: 
       // 下发侧却写 preferred（可做可不做）——无 UV 能力的验证器下发侧放行、验证侧拒绝。
       // 两侧统一 required：浏览器提前拦截给出明确失败，不再往返服务器才报错。
       userVerification: 'required',
-      residentKey: 'preferred',
+      // 公开登录不下发账号的凭据 ID，只能发现保存在验证器上的凭据。
+      residentKey: 'required',
     }
   }
 
@@ -501,9 +502,12 @@ export function deleteCredential(credentialPkId: number, artistId: number): void
 
 // ─── 设备名生成 ───
 
-export function generateDeviceNameFromUA(ua?: string): string {
+export function generateDeviceNameFromUA(ua?: string, attachment?: unknown): string {
   if (!ua) return '设备 ' + crypto.randomUUID().slice(0, 8)
   const browser = extractBrowser(ua)
+  // 仅作注册时的显示标签。外部验证器无法从浏览器 UA 推断设备系统。
+  if (attachment === 'cross-platform') return `${browser} · 外部验证器`
+  if (attachment === 'platform') return `${browser} · 本机验证器`
   const os = extractOS(ua)
   return `${browser} · ${os}`
 }
