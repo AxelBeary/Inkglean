@@ -36,6 +36,31 @@ describe('计时与持久化', () => {
     localStorage.clear()
   })
 
+  it.each(['pause', 'stop'] as const)('另一窗口刚写入同一段心跳时仍能 %s', action => {
+    const timer = freshStore()
+    timer.start()
+    vi.advanceTimersByTime(3000)
+    const snapshot = JSON.parse(localStorage.getItem(KEY)!)
+    localStorage.setItem(KEY, JSON.stringify({ ...snapshot, beatAt: Date.now() }))
+    timer[action]()
+    expect(timer.running).toBe(false)
+    expect(freshStore().todaySeconds).toBe(3)
+    expect(JSON.parse(localStorage.getItem(KEY)!)).toMatchObject({ running: false, acc: 3 })
+  })
+
+  it('旧窗口暂停不能改写已替换的计时段', () => {
+    const timer = freshStore()
+    timer.start()
+    vi.advanceTimersByTime(3000)
+    const snapshot = JSON.parse(localStorage.getItem(KEY)!)
+    const replacement = JSON.stringify({ ...snapshot, startedAt: Date.now(), beatAt: Date.now(), acc: 42 })
+    localStorage.setItem(KEY, replacement)
+    timer.pause()
+    expect(localStorage.getItem(KEY)).toBe(replacement)
+    expect(timer.todaySeconds).toBe(42)
+    expect(timer.running).toBe(true)
+  })
+
   it('开始→走秒→暂停：在跑段落账无尾差，写入本机', () => {
     const timer = freshStore()
     expect(timer.todaySeconds).toBe(0)

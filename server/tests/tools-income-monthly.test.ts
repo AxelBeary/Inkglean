@@ -150,6 +150,7 @@ describe('income-monthly 月度收入趋势端点', () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     try {
       vi.setSystemTime(new Date(2026, 11, 15, 10, 0, 0))
+      token = createSession(artist.id, artist.token_version)
       addOrderPayment(artist.id, 10000, toSqliteUtc(localNoon(0, 15)))
       addOrderPayment(artist.id, 7000, toSqliteUtc(localNoon(0, 20)))
       addStandalone(artist.id, 5000, `${monthKey(0)}-15`)

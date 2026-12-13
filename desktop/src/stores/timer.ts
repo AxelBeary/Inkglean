@@ -245,6 +245,13 @@ export const useTimerStore = defineStore('desktop-timer', () => {
 
   /** 当前在跑段落账并暂停 */
   function settle() {
+    // 同一段的新心跳不应吞掉暂停。若已换段或导入了其他累计值，只同步，不替用户停止新段。
+    if (!restoring && readTimer() !== lastRaw) {
+      const previous = state.value
+      reloadTimer()
+      const current = state.value
+      if (current.startedAt !== previous.startedAt || current.date !== previous.date || current.acc !== previous.acc) return
+    }
     const n = Date.now()
     reconcile(n) // 休眠超阈的段已按最后一跳收掉，不再往今天灌
     const st = state.value

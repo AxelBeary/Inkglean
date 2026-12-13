@@ -321,7 +321,8 @@ describe('写可用性域（canWriteList / canWriteTimeline / formalIds / writin
 
 describe('moveScheduleRange 成功（写序、version 接力、成功后不重拉）', () => {
   it('拖至 10/14 后按服务端 UTC 落库重载仍为 10/14，撤销恢复原时刻', async () => {
-    DB[1].deadline = '2099-10-13 10:30:00'
+    const original = new Date(2099, 9, 13, 10, 30).toISOString()
+    DB[1].deadline = original.slice(0, 19).replace('T', ' ')
     const { store } = await bootCloud()
     const move = await store.moveScheduleRange(1, 'end', 1)
     expect(move.ok).toBe(true)
@@ -330,7 +331,7 @@ describe('moveScheduleRange 成功（写序、version 接力、成功后不重�
     await store.load(true)
     expect(dateKey(parseDate(rowOf(store, 1)?.deadline)!)).toBe('2099-10-14')
     expect((await store.undoScheduleRange(move.undo!)).ok).toBe(true)
-    expect(puts()[1].body).toEqual({ deadline: '2099-10-13T10:30:00.000Z', version: 4 })
+    expect(puts()[1].body).toEqual({ deadline: original, version: 4 })
   })
 
   it('只拖截稿日 → 单步 PUT，带当前 version，本地行即时回写新值与新 version，**不再发 GET**', async () => {
