@@ -29,22 +29,22 @@
     "@element-plus/icons-vue": "^2.3.1",
     "@inkglean/shared": "file:../shared",
     "@sentry/vue": "^10.78.0",
-    "chart.js": "^4.6.2",
+    "chart.js": "^4.6.3",
     "dompurify": "^3.5.1",
     "element-plus": "^2.14.9",
     "pinia": "^2.2.0",
     "qrcode": "^1.5.4",
-    "simple-icons": "^16.39.0",
+    "simple-icons": "^16.40.0",
     "tesseract.js": "^7.0.0",
     "vue": "^3.5.47",
-    "vue-i18n": "^11.4.25",
+    "vue-i18n": "^11.4.28",
     "vue-router": "^4.6.5",
     "vuedraggable": "^4.1.0"
   },
   "devDependencies": {
     "@eslint/js": "^10.0.1",
-    "@types/node": "^22.20.7",
-    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@types/node": "^22.20.8",
+    "@typescript-eslint/eslint-plugin": "^8.75.0",
     "@typescript-eslint/parser": "^8.73.0",
     "@vitejs/plugin-vue": "^5.2.0",
     "@vue/test-utils": "^2.6.0",
@@ -60,7 +60,7 @@
     "unplugin-vue-components": "^32.1.0",
     "vite": "^6.4.6",
     "vitest": "^4.1.12",
-    "vue-tsc": "^3.3.14"
+    "vue-tsc": "^3.4.1"
   },
   "allowScripts": {
     "vue-demi@0.14.10": true,
