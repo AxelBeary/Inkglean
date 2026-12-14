@@ -15,8 +15,14 @@
       >
         <div class="style-card__inner">
           <div class="style-card__swatch">
-            <img :key="slot.item.cover.imagePath" :src="'/uploads/' + slot.item.cover.imagePath"
-              alt="" decoding="async" draggable="false" @error="failedCovers.add(slot.item.cover.imagePath)" />
+            <img
+              :key="slot.item.cover.imagePath"
+              :src="'/uploads/' + slot.item.cover.imagePath"
+              alt=""
+              decoding="async"
+              draggable="false"
+              @error="failedCovers.add(slot.item.cover.imagePath)"
+            />
           </div>
           <div class="style-card__tag">
             <span>{{ slot.item.name }}</span>
