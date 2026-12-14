@@ -22,7 +22,7 @@
     @mouseleave="onStageLeave"
   >
     <!-- Layer 1：现代多元底幕 + 画风切片卡 + 倾斜宣纸面 + 案头手账笺（已拆子组件保瘦身） -->
-    <PortalSplitBackdrop />
+    <PortalSplitBackdrop :cards="cards" @open="emit('open', $event)" />
 
     <!-- 两侧固定 50/50 交互热区与内容层（热区不随接缝移动，彻底杜绝中缝抽搐） -->
     <div class="pane-layer">
@@ -60,9 +60,17 @@ import { safeGetItem, safeSetItem } from '../../utils/storage'
 import PortalSeamHint from './PortalSeamHint.vue'
 import PortalProgress from './PortalProgress.vue'
 import PortalSplitBackdrop from './PortalSplitBackdrop.vue'
-import { PORTAL_MEMORY_KEY, type PortalSide } from './types'
+import { PORTAL_MEMORY_KEY, type PortalHeroCard, type PortalSide } from './types'
 
-const emit = defineEmits<{ (e: 'enter', side: PortalSide): void }>()
+withDefaults(defineProps<{
+  /** 右栏画师卡的数据（有代表作的展示位画师）；缺省/为空时右栏全是装饰渐变卡 */
+  cards?: PortalHeroCard[]
+}>(), { cards: () => [] })
+
+const emit = defineEmits<{
+  (e: 'enter', side: PortalSide): void
+  (e: 'open', subdomain: string): void
+}>()
 
 const rootEl = ref<HTMLElement | null>(null)
 const memorized = ref<PortalSide | null>(null)

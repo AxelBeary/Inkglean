@@ -84,7 +84,10 @@ describe('v88: 门户展示位（公开读 + 管理端编排）', () => {
     expect(body.items.map(i => i.rank)).toEqual([0, 1])
     // 显式逐字段核对契约（多字段/少字段都会被这条抓住）
     expect(Object.keys(body.items[0]).sort()).toEqual(
-      ['avatar', 'bio', 'customLinks', 'id', 'name', 'rank', 'status', 'subdomain'].sort()
+      ['avatar', 'bio', 'cover', 'customLinks', 'id', 'name', 'rank', 'status', 'subdomain'].sort()
+    )
+    expect(Object.keys(body.items[0].cover as object).sort()).toEqual(
+      ['height', 'id', 'imagePath', 'title', 'width'].sort()
     )
   })
 
@@ -156,6 +159,55 @@ describe('v88: 门户展示位（公开读 + 管理端编排）', () => {
     expect(body.items.map(i => i.subdomain)).not.toContain('many-2')
     // rank 重新连续编号（0..9），前端可直接用作渲染键，不会出现跳号
     expect(body.items.map(i => i.rank)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9])
+  })
+
+  // ─── 代表作（首页右栏画师卡的图）───
+
+  type CoverBody = { items: Array<{ subdomain: string; cover: { id: number; imagePath: string } | null }> }
+
+  function addArtwork(artistId: number, path: string, opts: { isCover?: boolean; coverOrder?: number; sortOrder?: number } = {}): number {
+    return Number(db.prepare(
+      'INSERT INTO artworks (artist_id, image_path, title, is_cover, cover_order, sort_order) VALUES (?, ?, ?, ?, ?, ?)'
+    ).run(artistId, path, null, opts.isCover ? 1 : 0, opts.coverOrder ?? 0, opts.sortOrder ?? 0).lastInsertRowid)
+  }
+
+  it('TC-PS-08: 代表作取画师设的封面（多张封面按 cover_order），而不是最早上传的一张', async () => {
+    const a = seedArtist({ qq_number: '20061', subdomain: 'cover-pick' })
+    makeReady(a.id) // 先插一张非封面作品
+    addArtwork(a.id, 'images/x/second-cover.png', { isCover: true, coverOrder: 1 })
+    const first = addArtwork(a.id, 'images/x/first-cover.png', { isCover: true, coverOrder: 0 })
+    seedShowcase([a.id])
+
+    const body = (await app.inject({ method: 'GET', url: '/api/public/showcase' })).json() as CoverBody
+    expect(body.items[0].cover?.id).toBe(first)
+    expect(body.items[0].cover?.imagePath).toBe('images/x/first-cover.png')
+  })
+
+  it('TC-PS-09: 平台下架的作品不借首页露出——跳过被下架的封面取下一张；作品全被下架的画师整个不出现（就绪判定同口径）', async () => {
+    const a = seedArtist({ qq_number: '20071', subdomain: 'cover-takedown' })
+    const b = seedArtist({ qq_number: '20072', subdomain: 'all-taken-down' })
+    makeReady(a.id); makeReady(b.id)
+    const banned = addArtwork(a.id, 'images/x/banned.png', { isCover: true })
+    db.prepare("UPDATE artworks SET takedown_at = datetime('now') WHERE id = ?").run(banned)
+    db.prepare("UPDATE artworks SET takedown_at = datetime('now') WHERE artist_id = ?").run(b.id)
+    seedShowcase([a.id, b.id])
+
+    const body = (await app.inject({ method: 'GET', url: '/api/public/showcase' })).json() as CoverBody
+    expect(body.items.map(i => i.subdomain)).toEqual(['cover-takedown'])
+    expect(body.items[0].cover).not.toBeNull()
+    expect(body.items[0].cover?.id).not.toBe(banned)
+  })
+
+  it('TC-PS-10: 代表作不串画师——每人只拿自己的图', async () => {
+    const a = seedArtist({ qq_number: '20081', subdomain: 'own-a' })
+    const b = seedArtist({ qq_number: '20082', subdomain: 'own-b' })
+    makeReady(a.id); makeReady(b.id)
+    addArtwork(a.id, 'images/a/mine.png', { isCover: true })
+    addArtwork(b.id, 'images/b/mine.png', { isCover: true })
+    seedShowcase([b.id, a.id])
+
+    const body = (await app.inject({ method: 'GET', url: '/api/public/showcase' })).json() as CoverBody
+    expect(body.items.map(i => i.cover?.imagePath)).toEqual(['images/b/mine.png', 'images/a/mine.png'])
   })
 
   it('TC-PS-07b: 读路径对超编数据防御性截断 12（先过滤再截断，被过滤的空位由后序补位）', async () => {

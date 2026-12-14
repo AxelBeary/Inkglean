@@ -8,7 +8,7 @@
   </div>
 
   <!-- Layer 1B：右侧 4 张多元画风切片卡 -->
-  <PortalStyleDeck />
+  <PortalStyleDeck :cards="cards" @open="emit('open', $event)" />
 
   <!-- Layer 1C：左侧倾斜宣纸面（纯 GPU translate3d 平移，零 clip-path 重绘） -->
   <div class="bg-paper" aria-hidden="true">
@@ -23,6 +23,10 @@
 <script setup lang="ts">
 import PortalStyleDeck from './PortalStyleDeck.vue'
 import PortalPaperDeck from './PortalPaperDeck.vue'
+import type { PortalHeroCard } from './types'
+
+defineProps<{ cards?: PortalHeroCard[] }>()
+const emit = defineEmits<{ (e: 'open', subdomain: string): void }>()
 </script>
 
 <style scoped>

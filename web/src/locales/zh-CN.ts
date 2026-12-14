@@ -911,6 +911,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     styleCard2: '赛璐璐 · 立绘',
     styleCard3: '水彩 · 人物',
     styleCard4: '像素 · 场景',
+    // 右栏画师卡（展示位画师的代表作，可点进主页）的读屏标签
+    cardOpenLabel: '查看{name}的主页',
     styleTag1: '厚涂',
     styleTag2: '赛璐璐',
     styleTag3: '水彩',
@@ -2782,6 +2784,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       counter: '{n} / {max} 位',
       selectedTitle: '已选（可拖动排序）',
       dragHint: '按住行拖动即可换位',
+      heroHint: '宽屏首页右侧展示前 {n} 位可公开展示的画师。拖动可调整顺序，隐身、封禁或未就绪的画师会自动跳过。',
+      heroTag: '首屏右栏',
       empty: '还没有选任何画师',
       candidatesTitle: '可选画师（{n}）',
       noCandidates: '没有可添加的画师',

@@ -5,6 +5,17 @@ export type PortalSide = 'artist' | 'client'
 export const PORTAL_MEMORY_KEY = 'inkglean-portal-choice'
 
 /**
+ * 首屏右栏画师卡所需的最小字段。
+ * 展示位条目（api 层 ShowcaseItem）结构上满足它；首屏组件只认这个窄类型、不 import api 层，
+ * 请求由首页统一发起。
+ */
+export interface PortalHeroCard {
+  subdomain: string
+  name: string
+  cover: { imagePath: string } | null
+}
+
+/**
  * 客户面板「先看看作品」的滚动落点 id。
  * 与冻结视觉稿（design/preview/home.html:60）和 B4 作品墙（PortalShowcaseWall.vue:6）同一个 id。
  * 目标区属 B4 管辖，故不在本卡渲染；找不到时 scrollToEl 静默返回。
