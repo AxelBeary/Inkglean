@@ -1,6 +1,6 @@
 [package]
 name = "desktop"
-version = "0.3.0"
+version = "0.3.2"
 description = "拾绘桌面版 - 画师约稿管理桌面端"
 authors = ["AxelBeary"]
 license = "AGPL-3.0-only"
@@ -72,4 +72,3 @@ windows = { version = "0.58", features = [
     "Win32_UI_Input_KeyboardAndMouse",
     "Win32_System_SystemInformation"
 ] }
-
