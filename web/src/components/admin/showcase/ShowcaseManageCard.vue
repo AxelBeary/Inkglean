@@ -15,6 +15,7 @@
     </div>
 
     <p class="sc-desc">{{ t('admin.showcase.desc') }}</p>
+    <p class="sc-desc sc-hero-hint">{{ t('admin.showcase.heroHint', { n: HERO_CARD_COUNT }) }}</p>
 
     <!-- 加载失败：错误横幅 + 重试（对齐 ArtistManage 订单弹窗 P1-B 范式） -->
     <div v-if="loadFailed" class="sc-error" role="alert">
@@ -49,6 +50,8 @@
           <span class="sc-rank">{{ idx + 1 }}</span>
           <span class="sc-name">{{ item.name }}</span>
           <code class="sc-sub">{{ item.subdomain }}</code>
+          <!-- 排在前 N 位 = 首页首屏右栏画师卡的候选位（能否真上卡还取决于下面的可见性/就绪状态） -->
+          <el-tag v-if="idx < HERO_CARD_COUNT" type="success" size="small" effect="plain">{{ t('admin.showcase.heroTag') }}</el-tag>
           <!-- 状态徽标：勾了也上不了首页的三类原因，在这里就说清楚（含未就绪） -->
           <el-tag v-if="item.is_banned" type="warning" size="small">{{ t('compliance.admin.bannedTag') }}</el-tag>
           <el-tag v-else-if="item.hidden" type="info" size="small">{{ t('admin.showcase.hiddenTag') }}</el-tag>
@@ -115,6 +118,9 @@ import type { ShowcaseAdminItem } from '../../../api/types'
  *  前端这层只做「提前拦住不让勾」，真正的 400 由后端 body schema 的 maxItems 兜底——
  *  前端限制是体验，不是安全边界。 */
 const SHOWCASE_MAX = 12
+/** 首屏右栏画师卡的槽位数：与 PortalStyleDeck 的 4 个槽位（sc-1..sc-4）同值。
+ *  只用于后台标注「前几位会上首屏」，不影响保存内容。 */
+const HERO_CARD_COUNT = 4
 
 const { t } = useI18n()
 

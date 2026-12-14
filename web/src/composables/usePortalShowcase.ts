@@ -35,15 +35,15 @@ const USE_MOCK = false
  * rank 0..8 无并列；**故意打乱数组顺序**——组件必须自己按 rank 排，不能依赖后端返回序。
  */
 const MOCK_SHOWCASE: ShowcaseItem[] = [
-  { id: 4, subdomain: 'yanchi', name: '砚池', avatar: null, bio: '线稿 · 商用', status: 'open', customLinks: [], rank: 3 },
-  { id: 1, subdomain: 'mobai', name: '墨白', avatar: null, bio: '厚涂 · 冷色', status: 'open', customLinks: [], rank: 0 },
-  { id: 7, subdomain: 'qichi', name: '栖迟', avatar: null, bio: '赛璐璐 · 立绘', status: 'break', customLinks: [], rank: 6 },
-  { id: 2, subdomain: 'qingzhi', name: '青栀', avatar: null, bio: '水彩 · 人物', status: 'open', customLinks: [], rank: 1 },
-  { id: 9, subdomain: 'zhiqiu', name: '知秋', avatar: null, bio: '水彩 · 风景', status: 'open', customLinks: [], rank: 8 },
-  { id: 3, subdomain: 'shiqi', name: '拾七', avatar: null, bio: '水墨 · 场景', status: 'full', customLinks: [], rank: 2 },
-  { id: 8, subdomain: 'jiezi', name: '芥子', avatar: null, bio: '像素 · 场景', status: 'open', customLinks: [], rank: 7 },
-  { id: 5, subdomain: 'baihe', name: '白鹤', avatar: null, bio: 'Q版 · 表情', status: 'open', customLinks: [], rank: 4 },
-  { id: 6, subdomain: 'zhaoye', name: '照野', avatar: null, bio: '厚涂 · 氛围', status: 'open', customLinks: [], rank: 5 }
+  { id: 4, subdomain: 'yanchi', name: '砚池', avatar: null, bio: '线稿 · 商用', status: 'open', customLinks: [], cover: null, rank: 3 },
+  { id: 1, subdomain: 'mobai', name: '墨白', avatar: null, bio: '厚涂 · 冷色', status: 'open', customLinks: [], cover: null, rank: 0 },
+  { id: 7, subdomain: 'qichi', name: '栖迟', avatar: null, bio: '赛璐璐 · 立绘', status: 'break', customLinks: [], cover: null, rank: 6 },
+  { id: 2, subdomain: 'qingzhi', name: '青栀', avatar: null, bio: '水彩 · 人物', status: 'open', customLinks: [], cover: null, rank: 1 },
+  { id: 9, subdomain: 'zhiqiu', name: '知秋', avatar: null, bio: '水彩 · 风景', status: 'open', customLinks: [], cover: null, rank: 8 },
+  { id: 3, subdomain: 'shiqi', name: '拾七', avatar: null, bio: '水墨 · 场景', status: 'full', customLinks: [], cover: null, rank: 2 },
+  { id: 8, subdomain: 'jiezi', name: '芥子', avatar: null, bio: '像素 · 场景', status: 'open', customLinks: [], cover: null, rank: 7 },
+  { id: 5, subdomain: 'baihe', name: '白鹤', avatar: null, bio: 'Q版 · 表情', status: 'open', customLinks: [], cover: null, rank: 4 },
+  { id: 6, subdomain: 'zhaoye', name: '照野', avatar: null, bio: '厚涂 · 氛围', status: 'open', customLinks: [], cover: null, rank: 5 }
 ]
 
 /** mock 版本号：live 给 true，让「有版本」这条路可测；「—」那条由渲染层用例覆盖 */

@@ -37,6 +37,25 @@ export interface ShowcasePublicItem {
   customLinks: Array<Record<string, unknown>>
   /** 展示位次序（0 起；等于数组下标，前端可直接用作渲染键） */
   rank: number
+  /**
+   * 代表作：画师自己定的封面优先，其次按作品排序位取第一张；已被平台下架的作品不参与。
+   * null = 取不到可公开作品。正常情况下不会出现：能过 readyIds 的画师至少有一张未下架作品；
+   * 留着 null 是为「就绪判定与本次取图之间作品恰好被下架」这类窗口兜底 → 前端回落渐变占位。
+   *
+   * 为什么取「画师的封面」而不让管理员另挑一张：图是画师的，用哪张代表自己由画师说了算；
+   * 管理员控制的是「谁上首页、排第几」（artist_showcase.sort_order），两种权力不混在一张表里。
+   */
+  cover: ShowcaseCover | null
+}
+
+/** 代表作出站形状（只透出渲染所需的列） */
+export interface ShowcaseCover {
+  id: number
+  /** uploads 根下的相对路径（前端拼 /uploads/ 前缀） */
+  imagePath: string
+  title: string | null
+  width: number | null
+  height: number | null
 }
 
 /** 管理端编排行（GET /api/admin/showcase 的 selected / candidates 元素） */
@@ -102,11 +121,47 @@ export function listPublicShowcase(): ShowcasePublicItem[] {
       bio: artist.bio,
       status: artist.status,
       customLinks: artistService.getCustomLinks(artist),
-      rank: items.length
+      rank: items.length,
+      cover: null
     })
     if (items.length >= SHOWCASE_MAX) break
   }
+
+  const covers = getCoversByArtist(items.map(it => it.id))
+  for (const it of items) it.cover = covers.get(it.id) ?? null
   return items
+}
+
+/** getCoversByArtist 读出的作品行（唯一消费列集） */
+interface CoverRow {
+  id: number
+  artist_id: number
+  image_path: string
+  title: string | null
+  width: number | null
+  height: number | null
+}
+
+/**
+ * 每位画师一张代表作，一条 SQL 取完（不按画师逐条查）。
+ * 排序与公开作品列表 getArtworks 同口径（is_cover DESC, cover_order, sort_order），
+ * 所以首页显示的就是客户进主页后看到的第一张，不会「首页一张、主页另一张」。
+ * takedown_at IS NULL：平台下架的作品不得借首页露出。
+ */
+function getCoversByArtist(artistIds: number[]): Map<number, ShowcaseCover> {
+  const out = new Map<number, ShowcaseCover>()
+  if (artistIds.length === 0) return out
+  const placeholders = artistIds.map(() => '?').join(',')
+  const rows = db.prepare(`
+    SELECT id, artist_id, image_path, title, width, height FROM artworks
+    WHERE artist_id IN (${placeholders}) AND takedown_at IS NULL
+    ORDER BY artist_id, is_cover DESC, cover_order ASC, sort_order ASC, id ASC
+  `).all(...artistIds) as CoverRow[]
+  for (const r of rows) {
+    if (out.has(r.artist_id)) continue
+    out.set(r.artist_id, { id: r.id, imagePath: r.image_path, title: r.title, width: r.width, height: r.height })
+  }
+  return out
 }
 
 /** 管理端编排视图：已选（按排序位）+ 候选（其余在册画师，按名字排序便于找人） */

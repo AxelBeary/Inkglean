@@ -23,6 +23,18 @@ export interface ShowcaseItem {
   customLinks: CustomLink[]
   /** 管理员手工排序位，升序即展示顺序（0 起，无并列） */
   rank: number
+  /** 代表作（画师封面优先，平台下架的不参与）；null = 暂无可公开作品 → 前端回落渐变占位 */
+  cover: ShowcaseCover | null
+}
+
+/** 展示位代表作（后端 showcase.service.ShowcaseCover） */
+export interface ShowcaseCover {
+  id: number
+  /** uploads 根下的相对路径（拼 /uploads/ 前缀即可访问） */
+  imagePath: string
+  title: string | null
+  width: number | null
+  height: number | null
 }
 
 /** GET /api/public/showcase 响应 */
