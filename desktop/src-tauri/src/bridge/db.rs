@@ -56,14 +56,8 @@ mod tests {
     #[test]
     fn deadline_projection_reads_existing_wal_database_without_creating_it() {
         tauri::async_runtime::block_on(async {
-            let nonce = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let path = std::env::temp_dir().join(format!(
-                "inkglean-deadline-{}-{nonce}.db",
-                std::process::id()
-            ));
+            let dir = super::super::test_dir().unwrap();
+            let path = dir.path().join("deadline.db");
             assert!(read_deadline_orders(&path).await.is_err());
             assert!(!path.exists());
 

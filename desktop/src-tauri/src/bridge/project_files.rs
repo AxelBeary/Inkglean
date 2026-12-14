@@ -123,8 +123,8 @@ mod tests {
 
     #[test]
     fn existing_external_artwork_can_be_confirmed_and_missing_files_stay_distinct() {
-        let materials = tempfile::tempdir().unwrap();
-        let docs = tempfile::tempdir().unwrap();
+        let materials = super::super::test_dir().unwrap();
+        let docs = super::super::test_dir().unwrap();
         let roots = [dunce::canonicalize(docs.path()).unwrap()];
         let original = materials.path().join("封面.clip");
         fs::write(&original, b"cover").unwrap();

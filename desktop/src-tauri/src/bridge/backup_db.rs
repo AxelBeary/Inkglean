@@ -7,6 +7,10 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Connection, SqliteConnection};
 
 use super::files::BACKUP_READ_LIMIT;
+#[cfg(test)]
+use super::test_dir as tempdir;
+#[cfg(not(test))]
+use tempfile::tempdir;
 
 const SCHEMA: &str = include_str!("../../../src/bridge/local-schema.sql");
 const CATALOG: &str = "SELECT type, name, tbl_name, sql FROM main.sqlite_schema";
@@ -57,7 +61,7 @@ async fn validate_backup_db(
 
     // Never open the live database for preflight. A checkpointed WAL backup
     // contains only the main file, which SQLite can read in immutable mode.
-    let staging = tempfile::tempdir()?;
+    let staging = tempdir()?;
     let path = staging.path().join("backup.db");
     fs::write(&path, bytes)?;
     let mut candidate = SqliteConnectOptions::new()
@@ -114,7 +118,7 @@ mod tests {
     use super::*;
 
     async fn backup(schema: &'static str, after_schema: &'static str) -> String {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = tempdir().unwrap();
         let path = dir.path().join("fixture.db");
         let mut conn = SqliteConnectOptions::new()
             .filename(&path)

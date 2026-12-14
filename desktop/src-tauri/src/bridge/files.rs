@@ -507,28 +507,20 @@ pub struct ImportReadOutcome {
 mod tests {
     use super::*;
 
-    /// 本批自建的临时根（护栏口径：%TEMP%\qoder\S5\<批次>\，只删自建目录本身）
     struct TempTree {
+        base: tempfile::TempDir,
         root: PathBuf,
         outside: PathBuf,
     }
 
     impl TempTree {
         fn new(tag: &str) -> Self {
-            let nanos = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos();
-            let base = std::env::temp_dir()
-                .join("qoder")
-                .join("S5")
-                .join("claim6-files")
-                .join(format!("{tag}-{}-{nanos}", std::process::id()));
-            let root = base.join("root");
-            let outside = base.join("outside");
-            fs::create_dir_all(&root).expect("建白名单根临时目录");
-            fs::create_dir_all(&outside).expect("建越界临时目录");
-            Self { root, outside }
+            let base = super::super::test_dir().expect("创建测试目录");
+            let root = base.path().join(tag);
+            let outside = base.path().join("outside-root");
+            fs::create_dir(&root).expect("建白名单根临时目录");
+            fs::create_dir(&outside).expect("建越界临时目录");
+            Self { base, root, outside }
         }
 
         /// 白名单根一律先规范化：Windows 下 temp 常带 8.3 短名/junction，不规范化会假失败
@@ -536,15 +528,8 @@ mod tests {
             vec![dunce::canonicalize(&self.root).expect("规范化白名单根")]
         }
 
-        fn cleanup(&self) {
-            // 只删本测试自建的这一个 tag 目录（root/outside 的父目录）本身；
-            // 上一级 claim6-files/ 是本批次各用例共享的容器，并行跑时绝不清它——
-            // 清它会连带抹掉同期别的用例的目录（第一版就因为这个把邻居的 outside 删了，os error 3）。
-            let own_base = match self.root.parent() {
-                Some(p) => p.to_path_buf(),
-                None => return,
-            };
-            let _ = fs::remove_dir_all(&own_base);
+        fn cleanup(self) {
+            self.base.close().expect("清理本用例的临时目录");
         }
     }
 

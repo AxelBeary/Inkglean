@@ -159,11 +159,8 @@ mod tests {
 
     #[test]
     fn pack_install_requires_a_new_directory() {
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos();
-        let root = std::env::temp_dir().join(format!("module-pack-{}-{nonce}", std::process::id()));
+        let dir = super::super::test_dir().unwrap();
+        let root = dir.path().join("modules");
         let id = "test-module";
         let alias = "Test-Module";
         let original = [

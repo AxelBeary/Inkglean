@@ -32,14 +32,6 @@ fn ipc(
     .map(|b| b.deserialize::<serde_json::Value>().expect("IPC 返回值应为 JSON"))
 }
 
-fn db_url(tag: &str) -> String {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    format!("sqlite:acl-test-{}-{tag}-{nanos}.db", std::process::id())
-}
-
 #[test]
 fn only_main_can_use_raw_sql() {
     let app = mock_builder()
@@ -61,10 +53,14 @@ fn only_main_can_use_raw_sql() {
                 .expect("构建悬浮窗")
         });
 
-    let main_db = db_url("main");
+    // Cargo 为集成测试提供独立根目录。使用绝对路径，避免插件把测试库写入用户配置目录。
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).expect("创建测试库目录");
+    let path = dir.path().join("main.db");
+    let main_db = format!("sqlite:{}", path.display());
 
     // 主窗：SQL 写入权限在真 IPC 路径上可用
     ipc(&main, "plugin:sql|load", json!({ "db": main_db })).expect("主窗应能 load");
+    assert!(path.is_file(), "测试库必须创建在本次临时目录中");
     ipc(
         &main,
         "plugin:sql|execute",
@@ -99,10 +95,5 @@ fn only_main_can_use_raw_sql() {
     }
 
     ipc(&main, "plugin:sql|close", json!({ "db": main_db })).expect("主窗应能 close");
-    if let Ok(dir) = app.path().app_config_dir() {
-        let name = main_db.strip_prefix("sqlite:").unwrap();
-        for suffix in ["", "-wal", "-shm"] {
-            let _ = std::fs::remove_file(dir.join(format!("{name}{suffix}")));
-        }
-    }
+    dir.close().expect("关闭连接后应能清理测试库及其附属文件");
 }

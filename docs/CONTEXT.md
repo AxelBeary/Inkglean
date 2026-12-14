@@ -60,7 +60,7 @@
 | 功能开关 | feature toggles | 管理员级开关两层：留言开关（画师级，默认开）与统计开关（stats_enabled 平台级，默认关，未开时画师后台隐藏统计导航） |
 | 封禁 / 移除 | ban / delete | 封禁=冻结（is_banned，登录拒绝+公开页隐身，随时可解封）；移除=软删（deleted_at，从在册列表消失，可在「已移除画师」清单恢复） |
 | 更新检查 | system update | 管理端系统自检页只读面板：当前版本 vs GitHub 最新 commit + 更新命令复制（方案 A，只读不代执行） |
-| 展示位 | showcase | 首页「编辑精选」区：管理员手工编排 + 手工排序，上限 12 条（v88）；**编辑精选、不做付费**，无钱包/账单/到期列。读路径三重过滤（开业就绪 ∪ 未封禁 ∪ 未自助隐藏） |
+| 展示位 | showcase | 管理员可在首页「编辑精选」手动编排最多 12 位画师（v88），不涉及付费。画师须已就绪、未封禁且未隐藏。视口至少 1181 × 821 像素时，首屏右栏按顺序展示最多 4 位有封面的画师，点击可进入主页。缺图时用无链接的装饰卡补位。 |
 | 画师悄悄话 | quiet note | 画师后台看到的自身展示位效果（曝光/预览/访问），来自按天聚合计数（v89）；**不含任何访客标识** |
 | 曝光计数 | exposure | `artist_exposure_daily` 按 (画师, 日, 类型, 位置) 累加；类型 impression/peek/visit，位置 hub/list/peek；90 天 TTL（v89） |
 | 双主题 | paper / ink portal theme | 门户页两套视觉：左「纸墨工坊」（暖宣纸）、右「现代多元画廊」（冷靛）；token 在 `web/src/styles/portal-tokens.css`，作用域 `.portal-scope, html[data-portal]` |

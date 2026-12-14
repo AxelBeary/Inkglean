@@ -6,6 +6,7 @@ Tauri 2 + Vue 3 的画师桌面端：本地记账 / 排期可视化 / 悬浮小�
 > 凭据存储依赖 Windows 凭据接口，macOS/Linux 不提供构建与支持；网站服务端仍可部署在 Linux（见根 README）。
 
 - 开发：`npm install` → `npm run tauri dev`（需 Rust stable 工具链；纯前端改动可只跑 `npm run dev`）
-- 门禁：`npm run lint` / `npm run test` / `npm run build`；Rust 侧另跑 `cd src-tauri && cargo check`
-- 状态与拍板事实源：私有台账仓 Inkglean-ledger 的 `docs/comms/STATUS.md`（先读顶部最新条）· 技术口径速查：[docs/CONTEXT.md](docs/CONTEXT.md)
-- 需求决策总书 REQ-014（桌面端伴侣应用）与发布前待办同在私有台账仓（`docs/requirements/`、`desktop/docs/`）。
+- 前端验证依次运行 `npm run lint`、`npm run test` 和 `npm run build`。
+- 在 `src-tauri` 目录运行 `cargo test`。单独验证窗口数据库权限可运行 `cargo test --test acl`。这项测试会在 Cargo 的测试目录中新建独立数据库，关闭连接后清理。
+- 更新 Tauri 依赖或修改原生代码后，在 `desktop` 目录运行 `npx tauri info`，核对前端与 Rust 依赖版本。
+- [项目术语与技术栈](../docs/CONTEXT.md)

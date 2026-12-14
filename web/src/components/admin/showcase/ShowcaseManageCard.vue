@@ -48,8 +48,10 @@
         >
           <span class="sc-grip" aria-hidden="true">⠿</span>
           <span class="sc-rank">{{ idx + 1 }}</span>
-          <span class="sc-name">{{ item.name }}</span>
-          <code class="sc-sub">{{ item.subdomain }}</code>
+          <span class="sc-identity">
+            <span class="sc-name">{{ item.name }}</span>
+            <code class="sc-sub">{{ item.subdomain }}</code>
+          </span>
           <el-tag v-if="heroIds.has(item.id)" type="success" size="small" effect="plain">{{ t('admin.showcase.heroTag') }}</el-tag>
           <!-- 状态徽标：勾了也上不了首页的三类原因，在这里就说清楚（含未就绪） -->
           <el-tag v-if="item.is_banned" type="warning" size="small">{{ t('compliance.admin.bannedTag') }}</el-tag>
@@ -82,8 +84,10 @@
             :disabled="selectedIds.length >= SHOWCASE_MAX"
             @change="addCandidate(item)"
           />
-          <span class="sc-cand-name">{{ item.name }}</span>
-          <code class="sc-sub">{{ item.subdomain }}</code>
+          <span class="sc-identity">
+            <span class="sc-cand-name">{{ item.name }}</span>
+            <code class="sc-sub">{{ item.subdomain }}</code>
+          </span>
           <el-tag v-if="item.is_banned" type="warning" size="small">{{ t('compliance.admin.bannedTag') }}</el-tag>
           <el-tag v-else-if="item.hidden" type="info" size="small">{{ t('admin.showcase.hiddenTag') }}</el-tag>
           <el-tag v-else-if="!item.ready" type="danger" size="small">{{ t('admin.showcase.notReadyTag') }}</el-tag>
@@ -299,7 +303,7 @@ defineExpose({ load, selectedIds, selected, candidates, dirty, addCandidate, rem
 
 .sc-counter {
   margin-left: var(--sp-2, 8px);
-  padding: 2px 8px;
+  padding: 4px 8px;
   font-size: 12px; font-weight: 500; color: var(--ink3);
   background: var(--paper2); border-radius: var(--r-s);
 }
@@ -338,16 +342,20 @@ defineExpose({ load, selectedIds, selected, candidates, dirty, addCandidate, rem
 .sc-rank {
   flex: none; min-width: 20px; text-align: center;
   font-size: 12px; font-weight: 600; color: var(--ink3);
-  background: var(--paper2); border-radius: var(--r-s); padding: 1px 0;
+  background: var(--paper2); border-radius: var(--r-s); line-height: 20px;
+}
+.sc-identity {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px;
+  min-width: 0; overflow-wrap: anywhere;
 }
 .sc-name { font-size: 14px; font-weight: 600; color: var(--ink); }
-.sc-sub { font-size: 12px; color: var(--ink2); background: var(--paper2); padding: 2px 6px; border-radius: var(--r-s); }
+.sc-sub { font-size: 12px; color: var(--ink2); background: var(--paper2); padding: 4px 8px; border-radius: var(--r-s); }
 .sc-spacer { flex: 1 1 auto; }
 
 /* ── 候选：勾选列表 ── */
 .sc-candidates {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(240px, 100%), 1fr));
   gap: var(--sp-2, 8px);
 }
 .sc-cand {
