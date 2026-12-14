@@ -1,12 +1,12 @@
 # 拾绘发布版使用指南
 
-自己在电脑上管理约稿，选单画师桌面端 0.3.0，不需要域名。要让客户用浏览器访问网站，选 Windows 服务器端 1.3.0；熟悉 Node 或 Docker 的管理员也可以选含脚本安装包。
+自己在电脑上管理约稿，选单画师桌面端 0.3.0，不需要域名。要让客户用浏览器访问网站，选 Windows 服务器端 1.3.1；熟悉 Node 或 Docker 的管理员也可以选含脚本安装包。
 
 ## 下载后先做两件事
 
 **1. 核对 SHA256。** 每个 Release 都带 `SHA256SUMS-v<版本>.txt`。在 PowerShell 里运行：
 
-    Get-FileHash .\Inkglean-Windows-Server-x64-v1.3.0.exe -Algorithm SHA256
+    Get-FileHash .\Inkglean-Windows-Server-x64-v1.3.1.exe -Algorithm SHA256
 
 把输出和清单里同一行的值对比，一致再运行。
 
@@ -14,7 +14,7 @@
 
 ## Windows 网站：先在本机完成设置
 
-双击 `Inkglean-Windows-Server-x64-v1.3.0.exe`。它自带运行时，不需要安装 Node.js 或 npm，也不会注册为 Windows 服务。首次启动后打开 `http://localhost:3000/setup`；在资源管理器地址栏输入 `%LOCALAPPDATA%\InkgleanServer`，用记事本打开其中的 `server.env`，取 `SETUP_TOKEN` 完成向导。这个文件还存有会话密钥，不要分享或截图。
+双击 `Inkglean-Windows-Server-x64-v1.3.1.exe`。它自带运行时，不需要安装 Node.js 或 npm，也不会注册为 Windows 服务。首次启动后打开 `http://localhost:3000/setup`；在资源管理器地址栏输入 `%LOCALAPPDATA%\InkgleanServer`，用记事本打开其中的 `server.env`，取 `SETUP_TOKEN` 完成向导。这个文件还存有会话密钥，不要分享或截图。
 
 要改端口或正式域名，先在启动窗口按 Ctrl+C 正常停止，编辑 `server.env`，再双击同一个 EXE。默认只监听本机，后文两种反代方案均无需放开监听地址。数据库在 `data`、用户文件在 `uploads`；备份时停服并保留这两个目录及 `server.env`。电脑关机或休眠时，网站无法访问。
 

@@ -4,7 +4,7 @@ using System.Reflection;
 using System.IO.Compression;
 using System.Diagnostics;
 using System.Security.Cryptography;
-[assembly: AssemblyVersion("1.3.0.0")]
+[assembly: AssemblyVersion("1.3.1.0")]
 [assembly: AssemblyProduct("Inkglean Windows Server")]
 class Launcher {
  static int Main(string[] args) {
