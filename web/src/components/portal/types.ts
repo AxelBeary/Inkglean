@@ -7,7 +7,7 @@ export const PORTAL_MEMORY_KEY = 'inkglean-portal-choice'
 /**
  * 首屏右栏画师卡所需的最小字段。
  * 展示位条目（api 层 ShowcaseItem）结构上满足它；首屏组件只认这个窄类型、不 import api 层，
- * 保持「首屏零数据层依赖」（portalSplit.test 以源码里不出现 /api/ 锁这条）。
+ * 请求由首页统一发起。
  */
 export interface PortalHeroCard {
   subdomain: string

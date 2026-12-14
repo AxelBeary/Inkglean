@@ -117,6 +117,21 @@ afterEach(() => {
 })
 
 describe('ShowcaseManageCard：编排交互（v88）', () => {
+  it('首屏标记跳过不可见和未就绪画师，编辑时按顺序递补', async () => {
+    h.getShowcase.mockResolvedValue({
+      selected: [row(1, '甲', { hidden: true }), row(2, '乙', { is_banned: true }), row(3, '丙', { ready: false }),
+        ...[4, 5, 6, 7, 8].map(id => row(id, `画师${id}`))],
+      candidates: []
+    })
+    const { wrapper, vm } = await mountCard()
+    const marked = () => wrapper.findAll('.sc-item').filter(el => el.text().includes('admin.showcase.heroTag'))
+      .map(el => el.attributes('data-sc-item'))
+    expect(marked()).toEqual(['4', '5', '6', '7'])
+    vm.removeAt(3)
+    await flushPromises()
+    expect(marked()).toEqual(['5', '6', '7', '8'])
+  })
+
   it('TC-SC-01: 打开即拉编排面，已选按服务端次序、候选取未选中的', async () => {
     const { vm } = await mountCard()
     expect(h.getShowcase).toHaveBeenCalledTimes(1)

@@ -15,7 +15,8 @@
       >
         <div class="style-card__inner">
           <div class="style-card__swatch">
-            <img :src="'/uploads/' + slot.item.cover.imagePath" alt="" decoding="async" draggable="false" />
+            <img :key="slot.item.cover.imagePath" :src="'/uploads/' + slot.item.cover.imagePath"
+              alt="" decoding="async" draggable="false" @error="failedCovers.add(slot.item.cover.imagePath)" />
           </div>
           <div class="style-card__tag">
             <span>{{ slot.item.name }}</span>
@@ -37,7 +38,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onUnmounted, reactive, ref } from 'vue'
 import type { PortalHeroCard } from './types'
 
 const props = withDefaults(defineProps<{
@@ -54,7 +55,21 @@ const CARDS = [
   { id: 'sc-4', key: 'portal.styleCard4' }
 ] as const
 
-const slots = computed(() => CARDS.map((c, i) => ({ ...c, item: props.cards[i] ?? null })))
+// 只在有空间交互时创建链接和图片，避免隐藏的原图请求和不可见的焦点。
+const viewport = window.matchMedia?.('(min-width: 1181px) and (min-height: 821px)')
+const interactive = ref(viewport?.matches ?? false)
+function syncViewport() {
+  interactive.value = viewport.matches
+}
+viewport?.addEventListener('change', syncViewport)
+onUnmounted(() => viewport?.removeEventListener('change', syncViewport))
+
+const failedCovers = reactive(new Set<string>())
+const slots = computed(() => CARDS.map((card, index) => {
+  const item = interactive.value ? props.cards[index] : null
+  const path = item?.cover?.imagePath
+  return { ...card, item: path && !failedCovers.has(path) ? item : null }
+}))
 
 function artistHref(subdomain: string): string {
   return `/artist/${encodeURIComponent(subdomain)}`
@@ -138,10 +153,7 @@ function onOpen(e: MouseEvent, subdomain: string): void {
   flex: 0 0 auto;
 }
 
-/* ─── 可点击画师卡 ─────────────────────────────────────────────
-   层级：本组件默认在分栏内容层（z-index 4）之下，纯装饰、点不到。
-   只有视口足够高（下方媒体查询）时才抬到内容层之上并开启点击——矮屏上卡片会与居中的标题/按钮重叠，
-   抬上去就会挡住正文，所以矮屏保持「可键盘聚焦、鼠标不可点」的装饰态。 */
+/* 只有可交互的画师卡需要高于分栏内容层。 */
 .style-card--link {
   display: block;
   color: inherit;

@@ -2784,7 +2784,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       counter: '{n} / {max} 位',
       selectedTitle: '已选（可拖动排序）',
       dragHint: '按住行拖动即可换位',
-      heroHint: '排在前 {n} 位且有作品的画师，会同时出现在首页首屏右栏的画师卡里（用画师自己设的封面图，点击进入其主页）。想让谁上首屏，把他拖到前面即可。',
+      heroHint: '宽屏首页右侧展示前 {n} 位可公开展示的画师。拖动可调整顺序，隐身、封禁或未就绪的画师会自动跳过。',
       heroTag: '首屏右栏',
       empty: '还没有选任何画师',
       candidatesTitle: '可选画师（{n}）',

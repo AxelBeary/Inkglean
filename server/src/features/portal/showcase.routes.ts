@@ -21,7 +21,7 @@ export default async function showcaseRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/public/showcase
-   * 返回 { items: [{ id, subdomain, name, avatar, bio, status, customLinks, rank }] }
+   * 返回 { items: [{ id, subdomain, name, avatar, bio, status, customLinks, rank, cover: ShowcaseCover | null }] }
    * 三重过滤（readyIds ∪ !is_banned ∪ !isArtistHomeHidden）在 service 内收口，
    * 上限 SHOWCASE_MAX（12）。
    */

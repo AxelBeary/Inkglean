@@ -2766,7 +2766,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       counter: '{n} / {max}',
       selectedTitle: 'Featured (drag to reorder)',
       dragHint: 'Drag a row to move it',
-      heroHint: 'The top {n} featured artists who have artwork also appear as artist cards on the right side of the homepage hero (using the cover the artist chose; clicking opens their page). Drag someone to the top to put them there.',
+      heroHint: 'On large screens, the homepage features the first {n} eligible artists on the right. Drag to reorder. Hidden, banned or unready artists are skipped.',
       heroTag: 'Hero card',
       empty: 'No artists featured yet',
       candidatesTitle: 'Available artists ({n})',

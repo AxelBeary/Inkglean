@@ -7,8 +7,7 @@
     <ClientFloatingActions />
     <PortalFloatingNav />
 
-    <!-- 首屏（B3）：左右折痕分屏。零数据依赖——标题/副句/按钮全是静态文案，
-         JS 一到就画出来；右面板那句「此刻 N 位画师接稿中」是唯一的数据依赖，失败即隐藏。 -->
+    <!-- 首屏先显示静态文案和渐变卡，展示位返回后再补画师数量与封面。 -->
     <PortalSplit :cards="heroCards" @enter="onEnter" @open="openArtist">
       <template #artist>
         <SplitPaneArtist @enter="onEnter('artist')" @login="go('/login')" />
@@ -110,7 +109,7 @@ const paneOpenCount = computed(() => {
 })
 
 /** 右栏画师卡 = 展示位里有代表作的画师（顺序即后台编排的次序；没图的画师不占卡位） */
-const heroCards = computed(() => showcase.items.value.filter((it) => it.cover !== null))
+const heroCards = computed(() => showcase.items.value.filter(it => it.cover?.imagePath))
 
 function openArtist(subdomain: string): void {
   go(`/artist/${encodeURIComponent(subdomain)}`)

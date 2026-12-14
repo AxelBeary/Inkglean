@@ -153,12 +153,17 @@ function getCoversByArtist(artistIds: number[]): Map<number, ShowcaseCover> {
   if (artistIds.length === 0) return out
   const placeholders = artistIds.map(() => '?').join(',')
   const rows = db.prepare(`
-    SELECT id, artist_id, image_path, title, width, height FROM artworks
-    WHERE artist_id IN (${placeholders}) AND takedown_at IS NULL
-    ORDER BY artist_id, is_cover DESC, cover_order ASC, sort_order ASC, id ASC
+    SELECT id, artist_id, image_path, title, width, height
+    FROM artworks WHERE id IN (
+      SELECT id FROM (
+        SELECT id, ROW_NUMBER() OVER (
+          PARTITION BY artist_id ORDER BY is_cover DESC, cover_order, sort_order, id
+        ) AS position
+        FROM artworks WHERE artist_id IN (${placeholders}) AND takedown_at IS NULL
+      ) WHERE position = 1
+    )
   `).all(...artistIds) as CoverRow[]
   for (const r of rows) {
-    if (out.has(r.artist_id)) continue
     out.set(r.artist_id, { id: r.id, imagePath: r.image_path, title: r.title, width: r.width, height: r.height })
   }
   return out
