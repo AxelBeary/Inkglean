@@ -339,9 +339,20 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     await startServer(run, baseURL)
     return cleanup
   } catch (err) {
-    await cleanup()
-    throw err
+    return rethrowSetupErrorAfterCleanup(cleanup, err)
   }
+}
+
+export async function rethrowSetupErrorAfterCleanup(
+  cleanup: () => Promise<void>,
+  setupError: unknown
+): Promise<never> {
+  try {
+    await cleanup()
+  } catch (cleanupError) {
+    console.warn('⚠️ E2E: 初始化失败后未能完成清理', cleanupError)
+  }
+  throw setupError
 }
 
 async function startServer(run: ReturnType<typeof createTestRun>, baseURL: string): Promise<void> {
@@ -362,7 +373,7 @@ async function startServer(run: ReturnType<typeof createTestRun>, baseURL: strin
 
   // 4. 启动服务器（端口探测已前移到最顶部，见步骤 0 / SCR-01）
   console.log(`🚀 E2E: 启动服务器 (port ${E2E_PORT})...`)
-  // 直接加载 tsx，让记录的 PID 就是持有 SQLite 的服务进程。
+  // 直接加载 tsx，让本轮持有的子进程就是使用 SQLite 的服务。
   // Windows 上结束 tsx CLI 包装进程时，子进程仍可能占用测试数据库。
   const server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: resolve(ROOT, 'server'),
@@ -390,7 +401,6 @@ async function startServer(run: ReturnType<typeof createTestRun>, baseURL: strin
     console.error(`E2E 服务器 spawn 失败：${err.message}`)
   })
   if (!server.pid) {
-    // F0056 配套：spawn 未返回 PID（同步失败）时不写 PID 文件，杜绝把 "undefined" 落盘
     throw new Error('E2E 服务器进程启动失败（spawn 未返回 PID），详见上方日志')
   }
   run.trackServer(server)
