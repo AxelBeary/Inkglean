@@ -1,16 +1,15 @@
-import { execSync, spawn, type ChildProcess } from 'child_process'
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } from 'fs'
+import type { FullConfig } from '@playwright/test'
+import { execSync, spawn } from 'child_process'
+import { existsSync, mkdirSync, readdirSync, statSync } from 'fs'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
 import { E2E_TOTP_SECRET, currentTotp, nextLoginTotp, nextStepTotp, noteTotpLogin } from './totp-util.js'
 import { writeArtistToken, writeTokens } from './token-store.js'
+import globalTeardown, { createTestRun, registerCleanup } from './global-teardown.js'
 import { E2E_BASE_URL, E2E_PORT } from '../playwright.config.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const TEST_DB = resolve(ROOT, 'e2e/test.db')
-const TEST_UPLOADS = resolve(ROOT, 'e2e/test-uploads')
-const PID_FILE = resolve(ROOT, 'e2e/.server-pid')
 
 /** 预登录抛出的动态属性错误（err.status / err.detail），catch 内以 as 断言兼容 useUnknownInCatchVariables */
 interface ApiLoginError extends Error {
@@ -25,11 +24,11 @@ interface BetterSqliteDatabase {
 }
 
 /** 给测试画师（Alice 10001 / 管理员 10003）注入已绑定状态的 TOTP 密钥，预登录走真实 /api/auth/verify */
-function seedTotpForE2e(): void {
+function seedTotpForE2e(database: string): void {
   // 从 server 的依赖树解析 better-sqlite3（e2e 目录自身没有 node_modules）
   const requireServer = createRequire(resolve(ROOT, 'server/package.json'))
   const Database = requireServer('better-sqlite3') as new (path: string) => BetterSqliteDatabase
-  const db = new Database(TEST_DB)
+  const db = new Database(database)
   try {
     db.prepare(
       'UPDATE artists SET totp_secret = ?, totp_verified = 1, totp_failed_attempts = 0, totp_locked_until = NULL WHERE qq_number IN (?, ?)'
@@ -270,16 +269,6 @@ async function fetchHealth(baseURL: string): Promise<HealthProbe> {
   }
 }
 
-/** SCR-02: 轮询等待子进程退出（SIGKILL 是异步信号）——exitCode/signalCode 非空即确认退出 */
-async function waitForChildExit(child: ChildProcess, timeoutMs: number): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs
-  while (Date.now() < deadline) {
-    if (child.exitCode !== null || child.signalCode !== null) return true
-    await new Promise(r => setTimeout(r, 100))
-  }
-  return child.exitCode !== null || child.signalCode !== null
-}
-
 /**
  * XEND-08：chromium 前置检查。本机无预装浏览器时，Playwright 会在第一个测试里以晦涩的
  * `browserType.launch: Executable doesn't exist` 失败，看起来像「E2E 全红=功能坏」。
@@ -304,30 +293,14 @@ async function assertChromiumInstalled(): Promise<void> {
   console.log(`✅ E2E: chromium 前置检查通过（${exe}）`)
 }
 
-/**
- * XEND-09：setup 阶段失败的统一服务器清理（步骤 5 健康检查 / 步骤 6 预登录共用）。
- * 我们持有 spawn 的 ChildProcess 句柄，直接 kill 无 PID 复用风险；沿用 teardown 口径：
- * SIGKILL 后轮询确认退出，确认后才删 PID；超时未确认则保留 PID 交 globalTeardown 核身兜底。
- */
-async function stopServerAfterSetupFailure(server: ChildProcess): Promise<void> {
-  if (server.exitCode === null && server.signalCode === null) {
-    try { server.kill('SIGKILL') } catch { /* 已退出 */ }
-  }
-  if (await waitForChildExit(server, 5_000)) {
-    if (existsSync(PID_FILE)) rmSync(PID_FILE)
-  } else {
-    console.warn('⚠️ E2E: setup 失败清理时服务器 SIGKILL 后 5s 内未确认退出——保留 .server-pid 交 teardown 统一清理')
-  }
-}
-
-export default async function globalSetup(): Promise<void> {
+async function preflight(): Promise<void> {
   const baseURL = E2E_BASE_URL
 
   // -1. XEND-08: 浏览器前置检查放在最顶部——无 chromium 时零成本失败并给出安装指引，
   //     不白跑构建/播种/启服，也不让晦涩的 browserType.launch 错误伪装成功能回归。
   await assertChromiumInstalled()
 
-  // 0. SCR-01: 端口探测提到删库/构建之前——占用时零成本失败，不白跑最贵步骤；
+  // 0. SCR-01: 端口探测提到构建之前——占用时零成本失败，不白跑最贵步骤；
   //    且校验 health 特征（200 + status:ok），避免把任意 HTTP 响应误判为「遗留 E2E 服务器」。
   const probe = await fetchHealth(baseURL)
   if (probe.statusOk) {
@@ -336,14 +309,7 @@ export default async function globalSetup(): Promise<void> {
   if (probe.httpOk) {
     throw new Error(`端口 ${E2E_PORT} 已被其它进程占用（${baseURL}/api/health 未返回健康 E2E 特征 status:ok）——请释放端口或改用 E2E_PORT`)
   }
-  // 1. 清理旧测试数据（P-AC3: 不污染开发数据）
-  for (const f of [TEST_DB, `${TEST_DB}-wal`, `${TEST_DB}-shm`, `${TEST_DB}-journal`]) {
-    if (existsSync(f)) rmSync(f)
-  }
-  if (existsSync(TEST_UPLOADS)) rmSync(TEST_UPLOADS, { recursive: true })
-  mkdirSync(TEST_UPLOADS, { recursive: true })
-
-  // 2. 构建前端（服务器 SPA fallback 需要 web/dist；每次重建，防手工跑 E2E 测到旧包）
+  // 1. 构建前端（服务器 SPA fallback 需要 web/dist；每次重建，防手工跑 E2E 测到旧包）
   if (!existsSync(resolve(ROOT, 'web/node_modules/.bin'))) {
     console.log('📦 E2E: 安装前端依赖...')
     execSync('npm install', { cwd: resolve(ROOT, 'web'), stdio: 'inherit', timeout: 120_000 })
@@ -355,29 +321,69 @@ export default async function globalSetup(): Promise<void> {
     console.log('📦 E2E: web/dist 已是最新，跳过构建（SCR-08；需要重建时更新源码 mtime 或去掉 E2E_SKIP_BUILD）')
   }
 
-  // 3. 初始化 + 种子数据库
+  // 2. 检查服务端依赖
   if (!existsSync(resolve(ROOT, 'server/node_modules/.bin'))) {
     console.log('📦 E2E: 安装服务端依赖...')
     execSync('npm install', { cwd: resolve(ROOT, 'server'), stdio: 'inherit', timeout: 120_000 })
   }
+}
+
+export default async function globalSetup(config: FullConfig): Promise<void> {
+  const controller = new AbortController()
+  const previousTokensFile = process.env.E2E_TOKENS_FILE
+  let run: ReturnType<typeof createTestRun> | undefined
+  registerCleanup(config, async () => {
+    controller.abort()
+    if (!run) return
+    if (previousTokensFile === undefined) delete process.env.E2E_TOKENS_FILE
+    else process.env.E2E_TOKENS_FILE = previousTokensFile
+    await run.cleanup()
+  })
+  try {
+    await preflight()
+    controller.signal.throwIfAborted()
+    run = createTestRun()
+    process.env.E2E_TOKENS_FILE = run.tokens
+    mkdirSync(run.uploads)
+    await startServer(run, E2E_BASE_URL, controller.signal)
+  } catch (err) {
+    return rethrowSetupErrorAfterCleanup(() => globalTeardown(config), err)
+  }
+}
+
+export async function rethrowSetupErrorAfterCleanup(
+  cleanup: () => Promise<void>,
+  setupError: unknown
+): Promise<never> {
+  try {
+    await cleanup()
+  } catch (cleanupError) {
+    console.warn('⚠️ E2E: 初始化失败后未能完成清理', cleanupError)
+  }
+  throw setupError
+}
+
+async function startServer(run: ReturnType<typeof createTestRun>, baseURL: string, signal: AbortSignal): Promise<void> {
   console.log('🌱 E2E: 初始化测试数据库...')
   const tsxCli = resolve(ROOT, 'server/node_modules/tsx/dist/cli.mjs')
   execSync(`"${process.execPath}" "${tsxCli}" src/db/seed.ts`, {
     cwd: resolve(ROOT, 'server'),
     // 815 审计 L-6 适配：测试库播种显式声明非生产环境（seed 生产守卫会拦 NODE_ENV=production；
     // 根 .env 的 NODE_ENV 经 P1-8 会被 dotenv 载入，故此处显式覆盖为 test）
-    env: { ...process.env, NODE_ENV: 'test', DB_PATH: TEST_DB, ADMIN_QQ: '10003' },
+    env: { ...process.env, NODE_ENV: 'test', DB_PATH: run.database, UPLOAD_DIR: run.uploads, ADMIN_QQ: '10003' },
     stdio: 'pipe',
     timeout: 30_000
   })
 
   // 3.5 给测试画师注入 TOTP 密钥（REQ-027：预登录走真实动态口令链路）
   console.log('🔐 E2E: 注入测试 TOTP 密钥...')
-  seedTotpForE2e()
+  seedTotpForE2e(run.database)
 
   // 4. 启动服务器（端口探测已前移到最顶部，见步骤 0 / SCR-01）
   console.log(`🚀 E2E: 启动服务器 (port ${E2E_PORT})...`)
-  const server = spawn(process.execPath, [tsxCli, 'src/index.ts'], {
+  // 直接加载 tsx，让本轮持有的子进程就是使用 SQLite 的服务。
+  // Windows 上结束 tsx CLI 包装进程时，子进程仍可能占用测试数据库。
+  const server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: resolve(ROOT, 'server'),
     env: {
       ...process.env,
@@ -386,8 +392,8 @@ export default async function globalSetup(): Promise<void> {
       // 注：原 JS 此处有两个 NODE_ENV 键，对象字面量后者覆盖前者（'development' 胜出），TS 禁止重复键，
       // 故删除第一个 NODE_ENV: 'test'，运行时取值仍为 'development' 不变
       PORT: String(E2E_PORT),
-      DB_PATH: TEST_DB,
-      UPLOAD_DIR: TEST_UPLOADS,
+      DB_PATH: run.database,
+      UPLOAD_DIR: run.uploads,
       AUTH_DEV_MODE: 'true',
       ADMIN_QQ: '10003',
       WEB_DIST: resolve(ROOT, 'web/dist'),
@@ -403,57 +409,50 @@ export default async function globalSetup(): Promise<void> {
     console.error(`E2E 服务器 spawn 失败：${err.message}`)
   })
   if (!server.pid) {
-    // F0056 配套：spawn 未返回 PID（同步失败）时不写 PID 文件，杜绝把 "undefined" 落盘
     throw new Error('E2E 服务器进程启动失败（spawn 未返回 PID），详见上方日志')
   }
-  writeFileSync(PID_FILE, String(server.pid))
+  run.trackServer(server)
 
-  // XEND-09: 从 PID 落盘这一刻起，健康检查与预登录的任何失败都必须走统一清理。
-  // 修复前：步骤 6 预登录/step-up 抛错绕过 kill+删 PID，残留存活 server + .server-pid，
-  // 且部分 runner 在 setup 失败时不调用 teardown，导致下次 setup 在本函数步骤 0 直接拒绝。
-  // 这里用 try/catch 把两步骤包起来，异常统一 stopServerAfterSetupFailure（核身口径的 kill+
-  // 轮询确认+确认后才删 PID，未确认保留交 teardown 兜底），再原样抛出，绝不全吞。
-  try {
-    // 5. 等待健康检查
-    // F0050: 窗口耗尽必须抛错——旧实现循环超时后静默继续，启动失败被拖到预登录才暴露
-    const deadline = Date.now() + 30_000
-    let healthy = false
-    let earlyExit: string | null = null
-    while (Date.now() < deadline) {
-      if (server.exitCode !== null || server.signalCode !== null) {
-        // 子进程在等待期内退出（端口被占/启动崩溃等）——立即收口，日志已由 F0051 转发
-        earlyExit = `exitCode=${server.exitCode ?? 'null'} signalCode=${server.signalCode ?? 'null'}`
-        break
-      }
-      // SCR-01: 与端口探测同口径——不仅 200，还要 body.status==='ok' 才算真健康（别的服务假绿挡不住）
-      if ((await fetchHealth(baseURL)).statusOk) {
-        healthy = true
-        break
-      }
-      await new Promise(r => setTimeout(r, 500))
+  // 5. 等待健康检查
+  // F0050: 窗口耗尽必须抛错——旧实现循环超时后静默继续，启动失败被拖到预登录才暴露
+  const deadline = Date.now() + 30_000
+  let healthy = false
+  let earlyExit: string | null = null
+  while (Date.now() < deadline) {
+    signal.throwIfAborted()
+    if (server.exitCode !== null || server.signalCode !== null) {
+      // 子进程在等待期内退出（端口被占/启动崩溃等）——立即收口，日志已由 F0051 转发
+      earlyExit = `exitCode=${server.exitCode ?? 'null'} signalCode=${server.signalCode ?? 'null'}`
+      break
     }
-    if (!healthy) {
-      // F0050: 失败必须当场抛错；统一清理交给下方 catch（kill+确认退出+确认后才删 PID）
-      throw new Error(
-        earlyExit
-          ? `E2E 服务器启动即退出（${earlyExit}），详见上方转发的服务器日志`
-          : `E2E 服务器 30s 内未通过健康检查（${baseURL}/api/health），详见上方转发的服务器日志`
-      )
+    // SCR-01: 与端口探测同口径——不仅 200，还要 body.status==='ok' 才算真健康（别的服务假绿挡不住）
+    if ((await fetchHealth(baseURL)).statusOk) {
+      healthy = true
+      break
     }
-
-    // 6. 预登录画师 + 管理员，token 写入文件（fixture 只读文件，不网络请求）
-    console.log('🔑 E2E: 预登录...')
-    const artistToken = await apiLogin(baseURL, '10001')
-    const adminToken = await apiLogin(baseURL, '10003')
-    // REQ-041：管理后台已挂 step-up 入口级守卫——管理员会话必须升级后缓存，
-    // 否则既有 admin E2E 用例会被 401 STEP_UP_REQUIRED 拦截
-    const adminUpgradedToken = await apiStepUp(baseURL, adminToken, '10003')
-    writeTokens({ artist: artistToken, admin: adminUpgradedToken })
-  } catch (err) {
-    // 统一收口：kill 本次 spawn 的实例 + 轮询确认退出 + 确认后才删 PID；随后原样抛错（不吞异常）
-    await stopServerAfterSetupFailure(server)
-    throw err
+    await new Promise(r => setTimeout(r, 500))
   }
+  if (!healthy) {
+    // F0050: 失败必须当场抛错；由 globalSetup 统一清理
+    throw new Error(
+      earlyExit
+        ? `E2E 服务器启动即退出（${earlyExit}），详见上方转发的服务器日志`
+        : `E2E 服务器 30s 内未通过健康检查（${baseURL}/api/health），详见上方转发的服务器日志`
+    )
+  }
+
+  // 6. 预登录画师 + 管理员，token 写入文件（fixture 只读文件，不网络请求）
+  signal.throwIfAborted()
+  console.log('🔑 E2E: 预登录...')
+  const artistToken = await apiLogin(baseURL, '10001')
+  signal.throwIfAborted()
+  const adminToken = await apiLogin(baseURL, '10003')
+  // REQ-041：管理后台已挂 step-up 入口级守卫——管理员会话必须升级后缓存，
+  // 否则既有 admin E2E 用例会被 401 STEP_UP_REQUIRED 拦截
+  signal.throwIfAborted()
+  const adminUpgradedToken = await apiStepUp(baseURL, adminToken, '10003')
+  signal.throwIfAborted()
+  writeTokens({ artist: artistToken, admin: adminUpgradedToken })
 
   console.log('✅ E2E: 服务器就绪，token 已缓存')
 }

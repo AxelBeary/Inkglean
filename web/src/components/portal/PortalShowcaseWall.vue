@@ -9,7 +9,7 @@
         <p class="kicker">{{ $t('portal.showcase.kicker') }}</p>
         <h2 id="showcase-title" class="sec-title">{{ $t('portal.showcase.title') }}</h2>
       </div>
-      <p class="showcase-note">{{ $t('portal.showcase.note') }}</p>
+      <p v-if="items.length && !loading && !error" class="showcase-note">{{ $t('portal.showcase.note') }}</p>
     </div>
 
     <!-- 读屏进度播报：骨架块本身 aria-hidden，靠这条承担「在加载」的语义（与目录区同口径） -->
@@ -50,25 +50,22 @@
       />
     </div>
 
-    <!-- 空态：接口通了但确实没有展示位。文案 + 出口都跟断网态不同，不留白屏 -->
-    <div v-else class="showcase-empty">
-      <p class="empty-title">{{ $t('portal.showcase.empty') }}</p>
-      <p class="empty-desc">{{ $t('portal.showcase.emptyDesc') }}</p>
-      <router-link class="btn-line" to="/artists">{{ $t('portal.showcase.emptyCta') }}</router-link>
-    </div>
-
-    <!-- 底部出口：任何状态下都在（空/断网时读者仍有去处） -->
-    <div class="wall-foot portal-reveal">
+    <div class="wall-foot portal-reveal" :class="{ 'showcase-empty': empty }">
+      <template v-if="empty">
+        <p class="empty-title">{{ $t('portal.showcase.empty') }}</p>
+        <p class="empty-desc">{{ $t('portal.showcase.emptyDesc') }}</p>
+      </template>
       <router-link class="btn-dark" to="/artists">{{ $t('portal.showcase.viewAll') }}</router-link>
     </div>
   </section>
 </template>
 <script setup lang="ts">
+import { computed } from 'vue'
 import PortalShowcaseTile from './PortalShowcaseTile.vue'
 import LandingStatePanel from '../client/LandingStatePanel.vue'
 import type { ShowcaseItem } from '../../api/types'
 
-withDefaults(
+const props = withDefaults(
   defineProps<{
     items: ShowcaseItem[]
     loading?: boolean
@@ -78,6 +75,8 @@ withDefaults(
   { loading: false, error: false }
 )
 defineEmits<{ (e: 'retry'): void }>()
+
+const empty = computed(() => !props.loading && !props.error && props.items.length === 0)
 
 /** 桌面展示 9 条（3 列 ×3 行）、手机 6 条（2 列 ×3 行）；多的隐藏不删（卡面明确） */
 const PHONE_LIMIT = 6
@@ -193,25 +192,10 @@ const SKELETON_COUNT = 9
   transition: background var(--dur-mid) var(--ease-out);
 }
 .btn-dark:hover { background: var(--color-danger); }
-.btn-line {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  min-height: 46px;
-  padding: 0 24px;
-  border-radius: var(--r-line);
-  border: 1px solid var(--border-color-strong);
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 600;
-  text-decoration: none;
-  transition: border-color var(--dur-fast);
-}
-.btn-line:hover { border-color: var(--text-secondary); }
 
-/* 空态：不用 LandingStatePanel（那个面板的图标语义是「画框/警示」，
-   这里要的是「暂时没有」+ 去 /artists 的出口，文案与出口都自成一块） */
 .showcase-empty {
+  flex-direction: column;
+  align-items: center;
   margin-top: 32px;
   padding: 40px 24px;
   text-align: center;
@@ -231,7 +215,7 @@ const SKELETON_COUNT = 9
   line-height: 1.7;
   color: var(--text-secondary);
 }
-.showcase-empty .btn-line { margin-top: 24px; }
+.showcase-empty .btn-dark { margin-top: 24px; }
 
 /* 骨架：结构与真块对齐（比例块 + 一行 meta），避免加载完成时整墙跳高 */
 .tile-skeleton {

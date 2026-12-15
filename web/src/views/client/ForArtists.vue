@@ -4,8 +4,6 @@
          来源见组件内引用处注释；REQ-044:37 已拍板「不得自行改动此句」，改字/改标点都要重新拍板。
        本页是「产品介绍」不是注册漏斗：CTA 只在首屏与结尾各一次，中间不插（制作人 2026-11-28 拍板）。 -->
   <div ref="faPageRef" class="fa-page">
-    <ClientFloatingActions />
-
     <!-- ① 页头：sticky 且始终带登录按钮（制作人拍板「用户不用滚到底」）+ 阅读进度细线 -->
     <header class="fa-head" :style="{ '--scroll-progress': scrollProgress }">
       <div class="fa-head-in">
@@ -13,10 +11,11 @@
           {{ $t('forArtists.brandName') }}<em>{{ $t('forArtists.brandSub') }}</em>
         </RouterLink>
         <nav class="fa-nav" :aria-label="$t('forArtists.navLabel')">
-          <RouterLink class="fa-nav-link" to="/">{{ $t('forArtists.navHome') }}</RouterLink>
+          <RouterLink class="fa-nav-link fa-home" to="/">{{ $t('forArtists.navHome') }}</RouterLink>
           <RouterLink class="fa-nav-link" to="/artists">{{ $t('forArtists.navArtists') }}</RouterLink>
           <!-- 登录按钮：始终可见，不随滚动消失。目标即既有 /login（逻辑零改动） -->
           <RouterLink class="fa-nav-link fa-login" to="/login">{{ $t('forArtists.navLogin') }}</RouterLink>
+          <ClientFloatingActions docked />
         </nav>
       </div>
       <div class="fa-head-progress" aria-hidden="true"></div>
@@ -628,8 +627,12 @@ const WHY_NEW = [
      铺满会与冻结视觉稿不一致；触控高度由 min-height:48px 兜住，不靠拉宽。 */
 }
 /* 品牌副标在极窄屏收起：375 下「拾绘 INKGLEAN + 主页/全部画师/登录」挤成两行会顶破 56px 页头 */
+@media (max-width: 520px) {
+  .fa-brand em,
+  .fa-home { display: none; }
+  .fa-nav { gap: 12px; }
+}
 @media (max-width: 400px) {
-  .fa-brand em { display: none; }
   .fa-brand { letter-spacing: 0.12em; }
 }
 /* 门户滚屏渐入（仅挂 .portal-reveal-ready 后生效，无 JS/reduced-motion 绝不隐身） */

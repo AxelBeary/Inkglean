@@ -213,6 +213,31 @@ describe('OrderForm 步骤导航——画风模型步骤链回归（SPEC-PRICE-2
       const wrapper = await mountForm('empty')
       expect(activePanel(wrapper)).toBeUndefined()
       expect(wrapper.text()).toContain('orderForm.noStylesHint')
+      expect(wrapper.find('.step-item, .summary-card, .mobile-cta-bar, form').exists()).toBe(false)
+    })
+
+    it('加载失败只展示重试，成功后按预选进入增项步骤', async () => {
+      const wrapper = await mountForm('multi')
+      const state = h.current!
+      state.loading.value = true
+      await nextTick()
+      state.loadError.value = true
+      state.loading.value = false
+      await nextTick()
+      expect(wrapper.text()).toContain('priceCalc.loadFailed')
+      expect(wrapper.find('.step-item, .summary-card, .mobile-cta-bar, form, .el-empty').exists()).toBe(false)
+      await wrapper.get('.load-error-banner button').trigger('click')
+      expect(state.retryLoad).toHaveBeenCalledTimes(1)
+
+      state.loading.value = true
+      state.loadError.value = false
+      await nextTick()
+      state.selectedStyleId.value = 11
+      state.selectedSizeId.value = 111
+      Object.assign(state.queryPreselect, { styleId: 11, sizeId: 111 })
+      state.loading.value = false
+      await nextTick()
+      expect(activeTitle(wrapper)).toBe('orderForm.addonStepTitle')
     })
   })
 
@@ -437,12 +462,21 @@ describe('OrderForm 步骤导航——画风模型步骤链回归（SPEC-PRICE-2
   })
 
   // issue #50-7：服务端 POST /api/orders 对 status !== 'open' 一律 400 ARTIST_NOT_OPEN，
-  // 页面须在填表前出空态（判据只看服务端回显 status，不看 effectiveStatus）
+  // 页面须在填表前出空态。名额用尽时另显 BATCH_FULL。
   describe('接单状态门禁（#50-7）', () => {
     it('status=open → 正常渲染表单，无空态', async () => {
       const wrapper = await mountForm('single', 'open')
       expect(wrapper.find('form').exists()).toBe(true)
       expect(wrapper.find('.closed-banner').exists()).toBe(false)
+    })
+
+    it('最后一个候补位被占用后，从表单切换到满额提示', async () => {
+      const wrapper = await mountForm('single')
+      h.current!.orderBlockReason.value = 'errors.BATCH_FULL'
+      await nextTick()
+      expect(wrapper.get('.closed-banner').text()).toContain('errors.BATCH_FULL')
+      expect(wrapper.find('form').exists()).toBe(false)
+      expect(wrapper.find('.mobile-cta-bar').exists()).toBe(false)
     })
 
     for (const status of ['full', 'break', 'hidden'] as const) {

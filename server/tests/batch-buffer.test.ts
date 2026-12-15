@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, CONSENT_FIELDS } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
@@ -53,6 +53,25 @@ describe('SPEC-004 名额与缓冲系统', () => {
   function makeOrder(artistId: number, overrides: Record<string, unknown> = {}) {
     return seedOrder(artistId, overrides)
   }
+
+  it('未设限额时后台资料跳过订单统计，公开主页仍返回真实在途数', async () => {
+    const artist = makeArtist()
+    makeOrder(artist.id, { status: 'pending', queue_zone: 'formal' })
+    const headers = authH(artist)
+    const prepare = vi.spyOn(db, 'prepare')
+    try {
+      const profile = await app.inject({ method: 'GET', url: '/api/artist/profile', headers })
+      expect(profile.json()).toMatchObject({ slotDisplay: null, quotaInfo: null })
+      expect(prepare).not.toHaveBeenCalledWith(expect.stringMatching(/\bFROM\s+orders\b/i))
+    } finally {
+      prepare.mockRestore()
+    }
+    const home = await app.inject({ method: 'GET', url: '/api/artists/batch-test' })
+    expect(home.json()).toMatchObject({ formalCount: 1, bufferCount: 0 })
+    db.prepare('UPDATE artists SET monthly_quota = 0 WHERE id = ?').run(artist.id)
+    const capped = await app.inject({ method: 'GET', url: '/api/artist/profile', headers })
+    expect(capped.json()).toMatchObject({ slotDisplay: '本月已约满', quotaInfo: { quota: 0, remaining: 0 } })
+  })
 
   // ─── 1. 正常下单（正式） ───
 
@@ -207,14 +226,41 @@ describe('SPEC-004 名额与缓冲系统', () => {
     // 默认显示位次
     let res = await app.inject({ method: 'GET', url: `/api/orders/track/BT-001?token=${bt1.customerToken}` })
     // L-5（审计 七#1）: 后端只下发状态键+位次，文案由前端 i18n 渲染
-    expect(res.json().queueStatus).toBe('queued')
-    expect(res.json().queuePosition).toBe(1)
+    expect(res.json()).toMatchObject({ queueStatus: 'queued', queuePosition: 1, position: 1, total: 2 })
 
     // 隐藏位次
     db.prepare('UPDATE artists SET hide_queue_position = 1 WHERE id = ?').run(artist.id)
     res = await app.inject({ method: 'GET', url: `/api/orders/track/BT-001?token=${bt1.customerToken}` })
-    expect(res.json().queueStatus).toBe('queued')
-    expect(res.json().queuePosition).toBeNull()
+    expect(res.json()).toMatchObject({ queueStatus: 'queued', queuePosition: null, position: null, total: null })
+  })
+
+  it.each(['cancelled', 'delivered'])('TC-BB-08b: %s 的缓冲订单不再排队', async (status) => {
+    const artist = makeArtist()
+    const order = makeOrder(artist.id, { status, queue_zone: 'buffer' })
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/orders/track/${order.order_no}`,
+      headers: { 'x-order-token': order.customerToken }
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({
+      status, queueZone: 'buffer', queueStatus: null, queuePosition: null, position: null, total: null
+    })
+  })
+
+  it('TC-BB-08c: 正式订单只返回正式队列位次', async () => {
+    const artist = makeArtist()
+    makeOrder(artist.id, { status: 'pending', queue_zone: 'buffer' })
+    const order = makeOrder(artist.id, { status: 'pending', queue_zone: 'formal' })
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/orders/track/${order.order_no}`,
+      headers: { 'x-order-token': order.customerToken }
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json()).toMatchObject({
+      queueZone: 'formal', queueStatus: null, queuePosition: null, position: 1, total: 1
+    })
   })
 
   // ─── 9. 画师调大 N ───

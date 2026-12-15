@@ -1,17 +1,11 @@
 <template>
-  <div class="order-form-page" :class="{ 'order-form-page--mobile-cta': artist && isStyleMode }">
+  <div class="order-form-page" :class="{ 'order-form-page--mobile-cta': formReady }">
     <ClientFloatingActions raised />
     <div class="form-container" v-loading="loading">
       <el-page-header @back="$router.push(`/artist/${subdomain}`)" :title="$t('orderForm.backHome')" :content="$t('orderForm.title')">
         <!-- 打磨批 E：title 文本 aria-hidden——EP page-header icon 自带 aria-label=title，叠加读两遍；视觉不变 -->
         <template #title><span aria-hidden="true">{{ $t('orderForm.backHome') }}</span></template>
       </el-page-header>
-
-      <!-- P0 修复（前端质量战役 B 路审计）：画师信息加载失败明示错误态+重试，不再留破页 -->
-      <div v-if="loadError && !loading" class="load-error-banner">
-        <p>{{ $t('orderForm.loadFailed') }}</p>
-        <el-button type="primary" size="small" @click="retryLoad">{{ $t('common.loadRetry') }}</el-button>
-      </div>
 
       <!-- 后退只恢复已完成的回执，关闭后可以重开，不展示一份空白但已锁定的表单。 -->
       <el-result v-if="returnedReceipt" icon="success" :title="$t('orderForm.successTitle')" :sub-title="resultNo">
@@ -21,17 +15,17 @@
         </template>
       </el-result>
 
-      <!-- issue #50-7：画师非 open（full/break/hidden）→ POST /api/orders 必 400 ARTIST_NOT_OPEN，
-           提前出空态，别让客户填完整张表才被拒。判据只认服务端回显的 status，
-           不用 effectiveStatus——那是额度展示口径，服务端下单不据此拦单 -->
-      <div v-else-if="artistNotOpen" class="closed-banner">
-        <el-empty :description="$t('errors.ARTIST_NOT_OPEN')" :image-size="60" />
-        <div class="step-nav step-nav--end">
-          <el-button @click="$router.push(`/artist/${subdomain}`)">{{ $t('orderForm.backHome') }}</el-button>
-        </div>
+      <div v-else-if="loadError && !loading" class="load-error-banner" role="alert">
+        <p>{{ artist ? $t('priceCalc.loadFailed') : $t('orderForm.loadFailed') }}</p>
+        <el-button @click="retryLoad">{{ $t('common.loadRetry') }}</el-button>
       </div>
 
-      <template v-else-if="artist">
+      <div v-else-if="!loading && artist && (orderBlockReason || !isStyleMode)" class="closed-banner">
+        <el-empty :description="$t(orderBlockReason || 'orderForm.noStylesHint')" :image-size="60" />
+        <el-button @click="$router.push(`/artist/${subdomain}`)">{{ $t('orderForm.backHome') }}</el-button>
+      </div>
+
+      <template v-else-if="formReady">
         <!-- R58-2: 步骤指示器 + v0.35 F4 预选摘要横幅（拆分子组件） -->
         <StepIndicator
           :step-defs="stepDefs"
@@ -46,17 +40,9 @@
               <!-- P0-2: 当前步眉题（第 X / Y 步） -->
               <p class="step-eyebrow">{{ $t('orderForm.stepProgress', { cur: step, total: stepDefs.length }) }}</p>
 
-              <!-- ── 无计价配置空态（画师未设画风） ── -->
-              <div v-if="!loading && !isStyleMode" v-show="step === 1">
-                <el-empty :description="$t('orderForm.noStylesHint')" :image-size="60" />
-                <div class="step-nav step-nav--end">
-                  <el-button @click="$router.push(`/artist/${subdomain}`)">{{ $t('orderForm.backHome') }}</el-button>
-                </div>
-              </div>
-
               <!-- ── 选画风（多画风步骤 1，单画风跳过） ── -->
               <StylePickStep
-                v-if="isStyleMode && isMultiStyle" v-show="step === 1"
+                v-if="isMultiStyle" v-show="step === 1"
                 :styles="styles"
                 :selected-style-id="selectedStyleId"
                 @select="selectStyle"
@@ -70,7 +56,7 @@
 
               <!-- ── v0.32: 选尺寸（画风模式步骤 2 / 单画风步骤 1） ── -->
               <SizePickStep
-                v-if="isStyleMode" v-show="step === sizeStep"
+                v-show="step === sizeStep"
                 :sizes="selectedStyle?.sizes || []"
                 :selected-size-id="selectedSizeId"
                 :is-multi-style="isMultiStyle"
@@ -87,7 +73,7 @@
 
               <!-- ── SPEC-PRICE-2: 选增项（普通多选 + 用途单选 + 加急单选）+ 实时价格明细 ── -->
               <AddonStep
-                v-if="isStyleMode" v-show="step === addonStep"
+                v-show="step === addonStep"
                 :regular-addons="regularAddons"
                 :usage-addons="usageAddons"
                 :rush-addons="rushAddons"
@@ -124,7 +110,7 @@
                 :revision-note="artist?.revisionNote || ''"
                 :upload-request="handleRefUpload"
                 :legal-info="legalInfo"
-                @prev="step = isStyleMode ? addonStep : 1"
+                @prev="step = addonStep"
                 @next="goNextFromDetail"
               />
 
@@ -160,9 +146,7 @@
         </div>
 
         <!-- P0-1: 移动端底部粘性操作条（桌面隐藏；与原按钮并存） -->
-        <!-- a2 猎杀修复：无画风配置（!isStyleMode）时只渲染「返回主页」空态，
-             移动端 CTA 若仍显示会陷入「下一步→selectSizeFirst 警告」死循环，故一并隐藏 -->
-        <div class="mobile-cta-bar" v-if="artist && isStyleMode">
+        <div class="mobile-cta-bar">
           <div class="mobile-cta-price">
             <span class="mobile-cta-label">{{ $t('orderForm.receiptTotal') }}</span>
             <span class="mobile-cta-amt">{{ priceStatusText || '—' }}</span>
@@ -358,7 +342,7 @@ const formRef = ref<FormRefLike | null>(null)
 
 // R58-1: 表单业务逻辑全部由共享 composable 提供，页面只保留布局与样式
 const {
-  artist: artistRaw, rulesContent, loading, loadError, retryLoad, workflowStages,
+  artist: artistRaw, orderBlockReason, rulesContent, loading, loadError, retryLoad, workflowStages,
   legalInfo,
   form, rules,
   submitting, showSuccess, orderSubmitted, resultNo, trackUrl, submit,
@@ -388,8 +372,9 @@ const receiptStyle = computed(() => returnedReceipt?.style ?? [selectedStyle.val
 // hidden 最小形状（HiddenArtistProfile）不会进入本页渲染链路，此处联合类型收敛为完整形状
 const artist = computed(() => artistRaw.value as VisibleArtistProfile | null)
 
-// issue #50-7：接单状态门禁——服务端只认 artists.status，非 open 一律 400
-const artistNotOpen = computed(() => !!artist.value && artist.value.status !== 'open')
+const formReady = computed(() =>
+  !returnedReceipt && !loading.value && !loadError.value && !!artist.value && !orderBlockReason.value && isStyleMode.value
+)
 
 // AddonStep 的 priceText prop 参数为本地宽松形状 StyleAddon，useOrderForm 实现按 PublicStyleAddon 口径——
 // 运行时是同一批对象（断言成立），包一层适配参数逆变
@@ -514,12 +499,14 @@ function trackingEmitStep(stepNo: number, prevStepNo: number | null) {
   }
   trackingLastStep = stepNo
 }
-// artist 数据加载完成 → 漏斗起点：start + 初始步骤 view（含入口 A 预选跳步场景）
-watch(loading, (v) => {
-  if (v || returnedReceipt) return
+// 首次可填单时才应用入口预选并记录实际首步，失败与重试不消耗预选。
+watch(formReady, (ready) => {
+  if (!ready || trackingLastStep !== null) return
+  if (queryPreselect.sizeId) step.value = addonStep.value
+  else if (queryPreselect.styleId && isMultiStyle.value) step.value = sizeStep.value
   trackEvent('order_form_start', { pricing_model: trackingPricingModel(), total_steps: stepDefs.value.length })
   trackingEmitStep(step.value, null)
-}, { once: true })
+})
 // 战役波 M 修正：步骤切换淡入——v-show 面板包 Transition 不触发且破测试，改 class 重触发（动画只走 opacity，克制）
 const stepFadeClass = ref('')
 // 步骤变化统一收口（覆盖模板各处 @click="step = N" 与预选横幅跳步）
@@ -568,18 +555,6 @@ onBeforeRouteLeave(() => {
 window.addEventListener('beforeunload', trackingEmitAbandon)
 onUnmounted(() => window.removeEventListener('beforeunload', trackingEmitAbandon))
 
-// v0.34 任务B：主页带 query 预选进来时，初始步骤跳过已预选部分
-// （画风+尺寸都选中 → 直接进增项步骤；仅画风选中 → 进选尺寸步骤）
-watch(loading, (v) => {
-  if (v) return
-  if (returnedReceipt || !isStyleMode.value) return
-  if (queryPreselect.sizeId) {
-    step.value = addonStep.value
-  } else if (queryPreselect.styleId && isMultiStyle.value) {
-    step.value = sizeStep.value
-  }
-}, { once: true })
-
 // ─── R58-4: 灵感标签快捷注入（R58-8: 从 API 读取画师自定义标签，未设置时不显示，不 fallback 硬编码） ───
 const inspireTags = computed(() => artist.value?.inspirationTags || [])
 
@@ -611,8 +586,8 @@ async function openReceipt() {
       }
       // 弹窗关闭后滚动到第一个未通过字段
       const firstField = Object.keys(invalidFields)[0]
-      if (firstField === 'termsAgreed' && step.value !== 1) {
-        step.value = 1
+      if (firstField === 'termsAgreed' || firstField === 'crossBorderAgreed') {
+        step.value = firstField === 'termsAgreed' ? 1 : detailStep.value
         await nextTick()
       }
       if (firstField) formRef.value?.scrollToField(firstField)
@@ -724,7 +699,7 @@ function goTrack() {
   position: relative;
 }
 /* R58-2: 加宽容器容纳 主区 + 摘要卡 双栏 */
-.form-container { max-width: 920px; margin: 0 auto; }
+.form-container { width: 100%; max-width: 920px; margin: 0 auto; }
 
 /* ─── R58-2: 双栏布局（主区 + 粘性摘要卡） ─── */
 .step-layout {
@@ -744,8 +719,6 @@ function goTrack() {
   font-size: 11px; letter-spacing: .14em;
   color: var(--text-secondary, #888); margin-bottom: 8px;
 }
-.step-nav { display: flex; justify-content: space-between; gap: 12px; margin-top: 24px; }
-.step-nav--end { justify-content: flex-end; }
 /* 波 M：步骤切换淡入淡出（--dur-mid，禁位移，保持 v-show 现状） */
 
 /* ─── R58-2: 移动端——单栏 ─── */
@@ -775,20 +748,20 @@ function goTrack() {
   .mobile-cta-amt { font-size: 20px; font-weight: 700; color: var(--color-primary, var(--el-color-primary)); font-variant-numeric: tabular-nums; }
   .mobile-cta-btn { min-width: 128px; min-height: 44px; }
 }
-@media (max-width: 860px) {
-  .step-nav { padding-bottom: 64px; }
-}
 
-/* P0 修复：加载失败错误横幅（克制居中，淡边框+主色重试） */
-.load-error-banner {
-  margin: 24px auto; max-width: 420px; padding: 28px 20px; text-align: center;
+.load-error-banner,
+.closed-banner {
+  width: 100%; max-width: 420px; margin: 24px auto; padding: 24px; text-align: center;
   background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--r-l);
 }
-.load-error-banner p { margin: 0 0 14px; color: var(--text-secondary); font-size: 14px; }
-/* issue #50-7：非接单状态空态（与加载失败横幅同壳，只换内文，不新造视觉） */
-.closed-banner {
-  margin: 24px auto; max-width: 420px; padding: 20px; text-align: center;
-  background: var(--bg-card); border: 1px solid var(--border-color); border-radius: var(--r-l);
+.load-error-banner p { margin: 0 0 16px; color: var(--text-primary); font-size: 14px; }
+.closed-banner :deep(.el-empty__description p) { color: var(--text-primary); }
+.load-error-banner .el-button,
+.closed-banner .el-button {
+  min-height: 44px;
+  --el-button-text-color: var(--text-primary);
+  --el-button-hover-text-color: var(--text-primary);
+  --el-button-border-color: var(--color-primary);
 }
 /* 战役波 M：步骤切换淡入（class 重触发；v-show 隐藏面板 display:none 不参与，仅当前步可见） */
 .step-fade-run > *:not(.step-eyebrow) { animation: step-fade-in var(--dur-mid) var(--ease-out); }

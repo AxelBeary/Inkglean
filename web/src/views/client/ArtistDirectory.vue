@@ -1,7 +1,5 @@
 <template>
   <div class="portal-scope artists-page" :class="{ 'is-peeking': !!peekArtist }">
-    <ClientFloatingActions />
-
     <!-- 统一吸顶毛玻璃页头（与 /for-artists 和主页三页导航体验完全贯通） -->
     <header class="dir-top">
       <div class="dir-top-in">
@@ -9,10 +7,11 @@
           {{ $t('forArtists.brandName') }}<em>{{ $t('forArtists.brandSub') }}</em>
         </RouterLink>
         <nav class="dir-nav" :aria-label="$t('artists.navLabel')">
-          <RouterLink class="dir-nav-link" to="/">{{ $t('forArtists.navHome') }}</RouterLink>
+          <RouterLink class="dir-nav-link dir-home" to="/">{{ $t('forArtists.navHome') }}</RouterLink>
           <RouterLink class="dir-nav-link is-current" to="/artists" aria-current="page">{{ $t('forArtists.navArtists') }}</RouterLink>
           <RouterLink class="dir-nav-link" to="/for-artists">{{ $t('portal.floatNav.forArtists') }}</RouterLink>
           <RouterLink class="dir-nav-link dir-nav-login" to="/login">{{ $t('forArtists.navLogin') }}</RouterLink>
+          <ClientFloatingActions docked />
         </nav>
       </div>
     </header>
@@ -727,9 +726,10 @@ html.dark .sk-line::after {
   .dir-head { padding-top: var(--sp-5); }
   .dir-title { font-size: 22px; }
 }
-@media (max-width: 440px) {
-  .dir-brand em { display: none; }
-  .dir-nav-login { display: none; }
+@media (max-width: 560px) {
+  .dir-brand em,
+  .dir-home,
+  .dir-nav-link.is-current { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .artists-inner,

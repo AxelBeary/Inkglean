@@ -101,35 +101,9 @@ export function listPublicShowcase(): ShowcasePublicItem[] {
   const orderedIds = getShowcaseArtistIds()
   if (orderedIds.length === 0) return []
 
-  const readyIds = artistService.getReadyArtistIds()
-  // 一次取全量行再按 id 建索引：展示位最多 12 行，N+1 查询没有意义但也没必要按 id 逐条 SELECT
-  const byId = new Map<number, Artist>()
-  for (const a of artistService.getAllArtists()) byId.set(a.id, a)
-
-  const items: ShowcasePublicItem[] = []
-  for (const id of orderedIds) {
-    const artist = byId.get(id)
-    if (!artist) continue
-    if (!readyIds.has(id)) continue
-    if (artist.is_banned) continue
-    if (isArtistHomeHidden(artist)) continue
-    items.push({
-      id: artist.id,
-      subdomain: artist.subdomain,
-      name: artist.name,
-      avatar: artist.avatar,
-      bio: artist.bio,
-      status: artist.status,
-      customLinks: artistService.getCustomLinks(artist),
-      rank: items.length,
-      cover: null
-    })
-    if (items.length >= SHOWCASE_MAX) break
-  }
-
-  const covers = getCoversByArtist(items.map(it => it.id))
-  for (const it of items) it.cover = covers.get(it.id) ?? null
-  return items
+  const artists = artistService.listPublicArtistCards({ orderedIds, limit: SHOWCASE_MAX })
+  const covers = getCoversByArtist(artists.map(a => a.id))
+  return artists.map((artist, rank) => ({ ...artist, rank, cover: covers.get(artist.id) ?? null }))
 }
 
 /** getCoversByArtist 读出的作品行（唯一消费列集） */

@@ -34,16 +34,7 @@ export default async function artistRoutes(fastify: FastifyInstance) {
    * 方案 A（2026-08-21 用户拍板）：开业就绪门槛——未备好作品与价格的空店不上首页目录，
    * 直接访问 /artist/:subdomain 不受此门槛影响（readyIds 只管目录展示）
    */
-  fastify.get('/api/artists', async () => {
-    const readyIds = artistService.getReadyArtistIds()
-    return artistService.getAllArtists()
-      .filter(a => !isArtistHomeHidden(a) && !a.is_banned && readyIds.has(a.id))
-      .map(a => ({
-        id: a.id, name: a.name, subdomain: a.subdomain,
-        avatar: a.avatar, bio: a.bio, status: a.status,
-        customLinks: artistService.getCustomLinks(a)
-      }))
-  })
+  fastify.get('/api/artists', async () => artistService.listPublicArtistCards())
 
   /**
    * GET /api/artists/:subdomain
@@ -66,9 +57,6 @@ export default async function artistRoutes(fastify: FastifyInstance) {
     // SPEC-PRICE-2（v50）：旧档位表已清退；tiers 字段保留空数组仅为前端过渡兼容，价格数据走 /api/public/styles
     const artworks = artistService.getArtworks(artist.id)
     const rules = artistService.getRules(artist.id)
-    // F0119 返工(复核部PART1 FAIL): 名额两项与展示状态一次算好复用（下方 formalCount/bufferCount/slotDisplay/effectiveStatus 共用）
-    const zoneCounts = artistService.getZoneCounts(artist.id)
-    const slotDisplay = artistService.computeSlotDisplay(artist)
 
     return {
       id: artist.id,
@@ -93,16 +81,8 @@ export default async function artistRoutes(fastify: FastifyInstance) {
       // SPEC-004: 名额与缓冲信息
       batchLimit: artist.batch_limit ?? null,
       bufferLimit: artist.buffer_limit ?? 0,
-      // F0119 返工(复核部PART1 FAIL): 原实现 getZoneCounts×2 / computeSlotDisplay×2 重复调用，
-      // 各执行一次 SQL 聚合，公开主页单次请求白跑两遍。提取局部变量复用，结果不变。
-      formalCount: zoneCounts.formal,
-      bufferCount: zoneCounts.buffer,
-      slotDisplay: slotDisplay,
-      // #54: 额度耗尽时覆盖状态，前端据此显示「已约满」而非「可约稿」（复用上面的 slotDisplay）
-      effectiveStatus: (artist.status === 'open' && slotDisplay === '本月已约满') ? 'full' : artist.status,
-      // S5: 月度额度池
+      ...artistService.getArtistSlots(artist),
       monthlyQuota: artist.monthly_quota ?? null,
-      quotaInfo: artist.monthly_quota != null ? artistService.getMonthlyUsage(artist.id, artist.monthly_quota) : null,
       announcement: artistService.getAnnouncement(artist),
       tiers: [],
       artworks,
@@ -118,18 +98,22 @@ export default async function artistRoutes(fastify: FastifyInstance) {
    */
   fastify.get('/api/artist/profile', { preHandler: requireAuth }, async (request: FastifyRequest) => {
     const artist = request.artist
+    // 后台资料不展示在途数，未设限额时无需统计订单。月额度为 0 仍需计算。
+    const { slotDisplay, quotaInfo } = artist.batch_limit == null && artist.monthly_quota == null
+      ? { slotDisplay: null, quotaInfo: null }
+      : artistService.getArtistSlots(artist)
     // 安全加固批 F1: 完整行含 totp_secret，走 DTO 剔除敏感列（quick_actions 保留，前端 Preferences/QuickActions 消费）
     return {
       ...publicArtistDTO(artist),
       tiers: [], // SPEC-PRICE-2（v50）：旧档位已清退，空数组过渡兼容
       artworks: artistService.getArtistArtworks(artist.id),
       rules: artistService.getRules(artist.id),
-      slotDisplay: artistService.computeSlotDisplay(artist),
+      slotDisplay,
       // 820-L（v68）: 留言开关（对齐 notify_enabled 口径）；统计功能管理员开关（默认关闭=隐藏导航）
       guestbookEnabled: !!artist.guestbook_enabled,
       statsEnabled: trackingService.getStatsEnabled(),
       // E2 补全（清扫批）：月度额度用量下发（与公开主页端点同口径），仪表盘满态牌据此覆盖额度耗尽轴
-      quotaInfo: artist.monthly_quota != null ? artistService.getMonthlyUsage(artist.id, artist.monthly_quota) : null,
+      quotaInfo,
       // v76：画师是权利人，后台可见自己主页是否被平台下架及原因（供 P3 后台横幅）；
       // 公开主页（同文件最小载荷分支）刻意不回传此字段——不公开宣判。
       home_takedown: artist.home_takedown_at

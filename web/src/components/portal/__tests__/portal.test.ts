@@ -130,6 +130,7 @@ describe('③ 空态与断网态：文案 + 出口 + 重试三处都不同', () 
     const wrapper = mountWall({ items: [] })
     expect(wrapper.find('.showcase-empty').exists()).toBe(true)
     expect(wrapper.find('.empty-title').text()).toBe(zhCN.portal.showcase.empty)
+    expect(wrapper.findAll('a[href="/artists"]')).toHaveLength(1)
     expect(wrapper.find('.showcase-empty a').attributes('href')).toBe('/artists')
     expect(wrapper.find('.state-retry').exists()).toBe(false)
     expect(wrapper.text()).not.toContain(zhCN.portal.showcase.loadFailed)
@@ -288,21 +289,24 @@ describe('⑥ LandingArtistBanner 定稿话术一字不动，且位置在下滑�
   })
 })
 
-describe('接后端只改一处（防误发布）', () => {
-  it('🔴 USE_MOCK 必须为 false：开着上线会让首页展示 9 位不存在的画师', async () => {
-    // 【本用例的前提在 2026-11-29 合批时反转了，故断言方向一并反转】
-    //
-    // B4 开发时：B1 后端未落地，USE_MOCK 必须为 true，否则作品墙永远断网态。原断言钉的是这个方向。
-    // 合批后：B1 已合入 master，端点真实存在。此时 USE_MOCK 若仍为 true，
-    //        首页会渲染 MOCK_SHOWCASE 里 9 位**不存在的画师**（砚池/墨白/青栀/拾七/芥子/白鹤/照野…），
-    //        点进去全是 404 —— 而所有单测照常全绿，因为它们测的正是 mock 数据。
-    //
-    // 这不是假设：合批后真机跑起来首页显示「此刻 7 位画师接稿中」，而库里只有 2 位（1 open + 1 full）。
-    // 本用例现在钉的是「不许把闸开回去」。
-    const src = await import('../../../composables/usePortalShowcase.ts?raw')
-    expect(src.default).toContain('const USE_MOCK = false')
+describe('门户默认数据源', () => {
+  it('作品墙和版本号都使用接口响应', async () => {
+    const items = [ruffle()[0]]
+    const version = { live: true, tag: 'v4.3.2', publishedAt: null, url: null }
+    getShowcase.mockResolvedValueOnce({ items })
+    getGithubVersion.mockResolvedValueOnce(version)
+    const showcase = usePortalShowcase()
+    const github = useGithubVersion()
 
-    // 两个真实端点必须真实存在（否则翻 false 就是真的断网态）
+    await Promise.all([showcase.load(), github.load()])
+
+    expect(getShowcase).toHaveBeenCalledTimes(1)
+    expect(getGithubVersion).toHaveBeenCalledTimes(1)
+    expect(showcase.items.value).toEqual(items)
+    expect(github.result.value).toEqual(version)
+  })
+
+  it('使用公开的展示位和版本端点', async () => {
     const modules = await import('../../../api/modules/portal.ts?raw')
     expect(modules.default).toContain("getJson('/public/showcase')")
     expect(modules.default).toContain("getJson('/public/github-version')")

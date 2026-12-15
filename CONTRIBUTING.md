@@ -19,7 +19,7 @@
 4. **过门禁再提 PR**（命令均为仓库既有脚本）：
    - 后端改动：`cd server && npm run typecheck && npm run lint && npm test`
    - 前端改动：`cd web && npm run lint && npm run test:web && npm run check:i18n && npm run build`
-   - 涉及端到端流程：根目录 `npm run test:e2e`
+   - 涉及端到端流程：根目录 `npm run typecheck:e2e && npm run test:e2e`
 5. **PR 描述里写清**：改了什么、为什么改、自测结果（门禁通过情况）、涉及界面请附截图
 
 ## 代码风格

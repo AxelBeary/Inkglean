@@ -29,7 +29,7 @@ const DIR = join(ROOT, 'e2e', 'scripts')
  * 用显式清单而非 readdir 通配：避免将来某个 .regression.ts 尚未稳定就意外卡红门禁。
  */
 const CASES = [
-  { file: 'teardown-pid.regression.ts', label: 'teardown PID 核身（MINOR-7）' },
+  { file: 'teardown-pid.regression.ts', label: '测试进程归属与目录隔离（MINOR-7）' },
   { file: 'token-refresh.regression.ts', label: '令牌刷新（TASK2-03 / MINOR-5）' },
   { file: 'build-freshness.regression.ts', label: '构建新鲜度（TASK2-02）' },
   { file: 'check-locators.regression.ts', label: '定位器词法（MINOR-6）' }

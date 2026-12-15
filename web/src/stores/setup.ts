@@ -31,9 +31,18 @@ async function withSetupTimeout<T>(url: string, init: RequestInit, consume: (res
 }
 
 /** /api/setup/status 响应体 */
-interface SetupStatus {
+export interface SetupStatus {
   initialized: boolean
   tokenRequired: boolean
+}
+
+// 路由和向导只接受完整状态，避免把异常响应缓存为已安装。
+export function parseSetupStatus(data: unknown): SetupStatus | null {
+  if (!data || typeof data !== 'object' || !('initialized' in data) || !('tokenRequired' in data)) return null
+  const { initialized, tokenRequired } = data
+  return typeof initialized === 'boolean' && typeof tokenRequired === 'boolean'
+    ? { initialized, tokenRequired }
+    : null
 }
 
 /** /api/setup/admin 响应体（成功路径字段） */
@@ -81,31 +90,19 @@ export const useSetupStore = defineStore('setup', () => {
   // 本 store 只持有数值、不校验上限，改步数时两处同改。
   const currentStep = ref(1)
 
-  /**
-   * 查询设置状态
-   * WEB-09 修复：补 catch 分支——网络异常时 fail-open（保持默认 false），
-   * 不让 fetch 拒绝传播到调用方导致 onMounted 后续逻辑被跳过
-   */
-  async function checkStatus(): Promise<SetupStatus> {
+  /** 未确认时保留上次状态，只有服务端明确返回未安装才能进入向导。 */
+  async function checkStatus(): Promise<SetupStatus | null> {
     try {
       const data = await withSetupTimeout('/api/setup/status', {}, async (res) => {
-        // a3: res.ok 守卫——503/HTML 错误体直接 res.json() 会抛 SyntaxError，与路由守卫分支处理对齐
         if (!res.ok) return null
-        return await res.json() as SetupStatus
+        return parseSetupStatus(await res.json())
       })
-      if (!data) {
-        initialized.value = false
-        tokenRequired.value = false
-        return { initialized: false, tokenRequired: false }
-      }
+      if (!data) return null
       initialized.value = data.initialized
       tokenRequired.value = data.tokenRequired
       return data
     } catch {
-      // WEB-09: 网络异常 fail-open——tokenRequired 保持 false，向导仍可使用（无口令部署正常走）
-      initialized.value = false
-      tokenRequired.value = false
-      return { initialized: false, tokenRequired: false }
+      return null
     }
   }
 

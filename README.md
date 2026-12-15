@@ -2,8 +2,6 @@
 
 > **把 QQ 接单、Excel 记账、备忘录排期，换成一个网站——客户自助下单查单，你只管画。**
 
-<!-- REQ-044 B 截图占位：桌面端首页待 design/r2 三版原型（A/B/C，黄灯 Y4）选定后补成品图；web 端可先放画师仪表盘成品图。当前不放真图以免破链。 -->
-
 - **客户自助**：主页挂出去，客户自己选画风尺寸、下单、看进度，不必来回打字
 - **一屏管账**：排期、报价、收款、交付一个后台全包，数据都在你自己电脑上
 - **快速开张**：一键安装（Windows 双击 / Linux 一行命令），见下方「快速开始」
@@ -13,6 +11,19 @@
 作者：[AxelBeary（奚怡熊）](https://github.com/AxelBeary)。协议：AGPL-3.0-only（见 [LICENSE](LICENSE)，第三方资产见 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md)）。
 
 > 本项目由 AI 辅助生成，使用前请自行检查代码，不建议直接用于生产环境。
+
+<details>
+<summary>查看手机横屏首页和首次设置的升级对照</summary>
+
+横屏首页的左栏供画师登录，右栏供客户浏览画师和作品。每行左侧为旧版，右侧为新版。
+
+![手机横屏时，中英文首页的两个入口都能完整显示](docs/images/portal-landscape.jpg)
+
+首次设置可切换中英文。窄屏用数字提示进度，当前步骤的标题显示在下方。英文和中文各一组，每组左侧为旧版，右侧为新版。
+
+![深色和浅色主题下的首次设置界面](docs/images/setup-mobile.jpg)
+
+</details>
 
 ## 它能做什么
 
@@ -73,19 +84,31 @@ npm run dev        # http://localhost:3000
 cd web && npm install
 npm run dev        # http://localhost:5173
 
-# 测试（用例数会随版本变化，以实际输出为准）
-cd server && npm test          # 后端 Vitest
-cd server && npm run lint
-cd web && npm run lint
-cd web && npm run test:web     # 前端 Vitest
-cd .. && npm run test:e2e      # E2E（仓库根目录）
+# 测试（每条命令都从仓库根目录单独运行）
+npm --prefix server test
+npm --prefix server run lint
+npm --prefix web run lint
+npm --prefix web run test:web
+npm run test:e2e
 ```
 
 > **E2E 浏览器前置**：`npm run test:e2e`（真 Playwright）需预装 chromium；首次运行先执行 `npx playwright install chromium --with-deps`（CI 由 e2e job 同款步骤安装）。未安装时 `globalSetup` 会零成本失败并给出此指引，不会伪造 PASS。无浏览器环境请改用浏览器无关门禁：`npm run typecheck:e2e && npm run check:e2e && npx tsx e2e/scripts/token-refresh.regression.ts`（另有 build-freshness / check-locators 两个 regression）。
 
 ### 改动后最小验证
 
-按改动类型的最小验证清单与「门禁全绿」定义见 `AGENTS.md`「改动后最小验证清单」一节（均为仓库既有脚本，不引入新工具）。一键全量验收：`pwsh scripts/accept.ps1`（可加 `-Worktree <路径>` 验收指定 worktree，产出结构化报告于 `AGENTS/workspace/temp/`）。
+按改动范围在对应目录运行以下检查。跨模块改动需要覆盖所有受影响的模块。
+
+| 模块 | 检查命令 |
+| --- | --- |
+| `server/` | `npm run typecheck && npm run lint && npm test` |
+| `web/` | `npm run lint && npm run test:web && npm run check:i18n && npm run build` |
+| `desktop/` | `npm run lint && npm run test && npm run build`，再到 `src-tauri/` 运行 `cargo test` |
+| `shared/` | `npm run lint && npm run test && npm run typecheck`，再到 `web/`、`desktop/` 分别运行 `npm run build` |
+| 端到端流程 | 在仓库根目录运行 `npm run typecheck:e2e && npm run test:e2e` |
+
+提交 PR 前，用 `git status --short` 核对新增文件，用 `git diff --cached --check` 和 `git diff --cached --stat` 检查暂存内容。在主题分支提交后，从仓库根目录运行 [`pwsh scripts/accept.ps1`](scripts/accept.ps1)。已跟踪文件仍有改动时，脚本会在预检阶段退出。
+
+如同时修改业务和测试，请先核对断言和覆盖范围，按提示用 `-TestTamperAck "复核理由"` 说明变更。用 `-Worktree <路径>` 可指定其他工作树。报告和日志保存在目标工作树的 `AGENTS/workspace/temp/` 下。
 
 ## 目录结构
 

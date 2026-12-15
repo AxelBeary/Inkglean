@@ -316,7 +316,7 @@ const titleLines = computed(() => {
   }
 }
 
-@media (max-width: 820px) and (orientation: portrait) and (min-height: 501px) {
+@media (max-width: 820px) and (orientation: portrait) {
   .paper-colophon {
     display: none;
   }
@@ -357,7 +357,8 @@ const titleLines = computed(() => {
   }
   .btn {
     min-height: 44px;
-    padding: 0 20px;
+    padding: 0 12px;
+    letter-spacing: normal;
     font-size: 14px;
   }
   .pane-foot {
@@ -365,7 +366,14 @@ const titleLines = computed(() => {
   }
 }
 
-@media (max-width: 820px) and (orientation: landscape), (max-height: 500px) {
+@media (max-width: 820px) and (orientation: portrait) and (max-height: 700px) {
+  .paper-tags {
+    display: none;
+  }
+}
+
+@media (max-width: 820px) and (orientation: landscape), (min-width: 821px) and (max-height: 500px) {
+  .brand em,
   .paper-colophon,
   .paper-tags,
   .pane-foot {

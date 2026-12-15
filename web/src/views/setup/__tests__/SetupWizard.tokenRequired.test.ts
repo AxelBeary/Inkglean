@@ -1,12 +1,13 @@
 // WEB-09 回归：开箱向导 onMounted 调用 checkStatus 回写 tokenRequired
 // 覆盖：① tokenRequired=true 时安装口令输入框可见；
 //       ② tokenRequired=false 时输入框隐藏；
-//       ③ checkStatus 网络异常时不阻塞向导渲染
+//       ③ 状态无法确认时只允许重试，确认后才能继续设置
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 const h = vi.hoisted(() => ({
+  replace: vi.fn(),
   setOnboardingMode: vi.fn(),
   applySession: vi.fn(),
   enterArtistScope: vi.fn()
@@ -23,7 +24,7 @@ vi.mock('../../../stores/theme.js', () => ({
 }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
-  useRouter: () => ({ push: vi.fn() })
+  useRouter: () => ({ replace: h.replace })
 }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh-CN' } }),
@@ -61,9 +62,31 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.sessionStorage.removeItem('inkglean-setup-pending-totp')
 })
 
 describe('WEB-09: 安装口令输入框渲染', () => {
+  it('直达已安装站点时先等状态，再清理过期进度并替换为登录页', async () => {
+    const key = 'inkglean-setup-pending-totp'
+    window.sessionStorage.setItem(key, '{}')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ initialized: true, tokenRequired: false })))
+    const wrapper = mountWizard()
+    expect(wrapper.find('.step-panel').exists()).toBe(false)
+    await flushPromises()
+    expect(h.replace).toHaveBeenCalledWith({ name: 'ArtistLogin' })
+    expect(window.sessionStorage.getItem(key)).toBeNull()
+    expect(wrapper.find('.step-panel').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('离开向导后迟到的状态响应不能劫持当前页面', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ initialized: true, tokenRequired: false })))
+    const wrapper = mountWizard()
+    wrapper.unmount()
+    await flushPromises()
+    expect(h.replace).not.toHaveBeenCalled()
+  })
+
   it('checkStatus 返回 tokenRequired=true → 口令输入框渲染', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
       ok: true,
@@ -97,15 +120,50 @@ describe('WEB-09: 安装口令输入框渲染', () => {
     wrapper.unmount()
   })
 
-  it('checkStatus 网络异常 → 不阻塞向导渲染（fail-open）', async () => {
-    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('network error'))))
-
+  it('断网时保留进度，重试确认已安装后清理进度并跳转登录', async () => {
+    const key = 'inkglean-setup-pending-totp'
+    window.sessionStorage.setItem(key, '{}')
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(Response.json({ initialized: true, tokenRequired: false }))
+    vi.stubGlobal('fetch', fetchMock)
     const wrapper = mountWizard()
     await flushPromises()
 
-    // 向导应仍渲染第一步面板
-    expect(wrapper.find('.panel-title').exists()).toBe(true)
-    expect(wrapper.find('.panel-title').text()).toBe('setup.step1Title')
+    expect(wrapper.get('[role="alert"]').text()).toContain('setup.statusUnavailable')
+    expect(wrapper.find('.setup-steps').exists()).toBe(false)
+    expect(window.sessionStorage.getItem(key)).toBe('{}')
+    expect(h.replace).not.toHaveBeenCalled()
+
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(h.replace).toHaveBeenCalledWith({ name: 'ArtistLogin' })
+    expect(window.sessionStorage.getItem(key)).toBeNull()
+    expect(wrapper.find('.step-panel').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it.each([
+    ['HTTP 错误', Response.json({ initialized: false, tokenRequired: false }, { status: 503 })],
+    ['非 JSON 响应', new Response('<html>offline</html>')],
+    ['初始化标志无效', Response.json({ initialized: 'false', tokenRequired: false })],
+    ['口令标志缺失', Response.json({ initialized: false })]
+  ])('%s 时隐藏安装步骤，重试成功才显示口令输入框', async (_, response) => {
+    vi.stubGlobal('fetch', vi.fn()
+      .mockResolvedValueOnce(response)
+      .mockResolvedValueOnce(Response.json({ initialized: false, tokenRequired: true })))
+    const wrapper = mountWizard()
+    await flushPromises()
+
+    expect(wrapper.find('.setup-steps').exists()).toBe(false)
+    expect(wrapper.find('input').exists()).toBe(false)
+    expect(wrapper.get('button').text()).toBe('common.loadRetry')
+    await wrapper.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('.panel-title').text()).toBe('setup.step1Title')
+    expect(wrapper.find('#setup-token').exists()).toBe(true)
+    expect(h.replace).not.toHaveBeenCalled()
     wrapper.unmount()
   })
 

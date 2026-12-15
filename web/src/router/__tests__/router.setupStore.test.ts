@@ -62,6 +62,22 @@ describe('WEB-09: 路由守卫回写 setup store', () => {
     expect(store.tokenRequired).toBe(false)
     expect(store.initialized).toBe(true)
   }, 20000)
+
+  it.each([{}, { initialized: 'false', tokenRequired: false }])(
+    '异常响应 %j 不缓存为已安装，下次导航仍可进入设置',
+    async response => {
+      const probe = vi.fn()
+        .mockResolvedValueOnce(Response.json(response))
+        .mockResolvedValueOnce(Response.json({ initialized: false, tokenRequired: true }))
+      vi.stubGlobal('fetch', probe)
+
+      await router.push({ path: '/artists', query: { test: String('initialized' in response) } })
+      expect(window.localStorage.getItem('setup_initialized')).toBeNull()
+      await router.push('/')
+      expect(probe).toHaveBeenCalledTimes(2)
+      expect(router.currentRoute.value.name).toBe('SetupWizard')
+    }
+  )
 })
 
 // issue #52-6：守卫的 setup 状态探测原先是裸 fetch——无超时（服务端不响应则切页永久挂起）、

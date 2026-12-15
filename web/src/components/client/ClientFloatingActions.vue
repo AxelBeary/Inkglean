@@ -1,5 +1,9 @@
 <template>
-  <div ref="fabEl" class="client-fab" :class="{ 'client-fab--raised': raised, 'client-fab--open': open }">
+  <div
+    ref="fabEl" class="client-fab"
+    :class="{ 'client-fab--raised': raised, 'client-fab--open': open, 'client-fab--docked': docked }"
+    @keydown.esc="open = false"
+  >
     <!-- issue #73-2：移动端收成单个小圆钮，点开才展开主题/语言控件，避免常驻遮挡内容 -->
     <button
       class="fab-toggle" type="button"
@@ -21,6 +25,8 @@ import { Brush } from '@element-plus/icons-vue'
 import ThemePicker from '../ThemePicker.vue'
 
 defineProps({
+  /** 门户在页头或首屏内为外观与语言控件预留位置。 */
+  docked: Boolean,
   /** 吸底 CTA 可见时上移避让（Gallery/Folio/Atelier 模板触发） */
   raised: { type: Boolean, default: false }
 })
@@ -85,6 +91,11 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
   .client-fab--open {
     display: flex; flex-direction: column-reverse; align-items: flex-end; gap: 8px;
   }
+  .client-fab--docked .fab-body {
+    position: absolute;
+    top: calc(100% + 8px);
+    right: 0;
+  }
   .client-fab--open .fab-body {
     display: block;
     padding: 10px 12px;
@@ -92,5 +103,12 @@ onUnmounted(() => document.removeEventListener('click', onDocClick))
     border-radius: 12px;
     box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
   }
+}
+
+/* 页头与首屏已为按钮留位，取消悬浮模式在各断点设置的偏移。 */
+.client-fab--docked {
+  position: relative;
+  inset: auto;
+  flex: none;
 }
 </style>

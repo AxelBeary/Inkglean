@@ -29,7 +29,7 @@ import { createPinia } from 'pinia'
 import zhCN from '../../../locales/zh-CN'
 import en from '../../../locales/en'
 
-// 数据层打桩口径同 LandingPage.states.test.ts：必须打 composable，打 api 走不到（USE_MOCK=true）
+// 与 LandingPage.states.test.ts 一样，直接控制展示位的状态。
 const showcaseState = {
   items: { value: [] as Array<Record<string, unknown>> },
   loading: { value: false },

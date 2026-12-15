@@ -90,6 +90,7 @@ describe('① 两侧面板拆分与文案', () => {
     expect(wrapper.find('.modern').text()).toBe('找到正在接稿的画师。')
     expect(wrapper.find('.btn-glow').attributes('href')).toBe('/artists')
     expect(wrapper.find('.pane-foot').text()).toContain('12')
+    expect(wrapper.find('.pane-foot').text()).toContain('精选画师')
   })
 
   it('左面板主按钮「登录 / 注册」指向 /login 并发 login；「它是什么？」指向 /for-artists（2026-12-08 改口）', async () => {
@@ -125,9 +126,9 @@ describe('① 两侧面板拆分与文案', () => {
 })
 
 describe('② 接缝：clip-path + @property + 悬停仅 hover:hover', () => {
-  it('@property --seam 已注册为 percentage 且 inherits（否则 transition 退化成跳变）', () => {
+  it('@property --seam 已注册为 length-percentage 且 inherits（否则 transition 退化成跳变）', () => {
     expect(splitSource).toContain('@property --seam')
-    expect(splitSource).toMatch(/syntax:\s*'<percentage>'/)
+    expect(splitSource).toMatch(/syntax:\s*'<length-percentage>'/)
     expect(splitSource).toContain('inherits: true')
     // @property 必须落在非 scoped 的 style 块里
     const globalBlock = splitSource.split('<style>')[1]?.split('</style>')[0] ?? ''
@@ -308,7 +309,7 @@ describe('⑤ 加载掩护：零数据依赖 + 真实进度线 + 无遮罩层', 
 
 describe('⑥ 断点与可点目标（源码级；真实像素由实拍兜底）', () => {
   it('手机竖屏是上下 52/48，不是 50/50', () => {
-    expect(splitSource).toMatch(/minmax\(0,\s*52fr\)\s*minmax\(0,\s*48fr\)/)
+    expect(splitSource).toMatch(/minmax\(min-content,\s*52fr\)\s*minmax\(min-content,\s*48fr\)/)
   })
 
   it('竖屏恢复满宽内容列（否则手机上文字只占 38%）', () => {
@@ -317,8 +318,12 @@ describe('⑥ 断点与可点目标（源码级；真实像素由实拍兜底）
   })
 
   it('横屏与 max-height:500px 切回左右分屏', () => {
-    expect(splitSource).toContain('(max-height: 500px)')
-    expect(splitSource).toContain('orientation: landscape')
+    expect(splitSource).toContain('(max-width: 820px) and (orientation: landscape)')
+    const compact = splitSource.split('orientation: landscape')[1] ?? ''
+    expect(compact).toContain('(max-height: 500px)')
+    expect(compact).toContain('grid-template-columns: repeat(2, minmax(0, 1fr))')
+    expect(compact).toMatch(/\.portal-split::before\s*\{[^}]*clip-path: polygon/)
+    expect(compact).not.toMatch(/\.pane(?:-left|-right)?\s*\{[^}]*(?:position: absolute|clip-path:)/)
   })
 
   it('两个按钮都 ≥44px 高（桌面 48 / 窄屏 44）', () => {
@@ -334,18 +339,27 @@ describe('⑥ 断点与可点目标（源码级；真实像素由实拍兜底）
   })
 })
 
-describe('⑧ 实拍发现的两处遮挡回归（浮窗 / 接缝提示）', () => {
-  it('竖屏客户面板为右下角浮窗让位，否则英文长按钮会钻到浮窗下面', () => {
-    // 实测 390×844 / en：按钮右沿 364px、浮窗左沿 330px，相交 34px
+describe('⑧ 主题开关锚点和分屏提示布局', () => {
+  it('移动端外观按钮独立于两侧入口，靠顶部展示', async () => {
+    stubMatchMedia(false)
+    const wrapper = mount(PortalSplit, {
+      global: { plugins: [realI18n()] },
+      slots: { preferences: '<button>外观</button>' }
+    })
+    const control = wrapper.get('.portal-preferences button')
+    expect(control.element.closest('.pane')).toBeNull()
+    await control.trigger('click')
+    expect(wrapper.emitted('enter')).toBeUndefined()
+    expect(splitSource).toMatch(/\.portal-preferences\s*\{\s*top: 12px;\s*bottom: auto;/)
     const portrait = clientSource.split('orientation: portrait')[1] ?? ''
-    expect(portrait).toMatch(/padding-right:\s*\d+px/)
+    expect(portrait).not.toContain('padding-right: 60px')
   })
 
-  it('桌面右面板页脚为浮窗让位（实测两者相交 53px）', () => {
+  it('桌面右面板页脚给角落主题开关留位', () => {
     expect(clientSource).toMatch(/\.pane-foot\s*\{[^}]*padding-right:\s*104px/)
   })
 
-  it('竖屏接缝提示在左下，不与右下角浮窗抢同一个角', () => {
+  it('竖屏接缝提示锚定在左下角', () => {
     const portrait = hintSource.split('orientation: portrait')[1] ?? ''
     expect(portrait).toContain('left: 14px')
     expect(portrait).toContain('right: auto')
@@ -355,9 +369,11 @@ describe('⑧ 实拍发现的两处遮挡回归（浮窗 / 接缝提示）', () 
     expect(hintSource).toMatch(/orientation: portrait\) and \(max-height: 600px/)
   })
 
-  it('竖屏内容区底部留出提示的高度，避免最后那枚按钮被压', () => {
+  it('竖屏内容为往下看提示留足空间，隐藏提示时收回留白', () => {
     const portrait = splitSource.split('orientation: portrait')[1] ?? ''
     expect(portrait).toMatch(/padding:\s*16px 20px 48px/)
+    expect(portrait).toContain('padding-bottom: 20px')
+    expect(splitSource).toMatch(/max-height: 600px\)\s*\{\s*\.pane-right \.pane-inner\s*\{\s*padding-bottom: 16px/)
   })
 })
 

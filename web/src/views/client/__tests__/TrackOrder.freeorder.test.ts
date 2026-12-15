@@ -95,8 +95,8 @@ function mountPage() {
         'el-card': { template: '<div><slot name="header" /><slot /></div>' },
         'el-form': { template: '<form><slot /></form>' },
         'el-form-item': { template: '<div><slot /></div>' },
-        'el-input': true,
-        'el-button': { template: '<button><slot /></button>' },
+        'el-input': { template: '<input @input="$emit(\'update:modelValue\', $event.target.value)" />' },
+        'el-button': { props: ['type', 'nativeType'], template: '<button :type="nativeType"><slot /></button>' },
         'el-tag': { template: '<span><slot /></span>' },
         'el-descriptions': { template: '<div><slot /></div>' },
         'el-descriptions-item': { template: '<div><slot /></div>' },
@@ -200,6 +200,36 @@ describe('TrackOrder 无偿订单徽标（#188-9）', () => {
     expect(wrapper.find('.stage-progress-label').text()).toContain('"current":3')
     expect(wrapper.find('.stage-progress-label').text()).toContain('"total":5')
     expect(wrapper.find('.position-info').text()).toContain('track.positionText')
+    wrapper.unmount()
+  })
+
+  it('粘贴链接按回车时，表单提交与键盘抬起只发一次请求', async () => {
+    h.track.mockResolvedValue(buildTrack())
+    const wrapper = mountPage()
+    await settle()
+    await wrapper.findAll('button').find(button => button.text() === 'track.otherOrder')!.trigger('click')
+    h.track.mockClear()
+    const input = wrapper.get('form input')
+    const button = wrapper.get('form button')
+    await input.setValue('?no=DEMO&token=demo')
+    await wrapper.get('form').trigger('submit')
+    await input.trigger('keyup.enter')
+    expect(h.track).toHaveBeenCalledTimes(1)
+    expect(button.attributes('type')).toBe('submit')
+    wrapper.unmount()
+  })
+
+  it.each([
+    { queuePosition: 2, expected: 'track.queuedPosition:{"pos":2}' },
+    { queuePosition: null, expected: 'track.queued' }
+  ])('候补只显示一条排队提示，位次 $queuePosition', async ({ queuePosition, expected }) => {
+    h.track.mockResolvedValue(buildTrack({
+      status: 'pending', queueZone: 'buffer', queueStatus: 'queued', queuePosition,
+      position: queuePosition, total: queuePosition ? 4 : null
+    }))
+    const wrapper = mountPage()
+    await settle()
+    expect(wrapper.findAll('.position-info').map(row => row.text())).toEqual([expected])
     wrapper.unmount()
   })
 
