@@ -4,7 +4,7 @@ import { ElMessage } from 'element-plus'
 import i18n from '../i18n/index'
 import { useArtistStore } from '../stores/artist'
 import { useThemeStore } from '../stores/theme'
-import { useSetupStore } from '../stores/setup'
+import { parseSetupStatus, useSetupStore, type SetupStatus } from '../stores/setup'
 import { DEFAULT_TIMEOUT_MS } from '../api/modules/http'
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../utils/storage'
 import { scrollBehavior } from './scrollBehavior'
@@ -246,9 +246,9 @@ function isSafeInternalRedirect(raw: string): boolean {
   return true
 }
 
-/** setup 状态探测结果：ok 带服务端字段原值（缺字段时语义与旧实现一致），503 走向导，其余按放行 */
+/** setup 状态探测结果：只有完整响应可以更新缓存，503 SETUP_REQUIRED 走向导，其余放行 */
 type SetupStatusProbe =
-  | { kind: 'ok'; initialized?: boolean; tokenRequired?: boolean }
+  | ({ kind: 'ok' } & SetupStatus)
   | { kind: 'setupRequired' }
   | { kind: 'unknown' }
 
@@ -277,8 +277,8 @@ function probeSetupStatus(): Promise<SetupStatusProbe> {
           return { kind: 'unknown' }
         }
       }
-      const data = await res.json() as { initialized?: boolean; tokenRequired?: boolean }
-      return { kind: 'ok', initialized: data.initialized, tokenRequired: data.tokenRequired }
+      const data = parseSetupStatus(await res.json())
+      return data ? { kind: 'ok', ...data } : { kind: 'unknown' }
     } finally {
       clearTimeout(timer)
       setupStatusInFlight = null
@@ -306,8 +306,8 @@ router.beforeEach(async (to, _from, next) => {
           // WEB-09 修复：路由守卫将 tokenRequired 回写 setup store——
           // 此前裸 fetch 读完就丢，SetupWizard 挂载时 tokenRequired 仍为默认 false，口令输入框永不渲染
           const setupStore = useSetupStore()
-          setupStore.initialized = probe.initialized ?? false
-          setupStore.tokenRequired = probe.tokenRequired ?? false
+          setupStore.initialized = probe.initialized
+          setupStore.tokenRequired = probe.tokenRequired
           if (probe.initialized === false) {
             return next({ name: 'SetupWizard' })
           }

@@ -1,6 +1,13 @@
 <template>
   <div class="setup-page">
-    <div v-if="checking" class="setup-loading" role="status">{{ $t('common.loading') }}</div>
+    <div v-if="setupState === 'checking'" class="setup-loading" role="status">{{ $t('common.loading') }}</div>
+    <div v-else-if="setupState === 'failed'" class="setup-container">
+      <div class="setup-card">
+        <h1 class="panel-title">{{ $t('setup.pageTitle') }}</h1>
+        <p class="panel-desc" role="alert">{{ $t('setup.statusUnavailable') }}</p>
+        <button type="button" class="btn-primary" @click="loadStatus">{{ $t('common.loadRetry') }}</button>
+      </div>
+    </div>
     <div v-else ref="containerRef" class="setup-container" :class="{ 'admin-step': currentStep === STEP.admin }">
       <!-- B1: 向导头部文字按钮式中/EN 切换（对齐登录页 LoginPrefs 语言区：文字标签、aria-pressed） -->
       <div v-if="currentStep !== STEP.welcome" class="setup-lang" role="group" :aria-label="$t('setup.step1Lang')">
@@ -204,7 +211,7 @@ const steps = [
 
 const { currentStep } = storeToRefs(setupStore)
 
-const checking = ref(true)
+const setupState = ref<'checking' | 'failed' | 'ready'>('checking')
 const submitting = ref(false)
 const tokenError = ref(false)
 const adminQq = ref('')
@@ -378,11 +385,20 @@ async function confirmTotp() {
 let disposed = false
 onUnmounted(() => { disposed = true })
 
-onMounted(async () => {
+onMounted(() => {
   themeStore.enterArtistScope()
+  return loadStatus()
+})
+
+async function loadStatus() {
+  setupState.value = 'checking'
   // 新浏览器直达 /setup 时没有路由缓存。确认状态前不可开始或恢复向导。
   const status = await setupStore.checkStatus()
   if (disposed) return
+  if (!status) {
+    setupState.value = 'failed'
+    return
+  }
   if (status.initialized) {
     safeSessionRemoveItem(PENDING_KEY)
     await router.replace({ name: 'ArtistLogin' })
@@ -416,8 +432,8 @@ onMounted(async () => {
       setupStore.currentStep = STEP.admin
     }
   }
-  checking.value = false
-})
+  setupState.value = 'ready'
+}
 </script>
 
 <style scoped>

@@ -2978,6 +2978,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   },
   setup: {
     pageTitle: '开箱设置',
+    statusUnavailable: '暂时无法确认站点是否已完成设置，请稍后重试。',
     step1Title: '欢迎使用拾绘',
     step1Desc: '首次使用需要先完成开箱设置，设置管理员账号后即可开始使用。',
     step1Lang: '选择语言',

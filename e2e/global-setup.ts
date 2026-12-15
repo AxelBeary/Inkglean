@@ -377,7 +377,9 @@ export default async function globalSetup(): Promise<void> {
 
   // 4. 启动服务器（端口探测已前移到最顶部，见步骤 0 / SCR-01）
   console.log(`🚀 E2E: 启动服务器 (port ${E2E_PORT})...`)
-  const server = spawn(process.execPath, [tsxCli, 'src/index.ts'], {
+  // 直接加载 tsx，让记录的 PID 就是持有 SQLite 的服务进程。
+  // Windows 上结束 tsx CLI 包装进程时，子进程仍可能占用测试数据库。
+  const server = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
     cwd: resolve(ROOT, 'server'),
     env: {
       ...process.env,

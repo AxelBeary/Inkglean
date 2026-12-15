@@ -315,6 +315,19 @@ foreach ($gate in $gates) {
 }
 $totalSw.Stop()
 
+# 验收可能持续数分钟，出报告前再核对分支、提交和已跟踪文件。
+$endHead = git -C $repo rev-parse --verify --quiet HEAD
+$endBranch = git -C $repo rev-parse --abbrev-ref HEAD
+$endChanges = git -C $repo status --porcelain --untracked-files=no
+if ($LASTEXITCODE -ne 0 -or $endHead -cne $shaFull -or $endBranch -cne $branch -or $endChanges) {
+  $logFile = Join-Path $logDir 'worktree-changed.log'
+  @("开始：$branch @ $shaFull", "结束：$endBranch @ $endHead", "git status 退出码：$LASTEXITCODE") + @($endChanges) |
+    Set-Content -LiteralPath $logFile -Encoding utf8
+  $results.Add([pscustomobject]@{
+    id = 'worktree-changed'; label = '验收工作树一致性'; ok = $false; seconds = 0
+    detail = '无法确认工作树与开始时一致，请在干净分支重跑'; log = $logFile; code = 902
+  })
+}
 
 # ---------- 报告 ----------
 $failed = @($results | Where-Object { -not $_.ok })

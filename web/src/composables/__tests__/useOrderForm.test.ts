@@ -1286,6 +1286,21 @@ describe('提交', () => {
 // 入口门禁（OrderForm 的 orderBlockReason 空态）只看挂载时快照；客户填表期间画师切 full/break/hidden
 // 时，提交前现拉画像复核：非 open 回写 artist（空态横幅立即生效）并拦下，不发注定 400 的请求。
 describe('#65 提交时二次校验接单状态', () => {
+  it('最后一个名额已被本单占用，丢失回执后用原键重试仍能取回订单', async () => {
+    const { of } = await createForm()
+    orderCreateMock.mockRejectedValueOnce(new Error('响应丢失'))
+    await of.submit()
+    expect(of.showSuccess.value).toBe(false)
+
+    getProfileMock.mockResolvedValue(FULL_BATCH)
+    await of.submit()
+    expect(orderCreateMock).toHaveBeenCalledTimes(2)
+    const [first, retry] = orderCreateMock.mock.calls
+    expect(retry[1].headers['idempotency-key']).toBe(first[1].headers['idempotency-key'])
+    expect(of.resultNo.value).toBe('ALICE-001')
+    expect(of.showSuccess.value).toBe(true)
+  })
+
   it('填写期间最后一个候补位被占用，停止提交并显示已满', async () => {
     const { of } = await createForm()
     of.form.clientQq = '12345678'

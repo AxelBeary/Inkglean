@@ -117,14 +117,16 @@ describe('setup store 先判 ok 后解析（issue #52-7）', () => {
     }
   })
 
-  it('F0259：checkStatus 的 body 卡住 → 15s 后 fail-open 回 { initialized:false }，不让路由守卫永久挂起', async () => {
+  it('F0259：checkStatus 的 body 卡住 → 15s 后返回未知状态，不覆盖已有站点状态', async () => {
     vi.useFakeTimers()
     try {
       stubHangingBodyFetch()
       const store = useSetupStore()
+      store.tokenRequired = true
       const box = await settleAfterTimeout(store.checkStatus())
       expect(box.state).toBe('resolved')
-      expect(box.value).toEqual({ initialized: false, tokenRequired: false })
+      expect(box.value).toBeNull()
+      expect(store.tokenRequired).toBe(true)
     } finally {
       vi.useRealTimers()
     }

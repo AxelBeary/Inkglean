@@ -136,27 +136,22 @@ export default async function globalTeardown(): Promise<void> {
     }
   }
 
-  // 2. 清理测试数据（仅当服务器已确认停止/本就未启动——F0056：避免删掉仍在被使用的库）
-  //
-  // Windows 专有：SQLite 用 FILE_SHARE_DELETE 之外的方式持有 .db/.wal/.shm，
-  // 内核回收句柄有几毫秒到上百毫秒的延迟，此时 rmSync 会拿到 EPERM/EACCES/EBUSY。
-  // 实测：手动单跑通常赶不上（0 次 EPERM），而 accept.ps1 里紧接着 server/web 重型
-  // 测试跑同一进程上下文时会稳定命中（125614 / 131325 两次都红在这行）。
-  // 判据：15 个用例已全部 passed —— 清理失败不改变测试结论，
-  // 不该让「Playwright E2E」这道整道判红（那会让 21 道门禁失去可读性）。
-  // 残留 test.db 由下次 global-setup 覆盖重建（该流程本就以「重建」为前提）。
+  // 2. 只在确认服务停止后清理。Windows 可能稍后才释放 SQLite 文件句柄。
   if (safeToClean) {
-    for (const f of [TEST_DB, `${TEST_DB}-wal`, `${TEST_DB}-shm`, `${TEST_DB}-journal`, resolve(ROOT, 'e2e/.tokens.json')]) {
-      if (!existsSync(f)) continue
-      try {
-        rmSync(f, { maxRetries: 10, retryDelay: 100 })
-      } catch (err) {
-        const code = (err as NodeJS.ErrnoException).code
-        if (code === 'EPERM' || code === 'EACCES' || code === 'EBUSY') {
-          console.warn(`⚠️ E2E: 测试数据 ${f} 句柄尚未释放（${code}）——跳过清理，下次 global-setup 会重建`)
-          continue
+    const pending = new Set([
+      TEST_DB, TEST_DB + '-wal', TEST_DB + '-shm', TEST_DB + '-journal', resolve(ROOT, 'e2e/.tokens.json')
+    ])
+    // rmSync 对单文件不执行 maxRetries。只重试仍被占用的文件，共用一个等待上限。
+    for (let attempt = 0; pending.size && attempt <= 10; attempt++) {
+      if (attempt) await new Promise(resolve => setTimeout(resolve, 100))
+      for (const file of pending) {
+        try {
+          rmSync(file, { force: true })
+          pending.delete(file)
+        } catch (err) {
+          const code = (err as NodeJS.ErrnoException).code
+          if (code !== 'EPERM' && code !== 'EACCES' && code !== 'EBUSY') throw err
         }
-        throw err
       }
     }
     // F0063 配套：清掉原子写可能残留的临时文件（.tokens.json.<pid>.tmp，崩溃遗留）
@@ -164,7 +159,11 @@ export default async function globalTeardown(): Promise<void> {
       if (/^\.tokens\.json\.\d+\.tmp$/.test(name)) rmSync(resolve(E2E_DIR, name))
     }
     if (existsSync(TEST_UPLOADS)) rmSync(TEST_UPLOADS, { recursive: true })
-    console.log('🧹 E2E: 测试数据已清理')
+    if (pending.size) {
+      console.warn('⚠️ E2E: 文件仍被占用，下次运行将重建测试数据：', [...pending].join(', '))
+    } else {
+      console.log('🧹 E2E: 测试数据已清理')
+    }
   } else {
     console.log('🧹 E2E: 测试数据保留（服务器未确认停止）——下次 global-setup 会重建测试库')
   }

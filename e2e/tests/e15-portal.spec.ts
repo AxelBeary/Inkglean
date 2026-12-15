@@ -23,3 +23,17 @@ for (const viewport of [{ width: 667, height: 375 }, { width: 320, height: 568 }
     await expect(page.locator('.dir-nav .lang-btn')).toBeInViewport({ ratio: 1 })
   })
 }
+
+test('查单输入框按一次回车只发一次请求', async ({ page }) => {
+  let requests = 0
+  await page.route('**/api/orders/track/DEMO', route => {
+    requests++
+    return route.fulfill({ status: 404, json: { message: 'Order not found' } })
+  })
+  await page.goto('/artist/alice/track')
+  const input = page.locator('.track-container form input')
+  await input.fill('?no=DEMO&token=demo')
+  await input.press('Enter')
+  await expect(page.locator('.search-error[role="alert"]')).toBeVisible()
+  expect(requests).toBe(1)
+})

@@ -18,6 +18,8 @@ const E2E_CMD = 'C:\\node.exe C:\\repo\\server\\node_modules\\tsx\\dist\\cli.mjs
 const UNRELATED_CMD = 'C:\\Program Files\\SomeApp\\app.exe'
 
 // ── 核身成功：命令行含 tsx + src/index.ts ──
+check('直接加载 tsx 的测试服务器 → true',
+  looksLikeE2eServer(1234, () => 'node --import tsx src/index.ts'), true)
 check('E2E 服务器命令行 → true', looksLikeE2eServer(1234, () => E2E_CMD), true)
 check('Linux /proc 形态（NUL 分隔已转空格）→ true',
   looksLikeE2eServer(1234, () => 'node /repo/server/node_modules/tsx/dist/cli.mjs src/index.ts'), true)

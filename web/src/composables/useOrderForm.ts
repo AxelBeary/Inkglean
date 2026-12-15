@@ -380,20 +380,20 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
       return
     }
 
-    // 填写期间画师可能暂停接单，最后一个候补位也可能被占用。
-    try {
-      const fresh = await fetchArtistPublicProfile(subdomain)
-      const reason = getOrderBlockReason(fresh)
-      if (reason) {
-        artist.value = fresh
-        ElMessage.error(t(reason))
-        submitting.value = false
-        return
+    // 已发出的订单可能占了最后一个名额。重试交给服务端按原键返回回执或重新校验。
+    if (!submitIdemKey) {
+      try {
+        const fresh = await fetchArtistPublicProfile(subdomain)
+        const reason = getOrderBlockReason(fresh)
+        if (reason) {
+          artist.value = fresh
+          ElMessage.error(t(reason))
+          submitting.value = false
+          return
+        }
+      } catch (err) {
+        console.warn('[useOrderForm] 提交前接单状态预检失败，放行交服务端终判', err) // eslint-disable-line no-console -- #65：预检失败留痕，放行服务端终判
       }
-    } catch (err) {
-      // 预检失败不拦提交：接单状态的权威判定在服务端 POST /api/orders（非 open 必 400
-      // ARTIST_NOT_OPEN），网络抖动不能让本可成功的下单被前端误杀；失败留痕与 F-4/F-5 同款降级口径。
-      console.warn('[useOrderForm] 提交前接单状态预检失败，放行交服务端终判', err) // eslint-disable-line no-console -- #65：预检失败留痕，放行服务端终判
     }
 
     // CONTRACT-4：上面的两个 await（validate + 接单状态预检，后者是真实网络往返）各让出
@@ -406,7 +406,6 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
       return
     }
 
-    if (!submitIdemKey) submitIdemKey = generateId()
     // G-7: 有参考图时必须携带与上传同源的 x-anon-token（无参考图下单不带 token 照常）
     let anonToken: string | null = null
     if (refFilePaths.value.length > 0) {
@@ -425,6 +424,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     legalInfo.value = info
     try {
       // SPEC-PRICE-2: 画风尺寸 + 增项（含用途/加急单选），服务端唯一引擎算价
+      submitIdemKey ??= generateId()
       const order = await orderApi.create({
         subdomain,
         styleSizeId: selectedSizeId.value,

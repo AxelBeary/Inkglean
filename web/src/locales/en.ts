@@ -2960,6 +2960,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   setup: {
     pageTitle: 'Setup Wizard',
+    statusUnavailable: 'We couldn’t check whether setup is complete. Please try again shortly.',
     step1Title: 'Welcome to Inkglean',
     step1Desc: 'First-time setup is required. Create your admin account to get started.',
     step1Lang: 'Language',
