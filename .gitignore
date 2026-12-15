@@ -80,6 +80,7 @@ server/search_results.json
 test-results/
 playwright-report/
 playwright/.cache/
+e2e/.run-*/
 e2e/test.db*
 e2e/test-uploads/
 e2e/.server-pid

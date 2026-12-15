@@ -2,10 +2,10 @@
 //   Windows（无 /proc）下 PID 复用防护不得空转——核不到命令行就必须返回 false，
 //   绝不能像旧实现那样 `if (!existsSync('/proc')) return true` 仅凭存活就 SIGKILL。
 // 运行：npx tsx e2e/scripts/teardown-pid.regression.ts
-import { readFileSync } from 'fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'fs'
 import { dirname, resolve } from 'path'
 import { fileURLToPath } from 'url'
-import { looksLikeE2eServer } from '../global-teardown.js'
+import { createTestRun, looksLikeE2eServer } from '../global-teardown.js'
 
 let failed = 0
 function check(name: string, actual: unknown, expected: unknown): void {
@@ -29,6 +29,25 @@ check('无 /proc 且 CIM 查不到（null）→ false（旧实现误返 true）'
 check('无关进程命令行 → false（PID 复用不误杀）', looksLikeE2eServer(1234, () => UNRELATED_CMD), false)
 check('读取抛错 → false（保守）', looksLikeE2eServer(1234, () => { throw new Error('CIM unavailable') }), false)
 check('只有 tsx 没有 src/index.ts → false', looksLikeE2eServer(1234, () => 'node tsx some-other.js'), false)
+
+// 两轮重叠时，前一轮的延迟清理不得删除后一轮的任何文件。
+const first = createTestRun()
+const next = createTestRun()
+try {
+  for (const run of [first, next]) {
+    mkdirSync(run.uploads)
+    writeFileSync(resolve(run.uploads, 'sample.txt'), 'sample')
+    writeFileSync(run.database, 'sample')
+    writeFileSync(run.tokens, '{}')
+  }
+  await first.cleanup()
+  check('首轮目录已清理', existsSync(dirname(first.database)), false)
+  check('下一轮数据库保留', existsSync(next.database), true)
+  check('下一轮上传文件保留', existsSync(resolve(next.uploads, 'sample.txt')), true)
+  check('下一轮缓存保留', existsSync(next.tokens), true)
+} finally {
+  await next.cleanup()
+}
 
 // ── 源码级防回退：旧的无 /proc 直通分支不得回来 ──
 const here = dirname(fileURLToPath(import.meta.url))
