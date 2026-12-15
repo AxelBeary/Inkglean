@@ -1,3 +1,4 @@
+import type { FullConfig } from '@playwright/test'
 import { execSync, spawn } from 'child_process'
 import { existsSync, mkdirSync, readdirSync, statSync } from 'fs'
 import { resolve, dirname } from 'path'
@@ -5,7 +6,7 @@ import { fileURLToPath } from 'url'
 import { createRequire } from 'module'
 import { E2E_TOTP_SECRET, currentTotp, nextLoginTotp, nextStepTotp, noteTotpLogin } from './totp-util.js'
 import { writeArtistToken, writeTokens } from './token-store.js'
-import { createTestRun } from './global-teardown.js'
+import globalTeardown, { createTestRun, registerCleanup } from './global-teardown.js'
 import { E2E_BASE_URL, E2E_PORT } from '../playwright.config.js'
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..')
@@ -292,7 +293,7 @@ async function assertChromiumInstalled(): Promise<void> {
   console.log(`✅ E2E: chromium 前置检查通过（${exe}）`)
 }
 
-export default async function globalSetup(): Promise<() => Promise<void>> {
+async function preflight(): Promise<void> {
   const baseURL = E2E_BASE_URL
 
   // -1. XEND-08: 浏览器前置检查放在最顶部——无 chromium 时零成本失败并给出安装指引，
@@ -325,21 +326,28 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
     console.log('📦 E2E: 安装服务端依赖...')
     execSync('npm install', { cwd: resolve(ROOT, 'server'), stdio: 'inherit', timeout: 120_000 })
   }
-  // 3. 独立的数据库、上传目录和缓存，子进程继承本轮路径。
-  const run = createTestRun()
+}
+
+export default async function globalSetup(config: FullConfig): Promise<void> {
+  const controller = new AbortController()
   const previousTokensFile = process.env.E2E_TOKENS_FILE
-  process.env.E2E_TOKENS_FILE = run.tokens
-  const cleanup = async () => {
+  let run: ReturnType<typeof createTestRun> | undefined
+  registerCleanup(config, async () => {
+    controller.abort()
+    if (!run) return
     if (previousTokensFile === undefined) delete process.env.E2E_TOKENS_FILE
     else process.env.E2E_TOKENS_FILE = previousTokensFile
     await run.cleanup()
-  }
+  })
   try {
+    await preflight()
+    controller.signal.throwIfAborted()
+    run = createTestRun()
+    process.env.E2E_TOKENS_FILE = run.tokens
     mkdirSync(run.uploads)
-    await startServer(run, baseURL)
-    return cleanup
+    await startServer(run, E2E_BASE_URL, controller.signal)
   } catch (err) {
-    return rethrowSetupErrorAfterCleanup(cleanup, err)
+    return rethrowSetupErrorAfterCleanup(() => globalTeardown(config), err)
   }
 }
 
@@ -355,7 +363,7 @@ export async function rethrowSetupErrorAfterCleanup(
   throw setupError
 }
 
-async function startServer(run: ReturnType<typeof createTestRun>, baseURL: string): Promise<void> {
+async function startServer(run: ReturnType<typeof createTestRun>, baseURL: string, signal: AbortSignal): Promise<void> {
   console.log('🌱 E2E: 初始化测试数据库...')
   const tsxCli = resolve(ROOT, 'server/node_modules/tsx/dist/cli.mjs')
   execSync(`"${process.execPath}" "${tsxCli}" src/db/seed.ts`, {
@@ -411,6 +419,7 @@ async function startServer(run: ReturnType<typeof createTestRun>, baseURL: strin
   let healthy = false
   let earlyExit: string | null = null
   while (Date.now() < deadline) {
+    signal.throwIfAborted()
     if (server.exitCode !== null || server.signalCode !== null) {
       // 子进程在等待期内退出（端口被占/启动崩溃等）——立即收口，日志已由 F0051 转发
       earlyExit = `exitCode=${server.exitCode ?? 'null'} signalCode=${server.signalCode ?? 'null'}`
@@ -433,12 +442,16 @@ async function startServer(run: ReturnType<typeof createTestRun>, baseURL: strin
   }
 
   // 6. 预登录画师 + 管理员，token 写入文件（fixture 只读文件，不网络请求）
+  signal.throwIfAborted()
   console.log('🔑 E2E: 预登录...')
   const artistToken = await apiLogin(baseURL, '10001')
+  signal.throwIfAborted()
   const adminToken = await apiLogin(baseURL, '10003')
   // REQ-041：管理后台已挂 step-up 入口级守卫——管理员会话必须升级后缓存，
   // 否则既有 admin E2E 用例会被 401 STEP_UP_REQUIRED 拦截
+  signal.throwIfAborted()
   const adminUpgradedToken = await apiStepUp(baseURL, adminToken, '10003')
+  signal.throwIfAborted()
   writeTokens({ artist: artistToken, admin: adminUpgradedToken })
 
   console.log('✅ E2E: 服务器就绪，token 已缓存')

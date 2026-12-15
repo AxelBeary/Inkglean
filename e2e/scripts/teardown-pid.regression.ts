@@ -5,18 +5,35 @@ import { once } from 'node:events'
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { rethrowSetupErrorAfterCleanup } from '../global-setup.js'
-import { createTestRun } from '../global-teardown.js'
+import globalTeardown, { createTestRun, registerCleanup } from '../global-teardown.js'
 
 const setupError = new Error('预登录失败')
 for (const failCleanup of [false, true]) {
-  let attempted = false
-  await assert.rejects(rethrowSetupErrorAfterCleanup(async () => {
-    attempted = true
+  const config = {}
+  let release!: () => void
+  const gate = new Promise<void>(resolve => { release = resolve })
+  let calls = 0
+  registerCleanup(config, async () => {
+    calls++
+    await gate
     if (failCleanup) throw new Error('模拟清理失败')
-  }, setupError), error => error === setupError)
-  assert.ok(attempted)
+  })
+  // 初始化尚未返回时被中断。即使随后初始化也报错，两条清理路径都必须等待同一轮清理。
+  const interrupted = globalTeardown(config)
+  let settled = false
+  const result = rethrowSetupErrorAfterCleanup(() => globalTeardown(config), setupError)
+    .catch(error => { settled = true; return error })
+  await new Promise<void>(resolve => setImmediate(resolve))
+  assert.equal(calls, 1)
+  assert.equal(settled, false, '清理完成前不能返回初始化异常')
+  release()
+  if (failCleanup) await assert.rejects(interrupted, /模拟清理失败/)
+  else await interrupted
+  assert.equal(await result, setupError)
+  await globalTeardown(config)
+  assert.equal(calls, 1)
 }
-console.log('PASS 清理成功或失败时均保留原始初始化异常')
+console.log('PASS 中断与初始化异常共用一次清理，完成后再返回原始异常')
 
 function running(child: ChildProcess): boolean {
   return child.exitCode === null && child.signalCode === null

@@ -4,6 +4,25 @@ import { rm } from 'fs/promises'
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 
+// Playwright 在初始化中断时也会传回同一个配置对象，但此时 setup 还没有返回值。
+// 同一轮的异常处理与全局清理共用一次执行，避免同时停止服务或重复删除目录。
+const cleanups = new WeakMap<object, () => Promise<void>>()
+
+export function registerCleanup(config: object, cleanup: () => Promise<void>): void {
+  let pending: Promise<void> | undefined
+  cleanups.set(config, () => pending ??= cleanup())
+}
+
+export default async function globalTeardown(config: object): Promise<void> {
+  const cleanup = cleanups.get(config)
+  if (!cleanup) return
+  try {
+    await cleanup()
+  } finally {
+    cleanups.delete(config)
+  }
+}
+
 // 路径和清理函数由同一轮创建。端口释放后，即使下一轮已经启动，也只清理自己的文件。
 export function createTestRun() {
   const dir = mkdtempSync(resolve(dirname(fileURLToPath(import.meta.url)), '.run-'))
