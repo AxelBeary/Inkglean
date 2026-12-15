@@ -98,7 +98,10 @@ export default async function artistRoutes(fastify: FastifyInstance) {
    */
   fastify.get('/api/artist/profile', { preHandler: requireAuth }, async (request: FastifyRequest) => {
     const artist = request.artist
-    const { slotDisplay, quotaInfo } = artistService.getArtistSlots(artist)
+    // 后台资料不展示在途数，未设限额时无需统计订单。月额度为 0 仍需计算。
+    const { slotDisplay, quotaInfo } = artist.batch_limit == null && artist.monthly_quota == null
+      ? { slotDisplay: null, quotaInfo: null }
+      : artistService.getArtistSlots(artist)
     // 安全加固批 F1: 完整行含 totp_secret，走 DTO 剔除敏感列（quick_actions 保留，前端 Preferences/QuickActions 消费）
     return {
       ...publicArtistDTO(artist),

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, seedOrder, type ArtistRow, CONSENT_FIELDS } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
@@ -53,6 +53,25 @@ describe('SPEC-004 名额与缓冲系统', () => {
   function makeOrder(artistId: number, overrides: Record<string, unknown> = {}) {
     return seedOrder(artistId, overrides)
   }
+
+  it('未设限额时后台资料跳过订单统计，公开主页仍返回真实在途数', async () => {
+    const artist = makeArtist()
+    makeOrder(artist.id, { status: 'pending', queue_zone: 'formal' })
+    const headers = authH(artist)
+    const prepare = vi.spyOn(db, 'prepare')
+    try {
+      const profile = await app.inject({ method: 'GET', url: '/api/artist/profile', headers })
+      expect(profile.json()).toMatchObject({ slotDisplay: null, quotaInfo: null })
+      expect(prepare).not.toHaveBeenCalledWith(expect.stringMatching(/\bFROM\s+orders\b/i))
+    } finally {
+      prepare.mockRestore()
+    }
+    const home = await app.inject({ method: 'GET', url: '/api/artists/batch-test' })
+    expect(home.json()).toMatchObject({ formalCount: 1, bufferCount: 0 })
+    db.prepare('UPDATE artists SET monthly_quota = 0 WHERE id = ?').run(artist.id)
+    const capped = await app.inject({ method: 'GET', url: '/api/artist/profile', headers })
+    expect(capped.json()).toMatchObject({ slotDisplay: '本月已约满', quotaInfo: { quota: 0, remaining: 0 } })
+  })
 
   // ─── 1. 正常下单（正式） ───
 
