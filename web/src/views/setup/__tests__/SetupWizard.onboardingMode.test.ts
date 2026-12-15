@@ -43,14 +43,16 @@ vi.mock('qrcode', () => ({
 import SetupWizard from '../SetupWizard.vue'
 
 /** 真实词条渲染（不用键名透传 mock）：证明用户看到的是译后文案，而不是裸键 */
-function mountWizard(locale: 'zh-CN' | 'en'): VueWrapper {
+async function mountWizard(locale: 'zh-CN' | 'en'): Promise<VueWrapper> {
   const i18n = createI18n({
     legacy: false,
     locale,
     fallbackLocale: 'zh-CN',
     messages: { 'zh-CN': zhCN, en }
   })
-  return mount(SetupWizard, { global: { plugins: [ElementPlus, i18n] } })
+  const wrapper = mount(SetupWizard, { global: { plugins: [ElementPlus, i18n] } })
+  await flushPromises() // 挂载时先确认安装状态并恢复本次进度
+  return wrapper
 }
 
 /** 只在按钮行里找，避免与步进器圆下方的同名步骤标题串扰（如 step2Submit 是 step2Title 的子串） */
@@ -67,10 +69,9 @@ beforeEach(() => {
   vi.clearAllMocks()
   window.sessionStorage.removeItem('inkglean-setup-pending-totp') // F0319: 隔离进度续填标记，防跨用例串扰
   setActivePinia(createPinia())
-  // 向导不查 status（路由守卫才查），这里只兜住创建管理员那一次 fetch
-  vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
+  vi.stubGlobal('fetch', vi.fn((url: string) => Promise.resolve({
     ok: true,
-    json: () => Promise.resolve({
+    json: () => Promise.resolve(url === '/api/setup/status' ? { initialized: false, tokenRequired: false } : {
       artist: { qqNumber: '12345678', name: '管理员甲' },
       totpSecret: 'SECRET',
       otpauthUri: 'otpauth://totp/inkglean?secret=SECRET'
@@ -85,7 +86,7 @@ afterEach(() => {
 
 describe('创建管理员首屏', () => {
   it.each(['zh-CN', 'en'] as const)('%s：仅第二步启用紧凑布局，保留提示和默认工作室选项', async (locale) => {
-    const wrapper = mountWizard(locale)
+    const wrapper = await mountWizard(locale)
     const labels = locale === 'en' ? enCopy : copy
     expect(wrapper.find('.admin-step').exists()).toBe(false)
     await wrapper.get('.step-panel .btn-primary').trigger('click')
@@ -106,8 +107,8 @@ describe('创建管理员首屏', () => {
 })
 
 describe('开箱向导步进器与新增步的对齐', () => {
-  it('步进器渲染 5 格，第 3 格就是「画师入驻方式」，末格仍是「设置完成」', () => {
-    const wrapper = mountWizard('zh-CN')
+  it('步进器渲染 5 格，第 3 格就是「画师入驻方式」，末格仍是「设置完成」', async () => {
+    const wrapper = await mountWizard('zh-CN')
     const items = wrapper.findAll('.step-item')
     expect(items).toHaveLength(5)
     expect(items[2].text()).toContain(copy.stepModeTitle)
@@ -118,9 +119,9 @@ describe('开箱向导步进器与新增步的对齐', () => {
     wrapper.unmount()
   })
 
-  it('第 3 步面板只渲染入驻方式内容：既不是扫码表单也不是完成页', () => {
+  it('第 3 步面板只渲染入驻方式内容：既不是扫码表单也不是完成页', async () => {
     useSetupStore().currentStep = 3
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     expect(wrapper.find('.panel-title').text()).toBe(copy.stepModeTitle)
     expect(wrapper.find('[name="setup-onboarding-mode"]').exists()).toBe(true)
     expect(wrapper.find('.qr-section').exists()).toBe(false)
@@ -135,7 +136,7 @@ describe('步骤流转：创建管理员 → 入驻方式 → 扫码', () => {
     // 步进器与面板都按 store 当前步渲染：先置状态再挂载，免掉一次 nextTick
     store.createStudio = false
     store.currentStep = 2
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
 
     await wrapper.find('input[inputmode="numeric"]').setValue('12345678')
     await wrapper.findAll('.field-input')[1].setValue('管理员甲')
@@ -147,9 +148,9 @@ describe('步骤流转：创建管理员 → 入驻方式 → 扫码', () => {
     wrapper.unmount()
   })
 
-  it('默认选中「邀请码入驻」，与后端 migrate 预置默认值同口径', () => {
+  it('默认选中「邀请码入驻」，与后端 migrate 预置默认值同口径', async () => {
     useSetupStore().currentStep = 3
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     const radios = wrapper.findAll('[name="setup-onboarding-mode"]')
     expect(radios).toHaveLength(2)
     expect((radios[0].element as HTMLInputElement).checked).toBe(true)
@@ -162,7 +163,7 @@ describe('步骤流转：创建管理员 → 入驻方式 → 扫码', () => {
   it('选 manual 保存：POST 载荷 {mode:"manual"}，服务端确认后才进扫码步', async () => {
     const store = useSetupStore()
     store.currentStep = 3
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
 
     await wrapper.findAll('[name="setup-onboarding-mode"]')[1].setValue(true)
     await navButton(wrapper, copy.stepModeSubmit).trigger('click')
@@ -179,7 +180,7 @@ describe('写入失败不静默前进（M-11 口径）', () => {
   it('失败：就地显示错误、留在本步，原样重试成功后才前进', async () => {
     const store = useSetupStore()
     store.currentStep = 3
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
 
     h.setOnboardingMode.mockRejectedValueOnce(new Error('服务端拒绝：setup 阶段已结束'))
     await navButton(wrapper, copy.stepModeSubmit).trigger('click')
@@ -201,7 +202,7 @@ describe('写入失败不静默前进（M-11 口径）', () => {
   it('错误体无 message 时回落到 i18n 兜底文案，不显示空白', async () => {
     const store = useSetupStore()
     store.currentStep = 3
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
 
     h.setOnboardingMode.mockRejectedValueOnce(new Error(''))
     await navButton(wrapper, copy.stepModeSubmit).trigger('click')
@@ -214,10 +215,67 @@ describe('写入失败不静默前进（M-11 口径）', () => {
 })
 
 describe('上一步链路闭环', () => {
+  it('管理员已建后返回只读确认，再次继续不会重复创建，刷新后同样可走通', async () => {
+    const store = useSetupStore()
+    const submit = vi.spyOn(store, 'submitAdmin')
+    store.createStudio = false
+    store.currentStep = 2
+    const wrapper = await mountWizard('zh-CN')
+    await wrapper.get('input[inputmode="numeric"]').setValue('12345678')
+    await wrapper.findAll('.field-input')[1].setValue('管理员甲')
+    await navButton(wrapper, copy.step2Submit).trigger('click')
+    await flushPromises()
+
+    await navButton(wrapper, copy.prevStep).trigger('click')
+    expect(wrapper.find('.field-input').exists()).toBe(false)
+    expect(wrapper.get('.step-panel').text()).toContain(store.adminQq)
+    await wrapper.get('.step-panel .btn-primary').trigger('click')
+    expect(store.currentStep).toBe(3)
+    expect(submit).toHaveBeenCalledTimes(1)
+    wrapper.unmount()
+
+    setActivePinia(createPinia())
+    const reloaded = await mountWizard('en')
+    await reloaded.findAll('.step-item')[1].trigger('click')
+    expect(reloaded.get('.step-panel').text()).toContain('12345678')
+    await reloaded.get('.step-panel .btn-primary').trigger('click')
+    expect(reloaded.get('.panel-title').text()).toBe(enCopy.stepModeTitle)
+    reloaded.unmount()
+  })
+
+  it('保存入驻方式时锁定选择和回退，避免在途修改或离开', async () => {
+    useSetupStore().currentStep = 3
+    const wrapper = await mountWizard('zh-CN')
+    let finish!: () => void
+    h.setOnboardingMode.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    await navButton(wrapper, copy.stepModeSubmit).trigger('click')
+    expect(wrapper.get('.btn-secondary').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('.step-item').attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-mode="manual"]').attributes('disabled')).toBeDefined()
+    finish()
+    await flushPromises()
+    expect(useSetupStore().currentStep).toBe(4)
+    wrapper.unmount()
+  })
+
+  it('确认完成后不能从进度栏退回已失效的步骤', async () => {
+    const store = useSetupStore()
+    store.currentStep = 4
+    const wrapper = await mountWizard('zh-CN')
+    await wrapper.get('.code-input').setValue('000000')
+    await wrapper.get('.btn-primary').trigger('click')
+    await flushPromises()
+    expect(store.currentStep).toBe(5)
+    expect(wrapper.find('.step-item.done:not(:disabled)').exists()).toBe(false)
+    await wrapper.findAll('.step-item')[1].trigger('click')
+    expect(wrapper.get('.panel-title').text()).toBe(copy.step4Title)
+    wrapper.unmount()
+  })
+
   it('入驻方式步的「上一步」回创建管理员，不跳回欢迎页', async () => {
     const store = useSetupStore()
     store.currentStep = 3
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     await navButton(wrapper, copy.prevStep).trigger('click')
     expect(store.currentStep).toBe(2)
     wrapper.unmount()
@@ -226,16 +284,16 @@ describe('上一步链路闭环', () => {
   it('扫码步的「上一步」回入驻方式步（此前写死回第 2 步，插步后会跳错）', async () => {
     const store = useSetupStore()
     store.currentStep = 4
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     await navButton(wrapper, copy.prevStep).trigger('click')
     expect(store.currentStep).toBe(3)
     expect(wrapper.find('.panel-title').text()).toBe(copy.stepModeTitle)
     wrapper.unmount()
   })
 
-  it('步进器不允许向前跳步（未完成的后续步骤禁用）', () => {
+  it('步进器不允许向前跳步（未完成的后续步骤禁用）', async () => {
     useSetupStore().currentStep = 2
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     const items = wrapper.findAll('.step-item')
     expect(items[0].attributes('disabled')).toBeUndefined()
     expect(items[1].attributes('disabled')).toBeUndefined()
@@ -251,7 +309,7 @@ describe('在入驻方式步刷新：进度恢复不跳过该步', () => {
     window.sessionStorage.setItem(key, JSON.stringify({
       totpSecret: 'sample', otpauthUri: 'sample', adminQq: '12345678', step: 3, onboardingMode: 'manual'
     }))
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     await flushPromises()
     useSetupStore().tokenRequired = true
     await wrapper.vm.$nextTick()
@@ -277,7 +335,7 @@ describe('在入驻方式步刷新：进度恢复不跳过该步', () => {
       onboardingMode: 'manual'
     }))
     const store = useSetupStore()
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     await flushPromises()
 
     expect(store.currentStep).toBe(3)
@@ -296,7 +354,7 @@ describe('在入驻方式步刷新：进度恢复不跳过该步', () => {
       onboardingMode: 'invite'
     }))
     const store = useSetupStore()
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     await flushPromises()
 
     expect(store.currentStep).toBe(4)
@@ -312,7 +370,7 @@ describe('进度标记的写入（PR146 审计 m2：读侧之外，写侧也要�
     const store = useSetupStore()
     store.createStudio = false
     store.currentStep = 2
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
 
     await wrapper.find('input[inputmode="numeric"]').setValue('12345678')
     await wrapper.findAll('.field-input')[1].setValue('管理员甲')
@@ -338,7 +396,7 @@ describe('进度标记的写入（PR146 审计 m2：读侧之外，写侧也要�
 
     // 模拟刷新：新 pinia + 重新挂载 → 直达扫码步
     setActivePinia(createPinia())
-    const reloaded = mountWizard('zh-CN')
+    const reloaded = await mountWizard('zh-CN')
     await flushPromises()
     expect(useSetupStore().currentStep).toBe(4)
     reloaded.unmount()
@@ -348,7 +406,7 @@ describe('进度标记的写入（PR146 审计 m2：读侧之外，写侧也要�
     const store = useSetupStore()
     store.createStudio = false
     store.currentStep = 2
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     await wrapper.find('input[inputmode="numeric"]').setValue('12345678')
     await wrapper.findAll('.field-input')[1].setValue('管理员甲')
     await navButton(wrapper, copy.step2Submit).trigger('click')
@@ -364,7 +422,7 @@ describe('进度标记的写入（PR146 审计 m2：读侧之外，写侧也要�
 
   it('管理员未建（无标记）时在入驻方式步改选不凭空写标记', async () => {
     useSetupStore().currentStep = 3
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     await wrapper.findAll('[name="setup-onboarding-mode"]')[1].setValue(true)
     await flushPromises()
     expect(window.sessionStorage.getItem(KEY)).toBeNull()
@@ -373,9 +431,9 @@ describe('进度标记的写入（PR146 审计 m2：读侧之外，写侧也要�
 })
 
 describe('英文 locale 下新步词条成对', () => {
-  it('入驻方式步渲染真实英文，不出现裸键', () => {
+  it('入驻方式步渲染真实英文，不出现裸键', async () => {
     useSetupStore().currentStep = 3
-    const wrapper = mountWizard('en')
+    const wrapper = await mountWizard('en')
     const text = wrapper.text()
     expect(wrapper.find('.panel-title').text()).toBe(enCopy.stepModeTitle)
     expect(text).toContain(enCopy.stepModeInviteLabel)
@@ -384,9 +442,9 @@ describe('英文 locale 下新步词条成对', () => {
     wrapper.unmount()
   })
 
-  it('欢迎页的验证器预告提示不再说"下一步就是扫码"（插步后措辞自洽）', () => {
+  it('欢迎页的验证器预告提示不再说"下一步就是扫码"（插步后措辞自洽）', async () => {
     useSetupStore().currentStep = 2
-    const wrapper = mountWizard('zh-CN')
+    const wrapper = await mountWizard('zh-CN')
     const notice = wrapper.find('.prep-notice').text()
     expect(notice).toContain(copy.step2Prep)
     expect(notice).not.toContain('下一步要扫二维码')

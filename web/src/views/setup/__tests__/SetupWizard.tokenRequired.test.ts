@@ -7,6 +7,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 const h = vi.hoisted(() => ({
+  replace: vi.fn(),
   setOnboardingMode: vi.fn(),
   applySession: vi.fn(),
   enterArtistScope: vi.fn()
@@ -23,7 +24,7 @@ vi.mock('../../../stores/theme.js', () => ({
 }))
 vi.mock('vue-router', () => ({
   useRoute: () => ({ query: {} }),
-  useRouter: () => ({ push: vi.fn() })
+  useRouter: () => ({ replace: h.replace })
 }))
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key, locale: { value: 'zh-CN' } }),
@@ -61,9 +62,31 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  window.sessionStorage.removeItem('inkglean-setup-pending-totp')
 })
 
 describe('WEB-09: 安装口令输入框渲染', () => {
+  it('直达已安装站点时先等状态，再清理过期进度并替换为登录页', async () => {
+    const key = 'inkglean-setup-pending-totp'
+    window.sessionStorage.setItem(key, '{}')
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ initialized: true, tokenRequired: false })))
+    const wrapper = mountWizard()
+    expect(wrapper.find('.step-panel').exists()).toBe(false)
+    await flushPromises()
+    expect(h.replace).toHaveBeenCalledWith({ name: 'ArtistLogin' })
+    expect(window.sessionStorage.getItem(key)).toBeNull()
+    expect(wrapper.find('.step-panel').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('离开向导后迟到的状态响应不能劫持当前页面', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ initialized: true, tokenRequired: false })))
+    const wrapper = mountWizard()
+    wrapper.unmount()
+    await flushPromises()
+    expect(h.replace).not.toHaveBeenCalled()
+  })
+
   it('checkStatus 返回 tokenRequired=true → 口令输入框渲染', async () => {
     vi.stubGlobal('fetch', vi.fn(() => Promise.resolve({
       ok: true,

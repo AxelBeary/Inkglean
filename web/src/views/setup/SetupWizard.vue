@@ -1,9 +1,9 @@
 <template>
   <div class="setup-page">
-    <div class="setup-backdrop"></div>
-    <div ref="containerRef" class="setup-container" :class="{ 'admin-step': currentStep === STEP.admin }">
+    <div v-if="checking" class="setup-loading" role="status">{{ $t('common.loading') }}</div>
+    <div v-else ref="containerRef" class="setup-container" :class="{ 'admin-step': currentStep === STEP.admin }">
       <!-- B1: 向导头部文字按钮式中/EN 切换（对齐登录页 LoginPrefs 语言区：文字标签、aria-pressed） -->
-      <div class="setup-lang" role="group" :aria-label="$t('setup.step1Lang')">
+      <div v-if="currentStep !== STEP.welcome" class="setup-lang" role="group" :aria-label="$t('setup.step1Lang')">
         <button type="button" :aria-pressed="locale === 'zh-CN'" @click="onSwitchLang('zh-CN')">中</button>
         <button type="button" :aria-pressed="locale === 'en'" @click="onSwitchLang('en')">EN</button>
       </div>
@@ -13,9 +13,11 @@
           class="step-item"
           :class="{ active: currentStep === idx + 1, done: currentStep > idx + 1 }"
           type="button"
-          :disabled="idx + 1 > currentStep"
+          :disabled="submitting || currentStep === STEP.done || idx + 1 > currentStep"
+          :aria-label="$t(step.labelKey)"
+          :title="$t(step.labelKey)"
           :aria-current="currentStep === idx + 1 ? 'step' : undefined"
-          @click="goStep(idx + 1)"
+          @click="currentStep = idx + 1"
         >
           <div class="step-circle">{{ currentStep > idx + 1 ? '\u2713' : idx + 1 }}</div>
           <div class="step-label">{{ $t(step.labelKey) }}</div>
@@ -26,55 +28,61 @@
           <h1 class="panel-title">{{ $t('setup.step1Title') }}</h1>
           <p class="panel-desc">{{ $t('setup.step1Desc') }}</p>
           <div class="field-group">
-            <label class="field-label">{{ $t('setup.step1Lang') }}</label>
-            <div class="lang-switch">
-              <button :class="{ active: locale === 'zh-CN' }" @click="onSwitchLang('zh-CN')">{{ $t('setup.langZh') }}</button>
-              <button :class="{ active: locale === 'en' }" @click="onSwitchLang('en')">{{ $t('setup.langEn') }}</button>
+            <span id="setup-language" class="field-label">{{ $t('setup.step1Lang') }}</span>
+            <div class="lang-switch" role="group" aria-labelledby="setup-language">
+              <button :aria-pressed="locale === 'zh-CN'" @click="onSwitchLang('zh-CN')">{{ $t('setup.langZh') }}</button>
+              <button :aria-pressed="locale === 'en'" @click="onSwitchLang('en')">{{ $t('setup.langEn') }}</button>
             </div>
           </div>
           <div v-if="setupStore.tokenRequired" class="field-group">
-            <label class="field-label">{{ $t('setup.step1TokenLabel') }}</label>
-            <input v-model="setupStore.setupToken" type="text" class="field-input" :placeholder="$t('setup.step1TokenPlaceholder')" @keyup.enter="startSetup" />
+            <label class="field-label" for="setup-token">{{ $t('setup.step1TokenLabel') }}</label>
+            <input id="setup-token" v-model="setupStore.setupToken" type="password" autocomplete="off" class="field-input" :placeholder="$t('setup.step1TokenPlaceholder')" @keyup.enter="startSetup" />
             <p v-if="tokenError" class="field-error-text">{{ $t('setup.step1TokenError') }}</p>
           </div>
           <button class="btn-primary" @click="startSetup">{{ $t('setup.step1Start') }}</button>
         </div>
-        <div v-if="currentStep === STEP.admin" class="step-panel">
+        <!-- 创建账号是一次性操作，返回这一步只展示已确认的信息。 -->
+        <div v-if="currentStep === STEP.admin && setupStore.adminQq && !submitting" class="step-panel">
+          <h1 class="panel-title">{{ $t('setup.step2QqLabel') }} <span class="verified" aria-hidden="true">✓</span></h1>
+          <p class="panel-desc">{{ setupStore.adminQq }}</p>
+          <button class="btn-primary" @click="currentStep = STEP.mode">{{ $t('setup.stepModeTitle') }} <span aria-hidden="true">→</span></button>
+        </div>
+        <div v-else-if="currentStep === STEP.admin" class="step-panel">
           <h1 class="panel-title">{{ $t('setup.step2Title') }}</h1>
           <p class="panel-desc">{{ $t('setup.step2Desc') }}</p>
           <!-- 823：前置提醒——后面扫码绑动态码，先装好验证器 App（画师反馈：没提前让下载 2FA 软件）；
                9/12 余批：中间又插了「画师入驻方式」一步，故措辞已改为「再往后一步」 -->
           <p class="prep-notice">{{ $t('setup.step2Prep') }}</p>
           <div class="field-group">
-            <label class="field-label">{{ $t('setup.step2QqLabel') }} <span class="required">*</span></label>
-            <input v-model="adminQq" type="text" inputmode="numeric" class="field-input" :placeholder="$t('setup.step2QqPlaceholder')" />
+            <label class="field-label" for="setup-qq">{{ $t('setup.step2QqLabel') }} <span class="required">*</span></label>
+            <input id="setup-qq" v-model="adminQq" :disabled="submitting" type="text" inputmode="numeric" class="field-input" :placeholder="$t('setup.step2QqPlaceholder')" />
             <p v-if="errQq" class="field-error-text">{{ $t(errQq) }}</p>
           </div>
           <div class="field-group">
-            <label class="field-label">{{ $t('setup.step2NameLabel') }} <span class="required">*</span></label>
-            <input v-model="adminName" type="text" class="field-input" :placeholder="$t('setup.step2NamePlaceholder')" />
+            <label class="field-label" for="setup-name">{{ $t('setup.step2NameLabel') }} <span class="required">*</span></label>
+            <input id="setup-name" v-model="adminName" :disabled="submitting" type="text" class="field-input" :placeholder="$t('setup.step2NamePlaceholder')" />
             <p v-if="errName" class="field-error-text">{{ $t(errName) }}</p>
           </div>
           <div class="field-group">
             <label class="field-label-checkbox">
-              <input v-model="setupStore.createStudio" type="checkbox" />
+              <input v-model="setupStore.createStudio" :disabled="submitting" type="checkbox" />
               <span>{{ $t('setup.step2StudioLabel') }}</span>
             </label>
           </div>
           <div v-if="setupStore.createStudio" class="studio-fields">
             <div class="field-group">
-              <label class="field-label">{{ $t('setup.step2StudioNameLabel') }}</label>
-              <input v-model="setupStore.studioName" type="text" class="field-input" :placeholder="$t('setup.step2StudioNamePlaceholder')" />
+              <label class="field-label" for="setup-studio">{{ $t('setup.step2StudioNameLabel') }}</label>
+              <input id="setup-studio" v-model="setupStore.studioName" :disabled="submitting" type="text" class="field-input" :placeholder="$t('setup.step2StudioNamePlaceholder')" />
             </div>
             <div class="field-group">
-              <label class="field-label">{{ $t('setup.step2StudioSubdomainLabel') }} <span class="required">*</span></label>
-              <input v-model="setupStore.studioSubdomain" type="text" class="field-input" :placeholder="$t('setup.step2StudioSubdomainPlaceholder')" />
+              <label class="field-label" for="setup-subdomain">{{ $t('setup.step2StudioSubdomainLabel') }} <span class="required">*</span></label>
+              <input id="setup-subdomain" v-model="setupStore.studioSubdomain" :disabled="submitting" type="text" class="field-input" :placeholder="$t('setup.step2StudioSubdomainPlaceholder')" />
               <p v-if="errSubdomain" class="field-error-text">{{ $t(errSubdomain) }}</p>
             </div>
           </div>
           <p v-if="submitError" class="error-banner">{{ submitError }}</p>
           <div class="btn-row">
-            <button class="btn-secondary" @click="currentStep = STEP.welcome">{{ $t('setup.prevStep') }}</button>
+            <button class="btn-secondary" :disabled="submitting" @click="currentStep = STEP.welcome">{{ $t('setup.prevStep') }}</button>
             <button class="btn-primary" :disabled="submitting" @click="submitAdmin">{{ submitting ? '...' : $t('setup.step2Submit') }}</button>
           </div>
         </div>
@@ -86,14 +94,14 @@
           <p class="prep-notice">{{ $t('setup.stepModeNote') }}</p>
           <div class="mode-options" role="radiogroup" :aria-label="$t('setup.stepModeTitle')">
             <label class="mode-option" :class="{ active: onboardingMode === 'invite' }">
-              <input v-model="onboardingMode" type="radio" name="setup-onboarding-mode" value="invite" data-mode="invite" />
+              <input v-model="onboardingMode" :disabled="submitting" type="radio" name="setup-onboarding-mode" value="invite" data-mode="invite" />
               <span class="mode-option-text">
                 <span class="mode-option-label">{{ $t('setup.stepModeInviteLabel') }}</span>
                 <span class="mode-option-desc">{{ $t('setup.stepModeInviteDesc') }}</span>
               </span>
             </label>
             <label class="mode-option" :class="{ active: onboardingMode === 'manual' }">
-              <input v-model="onboardingMode" type="radio" name="setup-onboarding-mode" value="manual" data-mode="manual" />
+              <input v-model="onboardingMode" :disabled="submitting" type="radio" name="setup-onboarding-mode" value="manual" data-mode="manual" />
               <span class="mode-option-text">
                 <span class="mode-option-label">{{ $t('setup.stepModeManualLabel') }}</span>
                 <span class="mode-option-desc">{{ $t('setup.stepModeManualDesc') }}</span>
@@ -102,12 +110,12 @@
           </div>
           <label v-if="setupStore.tokenRequired" class="field-group">
             <span class="field-label">{{ $t('setup.step1TokenLabel') }}</span>
-            <input v-model="setupStore.setupToken" type="password" autocomplete="off" class="field-input" :placeholder="$t('setup.step1TokenPlaceholder')" />
+            <input v-model="setupStore.setupToken" :disabled="submitting" type="password" autocomplete="off" class="field-input" :placeholder="$t('setup.step1TokenPlaceholder')" />
           </label>
           <p v-if="modeError" class="error-banner">{{ modeError }}</p>
           <div class="btn-row">
-            <button class="btn-secondary" @click="currentStep = STEP.admin">{{ $t('setup.prevStep') }}</button>
-            <button class="btn-primary" :disabled="modeSubmitting" @click="submitMode">{{ modeSubmitting ? '...' : $t('setup.stepModeSubmit') }}</button>
+            <button class="btn-secondary" :disabled="submitting" @click="currentStep = STEP.admin">{{ $t('setup.prevStep') }}</button>
+            <button class="btn-primary" :disabled="submitting" @click="submitMode">{{ submitting ? '...' : $t('setup.stepModeSubmit') }}</button>
           </div>
         </div>
         <div v-if="currentStep === STEP.totp" class="step-panel">
@@ -135,14 +143,14 @@
             </div>
           </div>
           <div class="field-group">
-            <label class="field-label">{{ $t('setup.step3CodeLabel') }}</label>
-            <input v-model="totpCode" type="text" inputmode="numeric" maxlength="6" class="field-input code-input" :placeholder="$t('setup.step3CodePlaceholder')" @keyup.enter="confirmTotp" />
+            <label class="field-label" for="setup-code">{{ $t('setup.step3CodeLabel') }}</label>
+            <input id="setup-code" v-model="totpCode" :disabled="submitting" type="text" inputmode="numeric" maxlength="6" class="field-input code-input" :placeholder="$t('setup.step3CodePlaceholder')" @keyup.enter="confirmTotp" />
             <p v-if="errCode" class="field-error-text">{{ $t(errCode) }}</p>
           </div>
           <p v-if="totpError" class="error-banner">{{ totpError }}</p>
           <div class="btn-row">
-            <button class="btn-secondary" @click="currentStep = STEP.mode">{{ $t('setup.prevStep') }}</button>
-            <button class="btn-primary" :disabled="!totpCode || totpSubmitting" @click="confirmTotp">{{ totpSubmitting ? '...' : $t('setup.step3Confirm') }}</button>
+            <button class="btn-secondary" :disabled="submitting" @click="currentStep = STEP.mode">{{ $t('setup.prevStep') }}</button>
+            <button class="btn-primary" :disabled="!totpCode || submitting" @click="confirmTotp">{{ submitting ? '...' : $t('setup.step3Confirm') }}</button>
           </div>
         </div>
         <div v-if="currentStep === STEP.done" class="step-panel">
@@ -159,8 +167,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { ref, onMounted, onUnmounted, watch } from 'vue'
+import { storeToRefs } from 'pinia'
+import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { useSetupStore } from '../../stores/setup'
 import { useArtistStore } from '../../stores/artist'
@@ -172,6 +181,7 @@ import { safeSessionGetItem, safeSessionSetItem, safeSessionRemoveItem } from '.
 
 const { t, locale } = useI18n()
 const route = useRoute()
+const router = useRouter()
 const setupStore = useSetupStore()
 const artistStore = useArtistStore()
 const themeStore = useThemeStore()
@@ -180,7 +190,7 @@ const containerRef = ref<HTMLElement | null>(null)
 const { switchLang } = useLocaleSwitch(() => containerRef.value)
 const onSwitchLang = (next: string) => switchLang(next, locale.value)
 
-// 9/12 余批（任务2）：向导共 5 步。步号统一走本常量表，模板与跳转都引用它，避免"进度指示 5 格、代码里还写 4"的错位
+const PENDING_KEY = 'inkglean-setup-pending-totp'
 const STEP = { welcome: 1, admin: 2, mode: 3, totp: 4, done: 5 } as const
 
 // 显示顺序以本数组为准；i18n 键名里的 stepN 是 824 之前的历史编号（新增步用 stepMode* 命名，避免整批键重编带来无谓 diff）
@@ -192,27 +202,24 @@ const steps = [
   { labelKey: 'setup.step4Title' }
 ]
 
-const currentStep = computed({
-  get: () => setupStore.currentStep,
-  set: (v) => { setupStore.currentStep = v }
-})
+const { currentStep } = storeToRefs(setupStore)
 
+const checking = ref(true)
+const submitting = ref(false)
 const tokenError = ref(false)
 const adminQq = ref('')
 const adminName = ref('')
 const errQq = ref('')
 const errName = ref('')
 const errSubdomain = ref('')
-const submitting = ref(false)
 const submitError = ref('')
 // 9/12 余批（任务2）：入驻方式——默认 invite（与 migrate 预置默认值、REQ-039「默认邀请制」一致）
 const onboardingMode = ref<OnboardingMode>('invite')
-const modeSubmitting = ref(false)
 const modeError = ref('')
 const qrDataUrl = ref('')
 /** F0319: 「管理员已建、TOTP 未确认」进度标记的统一写入口（含当前步与入驻方式选择，刷新后原样恢复） */
 function savePendingTotp(step: number): void {
-  safeSessionSetItem('inkglean-setup-pending-totp', JSON.stringify({
+  safeSessionSetItem(PENDING_KEY, JSON.stringify({
     totpSecret: setupStore.totpSecret,
     otpauthUri: setupStore.otpauthUri,
     adminQq: setupStore.adminQq,
@@ -223,12 +230,11 @@ function savePendingTotp(step: number): void {
 // 停在入驻方式步时改选也落盘：刷新后还原的是用户刚选的方式，而不是建管理员那一刻的默认值（PR146 审计 m2）。
 // 仅当进度标记已存在（管理员已建）时写，避免未建管理员就留下半截标记。
 watch(onboardingMode, () => {
-  if (currentStep.value === STEP.mode && safeSessionGetItem('inkglean-setup-pending-totp')) savePendingTotp(STEP.mode)
+  if (currentStep.value === STEP.mode && safeSessionGetItem(PENDING_KEY)) savePendingTotp(STEP.mode)
 })
 const totpCode = ref('')
 const errCode = ref('')
 const totpError = ref('')
-const totpSubmitting = ref(false)
 // 823：扫码页「还没装验证器 App？」折叠开关（默认收起，不干扰扫码主路径）
 const appHelpOpen = ref(false)
 
@@ -242,6 +248,7 @@ function startSetup() {
 }
 
 async function submitAdmin() {
+  if (submitting.value) return
   errQq.value = ''
   errName.value = ''
   errSubdomain.value = ''
@@ -282,9 +289,9 @@ async function submitAdmin() {
       }
     }
     const result = await setupStore.submitAdmin(params)
-    qrDataUrl.value = await generateQrCode(result.otpauthUri)
     // F0319: 记录「管理员已建、TOTP 未确认」进度——刷新后据此恢复，避免重建管理员死局
     savePendingTotp(STEP.mode)
+    qrDataUrl.value = await generateQrCode(result.otpauthUri)
     // 9/12 余批：管理员建好后先进「入驻方式」，再进扫码步（原先直落扫码）
     currentStep.value = STEP.mode
   } catch (err) {
@@ -299,14 +306,14 @@ async function submitAdmin() {
  * 失败绝不静默前进（M-11 口径）：错误就地展示，用户可原样重试；只有服务端确认成功才进扫码步。
  */
 async function submitMode() {
-  if (modeSubmitting.value) return
+  if (submitting.value) return
   const { setupToken: token } = setupStore
   if (setupStore.tokenRequired && !token) {
     modeError.value = t('setup.step1TokenPlaceholder')
     return
   }
   modeError.value = ''
-  modeSubmitting.value = true
+  submitting.value = true
   try {
     if (token) await setupApi.setOnboardingMode(onboardingMode.value, token)
     else await setupApi.setOnboardingMode(onboardingMode.value)
@@ -317,7 +324,7 @@ async function submitMode() {
   } catch (err) {
     modeError.value = (err as Error).message || t('setup.stepModeFailed')
   } finally {
-    modeSubmitting.value = false
+    submitting.value = false
   }
 }
 
@@ -339,6 +346,7 @@ async function regenerateQr() {
 }
 
 async function confirmTotp() {
+  if (submitting.value) return
   errCode.value = ''
   totpError.value = ''
 
@@ -352,36 +360,37 @@ async function confirmTotp() {
     return
   }
 
-  totpSubmitting.value = true
+  submitting.value = true
   try {
     await setupStore.confirmTotp(code)
     // F0319: TOTP 确认成功，清除「待确认」进度标记
-    safeSessionRemoveItem('inkglean-setup-pending-totp')
+    safeSessionRemoveItem(PENDING_KEY)
     // REQ-043 I6-e: 会话标记统一走 store action（单一数据源；profile 由后续登录补齐）
     artistStore.applySession(null, true)
     currentStep.value = STEP.done
   } catch (err) {
     totpError.value = (err as Error).message || t('setup.step3CodeError')
   } finally {
-    totpSubmitting.value = false
+    submitting.value = false
   }
 }
 
-function goStep(step: number) {
-  if (step <= currentStep.value) {
-    currentStep.value = step
-  }
-}
+let disposed = false
+onUnmounted(() => { disposed = true })
 
 onMounted(async () => {
   themeStore.enterArtistScope()
-  // WEB-09 修复：挂载时主动查询 setup 状态，回写 tokenRequired 到 store——
-  // 此前 checkStatus 无人调、tokenRequired 默认 false、路由守卫裸 fetch 不回写 store，
-  // 导致安装口令输入框永不渲染，设了口令的部署装不起来
-  await setupStore.checkStatus()
-  // F0319: 管理员已建但 TOTP 未确认时刷新——恢复进度到扫码步，不再从欢迎步重建管理员（会撞 409 死局）
-  const pending = safeSessionGetItem('inkglean-setup-pending-totp')
-  if (!setupStore.initialized && pending) {
+  // 新浏览器直达 /setup 时没有路由缓存。确认状态前不可开始或恢复向导。
+  const status = await setupStore.checkStatus()
+  if (disposed) return
+  if (status.initialized) {
+    safeSessionRemoveItem(PENDING_KEY)
+    await router.replace({ name: 'ArtistLogin' })
+    return
+  }
+  // 管理员已建、验证器尚未绑定时，刷新恢复到上次未完成的步骤。
+  const pending = safeSessionGetItem(PENDING_KEY)
+  if (pending) {
     try {
       const p = JSON.parse(pending) as {
         totpSecret?: string; otpauthUri?: string; adminQq?: string; step?: number; onboardingMode?: string
@@ -392,14 +401,14 @@ onMounted(async () => {
         if (p.adminQq) setupStore.adminQq = p.adminQq
         if (p.onboardingMode === 'invite' || p.onboardingMode === 'manual') onboardingMode.value = p.onboardingMode
         qrDataUrl.value = await generateQrCode(p.otpauthUri)
+        if (disposed) return
         // 入驻方式尚未提交就刷新：回到入驻方式步，而不是直跳扫码步把它静默跳过
         //（onboarding_mode 全仓只有本向导会写）。旧格式标记无 step 字段 → 保持原行为直达扫码步。
         currentStep.value = p.step === STEP.mode ? STEP.mode : STEP.totp
       }
-    } catch { safeSessionRemoveItem('inkglean-setup-pending-totp') }
+    } catch { safeSessionRemoveItem(PENDING_KEY) }
   }
-  // 815 拍板 #3（方案 C）：直达链接 /setup?token=xxx——自动填充安装口令免手输；
-  // 口令已在第一步则直接进步骤（真实校验仍在创建管理员一步由后端做，错口令会被拒）
+  // 直达链接可预填安装口令。服务端会在创建管理员时校验。
   const qToken = route.query.token
   if (typeof qToken === 'string' && qToken.length > 0) {
     setupStore.setupToken = qToken
@@ -407,11 +416,13 @@ onMounted(async () => {
       setupStore.currentStep = STEP.admin
     }
   }
+  checking.value = false
 })
 </script>
 
 <style scoped>
 .setup-page {
+  --setup-on-accent: #fff;
   --setup-bg: var(--paper, #F0E6CF);
   --setup-card: var(--paper2, #FFFFFF);
   --setup-line: var(--line, #E5E2DA);
@@ -421,14 +432,17 @@ onMounted(async () => {
   --setup-hq-d: var(--hq-d, #1F4340);
   --setup-zs: var(--zs, #A84F4F);
   --setup-sl: var(--sl, #5B8C7A);
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
   min-height: 100vh;
   font-family: var(--f-b, sans-serif);
   color: var(--setup-ink);
   background: var(--setup-bg);
 }
-.setup-backdrop { position: fixed; inset: 0; z-index: 0; background: var(--setup-bg); }
-.setup-container { position: relative; z-index: 1; max-width: 520px; margin: 0 auto; padding: 48px 20px 64px; }
+.setup-loading { padding: 24px; text-align: center; color: var(--setup-ink2); }
+[data-artist-theme="ink"] .setup-page { --setup-on-accent: var(--setup-bg); }
+.setup-container { width: 100%; max-width: 520px; box-sizing: border-box; margin: 0 auto; padding: 24px 20px; }
 .setup-lang { display: flex; justify-content: flex-end; gap: 4px; margin-bottom: 16px; }
 .setup-lang button {
   padding: 8px;
@@ -451,14 +465,15 @@ onMounted(async () => {
 .step-item:disabled { cursor: default; }
 .step-item:focus-visible { outline: 2px solid var(--setup-hq); outline-offset: 2px; }
 .step-circle { width: 28px; height: 28px; border-radius: 50%; background: var(--setup-line); color: var(--setup-ink2); display: flex; align-items: center; justify-content: center; font-size: 13px; font-weight: 600; transition: all var(--dur-slow) var(--ease-out); }
-.step-item.active .step-circle { background: var(--setup-hq); color: #fff; }
-.step-item.done .step-circle { background: var(--setup-sl); color: #fff; }
+.step-item.active .step-circle { background: var(--setup-hq); color: var(--setup-on-accent); }
+.step-item.done .step-circle { background: var(--setup-sl); color: var(--setup-on-accent); }
 .step-label { font-size: 12px; color: var(--setup-ink); text-align: center; white-space: normal; overflow-wrap: anywhere; hyphens: auto; line-height: 1.4; }
 .step-item.active .step-label { color: var(--setup-hq); font-weight: 600; }
 .setup-card { background: var(--setup-card); border: 1px solid var(--setup-line); border-radius: var(--r-paper); padding: 36px 32px; box-shadow: 0 1px 4px rgba(0,0,0,0.06); }
 .step-panel { animation: fadeIn var(--dur-slow) var(--ease-out); }
 @keyframes fadeIn { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-.panel-title { font-size: 22px; font-weight: 700; margin: 0 0 8px; color: var(--setup-ink); }
+.panel-title { font-family: var(--f-d); font-size: 22px; font-weight: 700; margin: 0 0 8px; color: var(--setup-ink); }
+.verified { color: var(--setup-sl); }
 .panel-desc { font-size: 14px; color: var(--setup-ink2); margin: 0 0 28px; line-height: 1.6; }
 .field-group { margin-bottom: 20px; }
 .field-label { display: block; font-size: 13px; font-weight: 600; color: var(--setup-ink); margin-bottom: 4px; }
@@ -468,20 +483,25 @@ onMounted(async () => {
 .field-input { width: 100%; padding: 8px 12px; min-height: 40px; border: 1px solid var(--setup-line); border-radius: var(--r-m); background: transparent; font-size: 14px; color: var(--setup-ink); transition: border-color var(--dur-mid); box-sizing: border-box; }
 .field-input:focus { outline: none; border-color: var(--setup-hq); }
 .field-input::placeholder { color: var(--setup-ink2); opacity: 1; }
+.code-input::placeholder { font-size: calc(var(--font-scale, 1) * 14px); letter-spacing: normal; }
 .code-input { font-size: 20px; letter-spacing: 6px; text-align: center; }
 .field-error-text { margin: 4px 0 0; font-size: 12px; color: var(--setup-zs); }
 .lang-switch { display: flex; gap: 8px; }
 .lang-switch button { padding: 8px 20px; border: 1px solid var(--setup-line); border-radius: var(--r-pill); background: transparent; color: var(--setup-ink); font-size: 13px; cursor: pointer; transition: all var(--dur-mid); }
-.lang-switch button.active { background: var(--setup-hq); color: #fff; border-color: var(--setup-hq); }
-.btn-primary { display: inline-flex; align-items: center; justify-content: center; width: 100%; padding: 12px 0; border: 0; border-radius: var(--r-paper); background: var(--setup-hq); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; transition: background var(--dur-mid); text-decoration: none; }
+.lang-switch button[aria-pressed="true"] { background: var(--setup-hq); color: var(--setup-on-accent); border-color: var(--setup-hq); }
+.btn-primary { display: inline-flex; align-items: center; justify-content: center; width: 100%; padding: 12px 0; border: 0; border-radius: var(--r-paper); background: var(--setup-hq); color: var(--setup-on-accent); font-size: 15px; font-weight: 600; cursor: pointer; transition: background var(--dur-mid); text-decoration: none; }
 .btn-primary:hover:not(:disabled) { background: var(--setup-hq-d); }
+.btn-primary span { margin-inline-start: 8px; }
 .btn-primary:disabled { opacity: 0.6; cursor: default; }
 .btn-secondary { display: inline-flex; align-items: center; justify-content: center; padding: 12px 24px; border: 1px solid var(--setup-line); border-radius: var(--r-paper); background: transparent; color: var(--setup-ink); font-size: 15px; cursor: pointer; transition: all var(--dur-mid); }
 .btn-secondary:hover { border-color: var(--setup-hq); color: var(--setup-hq); }
 .btn-row { display: flex; gap: 12px; margin-top: 24px; }
-.btn-row .btn-primary, .btn-row .btn-secondary { flex: 1; }
+.btn-row .btn-primary { flex: 1; padding-inline: 12px; }
+.btn-secondary:disabled { cursor: default; }
+.step-panel :is(.btn-primary, .btn-secondary, .field-input, .lang-switch button):focus-visible { outline: 2px solid var(--setup-hq); outline-offset: 2px; }
 .qr-section { display: flex; justify-content: center; margin: 16px 0 24px; }
-.qr-wrap { display: flex; justify-content: center; align-items: center; }
+.qr-wrap { display: flex; flex-direction: column; align-items: center; max-width: 100%; }
+.qr-secret-fallback { overflow-wrap: anywhere; }
 .qr-image { width: 200px; height: 200px; border: 1px solid var(--setup-line); border-radius: var(--r-m); }
 .qr-placeholder { width: 200px; height: 200px; border: 2px dashed var(--setup-line); border-radius: var(--r-m); display: flex; align-items: center; justify-content: center; color: var(--setup-ink2); cursor: pointer; font-size: 14px; background: transparent; font-family: inherit; }
 .qr-placeholder:focus-visible { outline: 2px solid var(--setup-hq); outline-offset: 2px; }
@@ -499,11 +519,15 @@ onMounted(async () => {
 .admin-step .field-group { margin-bottom: 12px; }
 .admin-step .btn-row { margin-top: 16px; }
 @media (max-width: 520px) {
+  .setup-container { padding: 16px 12px; }
+  .setup-card { padding: 20px 16px; }
+  .setup-steps { margin-bottom: 16px; }
+  .step-label { display: none; }
+  .btn-secondary { padding-inline: 12px; }
   .admin-step { padding: 8px 12px; }
   .admin-step .setup-card { padding: 16px; }
   .admin-step .setup-lang { margin-bottom: 4px; }
   .admin-step .setup-steps { margin-bottom: 12px; }
-  .admin-step .btn-secondary { padding-inline: 12px; }
 }
 /* 823：前置提醒（虚线纸签，与向导卡内柔和底色同手法） */
 .prep-notice {
