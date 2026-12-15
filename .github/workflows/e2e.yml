@@ -57,6 +57,9 @@ jobs:
         run: npm ci
         working-directory: server
 
+      - name: Typecheck E2E tests
+        run: npm run typecheck:e2e
+
       # 03C 防回归：E2E 定位器静态扫描（strict-mode 复发门禁）；TS 收尾迁移后走 tsx（根 devDeps 已含）
       - name: Check E2E locators
         run: npm run check:e2e

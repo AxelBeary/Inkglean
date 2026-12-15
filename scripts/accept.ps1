@@ -1,4 +1,4 @@
-#!/usr/bin/env pwsh
+﻿#!/usr/bin/env pwsh
 # accept.ps1 — 一号独立验收流水线（v2，2026-08-19：新增 test-tamper 测试同改标红闸门）
 # v3（2026-09-20，N2 门禁工具批）：test-tamper 基线策略修复——master 自检时 --base master
 # 与 HEAD 同一提交，diff 恒空、闸门结构性空转（ledger_R4 §4.4 定性）；改为按场景取基线。
@@ -14,7 +14,7 @@
 #   pwsh scripts/accept.ps1                        # 验收当前仓库（master 自检）
 #   pwsh scripts/accept.ps1 -Worktree <worktree路径>   # 验收某个 worktree
 #   pwsh scripts/accept.ps1 -SkipE2E               # 跳过 E2E（不推荐，仅排障用）
-#   pwsh scripts/accept.ps1 -MaxParallel 1          # 退回串行（默认并发 min(8, 逻辑核数)）
+#   pwsh scripts/accept.ps1 -MaxParallel 1          # 退回串行（默认并发数按逻辑核数取 2–4）
 #
 # 产出：AGENTS/workspace/temp/accept-<分支>-<时间戳>.md（门禁报告）
 #       AGENTS/workspace/temp/accept-logs/<时间戳>/<门禁>.log（每道门禁完整输出）
@@ -28,7 +28,7 @@ param(
   [switch]$SkipE2E,
   # test-tamper 闸门裁决理由：业务代码与测试同改时必须显式给出，否则该道门禁失败
   [string]$TestTamperAck = '',
-  # v5（2026-12-10）：非 E2E 门禁并发上限；默认 min(8, 逻辑核数)，-MaxParallel 1 可退回串行
+  # v5（2026-12-10）：非 E2E 门禁并发上限；默认按逻辑核数取 2–4，-MaxParallel 1 可退回串行
   [ValidateRange(1, 32)][int]$MaxParallel = [Math]::Max(2, [Math]::Min(4, [Environment]::ProcessorCount))
 )
 
@@ -36,17 +36,41 @@ $ErrorActionPreference = 'Stop'
 
 # ---------- 定位仓库 ----------
 $repo = if ($Worktree) {
-  (Resolve-Path $Worktree).Path
+  (Resolve-Path -LiteralPath $Worktree -ErrorAction SilentlyContinue).Path
 } else {
-  (git rev-parse --show-toplevel).Trim()
+  git rev-parse --show-toplevel 2>$null
 }
-if (-not (Test-Path (Join-Path $repo 'server')) -or -not (Test-Path (Join-Path $repo 'web'))) {
-  Write-Error "验收目标缺少 server/ 或 web/ 目录：$repo"
+if (-not $repo -or -not (Test-Path -LiteralPath (Join-Path $repo '.git')) -or
+    -not (Test-Path -LiteralPath (Join-Path $repo 'server') -PathType Container) -or
+    -not (Test-Path -LiteralPath (Join-Path $repo 'web') -PathType Container)) {
+  [Console]::Error.WriteLine('验收目标须为包含 server/ 和 web/ 的 Git 工作树根目录。')
   exit 2
 }
 
+$shaFull = git -C $repo rev-parse --verify --quiet HEAD
+if (-not $shaFull) {
+  [Console]::Error.WriteLine('验收目标没有可核验的 HEAD 提交。')
+  exit 2
+}
 $branch = (git -C $repo rev-parse --abbrev-ref HEAD).Trim()
 $head = (git -C $repo rev-parse --short HEAD).Trim()
+# ---------- 前置检查 ----------
+$preCheckNotes = @()
+$dirty = git -C $repo status --porcelain
+if ($LASTEXITCODE -ne 0) {
+  [Console]::Error.WriteLine('无法读取验收工作树状态。')
+  exit 2
+}
+$trackedDirty = $dirty | Where-Object { $_ -notmatch '^\?\?' }
+$untracked = $dirty | Where-Object { $_ -match '^\?\?' }
+if ($trackedDirty) {
+  [Console]::Error.WriteLine("前置检查失败：存在未提交的已跟踪改动（038 事故防再发）：`n" + ($trackedDirty -join "`n"))
+  exit 2
+}
+if ($untracked) {
+  $preCheckNotes += "⚠️ 有 $($untracked.Count) 个未跟踪文件（不阻塞，合入时注意勿误提交）"
+}
+
 $stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
 $logDir = Join-Path $repo "AGENTS/workspace/temp/accept-logs/$stamp"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -56,19 +80,6 @@ $reportPath = Join-Path $repo "AGENTS/workspace/temp/accept-$branchSafe-$stamp.m
 Write-Host "=== 验收流水线 ===" -ForegroundColor Cyan
 Write-Host "目标：$repo （分支 $branch @ $head）"
 Write-Host "报告：$reportPath`n"
-
-# ---------- 前置检查 ----------
-$preCheckNotes = @()
-$dirty = git -C $repo status --porcelain
-$trackedDirty = $dirty | Where-Object { $_ -notmatch '^\?\?' }
-$untracked = $dirty | Where-Object { $_ -match '^\?\?' }
-if ($trackedDirty) {
-  Write-Error ("前置检查失败：存在未提交的已跟踪改动（038 事故防再发）：`n" + ($trackedDirty -join "`n"))
-  exit 2
-}
-if ($untracked) {
-  $preCheckNotes += "⚠️ 有 $($untracked.Count) 个未跟踪文件（不阻塞，合入时注意勿误提交）"
-}
 
 $behind = (git -C $repo rev-list --count HEAD..master 2>$null)
 if ($behind -and [int]$behind -gt 0) {
@@ -102,56 +113,51 @@ if ($branch -eq 'master') {
   }
 }
 
-# 看板 HEAD 比对（只警告不阻塞）：docs/comms/STATUS.md 顶部看板声明的 HEAD 短哈希 vs 实际 HEAD。
-# 看板滞后 = 上次收口没刷新的信号，提醒按 STATUS 体例用 git rev-parse / accept-baseline.json / 实跑结果机械推出新读数。
-# 解析口径：看板标题形如「**HEAD 与推送**：…收口 HEAD `<sha>`」，粗体标题带后缀、哈希在句子后半段；
-# 故匹配「以 **HEAD 开头的粗体标题」+ 该行第一个反引号短哈希（旧口径要求字面 **HEAD** 紧跟哈希，看板格式演进后恒不匹配、监测静默失效）。
-# 2026-12-09 台账分仓后，STATUS.md 已移出公开树；本仓验收时按「同目录 docs/（旧布局）→
-# 同级 ledger/docs/（本机分仓布局）」依次探测，都没有就跳过并提示，不静默失效。
+# 分仓看板声明的是主线提交，主题分支验收仍与本地 master 比对。旧版 HEAD 声明按当前工作树比对。
 $statusCandidates = @(
   (Join-Path $repo 'docs/comms/STATUS.md'),
   (Join-Path (Split-Path $repo -Parent) 'ledger/docs/comms/STATUS.md')
 )
-$statusPath = $statusCandidates | Where-Object { Test-Path $_ } | Select-Object -First 1
+$statusPath = $statusCandidates | Where-Object { Test-Path -LiteralPath $_ } | Select-Object -First 1
 if (-not $statusPath) {
   $msg = "ℹ️ 未找到 STATUS.md（公开仓已按分仓规则移除台账；同级 ledger/ 也不存在）——看板 HEAD 比对跳过"
   Write-Host $msg -ForegroundColor DarkGray
   $preCheckNotes += $msg
-}
-if ($statusPath -and (Test-Path $statusPath)) {
+} else {
   $dashboardHead = $null
-  foreach ($line in (Get-Content $statusPath -TotalCount 40)) {
-    if ($line -match '\*\*HEAD.*?`([0-9a-f]{7,40})`') { $dashboardHead = $Matches[1]; break }
+  $ref = 'HEAD'
+  $actual = $shaFull
+  foreach ($line in (Get-Content -LiteralPath $statusPath -TotalCount 40)) {
+    if ($line -match '\*\*主线\*\*.*?AxelBeary/Inkglean@([0-9a-f]{7,40})(?![0-9a-f])') {
+      $dashboardHead = $Matches[1]
+      $ref = 'master'
+      $actual = git -C $repo rev-parse --verify --quiet 'refs/heads/master^{commit}'
+      break
+    }
+    if ($line -match '\*\*HEAD.*?`([0-9a-f]{7,40})`') {
+      $dashboardHead = $Matches[1]
+      break
+    }
   }
   if (-not $dashboardHead) {
-    $msg = "⚠️ STATUS 看板头部 40 行内未解析到 **HEAD** 声明——看板格式可能已变，无法比对"
-    Write-Host $msg -ForegroundColor Red
-    $preCheckNotes += $msg
-  } elseif (-not $head.StartsWith($dashboardHead)) {
-    # v2（2026-12-04）区分「体例固有滞后」与「真滞后」。
-    # 背景：把哈希写进看板的那个收口提交本身就会改变 HEAD，于是看板声明的哈希**必然**比最新提交晚一条。
-    # 旧逻辑对此恒报 ⚠️「下次收口请刷新」——而刷新本身又会制造同样的滞后，属结构性误报。
-    # 判据：声明 SHA 是 HEAD 的祖先，且二者之间的提交**只动了 docs/comms/STATUS.md**，降级为 ℹ️；
-    # 跨了业务提交仍未刷新，才是真的滞后，保持 ⚠️。
-    $lagIsInherent = $false
-    git merge-base --is-ancestor $dashboardHead $head 2>$null
-    if ($LASTEXITCODE -eq 0) {
-      $lagFiles = @(git diff --name-only "$dashboardHead..$head")
-      $nonStatusFiles = @($lagFiles | Where-Object { $_ -ne 'docs/comms/STATUS.md' })
-      if ($lagFiles.Count -gt 0 -and $nonStatusFiles.Count -eq 0) { $lagIsInherent = $true }
-    }
-    if ($lagIsInherent) {
-      $msg = "ℹ️ STATUS 看板滞后 1 条（声明 ``$dashboardHead``，HEAD ``$head``）——差额提交只改了 STATUS.md 自身，属体例固有，不计警告"
-      Write-Host $msg -ForegroundColor DarkGray
-      $preCheckNotes += $msg
-    } else {
-      $msg = "⚠️ STATUS 看板滞后：声明 HEAD ``$dashboardHead`` ≠ 实际 HEAD ``$head``——下次收口请刷新顶部看板"
-      Write-Host $msg -ForegroundColor Red
-      $preCheckNotes += $msg
-    }
+    $msg = '⚠️ STATUS 看板头部 40 行内未解析到主线或 HEAD 声明'
+  } elseif (-not $actual) {
+    $msg = "⚠️ 本地缺少 $ref，无法核对 STATUS 看板"
+  } elseif ($actual.StartsWith($dashboardHead, [StringComparison]::OrdinalIgnoreCase)) {
+    $msg = "✅ STATUS 看板与 $ref 一致（$dashboardHead）"
   } else {
-    Write-Host "✅ STATUS 看板 HEAD 与实际一致（$head）" -ForegroundColor Green
+    # 旧版看板与代码在同一仓库，写入提交号本身会让 HEAD 前进。
+    $msg = "⚠️ STATUS 看板滞后，声明 $dashboardHead，实际 $ref 为 $actual"
+    git -C $repo merge-base --is-ancestor $dashboardHead $actual 2>$null
+    if ($LASTEXITCODE -eq 0) {
+      $lagFiles = @(git -C $repo diff --name-only "$dashboardHead..$actual")
+      if ($lagFiles.Count -eq 1 -and $lagFiles[0] -eq 'docs/comms/STATUS.md') {
+        $msg = 'ℹ️ 声明提交之后只改动了 STATUS.md 本身'
+      }
+    }
   }
+  Write-Host $msg
+  $preCheckNotes += $msg
 }
 
 # E2E 端口与 playwright.config.ts 同口径（默认 5099，v147 由 4999 迁：本机端口占用程序 占用且不可杀；E2E_PORT 环境变量可覆盖）
@@ -183,6 +189,7 @@ $gates = @(
   @{ id = 'shared-typecheck'; label = 'shared typecheck';               dir = 'shared';  npmArgs = @('run', 'typecheck') }
 )
 if (-not $SkipE2E) {
+  $gates += @{ id = 'e2e-typecheck'; label = 'E2E TypeScript'; dir = ''; npmArgs = @('run', 'typecheck:e2e') }
   $gates += @{ id = 'e2e'; label = 'Playwright E2E'; dir = ''; npmArgs = @('run', 'test:e2e'); countKey = 'e2e' }
   $gates += @{ id = 'e2e-locators'; label = 'E2E check-locators'; dir = ''; npmArgs = @('run', 'check:e2e') }
   # #98（2026-11-27）：E2E 基建定向回归接线。此前 e2e/scripts/*.regression.ts 这批脚本
@@ -226,8 +233,8 @@ $results = [System.Collections.Generic.List[object]]::new()
 $totalSw = [System.Diagnostics.Stopwatch]::StartNew()
 
 # v5（2026-12-10）门禁并行化：原实现逐道串行，28 核机器上只有单核在跑，server vitest
-# 40s 期间其余门禁全部排队。现在非 E2E 门禁走 ForEach-Object -Parallel（默认并发
-# min(8, 核数)，-MaxParallel 1 可退回串行）；E2E 三道共享 5099 单服务器 + 单数据库，
+# 40s 期间其余门禁全部排队。现在非 E2E 门禁走 ForEach-Object -Parallel（默认并发数
+# 按逻辑核数取 2–4，-MaxParallel 1 可退回串行）；E2E 三道共享 5099 单服务器 + 单数据库，
 # 必须串行且依赖 web build 产物，排在并行段之后。结果按门禁清单顺序重排，报告格式不变。
 $e2eIds = @('e2e', 'e2e-locators', 'e2e-regressions')
 $parallelGates = @($gates | Where-Object { $e2eIds -notcontains $_.id })
@@ -318,7 +325,6 @@ $verdict = if ($failed.Count -eq 0) { '✅ 全绿' } else { "🔴 $($failed.Coun
 # accept-result 解析逻辑同步，改这边必须同步改那边。
 $failedIds = ($failed | ForEach-Object { $_.id }) -join ','
 $verdictCode = if ($failed.Count -eq 0) { 'green' } else { 'red' }
-$shaFull = (git -C $repo rev-parse HEAD).Trim()
 
 $report = [System.Text.StringBuilder]::new()
 [void]$report.AppendLine("# 验收报告 — $branch @ $head")
