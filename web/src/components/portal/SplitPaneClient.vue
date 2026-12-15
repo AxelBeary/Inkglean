@@ -34,11 +34,7 @@
     <div class="pane-foot">
       <p v-if="openCount !== null" class="tiny">
         <i class="live-dot" aria-hidden="true"></i>
-        <span>
-          {{ $t('portal.clientFootPrefix') }}
-          <b class="num">{{ openCount }}</b>
-          {{ $t('portal.clientFootSuffix') }}
-        </span>
+        <span>{{ $t('portal.clientFoot', { n: openCount }) }}</span>
       </p>
     </div>
   </div>
@@ -249,11 +245,6 @@ const STYLE_TAGS = [
   box-shadow: 0 0 10px rgba(95, 209, 196, 0.8);
   flex: 0 0 auto;
 }
-.num {
-  font-weight: 600;
-  color: #ffffff;
-}
-
 @media (hover: hover) {
   .btn-glow:hover {
     background: #ffffff;
@@ -273,7 +264,10 @@ const STYLE_TAGS = [
   }
 }
 
-@media (max-width: 820px) and (orientation: portrait) and (min-height: 501px) {
+@media (max-width: 820px) and (orientation: portrait) {
+  .pane-client {
+    grid-template-rows: 1fr;
+  }
   .brand-row {
     display: none;
   }
@@ -299,12 +293,10 @@ const STYLE_TAGS = [
   .cta-row {
     margin-top: 12px;
     gap: 8px;
-    /* 右下角浮窗让位 60px */
-    padding-right: 60px;
   }
   .btn {
     min-height: 44px;
-    padding: 0 20px;
+    padding: 0 16px;
     font-size: 14px;
   }
   .pane-foot {
@@ -312,14 +304,16 @@ const STYLE_TAGS = [
   }
 }
 
-/* 英文矮竖屏（如 375×667）：英文两枚按钮会折成两行，收起装饰胶囊确保按钮不与左下「Scroll down」重叠 */
 @media (max-width: 820px) and (orientation: portrait) and (max-height: 700px) {
-  html[lang='en'] .modern-tags {
+  .modern-tags {
     display: none;
   }
 }
 
-@media (max-width: 820px) and (orientation: landscape), (max-height: 500px) {
+@media (max-width: 820px) and (orientation: landscape), (min-width: 821px) and (max-height: 500px) {
+  .pane-client {
+    grid-template-rows: 1fr;
+  }
   .modern-tags,
   .brand-row {
     display: none;

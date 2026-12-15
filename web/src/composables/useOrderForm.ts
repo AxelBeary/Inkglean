@@ -63,11 +63,22 @@ interface OrderFormRefLike {
   validate: () => Promise<unknown>
 }
 
+// 和服务端创建订单的两项限制一致。月度额度仅用于展示，不能单凭 effectiveStatus 拒单。
+function getOrderBlockReason(profile: ArtistPublicProfile) {
+  if (profile.status !== 'open') return 'errors.ARTIST_NOT_OPEN'
+  const { batchLimit, formalCount, bufferLimit, bufferCount } = profile
+  if (batchLimit != null && formalCount >= batchLimit && bufferCount >= bufferLimit) {
+    return 'errors.BATCH_FULL'
+  }
+  return null
+}
+
 export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | null>, initialQuery: Record<string, unknown> = {}) {
   const { t, locale } = useI18n()
 
   // ─── 数据加载状态 ───
   const artist = ref<ArtistPublicProfile | null>(null)
+  const orderBlockReason = computed(() => artist.value && getOrderBlockReason(artist.value))
   const rulesContent = ref('')
   const loading = ref(true)
   const workflowStages = ref<WorkflowStageDTO[]>([])
@@ -369,16 +380,13 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
       return
     }
 
-    // #65 尾巴清收：提交时二次校验接单状态——下单入口门禁（OrderForm 的 artistNotOpen 空态）
-    // 只看挂载时快照，客户填表期间画师可能已切 full/break/hidden。提交前现拉一次公开画像复核，
-    // 非 open 就回写 artist 让空态横幅立即生效，不再把注定 400 的请求发给服务端。
-    // 判据与入口门禁、服务端 POST /api/orders（ARTIST_NOT_OPEN）逐字同口径：只认回显 status，
-    // 不认 effectiveStatus（那是额度展示口径，服务端下单不据此拦单）。
+    // 填写期间画师可能暂停接单，最后一个候补位也可能被占用。
     try {
       const fresh = await fetchArtistPublicProfile(subdomain)
-      if (fresh.status !== 'open') {
+      const reason = getOrderBlockReason(fresh)
+      if (reason) {
         artist.value = fresh
-        ElMessage.error(t('errors.ARTIST_NOT_OPEN'))
+        ElMessage.error(t(reason))
         submitting.value = false
         return
       }
@@ -476,6 +484,16 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
       const data = await fetchArtistPublicProfile(subdomain)
       artist.value = data
       rulesContent.value = 'rules' in data ? data.rules || '' : ''
+      // 关闭店铺和后退重开的回执都不进入填单流程，也不打扰本地草稿。
+      if (orderBlockReason.value || orderSubmitted.value) return
+
+      // 只有成功返回的空数组才代表未配置。请求失败由外层统一展示重试。
+      const publicStyles = await artistPublicApi.getPublicStyles(subdomain)
+      if (!Array.isArray(publicStyles)) throw new Error('Invalid public styles')
+      styles.value = publicStyles
+      if (!publicStyles.length) return
+      if (publicStyles.length === 1) selectedStyleId.value = publicStyles[0].id
+
       // 加载流程（静默失败不阻塞下单）
       artistPublicApi.getWorkflow(subdomain)
         .then(res => { workflowStages.value = res.stages || [] })
@@ -494,19 +512,6 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
         .catch(err => {
           console.warn('[useOrderForm] getPricing 失败，分期/折扣交互回落默认', err) // eslint-disable-line no-console -- 审计 F-5：失败留痕，回落逻辑不变
         })
-
-      // 加载画风列表（await 保证步骤列表渲染前稳定）
-      try {
-        const styleRes = await artistPublicApi.getPublicStyles(subdomain)
-        styles.value = styleRes || []
-        // 单画风自动选中（退化为扁平模型，跳过选画风步骤）
-        if (styles.value.length === 1) {
-          selectedStyleId.value = styles.value[0].id
-        }
-      } catch (err) {
-        /* 静默失败：页面显示无 pricing 空态（审计 F-6：补失败留痕，回落逻辑不变） */
-        console.warn('[useOrderForm] getPublicStyles 失败，画风列表显示空态', err) // eslint-disable-line no-console
-      }
 
       // v0.34 任务B：URL query 预选（优先于草稿恢复，restoreDraft 里不覆盖已预选的项）
       applyQueryPreselect()
@@ -549,6 +554,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   async function retryLoad() {
     loading.value = true
     loadError.value = false
+    artist.value = null
     await initForm()
   }
 
@@ -567,7 +573,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
 
   return {
     // 数据加载
-    artist, rulesContent, loading, loadError, retryLoad, workflowStages, pricingData,
+    artist, orderBlockReason, rulesContent, loading, loadError, retryLoad, workflowStages, pricingData,
     // 公开法务信息（版本号 + 站方四字段；B 夹注 & 提交版本号用）
     legalInfo,
     // 表单 + 校验

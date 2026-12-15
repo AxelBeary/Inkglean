@@ -49,6 +49,9 @@
       </div>
     </div>
 
+    <div v-if="$slots.preferences" class="portal-preferences">
+      <slot name="preferences" />
+    </div>
     <PortalSeamHint />
     <PortalProgress />
   </section>
@@ -96,7 +99,7 @@ let hoverMql: MediaQueryList | null = null
 
 function updatePortraitMobile(): void {
   mobileEnter.value =
-    window.innerWidth <= 820 && window.innerHeight > window.innerWidth && window.innerHeight >= 501
+    window.innerWidth <= 820 && window.innerHeight >= window.innerWidth
 }
 
 function onHoverMediaChange(e: MediaQueryListEvent): void {
@@ -254,7 +257,7 @@ defineExpose({ enter, memorized, activeSide, hovered })
 
 <style>
 @property --seam {
-  syntax: '<percentage>';
+  syntax: '<length-percentage>';
   inherits: true;
   initial-value: 50%;
 }
@@ -278,14 +281,13 @@ defineExpose({ enter, memorized, activeSide, hovered })
   --pt-on-night: var(--on-night, #f6f4ef);
   --pt-on-night-dim: #b4b9c8;
   --pt-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --pt-skew: 3.2%;
   --pt-dur: 0.54s; /* 复位略缓，进入干脆 0.42s */
 
-  /* 接缝目标位（横屏/矮视口沿用 --seam；桌面宽屏走纯 GPU --pt-shift） */
-  --pt-seam-mem-artist: 56%;
-  --pt-seam-mem-client: 44%;
-  --pt-seam-focus-artist: 62%;
-  --pt-seam-focus-client: 38%;
+  /* 矮屏接缝的移动限制在两栏内边距之间。宽屏由底幕的 --pt-shift 驱动。 */
+  --pt-seam-mem-artist: calc(50% + 4px);
+  --pt-seam-mem-client: calc(50% - 4px);
+  --pt-seam-focus-artist: calc(50% + 8px);
+  --pt-seam-focus-client: calc(50% - 8px);
   --pt-shift: 0vw;
 
   position: relative;
@@ -535,12 +537,6 @@ html.dark .bg-paper {
 
 /* 中等宽度（平板竖屏～小笔记本）：收起外缘画风切片卡避免挤文案 */
 @media (min-width: 821px) and (max-width: 1180px) {
-  .portal-split {
-    --pt-seam-mem-artist: 54%;
-    --pt-seam-mem-client: 46%;
-    --pt-seam-focus-artist: 58%;
-    --pt-seam-focus-client: 42%;
-  }
   .portal-split[data-hover='artist'],
   .portal-split[data-active='artist'] {
     --pt-shift: 6vw;
@@ -558,25 +554,31 @@ html.dark .bg-paper {
   }
 }
 
+.portal-preferences {
+  position: absolute;
+  z-index: 5;
+  right: 16px;
+  bottom: calc(16px + env(safe-area-inset-bottom));
+}
+
+@media (max-width: 820px), (max-height: 500px) {
+  .portal-preferences {
+    top: 12px;
+    bottom: auto;
+  }
+}
+
 /* ─────────── 手机竖屏：上下 52/48（纸墨在上、现代多元在下） ─────────── */
-@media (max-width: 820px) and (orientation: portrait) and (min-height: 501px) {
+@media (max-width: 820px) and (orientation: portrait) {
   .portal-split {
-    display: block;
-    height: 100svh;
-    min-height: 0;
     transition: none;
   }
   .pane-layer {
-    grid-template-rows: minmax(0, 52fr) minmax(0, 48fr);
-    grid-template-columns: 1fr;
-    height: 100svh;
-    min-height: 0;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(min-content, 52fr) minmax(min-content, 48fr);
   }
   .pane {
-    position: relative;
-    inset: auto;
-    min-height: 0;
-    clip-path: none;
+    min-height: min-content;
     transition: filter 0.16s ease;
   }
   .pane-left {
@@ -615,6 +617,9 @@ html.dark .bg-paper {
     margin-left: 0;
     padding: 16px 20px 48px;
   }
+  .pane-left .pane-inner {
+    padding-bottom: 20px;
+  }
   .portal-split.is-mobile-enter :deep(.pane-artist .eyebrow) {
     animation: portal-paper-settle 0.36s var(--pt-ease) 0.02s both;
   }
@@ -646,6 +651,12 @@ html.dark .bg-paper {
   .portal-split.is-mobile-enter :deep(.pane-client .m-tag:nth-child(5)) { animation-delay: 0.4s; }
 }
 
+@media (max-width: 820px) and (orientation: portrait) and (max-height: 600px) {
+  .pane-right .pane-inner {
+    padding-bottom: 16px;
+  }
+}
+
 @keyframes portal-paper-settle {
   from { opacity: 0; transform: translate3d(0, 7px, 0); }
   to { opacity: 1; transform: translate3d(0, 0, 0); }
@@ -663,35 +674,26 @@ html.dark .bg-paper {
   to { opacity: 1; transform: translate3d(0, 0, 0); }
 }
 
-/* ─────────── 横屏 与 矮视口（max-height:500px）显式回到左右分屏 ─────────── */
-@media (max-width: 820px) and (orientation: landscape), (max-height: 500px) {
-  .portal-split {
-    display: block;
-    height: auto;
-    min-height: 100svh;
-  }
-  .pane-layer {
-    display: block;
-    min-height: 100svh;
-  }
-  .pane {
+/* 横屏只裁背景。内容与点击区域始终各占一列，文案换行时两栏一起增高。 */
+@media (max-width: 820px) and (orientation: landscape), (min-width: 821px) and (max-height: 500px) {
+  .portal-split::before {
+    content: '';
     position: absolute;
     inset: 0;
-  }
-  .pane-left {
-    z-index: 2;
     background: var(--pt-paper);
-    clip-path: polygon(0 0, var(--seam) 0, calc(var(--seam) - var(--pt-skew)) 100%, 0 100%);
+    clip-path: polygon(0 0, var(--seam) 0, calc(var(--seam) - 6px) 100%, 0 100%);
   }
-  .pane-right {
-    z-index: 1;
-    background: linear-gradient(155deg, var(--pt-night) 0%, var(--pt-night2) 100%);
+  .pane-layer {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .pane-inner,
   .pane-left .pane-inner {
-    width: auto;
+    width: 100%;
     min-width: 0;
     padding: 12px 16px;
+  }
+  .pane-right .pane-inner {
+    padding-top: 68px;
   }
 }
 

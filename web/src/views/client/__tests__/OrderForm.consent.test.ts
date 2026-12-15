@@ -72,16 +72,20 @@ async function mountForm(mode: ComposableMode) {
 }
 
 /**
- * A 勾所在的第 1 步面板（StylePickStep / SizePickStep 的根 div，v-show 由 step 控制）。
- * A 现在住在第 1 步组件内部（「下一步」之上），随面板一起显隐。
+ * 找到包含勾选框的步骤面板，v-show 由 step 控制。
  */
-function adultPanel(wrapper: ReturnType<typeof mount>) {
-  let el = wrapper.find('.consent-adult').element as HTMLElement | null
+function consentPanel(wrapper: ReturnType<typeof mount>, selector = '.consent-adult') {
+  let el = wrapper.get(selector).element as HTMLElement | null
   while (el && el.parentElement && el.parentElement.tagName !== 'FORM') el = el.parentElement
   return el as HTMLElement
 }
 
-it.each(['single', 'multi'] as const)('%s 条款漏勾时先显示第一步再滚动', async mode => {
+it.each([
+  { mode: 'single', field: 'termsAgreed', step: 1 },
+  { mode: 'multi', field: 'termsAgreed', step: 1 },
+  { mode: 'single', field: 'crossBorderAgreed', step: 3 },
+  { mode: 'multi', field: 'crossBorderAgreed', step: 4 }
+] as const)('$mode 漏勾 $field 时先显示第 $step 步再滚动', async ({ mode, field, step }) => {
   const wrapper = await mountForm(mode)
   const vm = wrapper.vm as unknown as OrderFormVM & {
     openReceipt: () => Promise<void>
@@ -89,14 +93,15 @@ it.each(['single', 'multi'] as const)('%s 条款漏勾时先显示第一步再�
   }
   vm.step = mode === 'multi' ? 5 : 4
   await nextTick()
-  expect(adultPanel(wrapper).style.display).toBe('none')
-  const scrollToField = vi.fn(() => adultPanel(wrapper).style.display)
-  vm.formRef.validate = () => Promise.reject({ termsAgreed: [] })
+  const panel = consentPanel(wrapper, field === 'termsAgreed' ? '.consent-adult' : '.ref-consent-check')
+  expect(panel.style.display).toBe('none')
+  const scrollToField = vi.fn(() => panel.style.display)
+  vm.formRef.validate = () => Promise.reject({ [field]: [] })
   vm.formRef.scrollToField = scrollToField
   await vm.openReceipt()
-  expect(scrollToField).toHaveBeenCalledWith('termsAgreed')
+  expect(scrollToField).toHaveBeenCalledWith(field)
   expect(scrollToField.mock.results[0]?.value).not.toBe('none')
-  expect(vm.step).toBe(1)
+  expect(vm.step).toBe(step)
   wrapper.unmount()
 })
 
@@ -111,23 +116,23 @@ describe('下单流程只剩 2 个必勾（U1/U2）', () => {
   it('A 在第 1 步可见、位于「下一步」之上；离开第 1 步后随面板隐藏（前移生效）', async () => {
     const wrapper = await mountForm('multi')
     const vm = wrapper.vm as unknown as OrderFormVM
-    expect(adultPanel(wrapper).style.display).not.toBe('none')
+    expect(consentPanel(wrapper).style.display).not.toBe('none')
     expect(wrapper.find('.consent-adult').text()).toContain('legal.termsAdult')
     // A 下方小字：18+ 单一口径
     expect(wrapper.find('.consent-adult-line').text()).toContain('legal.adultOnly')
     // 顺序：同意在「下一步」之前（先看到再行动，不是点完才发现没勾）
-    const panelHtml = adultPanel(wrapper).outerHTML
+    const panelHtml = consentPanel(wrapper).outerHTML
     expect(panelHtml.indexOf('consent-adult')).toBeLessThan(panelHtml.indexOf('step-nav'))
 
     vm.step = 2
     await nextTick()
-    expect(adultPanel(wrapper).style.display).toBe('none')
+    expect(consentPanel(wrapper).style.display).toBe('none')
     wrapper.unmount()
   })
 
   it('单画风（第 1 步=选尺寸）同样在第 1 步底部渲染 A', async () => {
     const wrapper = await mountForm('single')
-    expect(adultPanel(wrapper).style.display).not.toBe('none')
+    expect(consentPanel(wrapper).style.display).not.toBe('none')
     expect(wrapper.find('.consent-adult').text()).toContain('legal.termsAdult')
     // 单画风：SizePickStep 注入的那一份 A 生效（多画风时被 v-if 挡掉，全流程仍只有 2 个勾）
     expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(2)

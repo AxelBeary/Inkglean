@@ -52,10 +52,13 @@ export function buildMockComposable(
 
   return {
     artist: ref({ name: 'Alice', notifyEnabled: false, revisionNote: '', status }),
+    orderBlockReason: ref(status === 'open' ? null : 'errors.ARTIST_NOT_OPEN'),
     rulesContent: ref(''),
     // 公开法务信息（版本号 + 站方四字段）：未加载时 null，模板据此用 regionUnknown 兜底
     legalInfo: ref(null),
     loading: ref(false),
+    loadError: ref(false),
+    retryLoad: vi.fn(),
     workflowStages: ref([] as WorkflowStageItem[]),
     form,
     rules: {},

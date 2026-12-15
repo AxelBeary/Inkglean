@@ -1,14 +1,12 @@
 <template>
-  <!-- 根域名 Landing（B3/B4 合批后的薄壳）。
-       首屏 = PortalSplit（左右折痕分屏，零数据依赖）；下滑区 = 作品墙 → 双栏能力 → 开源条。
-       ⚠ 本文件必须保持「薄壳」：只做拼装与路由，业务逻辑下沉到 components/portal/。
-       路由 / import 路径不变：router/index.ts 直接 import 本文件。 -->
   <div ref="landingRef" class="landing portal-scope">
-    <ClientFloatingActions />
     <PortalFloatingNav />
 
     <!-- 首屏先显示静态文案和渐变卡，展示位返回后再补画师数量与封面。 -->
     <PortalSplit :cards="heroCards" @enter="onEnter" @open="openArtist">
+      <template #preferences>
+        <ClientFloatingActions docked />
+      </template>
       <template #artist>
         <SplitPaneArtist @enter="onEnter('artist')" @login="go('/login')" />
       </template>
@@ -22,18 +20,6 @@
     </PortalSplit>
 
     <main class="landing-main">
-      <!-- ══ 下滑区（B4）：作品墙 → 双栏能力 → 开源条 ══
-           已拍板「展示位往主页下滑放」，分流区一个画师都不放。
-           这一段承担 3~4 屏的滚动纵深（制作人：现有原型页面有点短）。
-
-           ⚠️ 2026-11-29 一号裁决（A 方案）：原「画师目录」区 #artist-directory **已撤除**。
-             依据：冻结视觉稿 design/preview/home.html 实测页序为
-               :11 hero → :60 #showcase → :106 双栏能力 → :135 开源条 → :152 footer
-             且 grep -E "artist-directory|artist-grid|LandingArtistCard" = **0 命中**。
-             即定稿版面本来就没有目录区 —— 撤除是「向设计稿收敛」，不是砍已拍板内容。
-             它原先承担的职能移交：作品墙（列可约画师）+ 底部「查看全部画师 →」。
-             组件 LandingArtistCard.vue / LandingArtistSkeleton.vue 文件保留不删
-             （B3 卡「旧组件先并存」口径），仅本页不再引用。 -->
       <PortalShowcaseWall
         :items="showcase.items.value"
         :loading="showcase.loading.value"
@@ -84,28 +70,17 @@ import { safeSetItem } from '../../utils/storage'
 const landingRef = ref<HTMLElement | null>(null)
 usePortalReveal(landingRef)
 
-/**
- * 主页只负责把三块下滑区数据拉起来，自身不持有画师列表。
- *
- * 2026-11-29 一号裁决 A：原「画师目录」区撤除后，本页不再调 /api/artists ——
- * 那一份数据由作品墙（/api/public/showcase）与本页底部「全部画师」入口各自负责。
- * i18n 键（landing.directoryTitle / noArtists / emptyDesc / errorDesc / loadingArtists…）
- * **一律保留不删**：B5（全部画师页）正在复用同一组键，删了会打断它。
- */
-/** 下滑区两路数据：各自独立结算（版本号挂了不影响展示位，反之亦然） */
 const showcase = usePortalShowcase()
 const githubVersion = useGithubVersion()
 
 const router = useRouter()
 
-/** 喂给右面板小字的数字：没拿到数据（加载中/失败/空）→ null，整条隐藏，不写 0 骗人。
- *  数据源改用作品墙的 showcase 列表（原 /api/artists 目录区已撤）。 */
+/** 只统计精选画师，未取得列表时隐藏计数。 */
 const paneOpenCount = computed(() => {
   if (showcase.loading.value || showcase.error.value) return null
   const items = showcase.items.value
   if (!items || items.length === 0) return null
-  const open = items.filter((a) => a.status === 'open').length
-  return open
+  return items.filter((a) => a.status === 'open').length
 })
 
 /** 右栏画师卡 = 展示位里有代表作的画师（顺序即后台编排的次序；没图的画师不占卡位） */
@@ -129,17 +104,7 @@ function onEnter(side: PortalSide): void {
   go(side === 'artist' ? '/for-artists' : '/artists')
 }
 
-// ─── B7 曝光埋点：本页已无卡片宿主 ───
-// 裁决 A 撤除了旧「画师目录」区后，本页不再渲染 LandingArtistCard，因此
-// impression / trackExposureOnce 的挂载点随之消失。B7 的 useExposure 模块与其
-// 18 例单测保留不动——挂载点将在 B4 作品墙（PortalShowcaseWall 的 tile）上重接，
-// 那是下一批的事（B7 报告第 11 节已登记）。此处刻意不写死，避免留半截死钩子。
-
-/** 主行动滚动落点 = 下滑区的作品墙（#showcase，与冻结视觉稿同 id）。
- *  旧落点 #artist-directory 已随目录区撤除；找不到元素时静默返回（不抛错、不白屏）。 */
 function scrollToShowcase() {
-  // 元素 id 必须与 PortalShowcaseWall 的 section id 一致（PORTAL_SHOWCASE_ID = 'showcase'）；
-  // 这里用字面量而非常量插值，是因为 hero.test 用源码字面量锁「落点元素真的存在」这条契约。
   const el = document.getElementById('showcase')
   if (!el) return
   // 尊重系统「减少动态效果」偏好（滚动动画同属动效）

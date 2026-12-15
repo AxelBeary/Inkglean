@@ -22,9 +22,6 @@ import { createPinia } from 'pinia'
 import zhCN from '../../../locales/zh-CN'
 import en from '../../../locales/en'
 
-// 数据层在本页是 composable（usePortalShowcase）而非直接调 api：
-// B1 未落地期间该 composable 走内置 mock（USE_MOCK=true），所以**必须打桩 composable 本身**，
-// 打桩 portalApi 是无效的（走不到）。
 // ⚠ 状态必须是**真 ref**（import 自 vue）：模板读的是 `showcase.items.value`，
 //   用普通对象字面量 `{ value: [] }` 不会被 Vue 追踪，界面永远不重渲染 → 测出来是假绿/假红。
 import { ref } from 'vue'

@@ -96,6 +96,11 @@ const MOCK_PROFILE = {
   status: 'open' as const
 }
 
+const FULL_BATCH = {
+  ...MOCK_PROFILE, batchLimit: 1, formalCount: 1,
+  bufferLimit: 1, bufferCount: 1, effectiveStatus: 'full'
+}
+
 const MOCK_PRICING = {
   styles: [],
   installments: [
@@ -337,9 +342,60 @@ describe('数据加载', () => {
     expect(composable.artist.value!.name).toBe('Alice')
   })
 
-  it('无画风配置：isStyleMode=false（页面显示空态）', async () => {
-    const { of } = await createForm({ styles: [] })
+  it('画风加载失败保留草稿，重试成功后恢复一次并保留入口预选', async () => {
+    getPublicStylesMock.mockRejectedValueOnce(new Error('网络错误'))
+    const draft = { form: { description: '画一只猫' }, styleState: { styleId: 12 } }
+    const { of } = await createForm({ draft, query: { styleId: '11', sizeId: '111' } })
+    expect(of.loadError.value).toBe(true)
+    expect(of.loading.value).toBe(false)
+    expect(confirmMock).not.toHaveBeenCalled()
+    expect(sessionStorage.getItem('orderForm_draft_alice')).toBe(JSON.stringify(draft))
+
+    await of.retryLoad()
+    expect(of.loadError.value).toBe(false)
+    expect(confirmMock).toHaveBeenCalledTimes(1)
+    expect(of.form.description).toBe('画一只猫')
+    expect(of.selectedStyleId.value).toBe(11)
+    expect(of.selectedSizeId.value).toBe(111)
+  })
+
+  it('正式位和候补位均满时，直达表单也不加载画风、不弹草稿', async () => {
+    const { of } = await createForm({
+      profile: FULL_BATCH,
+      draft: { form: { description: '保留草稿' } }
+    })
+    expect(getPublicStylesMock).not.toHaveBeenCalled()
+    expect(confirmMock).not.toHaveBeenCalled()
+    expect(of.orderBlockReason.value).toBe('errors.BATCH_FULL')
+  })
+
+  it.each([
+    ['仍可候补', { ...FULL_BATCH, bufferCount: 0, effectiveStatus: 'open' }],
+    ['仅月度展示额度耗尽', { ...FULL_BATCH, batchLimit: null, monthlyQuota: 0 }]
+  ])('%s 仍可填写和提交', async (_, profile) => {
+    const { of } = await createForm({ profile })
+    expect(of.isStyleMode.value).toBe(true)
+    of.form.clientQq = '12345678'
+    of.form.agreed = true
+    await of.submit()
+    expect(orderApi.create).toHaveBeenCalledTimes(1)
+  })
+
+  it('暂停接单不请求画风、不触碰草稿', async () => {
+    const { of } = await createForm({
+      profile: { ...MOCK_PROFILE, status: 'break' },
+      draft: { form: { description: '画一只猫' } }
+    })
+    expect(of.loadError.value).toBe(false)
+    expect(getPublicStylesMock).not.toHaveBeenCalled()
+    expect(confirmMock).not.toHaveBeenCalled()
+  })
+
+  it('无画风配置显示空态，不触碰草稿', async () => {
+    const { of } = await createForm({ styles: [], draft: { form: { description: '画一只猫' } } })
+    expect(of.loadError.value).toBe(false)
     expect(of.isStyleMode.value).toBe(false)
+    expect(confirmMock).not.toHaveBeenCalled()
   })
 
   it('单画风：自动选中唯一画风，isMultiStyle=false', async () => {
@@ -1227,9 +1283,21 @@ describe('提交', () => {
 })
 
 // ─── #65 尾巴清收：提交时二次校验接单状态 ───
-// 入口门禁（OrderForm 的 artistNotOpen 空态）只看挂载时快照；客户填表期间画师切 full/break/hidden
+// 入口门禁（OrderForm 的 orderBlockReason 空态）只看挂载时快照；客户填表期间画师切 full/break/hidden
 // 时，提交前现拉画像复核：非 open 回写 artist（空态横幅立即生效）并拦下，不发注定 400 的请求。
 describe('#65 提交时二次校验接单状态', () => {
+  it('填写期间最后一个候补位被占用，停止提交并显示已满', async () => {
+    const { of } = await createForm()
+    of.form.clientQq = '12345678'
+    of.form.agreed = true
+    getProfileMock.mockResolvedValueOnce(FULL_BATCH)
+    await of.submit()
+    expect(orderApi.create).not.toHaveBeenCalled()
+    expect(of.submitting.value).toBe(false)
+    expect(ElMessage.error).toHaveBeenCalledWith('errors.BATCH_FULL')
+    expect(of.orderBlockReason.value).toBe('errors.BATCH_FULL')
+  })
+
   it('挂载时 open、提交瞬间画师已切 full → 拦下：回写 artist、提示、不发 create', async () => {
     const { of } = await createForm()
     of.form.clientQq = '12345678'

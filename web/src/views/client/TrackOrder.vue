@@ -15,12 +15,11 @@
           <el-form-item :label="$t('track.linkLabel')">
             <el-input
               v-model="linkInput" :placeholder="$t('track.linkPlaceholder')" clearable
-              @keyup.enter="searchFromInput"
             />
           </el-form-item>
           <p class="link-hint">{{ $t('track.pasteHint') }}</p>
           <el-form-item>
-            <el-button type="primary" @click="searchFromInput" :loading="searching" style="width: 100%">
+            <el-button type="primary" native-type="submit" :loading="searching" style="width: 100%">
               {{ $t('track.search') }}
             </el-button>
           </el-form-item>
@@ -104,15 +103,13 @@
         </div>
 
         <!-- 排队状态靠近结果标题；仍使用服务端公开的排位字段 -->
-        <div class="position-info" v-if="order.position">
-          <el-alert type="info" :closable="false" show-icon>
-            {{ $t('track.positionText', { pos: order.position, total: order.total }) }}
-          </el-alert>
-        </div>
-        <div class="position-info" v-if="order.queueStatus === 'queued'">
-          <el-alert type="warning" :closable="false" show-icon>
+        <div class="position-info" v-if="order.queueStatus === 'queued' || order.position">
+          <el-alert v-if="order.queueStatus === 'queued'" type="warning" :closable="false" show-icon>
             <template v-if="order.queuePosition">{{ $t('track.queuedPosition', { pos: order.queuePosition }) }}</template>
             <template v-else>{{ $t('track.queued') }}</template>
+          </el-alert>
+          <el-alert v-else type="info" :closable="false" show-icon>
+            {{ $t('track.positionText', { pos: order.position, total: order.total }) }}
           </el-alert>
         </div>
 
