@@ -1,4 +1,3 @@
-import { ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
 import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { statSync } from 'fs'
 import { resolve, sep } from 'path'
@@ -238,7 +237,7 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
     const result = orderService.getClientQueuePosition((request.params as { orderNo: string }).orderNo, token)
     if (!result) throw new AppError(E.ORDER_NOT_FOUND, 404)
 
-    const { order, position, total } = result
+    const { order, position, total, queueStatus } = result
     const { deliveryOnly, deliverables } = requireClientDeliveryAccess(order)
     if (deliveryOnly) {
       if (!deliverables.some(isStoredDeliverable)) throw new AppError(E.ORDER_NOT_FOUND, 404)
@@ -304,19 +303,8 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
       queueZone: order.queue_zone || 'formal',
       // L-5（审计 七#1）: 后端不再硬编码「排队中」中文绕过 i18n——只下发状态键与位次，
       // 文案由前端 TrackOrder 按键走 $t 渲染
-      queueStatus: order.queue_zone === 'buffer' ? 'queued' : null,
-      queuePosition: (() => {
-        if (order.queue_zone !== 'buffer') return null
-        const artist = db.prepare('SELECT hide_queue_position FROM artists WHERE id = ?').get(order.artist_id) as { hide_queue_position: number } | undefined
-        if (artist?.hide_queue_position) return null
-        // 计算缓冲区位次
-        const bufferQueue = db.prepare(`
-          SELECT id FROM orders WHERE artist_id = ? AND queue_zone = 'buffer' AND ${ACTIVE_ORDER_SQL}
-          ORDER BY queue_position ASC
-        `).all(order.artist_id) as Array<{ id: number }>
-        const pos = bufferQueue.findIndex(o => o.id === order.id) + 1
-        return pos > 0 ? pos : null
-      })(),
+      queueStatus,
+      queuePosition: queueStatus === 'queued' ? position : null,
       createdAt: order.created_at,
       updatedAt: order.updated_at
     }

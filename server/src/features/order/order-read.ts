@@ -131,32 +131,41 @@ export function getArtistOrders(artistId: number, status: string | undefined, { 
   return { items, total, page, pageSize }
 }
 
+interface ClientQueuePosition {
+  order: OrderDetail
+  description: string | null
+  references: Array<{ file_path: string; original_name?: string | null }>
+  queueStatus: 'queued' | null
+  position: number | null
+  total: number | null
+}
+
 /**
  * 客户查询排队位置（F1 围剿：需订单号 + 高熵客户令牌验证身份）
  * R18: clientOnly=true，客户只看自己上传的参考图
  */
-export function getClientQueuePosition(orderNo: string, customerToken: string): { order: OrderDetail; description: string | null; references: Array<{ file_path: string; original_name?: string | null }>; position: number | null; total: number | null } | null {
+export function getClientQueuePosition(orderNo: string, customerToken: string): ClientQueuePosition | null {
   // F1 围剿：身份验证改为高熵令牌（QQ 不再作为查询凭据）
   const order = getClientOrderByToken(orderNo, customerToken)
   if (!order) return null
 
   // U1: 客户回顾需求描述 + 参考图（getOrder 的 clientOnly 已过滤 source='client'）
-  const base = {
+  const terminal = ['delivered', 'cancelled'].includes(order.status)
+  const base: ClientQueuePosition = {
     order,
     description: order.description ?? null,
-    references: order.references || []
+    references: order.references || [],
+    queueStatus: !terminal && order.queue_zone === 'buffer' ? 'queued' : null,
+    position: null,
+    total: null
   }
 
-  if (['delivered', 'cancelled'].includes(order.status)) {
-    return { ...base, position: null, total: null }
-  }
+  if (terminal) return base
 
   // 审计 #21-10：画师开启隐藏队列位次时，位次与总数都不下发（此前只藏了 buffer 侧的 queuePosition）
   const queuePref = db.prepare('SELECT hide_queue_position FROM artists WHERE id = ?')
     .get(order.artist_id) as { hide_queue_position: number } | undefined
-  if (queuePref?.hide_queue_position) {
-    return { ...base, position: null, total: null }
-  }
+  if (queuePref?.hide_queue_position) return base
 
   // 内联活跃队列查询（避免循环引用 order-queue.service.js）
   const queue = db.prepare(`
@@ -166,7 +175,7 @@ export function getClientQueuePosition(orderNo: string, customerToken: string): 
   `).all(order.artist_id, order.queue_zone || 'formal') as Array<{ id: number }>
   const position = queue.findIndex(o => o.id === order.id) + 1
 
-  return { ...base, position, total: queue.length }
+  return { ...base, position: position || null, total: queue.length }
 }
 
 /**

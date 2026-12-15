@@ -20,58 +20,73 @@ export function getZoneCounts(artistId: number): { formal: number; buffer: numbe
   return { formal: countActiveZoneOrders(artistId, 'formal'), buffer: countActiveZoneOrders(artistId, 'buffer') }
 }
 
-/**
- * S5: 获取画师本月已用额度（本月创建的未取消订单数）
- * @returns {{ used: number, quota: number|null, remaining: number|null }}
- */
-export function getMonthlyUsage(artistId: number, monthlyQuota: number | null): { used: number; quota: number | null; remaining: number | null } {
-  if (monthlyQuota == null) return { used: 0, quota: null, remaining: null }
-  // #16 修复：用本地时区月初（复用 date.ts 的 localMonthStartSqlite），避免 UTC+8 月初 08:00 才重置
-  const monthStart = localMonthStartSqlite()
-  const used = (db.prepare(`
-    SELECT COUNT(*) as c FROM orders
-    WHERE artist_id = ? AND status != 'cancelled' AND created_at >= ?
-  `).get(artistId, monthStart) as { c: number }).c
-  return { used, quota: monthlyQuota, remaining: Math.max(0, monthlyQuota - used) }
+interface SlotCounts {
+  formal: number
+  buffer: number
+  used: number
 }
 
-/**
- * 计算客户主页名额显示文案（SPEC-004 §3 + S5 额度池）
- * batch_limit=NULL 且 monthly_quota=NULL → null（不启用名额/额度系统）
- */
+const EMPTY_COUNTS: SlotCounts = { formal: 0, buffer: 0, used: 0 }
+
+/** 在途订单占用席位。本月创建的未取消订单即使已交付，仍计入月额度。 */
+function getSlotCounts(ids: number[]): Map<number, SlotCounts> {
+  if (ids.length === 0) return new Map()
+  const rows = db.prepare(`
+    SELECT artist_id,
+           COUNT(*) FILTER (WHERE queue_zone = 'formal' AND ${ACTIVE_ORDER_SQL}) AS formal,
+           COUNT(*) FILTER (WHERE queue_zone = 'buffer' AND ${ACTIVE_ORDER_SQL}) AS buffer,
+           COUNT(*) FILTER (WHERE status != 'cancelled' AND created_at >= ?) AS used
+    FROM orders WHERE artist_id IN (SELECT value FROM json_each(?))
+    GROUP BY artist_id
+  `).all(localMonthStartSqlite(), JSON.stringify(ids)) as Array<SlotCounts & { artist_id: number }>
+  return new Map(rows.map(row => [row.artist_id, row]))
+}
+
+function monthlyUsage(quota: number, used: number) {
+  return { used, quota, remaining: Math.max(0, quota - used) }
+}
+
+export function getMonthlyUsage(artistId: number, monthlyQuota: number | null) {
+  if (monthlyQuota == null) return { used: 0, quota: null, remaining: null }
+  return monthlyUsage(monthlyQuota, getSlotCounts([artistId]).get(artistId)?.used ?? 0)
+}
+
+/** 目录、精选、主页按同一份统计推导展示态。保留画师手动状态，月额度优先于当前席位。 */
+function describeSlots(artist: Artist, { formal, buffer, used }: SlotCounts) {
+  const { status, batch_limit, buffer_limit, monthly_quota } = artist
+  const quotaInfo = monthly_quota == null ? null : monthlyUsage(monthly_quota, used)
+  function result(slotDisplay: string | null, effectiveStatus = status) {
+    return { slotDisplay, effectiveStatus, quotaInfo, formalCount: formal, bufferCount: buffer }
+  }
+
+  if ((batch_limit == null && !quotaInfo) || isArtistHomeHidden(artist)) return result(null)
+  if (status === 'break') return result('休息中')
+  if (status === 'full') return result(formal > 0 ? '已接满' : '暂停接单')
+  if (quotaInfo?.remaining === 0) return result('本月已约满', 'full')
+  if (batch_limit != null) {
+    if (formal < batch_limit) return result(`开放中 · 剩 ${batch_limit - formal} 席`)
+    if (buffer < buffer_limit) return result('可候补')
+    return result('已接满', 'full')
+  }
+  return result(quotaInfo ? `开放中 · 本月剩 ${quotaInfo.remaining} 单` : null)
+}
+
+export function getArtistSlots(artist: Artist) {
+  return describeSlots(artist, getSlotCounts([artist.id]).get(artist.id) ?? EMPTY_COUNTS)
+}
+
 export function computeSlotDisplay(artist: Artist): string | null {
-  const hasBatchLimit = artist.batch_limit != null
-  const hasQuota = artist.monthly_quota != null
-  if (!hasBatchLimit && !hasQuota) return null
+  return getArtistSlots(artist).slotDisplay
+}
 
-  if (artist.status === 'break') return '休息中'
-  // v76：隐身判定收敛到 helper，纳入平台下架（下架主页不展示名额/排队）
-  if (isArtistHomeHidden(artist)) return null
-
-  if (artist.status === 'full') {
-    const formal = countActiveZoneOrders(artist.id, 'formal')
-    return formal > 0 ? '已接满' : '暂停接单'
+/** 仅为设置过限额的开放画师批量查订单。无订单时也需处理月额度为零的情况。 */
+export function getFullArtistIds(artists: Artist[]): Set<number> {
+  const limited = artists.filter(a => a.status === 'open' && (a.batch_limit != null || a.monthly_quota != null))
+  const counts = getSlotCounts(limited.map(a => a.id))
+  const full = new Set<number>()
+  for (const artist of limited) {
+    const slots = describeSlots(artist, counts.get(artist.id) ?? EMPTY_COUNTS)
+    if (slots.effectiveStatus === 'full') full.add(artist.id)
   }
-
-  // S5: 月度额度检查（优先于名额——额度耗尽即约满，无论名额剩余）
-  const quota = hasQuota ? getMonthlyUsage(artist.id, artist.monthly_quota) : null
-  // P1 strictNullChecks: hasQuota=true 时 monthly_quota 必非 null，getMonthlyUsage 返回 remaining 必非 null（断言仅类型层，不改变运行时）
-  if (quota && quota.remaining! <= 0) return '本月已约满'
-
-  // status = open
-  if (hasBatchLimit) {
-    // P1 strictNullChecks: hasBatchLimit=true 即 batch_limit != null（断言仅类型层）
-    const N = artist.batch_limit!
-    const M = artist.buffer_limit ?? 0
-    const { formal, buffer } = getZoneCounts(artist.id)
-    if (formal < N) {
-      const remaining = N - formal
-      return `开放中 · 剩 ${remaining} 席`
-    }
-    if (buffer < M) return '可候补'
-    return '已接满'
-  }
-
-  // 仅额度池（无名额限制）——走到此处说明 hasQuota=true，quota 必非 null（断言仅类型层）
-  return `开放中 · 本月剩 ${quota!.remaining} 单`
+  return full
 }
