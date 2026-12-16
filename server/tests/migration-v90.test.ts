@@ -88,7 +88,8 @@ describe('迁移 v90: 订单时区 + 三轨日期 + order_date_events（REQ-045 
       expect(info, `orders.${col} 应存在`).toBeTruthy()
       expect(info!.type).toBe('TEXT')
       expect(info!.notnull, `${col} 应可空`).toBe(0)
-      expect(info!.dflt_value, `${col} 默认值应为 NULL`).toBeNull()
+      // SQLite 对 `TEXT DEFAULT NULL` 在 PRAGMA table_info 返回字面量 'NULL'（不写 DEFAULT 返回 null）
+      expect(info!.dflt_value === null || info!.dflt_value === 'NULL', `${col} 默认值应为 NULL`).toBe(true)
     }
     fresh.close()
   })

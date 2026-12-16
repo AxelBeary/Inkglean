@@ -57,11 +57,20 @@ export interface RecordOrderDateEventParams {
 }
 
 /** note 防御：剥除控制字符（保留换行/制表，与序列化器 scrubStatementText 同口径）+ 截断 200 字 */
-const CONTROL_CHARS = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g
+function stripControlChars(input: string): string {
+  let out = ''
+  for (let i = 0; i < input.length; i++) {
+    const code = input.charCodeAt(i)
+    if (code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f)) {
+      out += input[i]
+    }
+  }
+  return out
+}
 
 function scrubNote(note: string | null | undefined): string | null {
   if (typeof note !== 'string') return null
-  const cleaned = note.replace(CONTROL_CHARS, '').trim().slice(0, 200)
+  const cleaned = stripControlChars(note).trim().slice(0, 200)
   return cleaned === '' ? null : cleaned
 }
 

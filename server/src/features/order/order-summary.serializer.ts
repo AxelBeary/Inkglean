@@ -156,7 +156,14 @@ function normalizeTimezone(value: string | null | undefined): string | null {
 
 /** 语句防御：剥除控制字符（保留换行/制表），其余原样（中性记录由调用方保证） */
 function scrubStatementText(value: string): string {
-  return value.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '')
+  let out = ''
+  for (let i = 0; i < value.length; i++) {
+    const code = value.charCodeAt(i)
+    if (code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f)) {
+      out += value[i]
+    }
+  }
+  return out
 }
 
 // ─── 核心序列化 ───

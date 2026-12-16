@@ -4,7 +4,6 @@
 // 3) 模板包无 dashboard 字段 → 零 PUT、零副作用（取消路径由面板保证不发事件）。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { defineComponent } from 'vue'
 
 const h = vi.hoisted(() => ({
   getProfile: vi.fn(),
@@ -17,9 +16,13 @@ const h = vi.hoisted(() => ({
   toggleArtistTheme: vi.fn()
 }))
 
-vi.mock('vue-i18n', () => ({
-  useI18n: () => ({ t: (key: string) => key })
-}))
+vi.mock('vue-i18n', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('vue-i18n')>()
+  return {
+    ...actual,
+    useI18n: () => ({ t: (key: string) => key })
+  }
+})
 
 vi.mock('element-plus', () => ({
   ElMessage: { success: h.msgSuccess, error: h.msgError, warning: h.msgWarning, info: vi.fn() },
@@ -39,19 +42,18 @@ vi.mock('../../../stores/theme.js', () => ({
   useThemeStore: () => ({ isArtistInk: false, toggleArtistTheme: h.toggleArtistTheme })
 }))
 
-// 面板打桩：只保留 props/emits 契约（挂载断言 + $emit('apply') 触发父级处理）
+// 面板与抽屉打桩：只保留 props/emits 契约，避免抽屉 onMounted 取数干扰调用计数
 vi.mock('../../../components/artist/dashboard/TemplateTransferPanel.vue', () => ({
-  default: defineComponent({
+  default: {
     name: 'TemplateTransferPanel',
     props: { dashboardPrefs: { type: Object, default: null }, showcaseConfig: { type: Object, default: null } },
     emits: ['apply'],
     template: '<div class="ttp-stub" />'
-  })
+  }
 }))
 
-// 抽屉打桩：避免其 onMounted 取数干扰本用例的调用计数
 vi.mock('../../../components/artist/dashboard/DashboardPrefsDrawer.vue', () => ({
-  default: defineComponent({ name: 'DashboardPrefsDrawer', template: '<div class="drawer-stub" />' })
+  default: { name: 'DashboardPrefsDrawer', template: '<div class="drawer-stub" />' }
 }))
 
 import Preferences from '../Preferences.vue'

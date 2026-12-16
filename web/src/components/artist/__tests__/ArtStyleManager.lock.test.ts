@@ -94,7 +94,7 @@ function gatedPut(): { release: () => void } {
 
 describe('ArtStyleManager 排序在途锁（P2-3）', () => {
   beforeEach(() => {
-    h.getArtStyles.mockReset().mockResolvedValue(cloneFixture())
+    h.getArtStyles.mockReset().mockImplementation(async () => cloneFixture())
     h.getProfile.mockReset().mockResolvedValue({ multi_style_enabled: 1 })
     h.getArtworks.mockReset().mockResolvedValue([])
     h.getAddonTemplates.mockReset().mockResolvedValue([])
