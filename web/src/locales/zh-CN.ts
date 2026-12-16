@@ -1661,7 +1661,30 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     receiptTotal: '合计金额',
     receiptPaid: '已付',
     receiptRemaining: '待付',
-    receiptNote: '逐笔收款明细将在后续版本提供'
+    receiptNote: '逐笔收款明细将在后续版本提供',
+    // REQ-045 W7B（I19/I21）：三轨日期事实卡 + 变更时间线 + 终态中性提示 + 单次 .ics
+    dateFacts: {
+      title: '交付日期',
+      buyerExpected: '买家期望日期',
+      artistDeadline: '画师预计交付日',
+      confirmed: '双方确认交付日',
+      notRecorded: '未记录',
+      tzLabel: '订单时区',
+      icsBtn: '添加到日历 (.ics)',
+      icsRescheduleHint: '若后续改期，请回到查单页重新添加',
+      noTimezone: '未指定订单时区，仅显示原始日期，不提供倒计或日历提醒',
+      cancelledNotice: '本订单已取消，不再推进或提醒交付',
+      deliveredNotice: '本订单已完成交付',
+      historyTitle: '日期变更记录',
+      noteLabel: '附言',
+      fields: {
+        deadline: '画师预计交付日',
+        startDate: '开工日',
+        buyerExpectedDate: '买家期望日期',
+        confirmedDeliveryDate: '双方确认交付日',
+        orderTimezone: '订单时区'
+      }
+    }
   },
 
   // 迁移 v81: 过程稿（客户侧展示 + 画师侧管理；键前缀 preview.）

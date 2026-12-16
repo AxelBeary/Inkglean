@@ -1641,7 +1641,30 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     receiptTotal: 'Total',
     receiptPaid: 'Paid',
     receiptRemaining: 'Remaining',
-    receiptNote: 'Per-payment details are coming soon.'
+    receiptNote: 'Per-payment details are coming soon.',
+    // REQ-045 W7B (I19/I21): three-track date facts + change history + final-state notice + one-shot .ics
+    dateFacts: {
+      title: 'Delivery dates',
+      buyerExpected: 'Buyer expected date',
+      artistDeadline: 'Artist estimated delivery',
+      confirmed: 'Agreed delivery date',
+      notRecorded: 'Not recorded',
+      tzLabel: 'Order timezone',
+      icsBtn: 'Add to calendar (.ics)',
+      icsRescheduleHint: 'If the date changes later, come back to this page and add it again',
+      noTimezone: 'No order timezone specified — only the raw date is shown, with no countdown or calendar reminder',
+      cancelledNotice: 'This order has been cancelled and will no longer progress or send delivery reminders',
+      deliveredNotice: 'This order has been delivered',
+      historyTitle: 'Date change history',
+      noteLabel: 'Note',
+      fields: {
+        deadline: 'Artist estimated delivery',
+        startDate: 'Start date',
+        buyerExpectedDate: 'Buyer expected date',
+        confirmedDeliveryDate: 'Agreed delivery date',
+        orderTimezone: 'Order timezone'
+      }
+    }
   },
 
   // v81: work-in-progress images (client display + artist management; key prefix preview.)

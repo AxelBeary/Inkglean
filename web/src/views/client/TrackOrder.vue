@@ -139,6 +139,9 @@
           </el-descriptions-item>
         </el-descriptions>
 
+        <!-- REQ-045 W7B：三轨日期/变更时间线/终态提示/单次 .ics 整卡独立（本页仅接线） -->
+        <OrderDateFactsCard :order="order" />
+
         <!-- 迁移 v81：免费修改次数（limit=0 = 不限 → 整块不渲染，存量订单零变化；
              剩余为 0 时只用中性灰提示，不做红色告警——客户没有发起修改的入口，警告无意义且吓人） -->
         <div v-if="revisionQuota && revisionQuota.limit > 0" class="revision-quota">
@@ -272,6 +275,7 @@ import { loadLegalInfo } from '../../composables/useLegalInfo'
 import TrackLegalNotice from '../../components/client/TrackLegalNotice.vue'
 // D2 拆卡：过程稿块独立成卡（模板/样式/排序口径随之搬走），本页只保留接线
 import TrackPreviewsCard from '../../components/client/TrackPreviewsCard.vue'
+import OrderDateFactsCard from '../../components/client/OrderDateFactsCard.vue'
 import { ORDER_STATUS_TYPE } from '../../constants/order'
 import { useTrackDownloads } from '../../composables/useTrackDownloads'
 import { useNextDueCents } from '../../composables/useNextDueCents'
