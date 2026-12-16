@@ -48,7 +48,17 @@ export default {
     viewShowcase: '查看我的橱窗',
     share: '分享我的橱窗',
     shareAria: '复制我的橱窗公开链接',
-    copied: '链接已复制'
+    copied: '链接已复制',
+    // REQ-045 W6-Tools: 空态轻量次级直达入口
+    tryDemo: '演练一单'
+  },
+  // REQ-045 W6-Tools: 本地试样实验室页（骨架对比 + 积木试玩双页签）
+  showcaseLab: {
+    notice: '本地试样实验室：只用虚构样本预览，绝不改动你已发布的橱窗',
+    backToWorkbench: '返回工作台',
+    tabsLabel: '实验室功能切换',
+    tabSkeletons: '三种门面骨架对比',
+    tabBlocks: '键盘/触屏积木排布试玩'
   },
   errors: {
     // 认证
@@ -413,6 +423,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // 812-tools-a: 新工具波 A（报价单/压图改尺寸；改稿计数已随 v128 下架，订单详情改用真实修改记录）
     quote: '报价单',
     imageResize: '压图改尺寸',
+    // REQ-045 W6-Tools: 自助演练单 / 本地试样实验室（工具组菜单项）
+    demoOrder: '演练一单',
+    showcaseLab: '本地试样实验室',
     // REQ-016 C: 侧边栏分组标题
     groupWork: '工作', groupBiz: '经营', groupTools: '工具', groupFront: '门面',
     // 工具箱收纳（纸墨提案 §5.5：导航一个把手 + 四个分类格子）

@@ -44,7 +44,10 @@ export const TOOLS_MENU_ITEMS: ToolMenuItem[] = [
   // 效率：吃什么/速记/截稿日
   { index: '/tools/food', icon: ForkSpoon, labelKey: 'menu.foodMenu', cat: 'efficiency' },
   { index: '/tools/note', icon: Notebook, labelKey: 'menu.quickNote', cat: 'efficiency' },
-  { index: '/tools/deadline', icon: AlarmClock, labelKey: 'menu.deadlineAdvice', cat: 'efficiency' }
+  { index: '/tools/deadline', icon: AlarmClock, labelKey: 'menu.deadlineAdvice', cat: 'efficiency' },
+  // REQ-045 W6-Tools: 自助演练单 / 本地试样实验室（画师直觉入口，归效率分类）
+  { index: '/tools/demo-order', icon: Document, labelKey: 'menu.demoOrder', cat: 'efficiency' },
+  { index: '/tools/showcase-lab', icon: Grid, labelKey: 'menu.showcaseLab', cat: 'efficiency' }
 ]
 
 /** 四个分类格子（顺序即展示顺序） */

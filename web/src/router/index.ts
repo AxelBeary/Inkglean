@@ -113,6 +113,10 @@ const routes: RouteRecordRaw[] = [
       // 812-tools-a: 改稿计数器已随 v128 下架（订单详情改用真实修改记录）
       // 812-tools-a: 压图改尺寸（工具页）
       { path: 'tools/image-resize', name: 'ArtistImageResize', component: () => import('../views/artist/ImageResize.vue'), meta: { titleKey: 'menu.imageResize', requiresAuth: true } },
+      // REQ-045 W6-Tools: 自助演练单（纯内存演示，不碰真实订单）
+      { path: 'tools/demo-order', name: 'ArtistDemoOrder', component: () => import('../views/artist/DemoOrderPage.vue'), meta: { titleKey: 'menu.demoOrder', requiresAuth: true } },
+      // REQ-045 W6-Tools: 本地试样实验室（门面骨架对比 + 积木排布试玩）
+      { path: 'tools/showcase-lab', name: 'ArtistShowcaseLab', component: () => import('../views/artist/ShowcaseLabPage.vue'), meta: { titleKey: 'menu.showcaseLab', requiresAuth: true } },
       { path: 'stats', name: 'ArtistStats', component: () => import('../views/artist/StatsPage.vue'), meta: { titleKey: 'menu.stats', requiresAuth: true } },
       // 817 修复：价格管理归入嵌套路由（TierManage 不再内嵌 ArtistLayout，布局单实例不重挂）
       { path: 'tiers', name: 'ArtistTiers', component: () => import('../views/artist/TierManage.vue'), meta: { titleKey: 'menu.tiers', requiresAuth: true } },

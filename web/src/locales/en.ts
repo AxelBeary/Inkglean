@@ -46,7 +46,17 @@ export default {
     viewShowcase: 'View my showcase',
     share: 'Share my showcase',
     shareAria: 'Copy my public showcase link',
-    copied: 'Link copied'
+    copied: 'Link copied',
+    // REQ-045 W6-Tools: lightweight secondary entry in the empty state
+    tryDemo: 'Run a demo order'
+  },
+  // REQ-045 W6-Tools: local sample lab page (skeleton comparison + block editor sandbox tabs)
+  showcaseLab: {
+    notice: 'Local sample lab: previews fictional samples only and never touches your published showcase',
+    backToWorkbench: 'Back to workbench',
+    tabsLabel: 'Lab feature switch',
+    tabSkeletons: 'Compare three showcase skeletons',
+    tabBlocks: 'Keyboard/touch block layout playground'
   },
   errors: {
     // Auth
@@ -411,6 +421,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // 812-tools-a: new tools wave A (quote / revision counter / image resize)
     quote: 'Quote',
     imageResize: 'Image Resize',
+    // REQ-045 W6-Tools: self demo order / local sample lab (tools group menu items)
+    demoOrder: 'Run a demo order',
+    showcaseLab: 'Local Sample Lab',
     // REQ-016 C: sidebar group titles
     groupWork: 'Work', groupBiz: 'Business', groupTools: 'Tools', groupFront: 'Storefront',
     // Toolbox reorganization (Paper-Ink proposal §5.5: one drawer handle + four category slots)

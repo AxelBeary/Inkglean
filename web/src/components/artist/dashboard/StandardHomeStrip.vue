@@ -35,6 +35,8 @@
         >
           {{ copied ? t('workbenchMode.copied') : t('workbenchMode.share') }}
         </button>
+        <!-- REQ-045 W6-Tools: 空态轻量次级直达入口「演练一单」（不依赖橱窗，无 subdomain 也保留） -->
+        <router-link to="/tools/demo-order" class="wb-btn wb-btn--demo">{{ t('workbenchMode.tryDemo') }}</router-link>
       </div>
     </template>
   </section>
@@ -133,6 +135,12 @@ async function shareShowcase(): Promise<void> {
   color: #fff;
 }
 .wb-btn--primary:hover { background: var(--color-primary-hover, var(--color-primary)); }
+/* 次级直达入口：淡墨软底，视觉权重低于三主入口 */
+.wb-btn--demo {
+  background: var(--paper2, var(--card));
+  color: var(--text-secondary);
+  font-weight: 500;
+}
 /* 窄屏：三入口不换行溢出（360px/390px 零横向溢出） */
 @media (max-width: 600px) {
   .wb-strip { padding: 14px 16px; }
