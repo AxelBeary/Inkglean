@@ -14,7 +14,9 @@
       <button
         type="button" class="ttp-btn" data-ttp="export-btn"
         @click="doExport"
-      >{{ t('templateTransfer.exportBtn') }}</button>
+      >
+        {{ t('templateTransfer.exportBtn') }}
+      </button>
 
       <div v-if="exportResult" class="ttp-export-result">
         <div class="ttp-export-head">
@@ -22,7 +24,9 @@
           <button
             type="button" class="ttp-btn ttp-btn-ghost"
             @click="copyJson"
-          >{{ copied ? t('templateTransfer.copied') : t('templateTransfer.copyBtn') }}</button>
+          >
+            {{ copied ? t('templateTransfer.copied') : t('templateTransfer.copyBtn') }}
+          </button>
         </div>
         <textarea
           class="ttp-json" data-ttp="export-json" readonly rows="8"
@@ -48,7 +52,9 @@
         <button
           type="button" class="ttp-btn" data-ttp="preview-btn" :disabled="!rawText.trim()"
           @click="startPreview"
-        >{{ t('templateTransfer.previewBtn') }}</button>
+        >
+          {{ t('templateTransfer.previewBtn') }}
+        </button>
       </div>
 
       <!-- 失败：错误原因清晰展示，输入保留 -->
@@ -87,11 +93,15 @@
           <button
             type="button" class="ttp-btn ttp-btn-primary" data-ttp="confirm-btn"
             @click="confirmApply"
-          >{{ t('templateTransfer.confirmBtn') }}</button>
+          >
+            {{ t('templateTransfer.confirmBtn') }}
+          </button>
           <button
             type="button" class="ttp-btn ttp-btn-ghost" data-ttp="cancel-btn"
             @click="cancelPreview"
-          >{{ t('templateTransfer.cancelBtn') }}</button>
+          >
+            {{ t('templateTransfer.cancelBtn') }}
+          </button>
         </div>
       </div>
     </div>

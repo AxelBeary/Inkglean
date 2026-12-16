@@ -114,13 +114,17 @@
         class="ose-btn"
         :disabled="!summary"
         @click="copyText"
-      >{{ t('orderSummaryExport.copyBtn') }}</el-button>
+      >
+        {{ t('orderSummaryExport.copyBtn') }}
+      </el-button>
       <el-button
         class="ose-btn"
         type="primary"
         :disabled="!summary"
         @click="downloadText"
-      >{{ t('orderSummaryExport.downloadBtn') }}</el-button>
+      >
+        {{ t('orderSummaryExport.downloadBtn') }}
+      </el-button>
     </template>
   </el-dialog>
 </template>

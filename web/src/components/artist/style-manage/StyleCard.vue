@@ -19,12 +19,16 @@
             type="button" class="style-move-btn" :disabled="isFirst"
             :aria-label="$t('styleSort.moveUp')" :title="$t('styleSort.moveUp')"
             @click="emit('move-up')"
-          >↑</button>
+          >
+            ↑
+          </button>
           <button
             type="button" class="style-move-btn" :disabled="isLast"
             :aria-label="$t('styleSort.moveDown')" :title="$t('styleSort.moveDown')"
             @click="emit('move-down')"
-          >↓</button>
+          >
+            ↓
+          </button>
         </div>
         <div class="style-card-actions">
           <!-- 多画风关闭时：非默认画风可设为默认 -->
