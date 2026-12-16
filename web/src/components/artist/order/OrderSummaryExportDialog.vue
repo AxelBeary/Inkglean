@@ -254,12 +254,16 @@ function buildPlainText(s: DesensitizedOrderSummaryV1): string {
   return lines.join('\n')
 }
 
-/** 复制纯文本摘要（客户端主动操作，无网络请求） */
+/** 复制纯文本摘要（客户端主动操作，无网络请求；权限受限时优雅兜底不抛未处理拒绝） */
 async function copyText(): Promise<void> {
-  const props = getCurrentSummary()
-  if (props === null) return
-  const text = buildPlainText(props)
-  await navigator.clipboard.writeText(text)
+  const current = getCurrentSummary()
+  if (current === null) return
+  const text = buildPlainText(current)
+  try {
+    await navigator.clipboard?.writeText(text)
+  } catch {
+    // 非安全上下文或剪贴板权限拒绝时静默降级，用户仍可使用下载按钮
+  }
 }
 
 /** 下载纯文本摘要 (.txt)（Blob 本地生成，无网络请求） */

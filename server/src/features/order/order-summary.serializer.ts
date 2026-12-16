@@ -139,14 +139,19 @@ function normalizeCents(value: number | null | undefined, field: string): number
 }
 
 /**
- * 时区防御：仅接受 IANA 形态（Asia/Shanghai、Etc/GMT-8、UTC+8 等字符集），
+ * 时区防御：仅接受 Intl.DateTimeFormat 可解析的合法 IANA 时区（与前端 I21 买家日历同口径），
  * 长度钳 64；其余一律视为「无法确认」→ null（不猜、不从服务器时区推断）。
  */
 function normalizeTimezone(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null
   const tz = value.trim()
   if (tz === '' || tz.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(tz)) return null
-  return tz
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: tz })
+    return tz
+  } catch {
+    return null
+  }
 }
 
 /** 语句防御：剥除控制字符（保留换行/制表），其余原样（中性记录由调用方保证） */
