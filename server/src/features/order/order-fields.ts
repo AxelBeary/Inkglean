@@ -5,6 +5,7 @@ import { toSqliteDate, toLocalDateString, isValidLocalDateString } from '../../u
 import type { OrderDetail } from '../../types/entities.js'
 import { getOrder } from './order-read.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
+import { isValidIanaTimezone, recordOrderDateEvent } from './order-date-events.service.js'
 
 // ============================================
 // 订单服务 - 单字段/备注更新子域（从 order.service.ts 拆出）
@@ -41,10 +42,29 @@ export function updateOrderChecked(
 }
 
 /**
+ * REQ-045（W7A · v90）：截稿日更新附带的可选时区与附言。
+ * orderTimezone 未传（undefined）= 不碰时区；显式传 null = 清除时区；
+ * 传非空字符串则须经 isValidIanaTimezone，否则 400 VALIDATION。
+ * dateNote 只作为日期变更历史的附言，不影响任何列值。
+ */
+export interface DeadlineUpdateOptions {
+  orderTimezone?: string | null
+  dateNote?: string | null
+}
+
+/**
  * 更新订单截稿日（v0.15 R51）
  * deadline: ISO 8601 字符串 或 null（清除）
+ * REQ-045：同事务可选更新 order_timezone，并在 deadline / order_timezone 确实变化时
+ * 写入 order_date_events 真实历史；**绝不修改 confirmed_delivery_date**。
+ * 既有三参调用（不传 options）行为与旧版完全一致，仅额外在 deadline 变化时留痕。
  */
-export function updateDeadline(orderId: number, deadline: string | null, expectedVersion?: number): OrderDetail {
+export function updateDeadline(
+  orderId: number,
+  deadline: string | null,
+  expectedVersion?: number,
+  options?: DeadlineUpdateOptions
+): OrderDetail {
   const order = getOrder(orderId)
   if (!order) throw new AppError(E.ORDER_NOT_FOUND)
 
@@ -79,16 +99,65 @@ export function updateDeadline(orderId: number, deadline: string | null, expecte
     }
   }
 
-  updateOrderChecked(orderId, expectedVersion, 'deadline = ?', normalized)
+  // REQ-045：时区校验——非空且不合法一律 400（在事务外先拒，不产生任何历史行）
+  const tzProvided = options !== undefined && options.orderTimezone !== undefined
+  let normalizedTz: string | null = null
+  if (tzProvided && options!.orderTimezone !== null) {
+    const raw = options!.orderTimezone
+    if (typeof raw !== 'string' || raw.trim() === '' || !isValidIanaTimezone(raw)) {
+      throw new AppError(E.VALIDATION, 400, { field: 'orderTimezone', value: String(raw) })
+    }
+    normalizedTz = raw.trim()
+  }
+  const dateNote = options?.dateNote ?? null
 
-  return getOrder(orderId)!
+  // REQ-045：更新 + 留痕同事务（旧值先读、乐观锁更新、确实变化才写 order_date_events）
+  return db.transaction(() => {
+    const oldDeadline = (order.deadline as string | null) ?? null
+    const oldTz = (order.order_timezone as string | null) ?? null
+    const tzForEvent = tzProvided ? normalizedTz : oldTz
+
+    if (tzProvided) {
+      updateOrderChecked(orderId, expectedVersion, 'deadline = ?, order_timezone = ?', normalized, normalizedTz)
+    } else {
+      updateOrderChecked(orderId, expectedVersion, 'deadline = ?', normalized)
+    }
+
+    if (normalized !== oldDeadline) {
+      recordOrderDateEvent(db, {
+        orderId, field: 'deadline', actorRole: 'artist',
+        oldValue: oldDeadline, newValue: normalized,
+        note: dateNote, orderTimezone: tzForEvent
+      })
+    }
+    if (tzProvided && normalizedTz !== oldTz) {
+      recordOrderDateEvent(db, {
+        orderId, field: 'order_timezone', actorRole: 'artist',
+        oldValue: oldTz, newValue: normalizedTz,
+        note: dateNote, orderTimezone: normalizedTz
+      })
+    }
+
+    return getOrder(orderId)!
+  })()
+}
+
+/** REQ-045：开工日更新附言（仅作日期变更历史 note，不影响列值） */
+export interface StartDateUpdateOptions {
+  dateNote?: string | null
 }
 
 /**
  * v0.26 B: 更新订单开工日
  * startDate: 'YYYY-MM-DD' 字符串 或 null（清除）
+ * REQ-045：值确实变化时同事务写 order_date_events 真实历史。
  */
-export function updateStartDate(orderId: number, startDate: string | null, expectedVersion?: number): OrderDetail {
+export function updateStartDate(
+  orderId: number,
+  startDate: string | null,
+  expectedVersion?: number,
+  options?: StartDateUpdateOptions
+): OrderDetail {
   const order = getOrder(orderId)
   if (!order) throw new AppError(E.ORDER_NOT_FOUND)
 
@@ -109,9 +178,19 @@ export function updateStartDate(orderId: number, startDate: string | null, expec
     }
   }
 
-  updateOrderChecked(orderId, expectedVersion, 'start_date = ?', normalized)
-
-  return getOrder(orderId)!
+  // REQ-045：更新 + 留痕同事务（确实变化才写 order_date_events）
+  return db.transaction(() => {
+    const oldStart = (order.start_date as string | null) ?? null
+    updateOrderChecked(orderId, expectedVersion, 'start_date = ?', normalized)
+    if (normalized !== oldStart) {
+      recordOrderDateEvent(db, {
+        orderId, field: 'start_date', actorRole: 'artist',
+        oldValue: oldStart, newValue: normalized,
+        note: options?.dateNote ?? null, orderTimezone: (order.order_timezone as string | null) ?? null
+      })
+    }
+    return getOrder(orderId)!
+  })()
 }
 
 /**
