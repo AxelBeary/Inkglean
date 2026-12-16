@@ -64,8 +64,42 @@
         </el-card>
       </div>
 
-      <!-- 右栏：快捷操作 + 留言管理（运营功能，独立分组不再堆叠） -->
+      <!-- 右栏：站点健康摘要 + 快捷操作 + 留言管理（运营功能，独立分组不再堆叠） -->
       <div class="area-right">
+        <!-- REQ-045 I06: 轻量站点健康摘要（按需拉取，失败优雅降级不阻塞页面） -->
+        <el-card shadow="never" class="admin-section-card health-sum-card">
+          <template #header>
+            <div class="card-head">
+              <span class="card-title">{{ $t('admin.health.summaryTitle') }}</span>
+              <el-button size="small" text @click="$router.push('/admin/health')">{{ $t('admin.health.viewHealth') }}</el-button>
+            </div>
+          </template>
+          <div v-if="healthLoading" class="health-sum-state">{{ $t('admin.health.summaryLoading') }}</div>
+          <div v-else-if="healthFailed" class="load-error-banner health-sum-error" role="alert">
+            <span>{{ t('common.networkError') }}</span>
+            <el-button size="small" @click="loadHealthSummary">{{ t('dashboard.retry') }}</el-button>
+          </div>
+          <template v-else-if="healthCounts">
+            <div class="health-sum-counts">
+              <div class="health-sum-chip">
+                <span class="health-sum-num health-sum-num--ok">{{ healthCounts.ok }}</span>
+                <span class="health-sum-lab">{{ $t('admin.health.statusOk') }}</span>
+              </div>
+              <div class="health-sum-chip">
+                <span class="health-sum-num health-sum-num--warn">{{ healthCounts.warn }}</span>
+                <span class="health-sum-lab">{{ $t('admin.health.statusWarn') }}</span>
+              </div>
+              <div class="health-sum-chip">
+                <span class="health-sum-num health-sum-num--fail">{{ healthCounts.fail }}</span>
+                <span class="health-sum-lab">{{ $t('admin.health.statusFail') }}</span>
+              </div>
+            </div>
+            <p class="health-sum-at">{{ $t('admin.health.summaryAt', { time: healthAtText }) }}</p>
+            <p class="health-sum-uncovered">{{ $t('admin.health.summaryUncovered', { n: HEALTH_UNCOVERED_COUNT }) }}</p>
+          </template>
+          <div v-else class="health-sum-state">{{ $t('admin.health.summaryNotChecked') }}</div>
+        </el-card>
+
         <!-- 快捷操作 -->
         <el-card shadow="never" class="admin-section-card">
           <template #header>
@@ -187,11 +221,40 @@ import { formatDateTime } from '../../utils/datetime'
 import ActivityFeed from '../../components/admin/ActivityFeed.vue'
 import { ARTIST_STATUS_TYPE } from '../../constants/order'
 import type { EpTagType } from '../../constants/order'
+// REQ-045 I06: 站点健康摘要（轻量拉取，五态计数复用 healthPresentation 纯逻辑）
+import { presentHealthChecks, countHealthStatuses, uncoveredHealthChecks, snapshotToMs } from '../../utils/healthPresentation'
+import type { HealthPresentStatus } from '../../utils/healthPresentation'
 
 const { t } = useI18n()
 const stats = ref<GlobalStats | null>(null)
 const artists = ref<AdminArtistItem[]>([])
 const loading = ref(true)
+
+// ─── REQ-045 I06: 轻量站点健康摘要（独立拉取，失败不阻塞仪表盘主体） ───
+const HEALTH_UNCOVERED_COUNT = uncoveredHealthChecks().length
+const healthLoading = ref(true)
+const healthFailed = ref(false)
+const healthCounts = ref<Record<HealthPresentStatus, number> | null>(null)
+const healthAtText = ref('')
+
+async function loadHealthSummary(): Promise<void> {
+  healthLoading.value = true
+  healthFailed.value = false
+  try {
+    const res = await adminApi.getHealth()
+    // 快照新鲜度以服务端 timestamp 为准；ok 读数过期时计入 stale，不冒充当前正常
+    const items = presentHealthChecks(res.checks || [], { snapshotAt: res.timestamp ?? null })
+    healthCounts.value = countHealthStatuses(items)
+    const atMs = snapshotToMs(res.timestamp ?? null)
+    healthAtText.value = atMs === null ? t('admin.health.summaryNotChecked') : formatDateTime(new Date(atMs).toISOString())
+  } catch {
+    // 优雅降级：只标记失败 + 重试，不给任何伪读数
+    healthCounts.value = null
+    healthFailed.value = true
+  } finally {
+    healthLoading.value = false
+  }
+}
 
 /** 画师主页状态 → EP tag type（未知状态兜底 info，与 constants/order 的 statusType/priorityType 同口径）
  *  具名函数化：模板内对 import 绑定做下标访问在 vue-tsc 3.3.x 有 dotValue 误插 .value 的回归风险 */
@@ -274,6 +337,8 @@ async function handleDeleteMessage(row: AdminGuestbookMessage) {
 }
 
 onMounted(async () => {
+  // REQ-045 I06: 健康摘要独立拉取（不 await：失败/慢响应不阻塞仪表盘主体）
+  void loadHealthSummary()
   try {
     const [s, a] = await Promise.all([
       adminApi.getStats(),
@@ -340,6 +405,23 @@ onMounted(async () => {
 /* ─── 快捷操作：卡片内按钮组（wrap 等宽节奏） ─── */
 /* 819-I：控件在右——按钮组整体右对齐 */
 .quick-list { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2, 8px); }
+
+/* REQ-045 I06: 站点健康摘要卡（计数随语义色，克制墨色说明行） */
+.health-sum-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2, 8px); }
+.health-sum-chip {
+  display: flex; flex-direction: column; align-items: center; gap: 2px;
+  padding: 10px 4px;
+  background: var(--paper2); border: 1px solid var(--line); border-radius: var(--r-m);
+}
+.health-sum-num { font-size: 22px; font-weight: bold; font-family: var(--f-d); font-variant-numeric: tabular-nums; }
+.health-sum-num--ok { color: var(--sl); }
+.health-sum-num--warn { color: var(--th); }
+.health-sum-num--fail { color: var(--zs); }
+.health-sum-lab { font-size: 12px; color: var(--ink2); }
+.health-sum-at { margin: 10px 0 0; font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
+.health-sum-uncovered { margin: 4px 0 0; font-size: 12px; color: var(--ink3); }
+.health-sum-state { font-size: 13px; color: var(--ink2); padding: 4px 0; }
+.health-sum-error { margin: 0; }
 
 /* ─── P1-B：留言加载失败横幅（复用公告页 P0 同款模式，朱砂浸染克制） ─── */
 .load-error-banner {

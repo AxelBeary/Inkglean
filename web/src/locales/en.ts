@@ -2908,7 +2908,58 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       downloaded: 'Diagnostic report downloaded', downloadFailed: 'Failed to download diagnostic report', downloadTimeout: 'Download timed out. Please retry.',
       diskNote: 'for reference only',
       statusOk: 'OK', statusWarn: 'Warning', statusFail: 'Failed',
-      emptyHint: 'Click “Run checks” to execute the 8 system checks'
+      statusUnknown: 'Unknown', statusStale: 'Stale',
+      emptyHint: 'Click “Run checks” to execute the 8 system checks',
+      // REQ-045 I06: check timestamp and freshness label (snapshot older than 5 minutes is stale)
+      checkedAtLabel: 'Last check completed', checkedAtHint: 'Results are a point-in-time snapshot; older than 5 minutes counts as stale and may not reflect the current state',
+      freshTag: 'Just checked', staleTag: 'Stale — rerun checks',
+      // REQ-045 I06: per-check card metadata (source / impact / suggested action)
+      sourceLabel: 'Check source', impactLabel: 'Impact scope', actionLabel: 'Suggested action',
+      sourceInternal: 'In-site live self-check', sourceUncovered: 'Not covered',
+      impact: {
+        db: 'Read/write of all business data (orders, messages, artists)',
+        migration: 'Database schema version; newer features may miss fields when behind',
+        uploads: 'Saving of reference images and drafts to disk',
+        disk: 'Free space for uploads and backups; uploads are rejected below the threshold',
+        integrity: 'Order data consistency; orphan records need manual fixes',
+        backup: 'Disaster recovery capability; depends on up-to-date backups',
+        secret: 'Session token security; weak secrets are rejected in production',
+        node: 'Runtime version (informational)',
+        fallback: 'No impact description for this item yet'
+      },
+      action: {
+        db: 'If failed: check the database file and disk mount, then retry',
+        migration: 'If behind: run the update command on the server to apply migrations',
+        uploads: 'If inaccessible: check upload directory permissions and mounts',
+        disk: 'If below the threshold: clean up or expand the disk before re-enabling uploads',
+        integrity: 'If orphan records exist: review order data and fix manually',
+        backup: 'If stale: run the backup script and verify the scheduled task',
+        secret: 'If weak: replace with a strong random SESSION_SECRET and restart',
+        node: 'Informational, no action needed',
+        fallback: 'Expand the details to investigate, or contact operations'
+      },
+      // REQ-045 I06: capabilities not covered (honest placeholders, always unknown, never OK)
+      uncoveredTitle: 'Capabilities not covered',
+      uncoveredHint: 'The capabilities below are outside the in-site self-check scope and are honestly marked unknown — not OK:',
+      uncovered: {
+        notify: {
+          name: 'Push notification channel',
+          desc: 'The server-side push channel is under development and not yet covered by self-checks',
+          impact: 'Failures will not proactively notify anyone; check this page manually',
+          action: 'It will be included automatically once the channel ships'
+        },
+        externalProbe: {
+          name: 'External site probe',
+          desc: 'No external probe connected; public reachability is unknown',
+          impact: 'No alert will appear here if the site becomes unreachable',
+          action: 'Connect an external probe to display it here'
+        }
+      },
+      // REQ-045 I06: dashboard site health summary
+      summaryTitle: 'Site health summary', viewHealth: 'Open system health',
+      summaryAt: 'Last checked: {time}',
+      summaryLoading: 'Loading…', summaryNotChecked: 'Not checked yet',
+      summaryUncovered: '{n} capabilities not covered, status unknown'
     },
     // 0818 Plan A: system update check (read-only panel)
     update: {
