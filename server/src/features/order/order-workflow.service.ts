@@ -232,6 +232,7 @@ export function getStageInfo(order: OrderDetail, artistId?: number): { currentSt
 /** 截稿日格式化为 X月X日（无则空串） */
 function formatDeadline(deadline: string | null): string {
   if (!deadline) return ''
+  if (deadline.length === 10) return Number(deadline.slice(5, 7)) + '月' + Number(deadline.slice(8)) + '日'
   // d3 P2: 存储串为 UTC，解析必须补 Z（同 order-fields 正确写法），否则本地时区差一天
   const d = new Date(deadline.replace(' ', 'T') + 'Z')
   if (isNaN(d.getTime())) return ''

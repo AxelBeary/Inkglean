@@ -67,6 +67,10 @@ interface FkRow {
  * 这些都是 DDL 双事实源不该漂移的查询侧索引，存在性断言即可抓住「新装库漏建索引」类真实 bug。
  */
 const KEY_INDEXES: Array<{ table: string; index: string }> = [
+  { table: 'order_payment_installments', index: 'idx_installments_order' },
+  { table: 'events', index: 'idx_events_created' },
+  { table: 'anon_tokens', index: 'idx_anon_tokens_created' },
+  { table: 'reference_uploads', index: 'idx_reference_uploads_created' },
   { table: 'invite_codes', index: 'idx_invite_codes_status' }, // v58
   { table: 'discount_codes', index: 'idx_discount_codes_artist' }, // v32
   { table: 'greeting_templates', index: 'idx_greeting_artist' }, // v06

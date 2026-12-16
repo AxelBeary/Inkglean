@@ -13,7 +13,11 @@ import type { ArtistOrderRow } from '../../types/entities.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { withIdempotency, readIdempotencyKey } from '../../shared/idempotency.js'
 import { listOrderDateEvents } from './order-date-events.service.js'
-import { buildDesensitizedOrderSummary } from './order-summary.serializer.js'
+import {
+  buildDesensitizedOrderSummary,
+  formatDateEventStatement,
+  resolveOrderSummaryLocale
+} from './order-summary.serializer.js'
 
 // ============================================
 // 订单路由 - 画师端列表/队列/统计子插件（从 order.routes.ts 拆出）
@@ -128,20 +132,16 @@ export async function orderListRoutes(fastify: FastifyInstance) {
    */
   fastify.get('/api/artist/orders/:id/summary', { preHandler: [requireAuth, requireOwnOrder] }, async (request: FastifyRequest) => {
     const order = request.order
+    const { locale: rawLocale } = (request.query || {}) as { locale?: string }
+    const locale = resolveOrderSummaryLocale(rawLocale)
     const events = listOrderDateEvents(db, order.id)
     // 当前节点名（只取名字，不取进度/话术；按画师归属限定防跨画师探测节点）
     const stageRow = order.current_stage_id
       ? db.prepare('SELECT name FROM artist_workflow_stages WHERE id = ? AND artist_id = ?')
           .get(order.current_stage_id, request.artist.id) as { name: string } | undefined
       : undefined
-    // 日期变更历史 → 单方记录说明（actor + 中性事实 + recordedAt，附言原样承载）
-    const statements = events.map(e => ({
-      actor: e.actorRole,
-      content: e.note
-        ? `日期字段 ${e.field} 由 ${e.oldValue ?? '未记录'} 改为 ${e.newValue ?? '未记录'}（附言：${e.note}）`
-        : `日期字段 ${e.field} 由 ${e.oldValue ?? '未记录'} 改为 ${e.newValue ?? '未记录'}`,
-      recordedAt: e.createdAt ?? ''
-    }))
+    // 日期变更历史 → 单方记录说明（空时间戳保底非空标签，避免被白名单序列化器静默丢弃）
+    const statements = events.map(e => formatDateEventStatement(e, locale))
     return buildDesensitizedOrderSummary({
       siteName: request.artist.name,
       orderNo: order.order_no,
@@ -158,7 +158,7 @@ export async function orderListRoutes(fastify: FastifyInstance) {
       rawStartDate: order.start_date ?? null,
       orderTimezone: order.order_timezone ?? null,
       statements
-    })
+    }, { locale })
   })
 
   /**
@@ -245,7 +245,8 @@ export async function orderListRoutes(fastify: FastifyInstance) {
     // I6-d（v75 遗留收尾）: 手动录单消费幂等键 header（前端已携带 idempotency-key；
     // 对齐 R-9 既有模式——同 key 重放原样返回首单结果，不重复建单）
     const idempotencyKey = readIdempotencyKey(request.headers['idempotency-key'])
-    const createInput = {
+    // 幂等指纹仅绑定业务录单载荷，不含 request.ip，避免画师切换 WiFi/4G 重试同一幂等键误撞 409
+    const idempotencyPayload = {
       artistId: request.artist.id,
       clientQq: clamp(clientQq, 'qq')!,
       clientName: clamp(clientName, 'name'),
@@ -258,11 +259,14 @@ export async function orderListRoutes(fastify: FastifyInstance) {
       styleSizeId: styleSizeId || null,
       styleAddons: styleAddons || [],
       // #188-9 收尾：无偿单（保留档位、不生成任何金额）。未传 = false，行为与过去一致。
-      freeOrder: freeOrder === true,
+      freeOrder: freeOrder === true
+    }
+    const createInput = {
+      ...idempotencyPayload,
       // v86：手动录单同样记来源 IP（排障：谁在哪个网络环境代客户建单）
       ip: request.ip
     }
-    // 审计 #21 条目 3: 同一幂等键换录单内容 → 409，不静默回放首单（指纹即建单入参）
+    // 审计 #21 条目 3: 同一幂等键换录单内容 → 409，不静默回放首单（指纹即不含 IP 的建单入参）
     const result = withIdempotency(`manual-order:${request.artist.id}`, idempotencyKey, () => {
       const anonId = references?.length ? resolveReferenceUploadOwner(request) : null
       const order = orderService.createOrder({ ...createInput, anonId })
@@ -283,7 +287,7 @@ export async function orderListRoutes(fastify: FastifyInstance) {
           )
         }
       }
-    }, createInput)
+    }, idempotencyPayload)
     return reply.code(result.statusCode).send(result.body)
   })
 

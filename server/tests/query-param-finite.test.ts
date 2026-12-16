@@ -30,6 +30,16 @@ describe('数值 query 非有限值不 500', () => {
 
   afterEach(() => app.close())
 
+  it('超大页码保持可查询，越界订单 ID 和事件筛选值返回 400', async () => {
+    const messages = await app.inject({ method: 'GET', url: '/api/artist/messages?page=9007199254740993', headers: auth })
+    expect(messages.statusCode).toBe(200)
+    expect(Number.isSafeInteger(messages.json().page)).toBe(true)
+    const order = await app.inject({ method: 'GET', url: '/api/artist/orders/9007199254740993', headers: auth })
+    expect(order.statusCode).toBe(400)
+    const events = await app.inject({ method: 'GET', url: '/api/admin/activity-events?actorId=1e309', headers: adminAuth })
+    expect(events.statusCode).toBe(400)
+  })
+
   it.each(NON_FINITE)('top-clients?limit=%s → 200 且 limit 收敛到边界', async value => {
     const res = await app.inject({ method: 'GET', url: `/api/artist/tools/top-clients?limit=${value}&months=${value}`, headers: auth })
     expect(res.statusCode).toBe(200)

@@ -19,6 +19,17 @@ export const ORDER_SUMMARY_FORMAT = 'inkglean-order-summary-v1'
 /** 记录来源标识：仅本站留存记录事实 */
 export const ORDER_SUMMARY_RECORD_SOURCE = 'site_recorded_facts_only'
 
+/** 支持的摘要语言（缺省与未知值回落 zh-CN） */
+export type OrderSummaryLocale = 'zh-CN' | 'en'
+
+/** 规范化摘要语言参数（支持 'en' / 'en-*' → 'en'，其余回落 'zh-CN'） */
+export function resolveOrderSummaryLocale(raw: unknown): OrderSummaryLocale {
+  if (typeof raw !== 'string') return 'zh-CN'
+  const normalized = raw.trim().toLowerCase()
+  if (normalized === 'en' || normalized.startsWith('en-')) return 'en'
+  return 'zh-CN'
+}
+
 /**
  * 固定中性免责声明：仅反映本站留存记录，不构成任何背书/证明/责任认定。
  * 固定常量而非入参，防止调用方夹带判词。
@@ -26,14 +37,62 @@ export const ORDER_SUMMARY_RECORD_SOURCE = 'site_recorded_facts_only'
 export const ORDER_SUMMARY_DISCLAIMER =
   '本摘要仅反映本站留存的记录事实，不构成官方背书、付款证明、送达确认或责任认定。'
 
+/** 英文版固定中性免责声明 */
+export const ORDER_SUMMARY_DISCLAIMER_EN =
+  'This summary reflects only the records stored on this site and does not constitute official endorsement, proof of payment, confirmation of delivery, or determination of liability.'
+
 /** 时区确认时：日历日按该单明确记录的时区计算与显示 */
-function calendarNoteConfirmed(timezone: string): string {
+function calendarNoteConfirmed(timezone: string, locale: OrderSummaryLocale): string {
+  if (locale === 'en') {
+    return `Calendar dates are calculated and displayed in the order's recorded timezone (${timezone}).`
+  }
   return `日历日按该单明确记录的时区（${timezone}）计算与显示。`
 }
 
 /** 时区缺失/无法确认时：只呈现原始日期事实，不做逾期/倒计判断 */
 const CALENDAR_NOTE_UNCONFIRMED =
   '订单时区未确认，仅呈现原始记录日期；不作逾期或剩余天数判断。'
+
+const CALENDAR_NOTE_UNCONFIRMED_EN =
+  'Order timezone is not confirmed; only raw recorded dates are shown, with no overdue or remaining-day assessment.'
+
+/** 日期变更事件 → 单方记录说明（支持中/英与空时间戳保底，避免事件被静默丢弃） */
+export function formatDateEventStatement(
+  event: {
+    actorRole: string
+    field: string
+    oldValue: string | null
+    newValue: string | null
+    note: string | null
+    createdAt: string | null
+  },
+  locale: OrderSummaryLocale = 'zh-CN'
+): OrderSummaryStatementInput {
+  const isEn = locale === 'en'
+  const emptyVal = isEn ? 'Not recorded' : '未记录'
+  const recordedAt = typeof event.createdAt === 'string' && event.createdAt.trim() !== ''
+    ? event.createdAt.trim()
+    : (isEn ? 'Time not recorded' : '时间未记录')
+
+  let content: string
+  if (isEn) {
+    const base = event.oldValue === event.newValue
+      ? `Date field ${event.field} kept at ${event.newValue ?? emptyVal}`
+      : `Date field ${event.field} changed from ${event.oldValue ?? emptyVal} to ${event.newValue ?? emptyVal}`
+    content = event.note ? `${base} (Note: ${event.note})` : base
+  } else {
+    const base = event.oldValue === event.newValue
+      ? `日期字段 ${event.field} 维持 ${event.newValue ?? emptyVal}`
+      : `日期字段 ${event.field} 由 ${event.oldValue ?? emptyVal} 改为 ${event.newValue ?? emptyVal}`
+    content = event.note ? `${base}（附言：${event.note}）` : base
+  }
+
+  return {
+    actor: event.actorRole,
+    content,
+    recordedAt
+  }
+}
 
 // ─── 入参类型（调用方组装；键名 camelCase，与 OrderDetail/track 视图同轨） ───
 
@@ -177,8 +236,9 @@ function scrubStatementText(value: string): string {
  */
 export function buildDesensitizedOrderSummary(
   input: OrderSummaryInput,
-  options?: { now?: Date }
+  options?: { now?: Date; locale?: OrderSummaryLocale }
 ): DesensitizedOrderSummaryV1 {
+  const locale = resolveOrderSummaryLocale(options?.locale)
   const siteName = requireText(input.siteName, 'siteName')
   const orderNo = requireText(input.orderNo, 'orderNo')
   const artistName = requireText(input.artistName, 'artistName')
@@ -217,7 +277,7 @@ export function buildDesensitizedOrderSummary(
     siteName,
     recordSource: ORDER_SUMMARY_RECORD_SOURCE,
     generatedAt: (options?.now ?? new Date()).toISOString(),
-    disclaimer: ORDER_SUMMARY_DISCLAIMER,
+    disclaimer: locale === 'en' ? ORDER_SUMMARY_DISCLAIMER_EN : ORDER_SUMMARY_DISCLAIMER,
     order: {
       orderNo,
       status,
@@ -238,8 +298,8 @@ export function buildDesensitizedOrderSummary(
         orderTimezone,
         timezoneConfirmed,
         calendarDayNote: orderTimezone !== null
-          ? calendarNoteConfirmed(orderTimezone)
-          : CALENDAR_NOTE_UNCONFIRMED
+          ? calendarNoteConfirmed(orderTimezone, locale)
+          : (locale === 'en' ? CALENDAR_NOTE_UNCONFIRMED_EN : CALENDAR_NOTE_UNCONFIRMED)
       },
       statements
     }
@@ -258,8 +318,77 @@ function formatCents(cents: number): string {
  * 仅消费 DesensitizedOrderSummaryV1 白名单字段；免责声明与记录来源固定呈现，
  * 时区未确认时同样不做任何逾期/剩余天数计算。
  */
-export function formatOrderSummaryText(summary: DesensitizedOrderSummaryV1): string {
+export function formatOrderSummaryText(
+  summary: DesensitizedOrderSummaryV1,
+  options?: { locale?: OrderSummaryLocale }
+): string {
+  const locale = resolveOrderSummaryLocale(options?.locale)
   const o = summary.order
+  if (locale === 'en') {
+    const lines: string[] = [
+      `[${summary.siteName} Order Record Summary]`,
+      `Generated At: ${summary.generatedAt}`,
+      `Record Source: Site-recorded facts only (${summary.recordSource})`,
+      '',
+      `Disclaimer: ${summary.disclaimer}`,
+      '',
+      '-- Order Facts --',
+      `Order No.: ${o.orderNo}`,
+      `Status: ${o.status}`,
+      `Tier: ${o.tierName ?? 'Not recorded'}`,
+      `Artist: ${o.artistName}`,
+      `Created At: ${o.createdAt}`,
+      `Last Updated: ${o.updatedAt}`,
+      `Current Stage: ${o.currentStageName ?? 'Not recorded'}`,
+      '',
+      '-- Pricing Records --'
+    ]
+
+    const finalPriceCents = o.pricing.finalPriceCents
+    lines.push(
+      finalPriceCents === null
+        ? 'Final Price: Not recorded (free order, not zero-priced)'
+        : `Final Price: ${formatCents(finalPriceCents)}`
+    )
+    lines.push(
+      o.pricing.paidTotalCents === null
+        ? 'Amount Paid: Not recorded'
+        : `Amount Paid: ${formatCents(o.pricing.paidTotalCents)}`
+    )
+    if (o.pricing.extraItems.length === 0) {
+      lines.push('Extra Items: None recorded')
+    } else {
+      o.pricing.extraItems.forEach((item, i) => {
+        lines.push(
+          `Extra Item ${i + 1}: ${item.name} · ${
+            item.priceCents === null ? 'Unpriced' : formatCents(item.priceCents)
+          }`
+        )
+      })
+    }
+
+    lines.push('', '-- Date Facts --')
+    lines.push(`Deadline (raw record): ${o.dateFact.rawDeadline ?? 'Not recorded'}`)
+    lines.push(`Start Date (raw record): ${o.dateFact.rawStartDate ?? 'Not recorded'}`)
+    lines.push(
+      o.dateFact.timezoneConfirmed
+        ? `Order Timezone: ${o.dateFact.orderTimezone} (recorded on this order)`
+        : 'Order Timezone: Not confirmed'
+    )
+    lines.push(`Calendar Day Note: ${o.dateFact.calendarDayNote}`)
+
+    lines.push('', '-- Recorded Statements --')
+    if (o.statements.length === 0) {
+      lines.push('None')
+    } else {
+      for (const s of o.statements) {
+        lines.push(`[${s.recordedAt}] ${s.actor}: ${s.content}`)
+      }
+    }
+
+    return lines.join('\n')
+  }
+
   const lines: string[] = [
     `【${summary.siteName} 订单记录摘要】`,
     `生成时间：${summary.generatedAt}`,

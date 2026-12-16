@@ -372,7 +372,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
   FINAL_READONLY: '交付节点不可修改',
   MAX_INSTALLMENTS: '分期数已达上限',
   FINAL_TOO_LOW: '尾款比例过低',
-  MIN_STAGES: '流程节点数不能少于最低要求',
+  MIN_STAGES: '至少保留 3 个流程节点',
   REORDER_LENGTH: '排序列表长度不匹配',
   REORDER_INVALID: '排序列表包含无效节点',
   REORDER_DUPLICATE: '排序列表存在重复',
@@ -488,7 +488,7 @@ export const ERROR_MESSAGES: Record<string, string> = {
 
   // 流程跟踪（v0.14）
   TRACK_ALREADY_ON: '该订单已启用流程跟踪',
-  NO_WORKFLOW_TEMPLATE: '请先创建工作流模板（至少 1 个节点）',
+  NO_WORKFLOW_TEMPLATE: '请先创建工作流模板（至少 3 个节点）',
 
   // 备注删除（v0.15 R46）
   NOTE_NOT_FOUND: '备注不存在',

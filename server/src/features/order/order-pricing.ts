@@ -193,9 +193,16 @@ export function getOrderPayments(orderId: number): Array<{ id: number; amountCen
  * 在当前 final_price_cents 基础上加减 delta，不从头重算
  * 手动改价不会被后续增项操作覆盖
  */
-function adjustFinalPrice(orderId: number, deltaCents: number): number {
+function adjustFinalPrice(orderId: number, deltaCents: number): number | null {
   const order = db.prepare('SELECT final_price_cents, total_price_cents, price_snapshot FROM orders WHERE id = ?').get(orderId) as { final_price_cents: number | null; total_price_cents: number | null; price_snapshot: number | null } | undefined
-  const currentFinal = order ? (resolvePriceCents(order) ?? 0) : 0
+  const resolved = order ? resolvePriceCents(order) : null
+  // 无偿/未定价单增删 ¥0 附加项不得把 final_price_cents 从 NULL 洗成 0，仅推进版本与更新时间
+  if (deltaCents === 0 && resolved === null) {
+    db.prepare('UPDATE orders SET version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = ?')
+      .run(orderId)
+    return null
+  }
+  const currentFinal = resolved ?? 0
   const newFinal = currentFinal + deltaCents
   // H-5（审计批 260830）：调整后总价落库前兜底断言——上游单项 ± 上限校验防不住
   // 「删减价项冲正 / 多项累加」等组合路径把总价推出 [0, MAX] 区间，超限即抛错回滚。
@@ -544,7 +551,7 @@ export function addExtraItem(orderId: number, { name, description, priceCents }:
       const priceStr = cents > 0 ? `+${formatCents(cents)}` : cents < 0 ? `-${formatCents(-cents)}` : '（不计费）'
       let noteContent = `📎 附加工作项「${name}」${priceStr}`
       const paidTotal = order.paid_total_cents ?? 0
-      if (paidTotal >= finalCents) {
+      if (finalCents !== null && paidTotal >= finalCents) {
         noteContent += '（已付清订单追加，线下结算）'
       }
       db.prepare("INSERT INTO order_notes (order_id, content, created_by) VALUES (?, ?, 'system')")
@@ -617,7 +624,7 @@ export function deleteExtraItem(orderId: number, itemId: number): OrderDetail {
       let noteContent = `📎 移除附加工作项「${item.name}」${priceStr}`
       const order = getOrder(orderId)
       const paidTotal = order?.paid_total_cents ?? 0
-      if (paidTotal >= finalCents) {
+      if (finalCents !== null && paidTotal >= finalCents) {
         noteContent += '（已付清订单移除，线下结算）'
       }
       db.prepare("INSERT INTO order_notes (order_id, content, created_by) VALUES (?, ?, 'system')")

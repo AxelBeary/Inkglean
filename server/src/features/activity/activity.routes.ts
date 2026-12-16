@@ -26,13 +26,6 @@ import type { ActorKind } from './activity.service.js'
 /** actor_kind 四态（库层 CHECK 同款；非法值忽略该筛选，与全站列表惯例一致） */
 const ACTOR_KINDS: readonly ActorKind[] = ['admin', 'artist', 'client', 'anon']
 
-/** 时间筛选上限保护：from/to 必须是可表示的毫秒数 */
-function parseMs(raw: unknown): number | null {
-  if (raw == null || raw === '') return null
-  const n = Number(raw)
-  return Number.isFinite(n) && n >= 0 ? Math.floor(n) : null
-}
-
 export default async function activityRoutes(fastify: FastifyInstance) {
   // REQ-041：本插件内的 /api/admin/activity-events 必须挂 step-up 入口级守卫
   registerAdminStepUpHooks(fastify)
@@ -56,10 +49,10 @@ export default async function activityRoutes(fastify: FastifyInstance) {
         properties: {
           action: { type: 'string', maxLength: 64 },
           actorKind: { type: 'string', enum: [...ACTOR_KINDS] },
-          actorId: { type: 'integer', minimum: 1 },
-          from: { type: 'integer', minimum: 0 },
-          to: { type: 'integer', minimum: 0 },
-          beforeId: { type: 'integer', minimum: 1 },
+          actorId: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
+          from: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+          to: { type: 'integer', minimum: 0, maximum: Number.MAX_SAFE_INTEGER },
+          beforeId: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER },
           limit: { type: 'integer', minimum: 1, maximum: activityService.ACTIVITY_LIMIT_MAX }
         },
         additionalProperties: false
@@ -82,8 +75,13 @@ export default async function activityRoutes(fastify: FastifyInstance) {
       limit?: number
     }
 
+    // AJV 强制转换可能放行 Infinity，不能直接绑定到 SQLite。
+    if ([q.actorId, q.beforeId, q.from, q.to, q.limit].some(v => v !== undefined && !Number.isSafeInteger(v))) {
+      return reply.code(400).send({ code: E.VALIDATION, error: '查询数值参数须为有效安全整数' })
+    }
+
     // from > to 时返回空页而不是报错：时间窗是可调控件，前端拖动过程中出现瞬时倒置属正常交互
-    if (parseMs(q.from) != null && parseMs(q.to) != null && Number(q.from) > Number(q.to)) {
+    if (q.from != null && q.to != null && q.from > q.to) {
       return { rows: [], nextBeforeId: null, hasMore: false }
     }
 
@@ -91,8 +89,8 @@ export default async function activityRoutes(fastify: FastifyInstance) {
       action: q.action ?? null,
       actorKind: q.actorKind ?? null,
       actorId: q.actorId ?? null,
-      from: parseMs(q.from),
-      to: parseMs(q.to),
+      from: q.from ?? null,
+      to: q.to ?? null,
       beforeId: q.beforeId ?? null,
       limit: q.limit ?? null
     })

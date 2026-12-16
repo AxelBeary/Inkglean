@@ -137,25 +137,29 @@ describe('合并待办列表 (getTodoList)', () => {
 
   it('TC-DASH-09: 逾期订单排最前+标签逾期', () => {
     const o1 = seedOrder(artist.id, { order_no: 'T-010', status: 'wip' })
-    db.prepare("UPDATE orders SET deadline = '2020-01-01 00:00:00' WHERE id = ?").run(o1.id)
+    db.prepare("UPDATE orders SET deadline = '2020-01-01 00:00:00', order_timezone = 'Asia/Shanghai' WHERE id = ?").run(o1.id)
 
     seedOrder(artist.id, { order_no: 'T-011', status: 'pending' })
 
     const result = dashboard.getTodoList(artist.id)
     expect(result[0].orderNo).toBe('T-010')
     expect(result[0].tag).toBe('逾期')
+    expect(result[0].orderTimezone).toBe('Asia/Shanghai')
     expect(result[1].tag).toBe('新单')
+    expect(result[1].orderTimezone).toBeNull()
   })
 
   it('TC-DASH-10: 今日截稿排在逾期之后', () => {
-    const now = new Date()
-    const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')} 12:00:00`
+    const tz = 'Asia/Shanghai'
+    const todayYmd = new Intl.DateTimeFormat('en-CA', {
+      timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date())
 
     const o1 = seedOrder(artist.id, { order_no: 'T-012', status: 'wip' })
-    db.prepare("UPDATE orders SET deadline = '2020-01-01 00:00:00' WHERE id = ?").run(o1.id)
+    db.prepare("UPDATE orders SET deadline = '2020-01-01 00:00:00', order_timezone = ? WHERE id = ?").run(tz, o1.id)
 
     const o2 = seedOrder(artist.id, { order_no: 'T-013', status: 'wip' })
-    db.prepare('UPDATE orders SET deadline = ? WHERE id = ?').run(todayStr, o2.id)
+    db.prepare('UPDATE orders SET deadline = ?, order_timezone = ? WHERE id = ?').run(todayYmd, tz, o2.id)
 
     const result = dashboard.getTodoList(artist.id)
     expect(result[0].tag).toBe('逾期')
@@ -210,6 +214,39 @@ describe('合并待办列表 (getTodoList)', () => {
 
     const result = dashboard.getTodoList(artist.id)
     expect(result[result.length - 1].orderNo).toBe('T-022')
+  })
+})
+
+// 跨时区边界：UTC 2026-06-15 02:00 时，America/Los_Angeles 仍是 2026-06-14，Asia/Tokyo 已是 2026-06-15
+describeWithFixedNow('2026-06-15T02:00:00Z', '订单时区跨日边界 (getTodoList)', () => {
+  let artist: ArtistRow
+
+  beforeEach(() => {
+    cleanDb()
+    artist = seedArtist()
+  })
+
+  it('TC-DASH-TZ-BOUNDARY: 同一截稿日在 America/Los_Angeles 判今日截稿、在 Asia/Tokyo 判逾期', () => {
+    const la = seedOrder(artist.id, { order_no: 'TZ-LA', status: 'wip' })
+    db.prepare("UPDATE orders SET deadline = '2026-06-14 12:00:00', order_timezone = 'America/Los_Angeles' WHERE id = ?").run(la.id)
+
+    const tokyo = seedOrder(artist.id, { order_no: 'TZ-TYO', status: 'wip' })
+    db.prepare("UPDATE orders SET deadline = '2026-06-14 12:00:00', order_timezone = 'Asia/Tokyo' WHERE id = ?").run(tokyo.id)
+
+    const unknown = seedOrder(artist.id, { order_no: 'TZ-UNKNOWN', status: 'wip' })
+    db.prepare("UPDATE orders SET deadline = '2026-06-01', order_timezone = NULL WHERE id = ?").run(unknown.id)
+    const invalid = seedOrder(artist.id, { order_no: 'TZ-INVALID', status: 'revision' })
+    db.prepare("UPDATE orders SET deadline = '2026-06-01', order_timezone = 'Mars/Olympus' WHERE id = ?").run(invalid.id)
+
+    const result = dashboard.getTodoList(artist.id)
+    expect(result.map(r => r.orderNo)).toEqual(['TZ-TYO', 'TZ-LA', 'TZ-INVALID', 'TZ-UNKNOWN'])
+    expect(result[2].tag).toBe('修改')
+    expect(result[3]).toMatchObject({ tag: '进行中', deadline: '2026-06-01', orderTimezone: null })
+    expect(dashboard.getDeadlineSoon(artist.id).map(r => r.daysLeft)).toEqual([-1, 0])
+    expect(result[0].tag).toBe('逾期')
+    expect(result[0].orderTimezone).toBe('Asia/Tokyo')
+    expect(result[1].tag).toBe('截稿')
+    expect(result[1].orderTimezone).toBe('America/Los_Angeles')
   })
 })
 
@@ -390,7 +427,7 @@ describe('合并待办列表 stageName（E3）', () => {
 
   it('TC-DASH-24: stageName 不影响既有字段与排序（只增不改）', () => {
     const o1 = seedOrder(artist.id, { order_no: 'E3-004', status: 'wip' })
-    db.prepare("UPDATE orders SET deadline = '2020-01-01 00:00:00' WHERE id = ?").run(o1.id)
+    db.prepare("UPDATE orders SET deadline = '2020-01-01 00:00:00', order_timezone = 'Asia/Shanghai' WHERE id = ?").run(o1.id)
     bindStage(artist.id, o1.id, '线稿')
     seedOrder(artist.id, { order_no: 'E3-005', status: 'pending' })
 
@@ -403,6 +440,7 @@ describe('合并待办列表 stageName（E3）', () => {
       clientName: null,
       status: 'wip',
       deadline: '2020-01-01 00:00:00',
+      orderTimezone: 'Asia/Shanghai',
       tag: '逾期',
       stageName: '线稿',
       // 815 审计 P1-2: 新增字段，单节点时 nextStageId 为 null

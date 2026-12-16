@@ -89,10 +89,10 @@ export function enrichOrderForArtist(order: OrderDetail, artistId?: number): Ord
  * 解析 :id → 查订单 → 校验 artist_id → 挂载 request.order
  */
 export async function requireOwnOrder(request: FastifyRequest): Promise<void> {
-  // F0141: 严格解析——parseInt('12abc')=12 会让尾随垃圾的 id 落到合法订单上；非纯数字一律拒绝
   const rawId = (request.params as { id: string }).id
   if (!/^\d+$/.test(rawId)) throw new AppError(E.ORDER_INVALID_ID)
   const id = Number(rawId)
+  if (!Number.isSafeInteger(id) || id < 1) throw new AppError(E.ORDER_INVALID_ID)
   const order = orderService.getOrder(id)
   if (!order || order.artist_id !== request.artist.id) {
     throw new AppError(E.ORDER_NOT_FOUND, 404)
@@ -109,7 +109,7 @@ export function parseOptionalVersion(body: unknown): number | undefined {
   if (body == null) return undefined
   const v = (body as { version?: unknown }).version
   if (v === undefined || v === null) return undefined
-  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 1) {
     throw new AppError(E.VALIDATION, 400, { field: 'version', message: 'version 须为正整数' })
   }
   return v

@@ -52,11 +52,25 @@ export interface DeadlineUpdateOptions {
   dateNote?: string | null
 }
 
+function toOrderCalendarDate(raw: string, orderTimezone: string | null): string {
+  if (raw.length === 10) return raw
+  const date = new Date(raw.replace(' ', 'T') + 'Z')
+  if (typeof orderTimezone === 'string' && isValidIanaTimezone(orderTimezone)) {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: orderTimezone.trim(),
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    }).format(date)
+  }
+  return toLocalDateString(date)
+}
+
 /**
  * 更新订单截稿日（v0.15 R51）
  * deadline: ISO 8601 字符串 或 null（清除）
- * REQ-045：同事务可选更新 order_timezone，并在 deadline / order_timezone 确实变化时
- * 写入 order_date_events 真实历史；**绝不修改 confirmed_delivery_date**。
+ * REQ-045：同事务可选更新 order_timezone，并在 deadline / order_timezone 确实变化
+ * 或附带非空买家可见说明时写入 order_date_events 真实历史；**绝不修改 confirmed_delivery_date**。
  * 既有三参调用（不传 options）行为与旧版完全一致，仅额外在 deadline 变化时留痕。
  */
 export function updateDeadline(
@@ -77,7 +91,7 @@ export function updateDeadline(
       throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
     }
     if (iso) {
-      const [, hh, mm, ss] = deadline.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})/) || []
+      const [, , hh, mm, ss] = deadline.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})/) || []
       if (Number(hh) > 23 || Number(mm) > 59 || Number(ss) > 59) {
         throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
       }
@@ -86,17 +100,8 @@ export function updateDeadline(
     if (isNaN(d.getTime())) {
       throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
     }
-    // 统一存储为 SQLite 格式（YYYY-MM-DD HH:MM:SS UTC），与 SQL 比较格式一致
-    normalized = toSqliteDate(d)
-    // #35: 交叉校验——截稿日不得早于开工日
-    // audit-a P2-2: 比较口径统一为本地日期——用户传入的 deadline 按本地日历日解释，
-    // 而存储走 UTC；UTC+8 每日 00:00~08:00 的本地日会比 UTC 日早一天，直接比 UTC 前缀会误拒
-    if (order.start_date) {
-      const startStr = String(order.start_date).slice(0, 10)
-      if (toLocalDateString(d) < startStr) {
-        throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
-      }
-    }
+    // 纯日期没有时刻，不能先转成 UTC 零点，否则在西半球会提前一天。
+    normalized = dateOnly ? deadline : toSqliteDate(d)
   }
 
   // REQ-045：时区校验——非空且不合法一律 400（在事务外先拒，不产生任何历史行）
@@ -109,13 +114,17 @@ export function updateDeadline(
     }
     normalizedTz = raw.trim()
   }
-  const dateNote = options?.dateNote ?? null
 
-  // REQ-045：更新 + 留痕同事务（旧值先读、乐观锁更新、确实变化才写 order_date_events）
+  const oldTz = (order.order_timezone as string | null) ?? null
+  const effectiveTz = tzProvided ? normalizedTz : oldTz
+
+  if (normalized && order.start_date && toOrderCalendarDate(normalized, effectiveTz) < order.start_date) {
+    throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
+  }
+
+  const note = options?.dateNote?.trim() || null
   return db.transaction(() => {
     const oldDeadline = (order.deadline as string | null) ?? null
-    const oldTz = (order.order_timezone as string | null) ?? null
-    const tzForEvent = tzProvided ? normalizedTz : oldTz
 
     if (tzProvided) {
       updateOrderChecked(orderId, expectedVersion, 'deadline = ?, order_timezone = ?', normalized, normalizedTz)
@@ -123,18 +132,23 @@ export function updateDeadline(
       updateOrderChecked(orderId, expectedVersion, 'deadline = ?', normalized)
     }
 
-    if (normalized !== oldDeadline) {
+    const deadlineChanged = normalized !== oldDeadline
+    const tzChanged = tzProvided && normalizedTz !== oldTz
+
+    if (deadlineChanged || (!tzChanged && note)) {
       recordOrderDateEvent(db, {
         orderId, field: 'deadline', actorRole: 'artist',
         oldValue: oldDeadline, newValue: normalized,
-        note: dateNote, orderTimezone: tzForEvent
+        note,
+        orderTimezone: effectiveTz
       })
     }
-    if (tzProvided && normalizedTz !== oldTz) {
+    if (tzChanged) {
       recordOrderDateEvent(db, {
         orderId, field: 'order_timezone', actorRole: 'artist',
         oldValue: oldTz, newValue: normalizedTz,
-        note: dateNote, orderTimezone: normalizedTz
+        note,
+        orderTimezone: normalizedTz
       })
     }
 
@@ -150,7 +164,7 @@ export interface StartDateUpdateOptions {
 /**
  * v0.26 B: 更新订单开工日
  * startDate: 'YYYY-MM-DD' 字符串 或 null（清除）
- * REQ-045：值确实变化时同事务写 order_date_events 真实历史。
+ * REQ-045：值确实变化或附带非空说明时同事务写 order_date_events 真实历史。
  */
 export function updateStartDate(
   orderId: number,
@@ -161,32 +175,29 @@ export function updateStartDate(
   const order = getOrder(orderId)
   if (!order) throw new AppError(E.ORDER_NOT_FOUND)
 
+  const orderTz = (order.order_timezone as string | null) ?? null
   let normalized: string | null = null
   if (startDate !== null) {
-    // d3 P2: 正则之外补历法回读（'2026-02-31' 不再被 JS 静默归一化落库）
+    // d3 P2: 正则之外补历法回读（'2026-02-31' 不再被 JS 静默归一化落库）；
     if (!isValidLocalDateString(startDate)) {
       throw new AppError(E.INVALID_DEADLINE, 400, { value: startDate })
     }
     normalized = startDate
-    // #35: 交叉校验——开工日不得晚于截稿日
-    // audit-a P2-2: 与 updateDeadline 对称——deadline 存 UTC，须换算成本地日历日再比
-    if (order.deadline) {
-      const deadlineLocal = toLocalDateString(new Date(String(order.deadline).replace(' ', 'T') + 'Z'))
-      if (normalized > deadlineLocal) {
-        throw new AppError(E.INVALID_START_DATE, 400, { value: startDate })
-      }
+    if (order.deadline && normalized > toOrderCalendarDate(order.deadline, orderTz)) {
+      throw new AppError(E.INVALID_START_DATE, 400, { value: startDate })
     }
   }
 
-  // REQ-045：更新 + 留痕同事务（确实变化才写 order_date_events）
+  const note = options?.dateNote?.trim() || null
   return db.transaction(() => {
     const oldStart = (order.start_date as string | null) ?? null
     updateOrderChecked(orderId, expectedVersion, 'start_date = ?', normalized)
-    if (normalized !== oldStart) {
+    if (normalized !== oldStart || note) {
       recordOrderDateEvent(db, {
         orderId, field: 'start_date', actorRole: 'artist',
         oldValue: oldStart, newValue: normalized,
-        note: options?.dateNote ?? null, orderTimezone: (order.order_timezone as string | null) ?? null
+        note,
+        orderTimezone: orderTz
       })
     }
     return getOrder(orderId)!

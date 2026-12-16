@@ -9,7 +9,7 @@ import { buildApp } from '../src/app.js'
 import { createSession, bindTotpInit, confirmTotpBind } from '../src/features/auth/auth.service.js'
 import { bumpTokenVersion } from '../src/features/artist/artist.service.js'
 import { generateSecret, computeTotp, verifyTotp } from '../src/features/auth/totp.js'
-import { afterEach } from 'vitest'
+import { afterEach, vi } from 'vitest'
 import { hasPasskeyCredentials } from '../src/features/auth/webauthn.js'
 import { resetRateLimitBuckets } from '../src/shared/middleware/rate-limit.js'
 import { getTotpRebindStore } from '../src/features/auth/auth.routes.js'
@@ -350,6 +350,31 @@ describe('P2-F6 重绑链路安全加固', () => {
     })
     expect(blocked.statusCode).toBe(429)
     expect(blocked.json().code).toBe('RATE_LIMITED')
+  })
+
+  it('已校验当前码后，扫码用时 90 秒仍可用新码完成本次重绑', async () => {
+    const { artist, secret } = bindArtist('88805', 'rebind-scan')
+    const token = createSession(artist.id, artist.token_version)
+    const headers = { Authorization: 'Bearer ' + token }
+    const { tempKey, newSecret } = await rebindInit(token)
+    const code = computeTotp(secret, Date.now())
+    const verified = await app.inject({
+      method: 'POST', url: '/api/auth/totp/verify-current', headers, payload: { code, tempKey }
+    })
+    expect(verified.statusCode).toBe(200)
+
+    vi.useFakeTimers({ toFake: ['Date'] })
+    try {
+      vi.advanceTimersByTime(90_000)
+      const confirmed = await app.inject({
+        method: 'POST', url: '/api/auth/totp/rebind-confirm', headers,
+        payload: { tempKey, code, newCode: computeTotp(newSecret, Date.now()) }
+      })
+      expect(confirmed.statusCode).toBe(200)
+      expect(getTotpRebindStore().has(tempKey)).toBe(false)
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('TC-F6-04: rebind-confirm 旧码一次性消费——成功后重放同码 → 401 TOTP_INVALID', async () => {

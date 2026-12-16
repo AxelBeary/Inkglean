@@ -1,7 +1,7 @@
 /* eslint-disable no-console -- 迁移脚本按约定豁免（CLI 输出是脚本本职，源头防屎门禁豁免项） */
 import { existsSync, unlinkSync, readdirSync } from 'fs'
 import { resolve } from 'path'
-import type Database from 'better-sqlite3'
+import Database from 'better-sqlite3'
 import { REPO_ROOT } from './connection.js'
 import { schema, schemaIndexes } from './schema.js'
 import { MIGRATIONS } from './migrations/index.js'
@@ -168,6 +168,19 @@ const MIGRATION_LOCK_TIMEOUT_MS = 30_000
  * - INSERT schema_migrations 改 INSERT OR IGNORE 兜底极端并发窗口
  */
 export function initDatabase(database: Database.Database) {
+  if (database.memory || !database.name) return applyMigrations(database)
+
+  // 重建表时要短暂提交主库事务。用独立 SQLite 文件把互斥范围延伸到建表和残留恢复，
+  // 防止另一实例把正在迁移的 _new 表判作残留。进程退出即释放，锁文件可复用。
+  const lock = new Database(`${database.name}.migrate.lock`, { timeout: MIGRATION_LOCK_TIMEOUT_MS })
+  try {
+    lock.transaction(() => applyMigrations(database)).immediate()
+  } finally {
+    lock.close()
+  }
+}
+
+function applyMigrations(database: Database.Database) {
   database.exec(schema)
 
   // ─── SRV-06: 跨进程迁移互斥 ───

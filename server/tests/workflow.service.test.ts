@@ -227,12 +227,13 @@ describe('流程与比例服务 (Workflow Service)', () => {
     const tpl = wf.getDefaultTemplate()
     expect(tpl).toHaveLength(7)
 
-    // 修改
+    // 修改（P0-03 封堵 ≤2 节点死锁后，夹具使用合法的 3 节点模板）
     wf.updateDefaultTemplate([
+      { name: '接单', takesPayment: false },
       { name: 'A', takesPayment: true, basisPoints: 5000 },
       { name: 'B', takesPayment: true, basisPoints: 5000 }
     ])
-    expect(wf.getDefaultTemplate()).toHaveLength(2)
+    expect(wf.getDefaultTemplate()).toHaveLength(3)
 
     // reset
     wf.resetDefaultTemplate()

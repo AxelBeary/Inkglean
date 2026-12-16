@@ -21,6 +21,12 @@ const TOTAL_BP = 10000
  * 管理端默认模板与画师比例保存共用此常量（宽松处收紧到严格处），避免两处口径漂移。
  */
 export const MAX_NON_FINAL_BP = MAX_BP - MIN_BP
+/**
+ * 状态机禁止 pending → done 跳步，工作流至少须 3 个节点
+ * （例如「接单(pending) → 定金(confirmed)/制作(wip) → 交付(done)」），
+ * 防止画师删减节点或管理员保存默认模板为 ≤2 节点造成推进死锁。
+ */
+export const MIN_WORKFLOW_STAGES = 3
 const MAX_INSTALLMENTS = 20
 const DEFAULT_NEW_BP = 1000
 const DEFAULT_SPEECH = '{客户名}，你的订单已{节点名}。'
@@ -267,7 +273,7 @@ export function deleteStage(artistId: number, stageId: number): { success: boole
 
   return db.transaction(() => {
     const stages = getStages(artistId)
-    if (stages.length <= 1) throw new AppError(E.MIN_STAGES)
+    if (stages.length <= MIN_WORKFLOW_STAGES) throw new AppError(E.MIN_STAGES)
 
     const final = findFinal(stages)
     if (final && final.id === stageId) throw new AppError(E.FINAL_CANNOT_DELETE)
@@ -451,6 +457,9 @@ export function getDefaultTemplate(): DefaultTemplateRow[] {
 }
 
 export function updateDefaultTemplate(nodes: Array<{ name: string; description?: string | null; takesPayment?: boolean; basisPoints?: number }>): DefaultTemplateRow[] {
+  if (nodes.length < MIN_WORKFLOW_STAGES) {
+    throw new AppError(E.MIN_STAGES)
+  }
   return db.transaction(() => {
     db.prepare('DELETE FROM default_workflow_template').run()
     const insert = db.prepare(
