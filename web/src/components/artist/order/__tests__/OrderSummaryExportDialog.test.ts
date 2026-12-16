@@ -104,6 +104,7 @@ const globalOpts: ComponentMountingOptions<OrderSummaryExportDialog>['global'] =
     'el-button': {
       name: 'ElButton',
       props: ['type', 'disabled'],
+      emits: ['click'],
       template: '<button type="button" class="ose-btn" :disabled="disabled" @click="$emit(\'click\')"><slot /></button>'
     }
   }

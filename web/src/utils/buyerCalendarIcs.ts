@@ -78,7 +78,6 @@ function nextCalendarDate(date: string): string {
  * 按八位组（而非 UTF-16 码元）切分，避免中文描述行超长被部分实现拒收。
  */
 function foldIcsLine(line: string): string {
-  if (line.length <= MAX_LINE_OCTETS) return line
   const bytes = new TextEncoder().encode(line)
   if (bytes.length <= MAX_LINE_OCTETS) return line
   const chunks: string[] = []

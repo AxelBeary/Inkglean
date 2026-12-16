@@ -59,9 +59,10 @@ describe('buildBuyerOrderIcs 的合法生成路径', () => {
   })
 
   it('明确注明订单时区与改期提示', () => {
-    expect(result.ok && result.content).toContain('Asia/Shanghai')
-    expect(result.ok && result.content).toContain('订单时区')
-    expect(result.ok && result.content).toContain('重新添加日历提醒')
+    const unfolded = result.ok ? result.content.replace(/\r\n /g, '') : ''
+    expect(unfolded).toContain('Asia/Shanghai')
+    expect(unfolded).toContain('订单时区')
+    expect(unfolded).toContain('重新添加日历提醒')
   })
 
   it('行折叠遵守 RFC 5545 CRLF 且超长中文行按八位组折叠', () => {

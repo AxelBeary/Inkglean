@@ -235,7 +235,7 @@ function buildPlainText(s: DesensitizedOrderSummaryV1): string {
     `${t('orderSummaryExport.startDateLabel')}：${o.dateFact.rawStartDate ?? t('orderSummaryExport.notRecorded')}`,
     o.dateFact.timezoneConfirmed
       ? `${t('orderSummaryExport.timezoneLabel')}：${o.dateFact.orderTimezone}`
-      : `${t('orderSummaryExport.timezoneLabel')}：${t('orderSummaryExport.timezoneUnconfirmed')}`,
+      : `${t('orderSummaryExport.timezoneLabel')}：${t('orderSummaryExport.timezoneUnconfirmed')}（${t('orderSummaryExport.timezoneUnconfirmedNote')}）`,
     `${t('orderSummaryExport.calendarNoteLabel')}：${o.dateFact.calendarDayNote}`,
     '',
     `── ${t('orderSummaryExport.sectionStatements')} ──`

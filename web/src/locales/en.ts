@@ -4104,8 +4104,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     errorInvalidJson: 'Not valid JSON text. Please check and retry.',
     errorNotObject: 'Top level must be a JSON object; refused.',
     errorFormatMismatch: 'Format identifier mismatch — this is not a valid layout template package.',
-    errorProto: 'Dangerous keys detected (prototype pollution); the whole package was refused.',
-orderSummaryExport: {
+    errorProto: 'Dangerous keys detected (prototype pollution); the whole package was refused.'
+  },
+  orderSummaryExport: {
     title: 'Order Record Summary (desensitized)',
     siteLabel: 'Site',
     recordSourceLabel: 'Record source',

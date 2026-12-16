@@ -4014,8 +4014,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     errorInvalidJson: '不是合法的 JSON 文本，请检查后重试。',
     errorNotObject: '顶层必须是 JSON 对象，已拒绝。',
     errorFormatMismatch: '格式标识不匹配，这不是有效的布局模板包。',
-    errorProto: '检测到危险字段（原型污染），已整包拒绝。',
-orderSummaryExport: {
+    errorProto: '检测到危险字段（原型污染），已整包拒绝。'
+  },
+  orderSummaryExport: {
     title: '订单记录摘要（脱敏）',
     siteLabel: '站点',
     recordSourceLabel: '记录来源',
