@@ -2496,7 +2496,12 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     pageAlignCenter: 'Centered',
     pageAlignFull: 'Full',
     pageMaxLabel: 'Max width',
-    pageMaxDesc: 'Applies to left/centered modes only.'
+    pageMaxDesc: 'Applies to left/centered modes only.',
+    // I11: undo last change + keyboard move up/down (accessible alternative to drag reorder)
+    undo: 'Undo last change',
+    undoAria: 'Undo the last change',
+    moveUpAria: 'Move {name} up',
+    moveDownAria: 'Move {name} down'
   },
   settings: {
     title: 'Page Settings', tabProfile: 'Profile', tabShowcase: 'Public Page', tabTemplate: 'Template & Style',
