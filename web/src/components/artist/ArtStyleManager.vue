@@ -185,29 +185,39 @@ async function onMultiStyleChange(val: string | number | boolean) {
   }
 }
 
-/** 把指定画风移到数组首位并持久化 sort_order（设为默认 / 默认自动置顶共用） */
-async function bringToFront(style: ManagerStyleRow) {
+/** 把指定画风移到数组首位并持久化 sort_order（设为默认 / 默认自动置顶共用）。
+ *  独立啄虫审查 P2-3：原实现无排序在途锁——逐条 PUT 期间并发触发会就地改写数组，
+ *  与 onStyleDragEnd 的 L-13 锁同口径：在途直接拒绝（false）；失败 load() 回滚并返回 false。 */
+async function bringToFront(style: ManagerStyleRow): Promise<boolean> {
+  if (reordering.value) return false // P2-3: 排序在途锁，绝不与拖拽/置顶并发写
   const idx = styles.value.findIndex(s => s.id === style.id)
-  if (idx <= 0) return
-  const [moved] = styles.value.splice(idx, 1)
-  styles.value.unshift(moved)
+  if (idx < 0) return false
+  if (idx === 0) return true // 已在首位：幂等成功，不发请求
+  reordering.value = true
   try {
+    const [moved] = styles.value.splice(idx, 1)
+    styles.value.unshift(moved)
     for (let i = 0; i < styles.value.length; i++) {
       if (styles.value[i].sort_order !== i) {
         await artistApi.updateArtStyle(styles.value[i].id, { sort_order: i })
         styles.value[i].sort_order = i
       }
     }
+    return true
   } catch (err) {
     ElMessage.error((err as Error).message)
     await load() // 回滚前端顺序
+    return false
+  } finally {
+    reordering.value = false
   }
 }
 
-/** 设为默认（仅多画风关闭时可见）：置顶后它即默认（首个启用画风） */
+/** 设为默认（仅多画风关闭时可见）：置顶后它即默认（首个启用画风）。
+ *  P2-3：只在 bringToFront 真成功时弹成功提示，失败绝不弹假成功。 */
 async function setAsDefault(style: ManagerStyleRow) {
-  await bringToFront(style)
-  ElMessage.success(t('styleManage.defaultChanged'))
+  const ok = await bringToFront(style)
+  if (ok === true) ElMessage.success(t('styleManage.defaultChanged'))
 }
 
 // ─── v0.35 补漏 A3: 拖拽排序（画风卡片 + 尺寸行双层） ───
