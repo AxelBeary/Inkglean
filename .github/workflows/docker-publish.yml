@@ -89,7 +89,7 @@ jobs:
 
       - name: Build
         env:
-          # CI runner 内存充裕，堆上限给足，构建更快；服务器的 896 是「本机构建」时的保守值
+          # 发布构建使用 CI runner 的内存预算，覆盖本机构建默认值
           BUILD_NODE_HEAP: '4096'
         run: |
           # 用 GitHub Actions 自带的 cache 存 layer（自由额度内的 10GB 上限，只影响 speed 不影响计费小时数）。
