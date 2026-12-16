@@ -27,7 +27,7 @@
       class="style-grid"
       @end="onStyleDragEnd"
     >
-      <template #item="{ element: style }">
+      <template #item="{ element: style, index }">
         <StyleCard
           :style="style"
           :locked="isLocked(style)"
@@ -37,6 +37,10 @@
           :status-options="statusOptions"
           :artworks="artworks"
           :pool-drag-over="poolDragOver"
+          :is-first="index === 0"
+          :is-last="index === styles.length - 1"
+          @move-up="moveStyle(style, -1)"
+          @move-down="moveStyle(style, 1)"
           @set-default="setAsDefault(style)"
           @toggle-active="(val: boolean | string | number) => toggleActive(style, val)"
           @edit="openEditStyle(style)"
@@ -230,6 +234,16 @@ async function onStyleDragEnd() {
   } finally {
     reordering.value = false
   }
+}
+
+/** REQ-045 S03Touch：触屏/键盘 ↑↓ 调序 — 先就地换位，再复用拖拽同一条逐条 PUT sort_order 持久化路径 */
+async function moveStyle(style: ManagerStyleRow, dir: -1 | 1) {
+  if (reordering.value) { await load(); return } // 排序在途锁（L-13 同口径）
+  const idx = styles.value.findIndex(s => s.id === style.id)
+  const target = idx + dir
+  if (idx < 0 || target < 0 || target >= styles.value.length) return
+  styles.value.splice(target, 0, ...styles.value.splice(idx, 1))
+  await onStyleDragEnd()
 }
 
 /** 尺寸行拖拽结束 — 逐条 PUT sort_order */

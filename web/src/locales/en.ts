@@ -4143,6 +4143,10 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     empty: 'No summary data',
     closeBtn: 'Close',
     copyBtn: 'Copy plain-text summary',
-    downloadBtn: 'Download summary (.txt)'
+    downloadBtn: 'Download summary (.txt)',
+styleSort: {
+    reorderLabel: 'Reorder art styles',
+    moveUp: 'Move style up',
+    moveDown: 'Move style down'
   }
 }

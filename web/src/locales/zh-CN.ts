@@ -4053,6 +4053,10 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     empty: '暂无摘要数据',
     closeBtn: '关闭',
     copyBtn: '复制纯文本摘要',
-    downloadBtn: '下载摘要 (.txt)'
+    downloadBtn: '下载摘要 (.txt)',
+styleSort: {
+    reorderLabel: '调整画风顺序',
+    moveUp: '上移画风',
+    moveDown: '下移画风'
   }
 }
