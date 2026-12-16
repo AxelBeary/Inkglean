@@ -3899,5 +3899,10 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     trackNotStarted: '订单已提交，等待画师推进制作节点。',
     trackFinish: '演练走通了！你已经完整体验一次下单、接单、推进与查单的全流程。',
     restartBtn: '再演练一次'
+  },
+  styleSort: {
+    reorderLabel: '调整画风顺序',
+    moveUp: '上移画风',
+    moveDown: '下移画风'
   }
 }

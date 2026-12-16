@@ -3989,5 +3989,10 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     trackNotStarted: 'Order submitted — waiting for the artist to start work.',
     trackFinish: 'Rehearsal complete! You just experienced the full flow of ordering, accepting, progressing, and tracking.',
     restartBtn: 'Run another rehearsal'
+  },
+  styleSort: {
+    reorderLabel: 'Reorder art styles',
+    moveUp: 'Move style up',
+    moveDown: 'Move style down'
   }
 }

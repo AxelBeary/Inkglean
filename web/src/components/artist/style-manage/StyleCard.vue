@@ -13,6 +13,19 @@
           <!-- 默认徽标只在多画风关闭时显示（多画风开启时无默认概念；拖拽即可调序） -->
           <el-tag v-if="!multiStyleEnabled && styleCount > 1 && style.id === defaultStyleId" size="small" type="warning" effect="plain">{{ $t('styleManage.styleDefaultTag') }}</el-tag>
         </span>
+        <div class="style-move" role="group" :aria-label="$t('styleSort.reorderLabel')">
+          <!-- REQ-045 S03Touch：触屏/键盘 ↑↓ 调序（拖拽的可达替代；与拖拽同走父级 sort_order 持久化） -->
+          <button
+            type="button" class="style-move-btn" :disabled="isFirst"
+            :aria-label="$t('styleSort.moveUp')" :title="$t('styleSort.moveUp')"
+            @click="emit('move-up')"
+          >↑</button>
+          <button
+            type="button" class="style-move-btn" :disabled="isLast"
+            :aria-label="$t('styleSort.moveDown')" :title="$t('styleSort.moveDown')"
+            @click="emit('move-down')"
+          >↓</button>
+        </div>
         <div class="style-card-actions">
           <!-- 多画风关闭时：非默认画风可设为默认 -->
           <el-button
@@ -192,11 +205,17 @@ const props = defineProps({
   /** 作品集（尺寸缩略图解析用，与原 sizeThumb 同源） */
   artworks: { type: Array as PropType<ManagerArtwork[]>, required: true },
   /** 池子 dragover 高亮（状态归父组件：onDropToSize/onDropToPool 的 finally 里复位） */
-  poolDragOver: Boolean
+  poolDragOver: Boolean,
+  /** REQ-045 S03Touch：本卡是否首位/末位（↑↓ 禁用态判定，表达式留在父组件） */
+  isFirst: Boolean,
+  isLast: Boolean
 })
 
 const emit = defineEmits<{
   (e: 'set-default'): void
+  /** REQ-045 S03Touch：↑↓ 调序意图上报（移动与持久化写回归父级） */
+  (e: 'move-up'): void
+  (e: 'move-down'): void
   (e: 'toggle-active', val: boolean | string | number): void
   (e: 'edit'): void
   (e: 'remove'): void
@@ -281,6 +300,18 @@ function sizeSummary(style: ManagerStyleRow, size: ManagerSizeRow) {
 .style-drag-handle { cursor: grab; font-size: calc(var(--font-scale, 1) * 16px); color: var(--ink3); padding: 0 2px; }
 .style-drag-handle:hover { color: var(--hq); }
 .style-drag-handle:active { cursor: grabbing; }
+/* REQ-045 S03Touch：↑↓ 调序钮（≥44px 触控友好 + 键盘焦点环） */
+.style-move { display: inline-flex; gap: 2px; flex-shrink: 0; }
+.style-move-btn {
+  min-width: 44px; min-height: 44px; padding: 0;
+  border: 1px solid var(--line); border-radius: var(--r-m);
+  background: var(--paper2); color: var(--ink3);
+  font-size: calc(var(--font-scale, 1) * 16px); font-weight: 700; line-height: 1;
+  cursor: pointer; transition: color var(--dur-fast), border-color var(--dur-fast);
+}
+.style-move-btn:hover:not(:disabled) { color: var(--hq); border-color: var(--hq); }
+.style-move-btn:focus-visible { outline: 2px solid var(--hq); outline-offset: 2px; }
+.style-move-btn:disabled { opacity: 0.35; cursor: default; }
 /* F2: 开关关闭时非默认画风灰色 */
 .style-card--locked { opacity: 0.65; }
 .style-card-body--locked { pointer-events: none; }
