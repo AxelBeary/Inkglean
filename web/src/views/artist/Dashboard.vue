@@ -12,6 +12,17 @@
          1.2s 后淡入、可点「知道了」收起（口径见组件头注释）。 -->
     <QuietNote :slug="store.subdomain" />
 
+    <!-- REQ-045 I04：标准模式首屏薄纸条（完整模式隐藏）——
+         有单：目的地 + 下一步优先动作；无单：记一单 / 橱窗 / 分享三入口。
+         不与 OnboardingCard 冲突：并列渲染，教程不前置。 -->
+    <StandardHomeStrip
+      v-if="isStandardMode"
+      class="wb-strip-slot"
+      :active-count="stats?.activeCount ?? 0"
+      :pending-count="stats?.pendingCount ?? 0"
+      :showcase-path="stripShowcasePath"
+    />
+
     <!-- 偏好未就绪前不首渲：否则先按默认布局（含 bars 卷轴）渲染一轮，
          偏好到达后再卸载换款——用户可见闪动，且排期数据白拉两次 -->
     <div v-if="prefsReady" class="dash-grid">
@@ -96,6 +107,9 @@ import OnboardingCard from '../../components/artist/dashboard/OnboardingCard.vue
 import DashboardAnnouncementCard from '../../components/artist/dashboard/DashboardAnnouncementCard.vue'
 // B7：画师「悄悄话」（一天一句，不打扰）
 import QuietNote from '../../components/artist/dashboard/QuietNote.vue'
+// REQ-045 I04：标准模式首屏薄纸条 + 标准/完整工作台模式（持久化，只改导航可见性与首屏密度）
+import StandardHomeStrip from '../../components/artist/dashboard/StandardHomeStrip.vue'
+import { useWorkbenchMode } from '../../composables/useWorkbenchMode'
 // 自定义首页批二：可选板块（收入趋势图/本月收入概览/截稿倒计时）
 import IncomeTrendMiniCard from '../../components/artist/dashboard/IncomeTrendMiniCard.vue'
 import IncomeMonthCard from '../../components/artist/dashboard/IncomeMonthCard.vue'
@@ -104,6 +118,9 @@ import DdlSoonCard from '../../components/artist/dashboard/DdlSoonCard.vue'
 const { t } = useI18n()
 const store = useArtistStore()
 const router = useRouter()
+// REQ-045 I04：标准模式下 Dashboard 顶部展示首屏薄纸条
+const { isStandardMode } = useWorkbenchMode()
+const stripShowcasePath = computed(() => store.subdomain ? '/artist/' + store.subdomain : '')
 
 // ─── 822 批：进入后台时先打开——进仪表盘页且 profile 就绪后，按设置一次性 replace 到目标页；
 //     dashboard/未设置 = 停留仪表盘；redirected 旗标防重连刷新重复跳 ───
@@ -210,6 +227,9 @@ onUnmounted(() => {
   gap: 16px;
 }
 .panel { min-width: 0; }
+/* REQ-045 I04：标准模式首屏薄纸条与下方栅格的间距 */
+.wb-strip-slot { margin-bottom: 16px; }
+@media (max-width: 600px) { .wb-strip-slot { margin-bottom: 20px; } }
 /* 822 批：问候卡与挂牌卡同行等高（用户报障两卡高度不齐）：对齐方式由顶对齐改拉伸，
    矮卡由各自组件 height:100% 填满（内容垂直居中）；只作用于这对卡片，其余行保持 start。
    用户拖拽换位后仍与同排邻居等高，行为一致。 */

@@ -56,6 +56,33 @@
           </div>
         </nav>
 
+        <!-- REQ-045 I04：标准模式「更多」折叠区——完整导航不丢，随展随见；
+             也可点底部模式按钮切回完整模式立即全量可见 -->
+        <div v-if="isStandardMode && store.sessionVerified && !collapsed" class="nav-more">
+          <button
+            type="button" class="nav-more-toggle"
+            :aria-expanded="moreOpen"
+            :aria-label="$t('workbenchMode.moreToggle')"
+            @click="moreOpen = !moreOpen"
+          >
+            <el-icon><ArrowDown v-if="!moreOpen" /><ArrowUp v-else /></el-icon>
+            <span>{{ $t('workbenchMode.moreToggle') }}</span>
+          </button>
+          <div v-show="moreOpen" class="nav-more-groups">
+            <div v-for="group in foldedMenuGroups" :key="group.key" class="nav-group">
+              <div class="nav-title">{{ $t(group.labelKey) }}</div>
+              <router-link
+                v-for="item in group.items" :key="item.index"
+                class="nav-item" :class="{ 'nav-item--active': activeMenu === item.index }"
+                :to="item.index"
+              >
+                <el-icon><component :is="item.icon" /></el-icon>
+                <span class="nav-label">{{ $t(item.labelKey) }}</span>
+              </router-link>
+            </div>
+          </div>
+        </div>
+
         <!-- 底部：身份区 + 登出 + 主题/语言（展开/折叠两态） -->
         <div class="sidebar-footer" :class="{ 'sidebar-footer--collapsed': collapsed }">
           <!-- 展开态：完整身份区 -->
@@ -77,6 +104,16 @@
               <div class="footer-tools">
                 <LayoutTools :announcement="announcement" :announcement-unread="announcementUnread" :open-announcement="openAnnouncement" />
               </div>
+              <!-- REQ-045 I04：标准/完整模式切换（持久化；带当前模式提示与可读 aria-label） -->
+              <button
+                type="button" class="mode-toggle-btn"
+                :aria-label="$t('workbenchMode.toggleAria', { mode: $t(isStandardMode ? 'workbenchMode.currentStandard' : 'workbenchMode.currentFull') })"
+                :title="$t('workbenchMode.toggleHint')"
+                @click="toggleMode"
+              >
+                <el-icon><Switch /></el-icon>
+                <span>{{ $t(isStandardMode ? 'workbenchMode.labelStandard' : 'workbenchMode.labelFull') }}</span>
+              </button>
               <el-button text size="small" class="logout-btn" @click="logout">
                 {{ $t('menu.logout') }}
               </el-button>
@@ -224,6 +261,15 @@
           </div>
         </div>
         <div class="footer-actions">
+          <!-- REQ-045 I04：抽屉内同样提供模式切换（移动端可达） -->
+          <button
+            type="button" class="mode-toggle-btn"
+            :aria-label="$t('workbenchMode.toggleAria', { mode: $t(isStandardMode ? 'workbenchMode.currentStandard' : 'workbenchMode.currentFull') })"
+            @click="toggleMode"
+          >
+            <el-icon><Switch /></el-icon>
+            <span>{{ $t(isStandardMode ? 'workbenchMode.labelStandard' : 'workbenchMode.labelFull') }}</span>
+          </button>
           <el-button text size="small" class="logout-btn" @click="logout">
             {{ $t('menu.logout') }}
           </el-button>
@@ -258,7 +304,7 @@ import { applyAnimSpeed, readAnimSpeed, applyReduceMotion, readReduceMotion } fr
 import { artistApi } from '../api/index'
 // REQ-037 批2 A4: 会话强校验 composable（与 AdminLayout 共用单一实现）
 import { useSessionGuard } from '../composables/useSessionGuard'
-import { Expand, Fold, Management, QuestionFilled } from '@element-plus/icons-vue'
+import { Expand, Fold, Management, QuestionFilled, ArrowDown, ArrowUp, Switch } from '@element-plus/icons-vue'
 // F-09 巨型文件拆分：三处工具 trio / 移动端顶栏 / 公告弹窗拆为纯展示子件（目录 ./layout/）；
 // 公告加载与已读写入、语言切换动作、菜单派生 computed、轮询与生命周期全部仍留在本页。
 import LayoutTools from './layout/LayoutTools.vue'
@@ -273,6 +319,8 @@ import { trackEvent } from '../utils/track'
 import TourOverlay from './artist/tour/TourOverlay.vue'
 // 工具箱四分类注册表（纸墨提案 §5.5；单一事实源，ArtistLayout/ToolsHome 共用）
 import { TOOLS_MENU_ITEMS, TOOL_BOX_CATEGORIES } from '../constants/toolbox'
+// REQ-045 I04：标准/完整工作台模式（持久化，只影响导航可见性与首屏密度）
+import { useWorkbenchMode, STANDARD_MODE_MENU_KEEP } from '../composables/useWorkbenchMode'
 import type { ToolMenuItem } from '../constants/toolbox'
 // F5a 批4: 未传头像画师的头像兜底 = 品牌印章（朱砂「绘」，复用已完成态印章组件）
 import SealStamp from './artist/visual/SealStamp.vue'
@@ -293,6 +341,8 @@ const store = useArtistStore() as ReturnType<typeof useArtistStore> & {
 const themeStore = useThemeStore()
 const { enabled: directoryEnabled, state: directoryState, refresh } = useDirectoryCapability(() => route.path)
 const { validateSession } = useSessionGuard()
+// REQ-045 I04：标准/完整工作台模式（持久化；只影响导航可见性与首屏密度，不动任何业务数据）
+const { isStandardMode, toggleMode } = useWorkbenchMode()
 if (store.loggedIn) store.beginSessionVerification()
 const sessionVerificationFailed = ref(false)
 const sessionVerificationPending = ref(false)
@@ -394,11 +444,35 @@ const menuGroups = computed(() => {
   if (store.isAdmin) {
     items.push({ index: '/admin', icon: Management, labelKey: 'menu.admin', group: 'front' })
   }
-  return MENU_GROUPS.map(g => ({
+  const grouped = MENU_GROUPS.map(g => ({
     ...g,
     items: items.filter(item => item.group === g.key)
   })).filter(g => g.items.length > 0) // 空组不渲染标题（工具组暂无项时不显示）
+  // REQ-045 I04：标准模式只保留高频核心导航（工作台/排期/订单/记一单/工具），
+  // 完整模式原样返回——既有路由与既有测试口径零改动
+  if (!isStandardMode.value) return grouped
+  return grouped
+    .map(g => ({ ...g, items: g.items.filter(i => i.index === '/admin' || STANDARD_MODE_MENU_KEEP.includes(i.index)) }))
+    .filter(g => g.items.length > 0)
 })
+
+/** 标准模式下被折叠进「更多」区的完整导航项（切回完整模式立即全量可见） */
+const foldedMenuGroups = computed(() => {
+  if (!isStandardMode.value) return []
+  const grouped = MENU_GROUPS.map(g => ({
+    ...g,
+    items: BASE_MENU_ITEMS.filter(item => item.group === g.key && !STANDARD_MODE_MENU_KEEP.includes(item.index))
+  })).filter(g => g.items.length > 0)
+  // 系统控制口径与全量菜单一致：留言关闭 / 统计未开不进「更多」
+  const guestbookOff = store.profile?.guestbook_enabled === 0
+  const statsOff = store.profile?.statsEnabled !== true
+  return grouped
+    .map(g => ({ ...g, items: g.items.filter(i => !((i.index === '/guestbook' && guestbookOff) || (i.index === '/stats' && statsOff))) }))
+    .filter(g => g.items.length > 0)
+})
+
+/** 「更多」区展开态（不持久化：刷新回到收起，避免折叠区侵占首屏密度） */
+const moreOpen = ref(false)
 
 /** 抽屉导航：工作/经营原样 + 工具箱展开为四分类组 + 门面（分类抽屉，纸墨提案 §5.5） */
 const drawerMenuGroups = computed(() => {
@@ -414,7 +488,10 @@ const drawerMenuGroups = computed(() => {
   // 工具箱把手项自身也保留在分类组之前（入口 + 分类格）
   const toolboxHandle = menuGroups.value.find(g => g.key === 'tools')
   const handleGroup = toolboxHandle ? [{ key: 'tools', labelKey: 'menu.groupTools', items: toolboxHandle.items }] : []
-  return [...head, ...handleGroup, ...catGroups, ...front]
+  const groups = [...head, ...handleGroup, ...catGroups, ...front]
+  // REQ-045 I04：标准模式抽屉同样补上被折叠的完整导航组（key 加前缀避免与保留组撞 v-for key）
+  if (!isStandardMode.value) return groups
+  return [...groups, ...foldedMenuGroups.value.map(g => ({ ...g, key: `more-${g.key}` }))]
 })
 
 /** 顶栏页面标题：当前路由对应菜单项的 labelKey（详情类页面归属父级；工具子页查 TOOLS_MENU_ITEMS） */
@@ -428,7 +505,7 @@ const pageTitle = computed(() => {
   return hit ? t(hit.labelKey) : ''
 })
 
-// ─── R21: 折叠状态管理 ───
+// R21: 折叠状态管理
 const SIDEBAR_KEY = 'sidebar_collapsed'
 /** 用户手动折叠偏好（localStorage 持久化，桌面默认展开） */
 // G-5: 裸读写换 safe 封装（存储禁用时按默认展开态降级）
@@ -780,6 +857,36 @@ async function logout() {
   transition: color var(--dur-fast), background-color var(--dur-fast);
 }
 .nav-item:hover { color: var(--sb-text-on); background: var(--sb-hover); }
+
+/* ─── REQ-045 I04：标准模式「更多」折叠区 + 底部模式切换按钮 ─── */
+.nav-more { padding: 0 12px 6px; }
+.nav-more-toggle {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%;
+  min-height: 44px; /* 触控目标 ≥44px */
+  padding: 8px 10px;
+  border: 1px dashed var(--sb-hover);
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--sb-text-dim);
+  font-size: calc(var(--font-scale, 1) * 13px);
+  cursor: pointer;
+}
+.nav-more-toggle:hover { color: var(--sb-text-on); background: var(--sb-hover); }
+.nav-more-groups { padding-top: 8px; }
+.mode-toggle-btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 44px;
+  padding: 6px 10px;
+  border: 1px solid var(--sb-hover);
+  border-radius: var(--r-m);
+  background: transparent;
+  color: var(--sb-text);
+  font-size: calc(var(--font-scale, 1) * 13px);
+  font-family: inherit;
+  cursor: pointer;
+}
+.mode-toggle-btn:hover { color: var(--sb-text-on); background: var(--sb-hover); }
 .nav-item--active {
   color: var(--sb-active-text);
   background: var(--sb-active-bg);
