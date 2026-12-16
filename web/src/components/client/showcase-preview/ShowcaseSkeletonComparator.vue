@@ -72,7 +72,7 @@ const TAB_LABEL_KEYS: Readonly<Record<SkeletonId, string>> = {
 }
 
 /** 默认消费本目录脱敏素材；也接受外部注入同形状素材（测试用） */
-const props = withDefaults(
+withDefaults(
   defineProps<{ sample?: ShowcaseSampleData }>(),
   { sample: () => SHOWCASE_SAMPLE }
 )

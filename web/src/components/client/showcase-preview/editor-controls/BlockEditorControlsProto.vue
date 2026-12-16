@@ -17,13 +17,17 @@
           class="be-btn be-btn--undo"
           :disabled="!canUndo"
           @click="onUndo"
-        >{{ t('editorControlsProto.undo') }}</button>
+        >
+          {{ t('editorControlsProto.undo') }}
+        </button>
         <button
           type="button"
           class="be-btn be-btn--redo"
           :disabled="!canRedo"
           @click="onRedo"
-        >{{ t('editorControlsProto.redo') }}</button>
+        >
+          {{ t('editorControlsProto.redo') }}
+        </button>
       </div>
       <span class="be-count">{{ t('editorControlsProto.blockCount', { n: blocks.length }) }}</span>
     </div>
@@ -57,38 +61,50 @@
             :disabled="index === 0"
             :aria-label="t('editorControlsProto.moveUpAria', { title: t(block.titleKey) })"
             @click="moveCard(block, index, -1, { refocus: false })"
-          ><span aria-hidden="true">↑</span><span>{{ t('editorControlsProto.moveUp') }}</span></button>
+          >
+            <span aria-hidden="true">↑</span><span>{{ t('editorControlsProto.moveUp') }}</span>
+          </button>
           <button
             type="button"
             class="be-btn be-btn--down"
             :disabled="index === blocks.length - 1"
             :aria-label="t('editorControlsProto.moveDownAria', { title: t(block.titleKey) })"
             @click="moveCard(block, index, 1, { refocus: false })"
-          ><span aria-hidden="true">↓</span><span>{{ t('editorControlsProto.moveDown') }}</span></button>
+          >
+            <span aria-hidden="true">↓</span><span>{{ t('editorControlsProto.moveDown') }}</span>
+          </button>
           <button
             type="button"
             class="be-btn be-btn--span"
             :aria-label="t(block.span === 'half' ? 'editorControlsProto.toggleSpanAriaToFull' : 'editorControlsProto.toggleSpanAriaToHalf', { title: t(block.titleKey) })"
             @click="onToggleSpan(block, index)"
-          ><span>{{ t(block.span === 'half' ? 'editorControlsProto.toggleSpanToFull' : 'editorControlsProto.toggleSpanToHalf') }}</span></button>
+          >
+            <span>{{ t(block.span === 'half' ? 'editorControlsProto.toggleSpanToFull' : 'editorControlsProto.toggleSpanToHalf') }}</span>
+          </button>
           <button
             type="button"
             class="be-btn be-btn--hidden"
             :aria-label="t(block.hidden ? 'editorControlsProto.showAria' : 'editorControlsProto.hideAria', { title: t(block.titleKey) })"
             @click="onToggleHidden(block, index)"
-          ><span>{{ t(block.hidden ? 'editorControlsProto.show' : 'editorControlsProto.hide') }}</span></button>
+          >
+            <span>{{ t(block.hidden ? 'editorControlsProto.show' : 'editorControlsProto.hide') }}</span>
+          </button>
           <button
             type="button"
             class="be-btn be-btn--insert"
             :aria-label="t('editorControlsProto.insertBelowAria', { title: t(block.titleKey), type: t(insertTypeTitleKey) })"
             @click="onInsertBelow(index)"
-          ><span aria-hidden="true">＋</span><span>{{ t('editorControlsProto.insertBelow') }}</span></button>
+          >
+            <span aria-hidden="true">＋</span><span>{{ t('editorControlsProto.insertBelow') }}</span>
+          </button>
           <button
             type="button"
             class="be-btn be-btn--remove"
             :aria-label="t('editorControlsProto.removeAria', { title: t(block.titleKey) })"
             @click="onRemove(block, index)"
-          ><span>{{ t('editorControlsProto.remove') }}</span></button>
+          >
+            <span>{{ t('editorControlsProto.remove') }}</span>
+          </button>
         </div>
       </li>
     </ol>

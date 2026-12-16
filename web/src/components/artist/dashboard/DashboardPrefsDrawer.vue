@@ -145,7 +145,9 @@
           :disabled="saving || !canUndo"
           :aria-label="t('dashboardPrefs.undoAria')"
           @click="onUndo"
-        >{{ t('dashboardPrefs.undo') }}</button>
+        >
+          {{ t('dashboardPrefs.undo') }}
+        </button>
         <button type="button" class="dp-btn" :disabled="saving" @click="onReset">{{ t('dashboardPrefs.reset') }}</button>
         <button type="button" class="dp-btn dp-btn-primary" @click="close">{{ t('dashboardPrefs.done') }}</button>
       </div>

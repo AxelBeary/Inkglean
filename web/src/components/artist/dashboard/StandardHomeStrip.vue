@@ -32,7 +32,9 @@
           class="wb-btn"
           :aria-label="t('workbenchMode.shareAria')"
           @click="shareShowcase"
-        >{{ copied ? t('workbenchMode.copied') : t('workbenchMode.share') }}</button>
+        >
+          {{ copied ? t('workbenchMode.copied') : t('workbenchMode.share') }}
+        </button>
       </div>
     </template>
   </section>

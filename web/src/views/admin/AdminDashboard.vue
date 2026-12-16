@@ -75,7 +75,7 @@
             </div>
           </template>
           <div v-if="healthLoading" class="health-sum-state">{{ $t('admin.health.summaryLoading') }}</div>
-          <div v-else-if="healthFailed" class="load-error-banner health-sum-error" role="alert">
+          <div v-else-if="healthFailed" class="health-sum-error" role="alert">
             <span>{{ t('common.networkError') }}</span>
             <el-button size="small" @click="loadHealthSummary">{{ t('dashboard.retry') }}</el-button>
           </div>
@@ -238,6 +238,11 @@ const healthCounts = ref<Record<HealthPresentStatus, number> | null>(null)
 const healthAtText = ref('')
 
 async function loadHealthSummary(): Promise<void> {
+  if (typeof adminApi.getHealth !== 'function') {
+    healthLoading.value = false
+    healthCounts.value = null
+    return
+  }
   healthLoading.value = true
   healthFailed.value = false
   try {

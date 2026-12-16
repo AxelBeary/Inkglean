@@ -14,9 +14,11 @@ async function loadComposable(): Promise<
   Composable & { WORKBENCH_MODE_KEY: string; STANDARD_MODE_MENU_KEEP: readonly string[] }
 > {
   const mod = await import('../useWorkbenchMode')
-  return mod as unknown as Composable & {
-    WORKBENCH_MODE_KEY: string
-    STANDARD_MODE_MENU_KEEP: readonly string[]
+  const state = mod.useWorkbenchMode()
+  return {
+    ...state,
+    WORKBENCH_MODE_KEY: mod.WORKBENCH_MODE_KEY,
+    STANDARD_MODE_MENU_KEEP: mod.STANDARD_MODE_MENU_KEEP
   }
 }
 
