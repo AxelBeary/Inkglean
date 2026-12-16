@@ -64,12 +64,15 @@
     </el-tab-pane>
   </el-tabs>
 
-  <!-- 方案 B: 交付弹窗（看板直接弹，含无文件交付） -->
+  <!-- 方案 B: 交付弹窗（看板直接弹，含无文件交付；透传乐观锁 version 与未收尾款余额） -->
   <DeliverDialog
     v-if="deliverOrderId"
     v-model="deliverDialogVisible"
     :order-id="deliverOrderId"
-    @delivered="onDeliveredFromBoard"
+    :order-version="deliverOrderVersion"
+    :pending-cents="deliverPendingCents ?? undefined"
+    @delivered="refreshAll"
+    @conflict="onDeliverConflict"
   />
   <!-- REQ-037 C1: 拖拽排序成功撤销提示（5s 自动消失，UndoToast 组件） -->
   <UndoToast
@@ -82,7 +85,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed, onBeforeUnmount, provide } from 'vue'
+import { ref, onMounted, onActivated, onUnmounted, computed, onBeforeUnmount, onDeactivated, provide } from 'vue'
 import { queuePositionKey, useWorkbenchPage } from '../../composables/useWorkbenchContext'
 import { workbenchPreference, type QueuePosition } from '../../utils/workbenchContext'
 import { artistApi } from '../../api/index'
@@ -100,24 +103,41 @@ import QueueBoardCalendar from '../../components/artist/queue/QueueBoardCalendar
 import { useSignatureRefresh } from '../../composables/useSignatureRefresh'
 import type { QueueOrderItem } from '../../api/types'
 
+type QueueOrderWithPrice = QueueOrderItem & { final_price_cents?: number | null }
+
+function computePendingCents(order: QueueOrderWithPrice): number | null {
+  const finalCents = order.final_price_cents
+    ?? order.total_price_cents
+    ?? (order.price_snapshot != null ? Math.round(order.price_snapshot * 100) : null)
+  if (finalCents == null) return null // 无偿单或未定价，不误报未收尾款
+  const paidCents = order.paid_total_cents ?? 0
+  return Math.max(0, finalCents - paidCents)
+}
+
 const queue = ref<QueueOrderItem[]>([])
 const loading = ref(true)
 const ready = computed(() => !loading.value && !bufferLoading.value && !completedLoading.value)
 const { context, returning, current } = useWorkbenchPage('/queue', () => ready.value)
 const position: QueuePosition = returning ? { ...context.queue } : {}
 
-// 方案 B: 看板交付弹窗（直接弹，不跳详情页）
+// 方案 B: 看板交付弹窗（直接弹，不跳详情页；携带 version 乐观锁与未收尾款余额提醒）
 const deliverDialogVisible = ref(false)
-const deliverOrderId = ref<number | null>(null)
-function openDeliverFor(order: QueueOrderItem) {
-  deliverOrderId.value = order.id
+const deliverOrder = ref<QueueOrderWithPrice | null>(null)
+const deliverOrderId = computed(() => deliverOrder.value?.id ?? null)
+const deliverOrderVersion = computed(() => deliverOrder.value?.version ?? undefined)
+const deliverPendingCents = computed(() => (deliverOrder.value ? computePendingCents(deliverOrder.value) : null))
+function openDeliverFor(order: QueueOrderWithPrice) {
+  deliverOrder.value = order
   deliverDialogVisible.value = true
 }
-async function onDeliveredFromBoard() {
-  // 交付成功后刷新队列（状态变 delivered，名额释放）
-  await loadQueue()
-  // 05D-Q1: 完成区同步刷新（刚交付的订单立即出现在最近 7 天完成区）
-  await loadCompletedQueue()
+async function onDeliverConflict() {
+  await refreshAll()
+  if (deliverOrder.value) {
+    const fresh = queue.value.find(o => o.id === deliverOrder.value?.id)
+      ?? bufferQueue.value.find(o => o.id === deliverOrder.value?.id)
+    if (fresh) deliverOrder.value = fresh as QueueOrderWithPrice
+    else deliverDialogVisible.value = false
+  }
 }
 // P0-3b: 标签切换（正式区 / 缓冲区）——状态留父，切视图不丢
 const activeTab = ref(position.tab ?? 'formal')
@@ -149,11 +169,13 @@ provide(queuePositionKey, {
   ready: computed(() => !loading.value && !bufferLoading.value),
   visible: computed(() => viewMode.value === 'timeline')
 })
-onBeforeUnmount(() => {
+function saveQueuePosition() {
   position.tab = activeTab.value
   position.view = viewMode.value
   context.queue = position
-})
+}
+onDeactivated(saveQueuePosition)
+onBeforeUnmount(saveQueuePosition)
 function saveViewMode(val: string | number) {
   viewMemory.write(String(val))
 }
@@ -196,19 +218,20 @@ const reorderToastVisible = ref(false)
 const lastServerOrder = ref<number[]>([])   // 最近一次服务端确认的正式区顺序（ids）
 let reorderUndoTarget: number[] = []        // 本次拖拽前的顺序（撤销目标）
 
-/** 撤销：把服务端顺序还原为拖拽前（失败则重拉兜底） */
+/** 撤销：把服务端顺序还原为拖拽前（递增 reorderSeq 防止在途旧拖拽回包覆写刚撤销的顺序） */
 async function undoReorder() {
+  const mySeq = ++reorderSeq
   try {
     const restored = await artistApi.reorderQueue(reorderUndoTarget)
-    if (!current()) return
+    if (mySeq !== reorderSeq || !current()) return
     queue.value = restored
     lastServerOrder.value = restored.map(o => o.id)
   } catch (err) {
-    if (!current()) return
+    if (mySeq !== reorderSeq || !current()) return
     ElMessage.error((err instanceof Error ? err.message : '') || String(err))
     await loadQueue()
   } finally {
-    reorderToastVisible.value = false
+    if (mySeq === reorderSeq) reorderToastVisible.value = false
   }
 }
 
@@ -275,7 +298,6 @@ async function loadCompletedQueue() {
 async function refreshAll() {
   await Promise.all([loadQueue(), loadBufferQueue(), loadCompletedQueue()])
 }
-
 // ─── SPEC-004: 缓冲区（候补订单列表 + 手动递补） ───
 const bufferQueue = ref<QueueOrderItem[]>([])
 const bufferLoading = ref(false)
@@ -337,18 +359,23 @@ const { refreshNow } = useSignatureRefresh({
 })
 
 let unsubscribeReconnect: (() => void) | null = null
-onMounted(() => {
-  loadQueue()
-  loadBufferQueue()
-  loadCompletedQueue()
+function startBoard() {
+  void refreshAll()
   // F11: 拉完整 profile（含名额 slotDisplay/quotaInfo）供顶部状态牌 + 月历约束；失败静默降级（状态牌不显、月历不约束）
   store.fetchProfile().catch(() => {})
   // G-3（R-16）: 断网重连后复用 refreshAll 重拉（online / 回前台）
   unsubscribeReconnect = subscribeReconnect(refreshAll)
-})
-onUnmounted(() => {
+}
+function stopBoard() {
   unsubscribeReconnect?.()
+  unsubscribeReconnect = null
+}
+onMounted(startBoard)
+onActivated(() => {
+  if (!unsubscribeReconnect) startBoard()
 })
+onDeactivated(stopBoard)
+onUnmounted(stopBoard)
 </script>
 
 <style scoped>

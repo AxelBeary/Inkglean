@@ -88,6 +88,7 @@ interface PuzzleVM {
   order: { id: number } | null
   picked: PickLike[]
   previewReady: boolean
+  doExport: () => Promise<void>
   onOrderChange: (id: number) => Promise<void>
 }
 
@@ -133,6 +134,24 @@ describe('PuzzlePage 渲染竞态（#188-12）', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('预览成功后若导出时有一张加载失败，提示失败且不下载残图', async () => {
+    const urls = ['/a.png', '/b.png']
+    const { wrapper, vm } = await mountOrder(urls)
+    vm.picked = pickItems(urls)
+    await nextTick()
+    await drainPending()
+    expect(vm.previewReady).toBe(true)
+
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const exporting = vm.doExport()
+    await resolveLatest(urls[0])
+    pending.shift()!.onerror?.()
+    await exporting
+    expect(h.msgError).toHaveBeenCalledWith('puzzle.exportImagesFailed')
+    expect(download).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('6 张先选、快速减到 2 张：旧轮晚到不得改写画布（宽高与绘制次数保持第二轮结果）', async () => {

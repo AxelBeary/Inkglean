@@ -1,4 +1,5 @@
 import { ref, computed, watch } from 'vue'
+import { orderCalendarDay } from '../utils/orderCalendarDay'
 import type { Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -35,36 +36,16 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
     return order.value?.status === 'delivered' || order.value?.status === 'cancelled'
   }
 
-  /** 合法 IANA 时区校验（REQ-045 拍板口径：Intl.DateTimeFormat 严格校验） */
-  function isValidTimezone(tz: string | null | undefined): tz is string {
-    if (!tz) return false
-    try {
-      new Intl.DateTimeFormat(undefined, { timeZone: tz })
-      return true
-    } catch {
-      return false
-    }
-  }
-
-  /** 指定时区下的当天日历日（en-CA 输出 YYYY-MM-DD，与 deadline.slice(0,10) 同构可比） */
-  function calendarDayIn(tz: string): string {
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'
-    }).format(new Date())
-  }
-
-  // ─── REQ-045 W7B: 剩余天数（严格订单时区日历日差） ───
-  // 红线：仅非终态 + 合法 IANA orderTimezone 时按该时区日历日计算；
-  // 时区缺失/非法或已终态返回 null——绝不按设备本地时区推算倒计或逾期。
+  const timezone = computed(() => order.value?.orderTimezone ?? order.value?.order_timezone)
+  const dueDay = computed(() => orderCalendarDay(order.value?.deadline, timezone.value))
+  // 时区未知时，仅展示原始日期，不推算倒计时。
+  const displayDay = computed(() => dueDay.value ?? order.value?.deadline?.slice(0, 10) ?? null)
   const daysLeft = computed(() => {
-    const d = order.value?.deadline
-    if (!d) return null
-    if (isTerminalStatus()) return null
-    const tz = order.value?.orderTimezone ?? order.value?.order_timezone
-    if (!isValidTimezone(tz)) return null
-    const due = new Date(String(d).slice(0, 10) + 'T00:00:00')
-    const today = new Date(calendarDayIn(tz) + 'T00:00:00')
-    return Math.round((due.getTime() - today.getTime()) / 86400000)
+    if (!dueDay.value || !timezone.value || isTerminalStatus()) return null
+    const today = new Intl.DateTimeFormat('en-CA', {
+      timeZone: timezone.value, year: 'numeric', month: '2-digit', day: '2-digit'
+    }).format(new Date())
+    return (Date.parse(dueDay.value) - Date.parse(today)) / 86400000
   })
 
   // 日期卡头 chip：剩 N 天(花青=进行中) / 今天截稿(藤黄=待确认) / 逾期 N 天(朱砂=逾期)——7 色语义一对一
@@ -80,9 +61,10 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
   // 本地 ref + watcher 同步：v-model 需要真实 setter——日历点选时 EP 发出 update:modelValue，
   // setter 必须写入，否则 props.modelValue 不变 → @change 永不触发 → API 不调用（画师反馈的 Bug）。
   // 实际保存走 changeDeadline；API 返回后 order 更新 → watcher 同步回 ref。
-  const deadlinePicker = ref<string | null>(null)
-  watch(() => order.value?.deadline, (val) => {
-    deadlinePicker.value = val ? val.slice(0, 10) : null
+  const deadlinePicker = ref(displayDay.value)
+  const savingDate = ref(false)
+  watch(displayDay, val => {
+    if (!savingDate.value) deadlinePicker.value = val
   })
 
   // REQ-018: 截稿日不可早于开工日（有开工日时灰掉之前的）
@@ -99,43 +81,62 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
     return d > end
   }
 
-  // 保存中状态（防连点；卡上「保存预计日期与说明」按钮 loading 同源）
-  const savingDate = ref(false)
+  // 保存日期说明的成功回执，普通自动保存不能清掉尚未提交的输入。
+  const deadlineSaveSeq = ref(0)
+  type DeadlineExtra = { orderTimezone?: string | null; dateNote?: string | null }
+  let pending: { day: string | null; extra?: DeadlineExtra } | null = null
 
-  // R51 + REQ-045 W7B: 保存预计交付日（可选透传 orderTimezone / dateNote，写入 order_date_events）
-  async function changeDeadline(
-    val: string | null,
-    extra?: { orderTimezone?: string | null; dateNote?: string | null }
-  ) {
+  // 只改时区或说明时，保留排期板写入的完整时刻，避免额外产生改期记录。
+  function submittedDeadline(day: string | null) {
+    const raw = order.value?.deadline
+    if (raw && raw.length > 10 && day === displayDay.value) {
+      return raw[10] === ' ' ? raw.replace(' ', 'T') + 'Z' : raw
+    }
+    return day
+  }
+
+  // 串行保存，连续选日期时只排最后一次，用前次回执的版本继续写。
+  async function changeDeadline(day: string | null, extra?: DeadlineExtra) {
+    pending = { day, extra: extra ?? pending?.extra }
     if (savingDate.value) return
     savingDate.value = true
+    let version = versionOpt()
     try {
-      applyOrder(await artistApi.updateDeadline(routeId, val || null, { ...versionOpt(), ...extra })) // M-9: 统一写入口（旧快照拒收）
+      while (pending) {
+        const current = pending
+        pending = null
+        const next = await artistApi.updateDeadline(routeId, submittedDeadline(current.day), { ...version, ...current.extra })
+        applyOrder(next)
+        version = { version: next.version }
+        if (current.extra) deadlineSaveSeq.value++
+      }
       ElMessage.success(t('orderDetail.deadlineSavedSync'))
     } catch (err) {
       const e = err as ApiError
       if (e?.code === 'ORDER_CONFLICT') {
-        // 409：另一路已改过这单——提示后重拉服务端真相，picker 由 watcher 跟新值
         ElMessage.warning(t('common.orderConflict'))
         await onConflict?.()
-        return
+      } else {
+        ElMessage.error(e.message)
       }
-      // T1: 保存失败时回弹 picker 显示值为 order 原值（watcher 同款截取逻辑，避免界面与数据不一致）
-      deadlinePicker.value = order.value?.deadline ? order.value.deadline.slice(0, 10) : null
-      ElMessage.error(e.message)
     } finally {
+      pending = null
       savingDate.value = false
+      deadlinePicker.value = displayDay.value
     }
   }
 
   // ─── v0.26 B: 开工日（date-picker 即时保存 + 自动填截稿日） ───
   const startDatePicker = ref<string | null>(null)
+  const savingStartDate = ref(false)
   // 兼容 PUT 返回 snake_case（start_date）和 GET 返回 camelCase（startDate）
   watch(() => order.value?.startDate ?? order.value?.start_date ?? null, (val) => {
     startDatePicker.value = val || null
   })
 
   async function changeStartDate(val: string | null) {
+    if (savingStartDate.value) return
+    savingStartDate.value = true
     try {
       const updated = await artistApi.updateStartDate(routeId, val || null, versionOpt())
       applyOrder(updated) // M-9: 统一写入口（旧快照拒收）
@@ -149,7 +150,8 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
         const m = String(start.getMonth() + 1).padStart(2, '0')
         const d = String(start.getDate()).padStart(2, '0')
         const autoDeadline = `${y}-${m}-${d}`
-        applyOrder(await artistApi.updateDeadline(routeId, autoDeadline, versionOpt())) // M-9: 统一写入口（旧快照拒收）
+        const nextVOpt = { version: updated.version }
+        applyOrder(await artistApi.updateDeadline(routeId, autoDeadline, nextVOpt)) // M-9: 统一写入口（旧快照拒收）
         ElMessage.success(t('orderDetail.deadlineAutoSet'))
       }
     } catch (err) {
@@ -162,13 +164,15 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
       }
       // T1: 保存失败时回弹显示值。第一个 PUT 可能已成功（开工日已入库），两个 picker 都从 order 同步
       startDatePicker.value = order.value?.startDate ?? order.value?.start_date ?? null
-      deadlinePicker.value = order.value?.deadline ? order.value.deadline.slice(0, 10) : null
+      deadlinePicker.value = displayDay.value
       ElMessage.error(e.message)
+    } finally {
+      savingStartDate.value = false
     }
   }
 
   return {
     daysLeft, deadlineChip, deadlinePicker, disableDeadlineDate, disableStartDateDate,
-    changeDeadline, startDatePicker, changeStartDate, savingDate
+    changeDeadline, startDatePicker, changeStartDate, savingDate, savingStartDate, deadlineSaveSeq
   }
 }

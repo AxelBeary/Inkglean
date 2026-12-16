@@ -204,6 +204,7 @@ import { formatDateTime } from '../../utils/datetime'
 const { t } = useI18n()
 const visible = defineModel({ type: Boolean, default: false })
 const props = defineProps({ artist: { type: Object as PropType<AdminArtistItem | null>, default: null } })
+const emit = defineEmits<{ (e: 'refresh'): void }>()
 
 const tab = ref('profile')
 const saving = ref(false)
@@ -217,7 +218,7 @@ const lastLoginText = computed(() => {
   return parts.join(' · ')
 })
 
-/** 资料表单状态（抽屉编辑字段；初始空对象与原实现一致，断言仅为补形状） */
+/** 资料表单状态 */
 interface ProfileForm {
   name: string
   bio: string
@@ -229,8 +230,8 @@ interface ProfileForm {
 // 资料
 const profileLoading = ref(false)
 const profileLoadFailed = ref(false)
-const profile = ref<ProfileForm>({} as ProfileForm)
-const originalProfile = ref<ProfileForm>({} as ProfileForm) // M-2: 记录初始值，只发送有变化的字段
+const profile = ref(emptyProfile())
+const originalProfile = ref(emptyProfile()) // M-2: 记录初始值，只发送有变化的字段
 // 价格概览（SPEC-PRICE-2：画风/尺寸只读）
 const pricingLoading = ref(false)
 const stylesOverview = ref<ArtistPricingOverviewItem[]>([])
@@ -288,13 +289,29 @@ async function removeDevice(deviceId: number) {
   }
 }
 
+function emptyProfile(): ProfileForm {
+  return { name: '', bio: '', status: '', artist_code: '', contact_qq: '' }
+}
+
+/** 切换画师前先清空上一位画师的各页签状态，防止加载失败时残影误改 */
+function resetArtistState() {
+  profile.value = emptyProfile()
+  originalProfile.value = emptyProfile()
+  profileLoadFailed.value = false
+  stylesOverview.value = []
+  artworks.value = []
+  rulesContent.value = ''
+  rulesLoadFailed.value = false
+  devices.value = []
+  devicesError.value = ''
+}
+
 watch(() => props.artist, async (a) => {
+  resetArtistState()
   if (!a) return
   tab.value = 'profile'
   // 加载资料
-  await loadProfile()
-  // 预加载价格概览
-  loadPricing()
+  await Promise.all([loadProfile(), loadPricing()])
 }, { immediate: true })
 
 async function loadProfile() {
@@ -380,6 +397,7 @@ async function loadRules() {
     rulesContent.value = r?.content || ''
   } catch {
     if (props.artist?.id !== artistId) return
+    rulesContent.value = ''
     rulesLoadFailed.value = true
   }
   // B7-F0286：旧画师的迟到响应不得提前熄灭新画师请求的 loading（对齐 seq 范式）
@@ -395,19 +413,20 @@ async function saveProfile() {
   saving.value = true
   try {
     // M-2 修复：只发送有变化的字段，避免未修改的 bio 被空字符串覆盖
-    const changed: Record<string, unknown> = {}
-    for (const key of Object.keys(profile.value)) {
-      if ((profile.value as Record<string, unknown>)[key] !== (originalProfile.value as Record<string, unknown>)[key]) {
-        changed[key] = (profile.value as Record<string, unknown>)[key]
-      }
+    const artistId = props.artist!.id
+    const snapshot = { ...profile.value }
+    const changed: Partial<ProfileForm> = {}
+    for (const key of Object.keys(snapshot) as Array<keyof ProfileForm>) {
+      if (snapshot[key] !== originalProfile.value[key]) changed[key] = snapshot[key]
     }
     if (Object.keys(changed).length === 0) {
       ElMessage.info(t('settings.noChanges') || '没有修改')
       return
     }
-    await adminApi.updateArtistProfile(props.artist!.id, changed)
-    originalProfile.value = { ...profile.value } // 保存成功后更新快照
+    await adminApi.updateArtistProfile(artistId, changed)
+    if (props.artist?.id === artistId) originalProfile.value = snapshot
     ElMessage.success(t('settings.saved'))
+    emit('refresh')
   } catch (err) { ElMessage.error((err as Error).message) }
   finally { saving.value = false }
 }

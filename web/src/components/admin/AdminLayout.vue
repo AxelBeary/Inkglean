@@ -23,7 +23,7 @@
               <el-tooltip v-if="collapsed" placement="right" effect="light" :hide-after="200" :content="$t(item.labelKey)">
                 <div
                   class="nav-item" :class="{ 'nav-item--active': activePath === item.path }"
-                  role="link" tabindex="0" @click="go(item.path)" @keydown.enter="go(item.path)"
+                  role="link" tabindex="0" @click="go(item.path)" @keydown.enter="!$event.isComposing && go(item.path)"
                   :aria-label="$t(item.labelKey)"
                 >
                   <el-icon><component :is="item.icon" /></el-icon>
@@ -32,7 +32,7 @@
               <div
                 v-else
                 class="nav-item" :class="{ 'nav-item--active': activePath === item.path }"
-                role="link" tabindex="0" @click="go(item.path)" @keydown.enter="go(item.path)"
+                role="link" tabindex="0" @click="go(item.path)" @keydown.enter="!$event.isComposing && go(item.path)"
               >
                 <el-icon><component :is="item.icon" /></el-icon>
                 <span class="nav-label">{{ $t(item.labelKey) }}</span>
@@ -102,7 +102,7 @@
           <div
             v-for="item in group.items" :key="item.path"
             class="nav-item" :class="{ 'nav-item--active': activePath === item.path }"
-            role="link" tabindex="0" @click="goDrawer(item.path)" @keydown.enter="goDrawer(item.path)"
+            role="link" tabindex="0" @click="goDrawer(item.path)" @keydown.enter="!$event.isComposing && goDrawer(item.path)"
           >
             <el-icon><component :is="item.icon" /></el-icon>
             <span class="nav-label">{{ $t(item.labelKey) }}</span>
@@ -357,7 +357,7 @@ function onStepUpCancel() {
 .brand-seal {
   width: 35px; height: 35px;
   background: var(--zs);
-  color: #fff;
+  color: var(--on-accent);
   font-family: var(--f-d);
   display: grid; place-items: center;
   font-size: calc(var(--font-scale, 1) * 19px);

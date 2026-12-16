@@ -186,12 +186,14 @@ async function doExport() {
       throw new Error(msg)
     }
     const text = await res.text()
-    // 空数据：后端只返回表头行（无 BOM 前导数据行）→ 提示不下载
-    if (text.split(/\r?\n/).filter(Boolean).length <= 1) {
+    // 空数据：后端只返回表头行（去掉可能已有的 BOM 再判空）→ 提示不下载
+    const stripped = text.replace(/^\uFEFF/, '')
+    if (stripped.split(/\r?\n/).filter(Boolean).length <= 1) {
       emptyHint.value = true
       return
     }
-    const blob = new Blob([text], { type: 'text/csv;charset=utf-8' })
+    // Windows Excel 依赖 UTF-8 BOM 识别中文。
+    const blob = new Blob(['\uFEFF', stripped], { type: 'text/csv;charset=utf-8' })
     const url = URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url

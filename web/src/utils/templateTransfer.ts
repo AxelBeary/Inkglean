@@ -72,12 +72,12 @@ export type ShowcasePaletteId = 'paper' | 'ink' | 'dusk' | 'moss'
 /** 五色强调色 hex 白名单（theme.css --accent-1..5 亮色值；比较不区分大小写，产物收口到登记写法） */
 export const SHOWCASE_ACCENT_HEXES: readonly string[] = ['#356B69', '#3F5E80', '#5E5494', '#346edb', '#3445db']
 
-/** 旧版模板 id → 现行 id（Settings.vue LEGACY 同口径；仅模板有历史名，配色无） */
-const LEGACY_TEMPLATE_IDS: Readonly<Record<string, ShowcaseTemplateId>> = {
-  default: 'classic',
-  'dark-gallery': 'gallery',
-  'single-page': 'folio'
-}
+/** 旧版模板 id → 现行 id（Settings.vue LEGACY 同口径；用 Map 阻断原型链查找如 constructor/toString/__proto__） */
+const LEGACY_TEMPLATE_IDS: ReadonlyMap<string, ShowcaseTemplateId> = new Map([
+  ['default', 'classic'],
+  ['dark-gallery', 'gallery'],
+  ['single-page', 'folio']
+])
 
 /** 原型扫描深度封顶：白名单提取最多下潜 3 层，更深的节点永远不会被消费，超顶即停扫 */
 const PROTO_SCAN_MAX_DEPTH = 16
@@ -186,7 +186,7 @@ function sanitizeDashboardPrefs(raw: unknown): DashboardSanitizeOutcome {
     if (!DASHBOARD_FIELD_KEYS.includes(key)) strippedFields.push(`dashboard.${key}`)
   }
 
-  if ('order' in raw) {
+  if (Object.hasOwn(raw, 'order')) {
     if (Array.isArray(raw.order)) {
       const seen = new Set<string>()
       const ids: string[] = []
@@ -210,7 +210,7 @@ function sanitizeDashboardPrefs(raw: unknown): DashboardSanitizeOutcome {
     }
   }
 
-  if ('hidden' in raw) {
+  if (Object.hasOwn(raw, 'hidden')) {
     if (Array.isArray(raw.hidden)) {
       const seen = new Set<string>()
       const ids: string[] = []
@@ -234,7 +234,7 @@ function sanitizeDashboardPrefs(raw: unknown): DashboardSanitizeOutcome {
     }
   }
 
-  if ('width' in raw) {
+  if (Object.hasOwn(raw, 'width')) {
     if (isPlainRecord(raw.width)) {
       const width: Record<string, 'half' | 'full'> = {}
       let dropped = false
@@ -253,7 +253,7 @@ function sanitizeDashboardPrefs(raw: unknown): DashboardSanitizeOutcome {
     }
   }
 
-  if ('density' in raw) {
+  if (Object.hasOwn(raw, 'density')) {
     if (isPlainRecord(raw.density)) {
       const density: Record<string, number> = {}
       let dropped = false
@@ -271,7 +271,7 @@ function sanitizeDashboardPrefs(raw: unknown): DashboardSanitizeOutcome {
     }
   }
 
-  if ('scheduleStyle' in raw) {
+  if (Object.hasOwn(raw, 'scheduleStyle')) {
     if (typeof raw.scheduleStyle === 'string' && SCHEDULE_STYLE_IDS.includes(raw.scheduleStyle)) {
       cleaned.scheduleStyle = raw.scheduleStyle as DashboardPrefs['scheduleStyle']
     } else {
@@ -279,7 +279,7 @@ function sanitizeDashboardPrefs(raw: unknown): DashboardSanitizeOutcome {
     }
   }
 
-  if ('greetStyle' in raw) {
+  if (Object.hasOwn(raw, 'greetStyle')) {
     if (typeof raw.greetStyle === 'string' && GREET_STYLE_IDS.includes(raw.greetStyle)) {
       cleaned.greetStyle = raw.greetStyle as DashboardPrefs['greetStyle']
     } else {
@@ -287,7 +287,7 @@ function sanitizeDashboardPrefs(raw: unknown): DashboardSanitizeOutcome {
     }
   }
 
-  if ('pageAlign' in raw) {
+  if (Object.hasOwn(raw, 'pageAlign')) {
     if (typeof raw.pageAlign === 'string' && PAGE_ALIGN_IDS.includes(raw.pageAlign)) {
       cleaned.pageAlign = raw.pageAlign as DashboardPrefs['pageAlign']
     } else {
@@ -295,7 +295,7 @@ function sanitizeDashboardPrefs(raw: unknown): DashboardSanitizeOutcome {
     }
   }
 
-  if ('pageMax' in raw) {
+  if (Object.hasOwn(raw, 'pageMax')) {
     // 数值唯一走「钳制」而非剔除：有限数一律吸附到 1000–1680 / 20px 档（与服务端归一化同口径）
     if (typeof raw.pageMax === 'number' && Number.isFinite(raw.pageMax)) {
       cleaned.pageMax = clampPageMax(raw.pageMax)
@@ -326,10 +326,10 @@ function sanitizeShowcasePrefs(raw: unknown): ShowcaseSanitizeOutcome {
     if (key !== 'templateId' && key !== 'paletteId' && key !== 'accentColor') strippedFields.push(`showcase.${key}`)
   }
 
-  if ('templateId' in raw) {
+  if (Object.hasOwn(raw, 'templateId')) {
     const id = raw.templateId
     if (typeof id === 'string') {
-      const legacy = LEGACY_TEMPLATE_IDS[id]
+      const legacy = LEGACY_TEMPLATE_IDS.get(id)
       if (legacy) cleaned.templateId = legacy
       else if (SHOWCASE_TEMPLATE_IDS.includes(id)) cleaned.templateId = id as ShowcaseTemplateId
       else strippedFields.push('showcase.templateId')
@@ -338,7 +338,7 @@ function sanitizeShowcasePrefs(raw: unknown): ShowcaseSanitizeOutcome {
     }
   }
 
-  if ('paletteId' in raw) {
+  if (Object.hasOwn(raw, 'paletteId')) {
     const id = raw.paletteId
     if (typeof id === 'string' && SHOWCASE_PALETTE_IDS.includes(id)) {
       cleaned.paletteId = id as ShowcasePaletteId
@@ -347,7 +347,7 @@ function sanitizeShowcasePrefs(raw: unknown): ShowcaseSanitizeOutcome {
     }
   }
 
-  if ('accentColor' in raw) {
+  if (Object.hasOwn(raw, 'accentColor')) {
     const color = raw.accentColor
     if (typeof color === 'string') {
       const canonical = SHOWCASE_ACCENT_HEXES.find(hex => hex.toLowerCase() === color.toLowerCase())
@@ -430,7 +430,7 @@ export function parseTemplatePackage(rawJson: string): ParseTemplatePackageResul
   // exportedAt 只收字符串；缺失/非法时保持空串占位（草稿预览不消费时间戳，类型保持必有字段）
   let exportedAt = ''
   if (typeof parsed.exportedAt === 'string') exportedAt = parsed.exportedAt
-  else if ('exportedAt' in parsed) droppedKeys.push('exportedAt')
+  else if (Object.hasOwn(parsed, 'exportedAt')) droppedKeys.push('exportedAt')
 
   const pkg: TemplateSharePackageV1 = { format: TEMPLATE_SHARE_FORMAT, exportedAt }
 

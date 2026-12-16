@@ -32,8 +32,6 @@ interface ArtistState {
   logoutStatus: 'pending' | 'failed' | 'reauth' | null
 }
 
-/** WEB-13: 客户查单令牌 localStorage key（logout 时一并清理） */
-const TRACK_LINKS_KEY = 'huiyue_track_links'
 const LOGOUT_UNCONFIRMED_KEY = 'artist_logout_unconfirmed'
 
 export const useArtistStore = defineStore('artist', {
@@ -159,8 +157,6 @@ export const useArtistStore = defineStore('artist', {
       this.isAdmin = false
       safeRemoveItem('artist_logged_in')
       safeRemoveItem('artist_is_admin')
-      // WEB-13: 登出时清理客户查单令牌（明文 token 不得跨会话驻留）
-      safeRemoveItem(TRACK_LINKS_KEY)
     },
 
     // 本地立即清理；未确认标记保留到服务端确认退出或用户重新登录。

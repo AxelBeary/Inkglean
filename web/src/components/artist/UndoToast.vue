@@ -54,7 +54,7 @@ onBeforeUnmount(clearTimer)
 .undo-toast {
   position: fixed;
   left: 50%;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   transform: translateX(-50%);
   z-index: 3000;
   display: flex;

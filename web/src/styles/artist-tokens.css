@@ -72,6 +72,7 @@ html[data-artist-theme="paper"] {
   /* 底色与墨色层次（818 W5 米色宣纸：用户拍板加深向，纯白太素；
      伴生色同步暖化：paper2/line/line2/侧栏/ink3/ink4 保持层次与对比度） */
   --paper: #F0E6CF;
+  --on-accent: #fff;
   --paper2: #F5EFDF;
   --card: #FFFDF7;
   --ink: #262520;
@@ -205,11 +206,10 @@ html[data-artist-theme="paper"] {
   --el-box-shadow: var(--sh-3);
   --el-box-shadow-light: var(--sh-2);
   --el-mask-color: rgba(240, 230, 207, 0.82);
-  /* 823 报障批：el-empty 空态插画色板纸墨化——EP 出厂为白底浅冷灰十档（只适配亮底），
-     且 main.ts 全局引入的 EP dark/css-vars.css 会在 html.dark 下把色板换成近黑十档；
-     画师后台主题（data-artist-theme）与 html.dark 各走各的偏好键，「宣纸主题+系统暗色」
-     组合下插画变黑盒。挂属性选择器（0,1,1）压过 EP :root（0,1,0），双主题即时生效。
-     映射口径 = AdminLayout 清扫批#5 既有覆写（此处为全站级事实源，AdminLayout 那份同值保留）。 */
+}
+
+/* Element Plus 在 .el-empty 上声明填充色，需要在同一层覆盖。 */
+html[data-artist-theme] .el-empty {
   --el-empty-fill-color-0: var(--paper2);
   --el-empty-fill-color-1: var(--line);
   --el-empty-fill-color-2: var(--line2);
@@ -234,6 +234,7 @@ html[data-artist-theme="ink"] {
   color-scheme: dark;
 
   --paper: #171611;
+  --on-accent: var(--paper);
   --paper2: #1D1C15;
   --card: #22201A;
   --ink: #ECE8DC;
@@ -397,16 +398,22 @@ html[data-artist-theme="ink"] .source-tag--self,
 html[data-artist-theme="ink"] .prio-tag--high,
 html[data-artist-theme="ink"] .prio-tag--medium { color: var(--paper); }
 
-/* 817 B测反馈5：墨黑主题实心主按钮白字对比度不足（--hq #8FB2D1/#fff ≈ 2.1:1，不达 4.5:1）。
-   只调文字对比度不改色相——文字改深墨（--paper #171611），与浅色纸墨颜料达成 AA/AAA。
-   仅覆盖实心按钮；plain/text/link 形态本就用主色文字，不误伤。 */
-html[data-artist-theme="ink"] .artist-scope .el-button--primary:not(.is-plain):not(.is-text):not(.is-link),
-html[data-artist-theme="ink"] .artist-scope .el-button--success:not(.is-plain):not(.is-text):not(.is-link),
-html[data-artist-theme="ink"] .artist-scope .el-button--warning:not(.is-plain):not(.is-text):not(.is-link),
-html[data-artist-theme="ink"] .artist-scope .el-button--danger:not(.is-plain):not(.is-text):not(.is-link) {
+/* 实心按钮在墨黑主题下使用浅色背景，包含挂到 body 的弹窗。 */
+html[data-artist-theme="ink"] :is(.el-button--primary, .el-button--success, .el-button--warning, .el-button--danger):not(.is-plain, .is-text, .is-link) {
   --el-button-text-color: var(--paper);
+}
+html[data-artist-theme="ink"] :is(.el-button--primary, .el-button--success, .el-button--warning, .el-button--danger):not(.is-text, .is-link) {
   --el-button-hover-text-color: var(--paper);
   --el-button-active-text-color: var(--paper);
+}
+html[data-artist-theme="ink"] .el-radio-button {
+  --el-radio-button-checked-text-color: var(--paper);
+}
+html[data-artist-theme="ink"] .el-segmented {
+  --el-segmented-item-selected-color: var(--paper);
+}
+html[data-artist-theme="ink"] :is(.el-badge__content, .v-seal) {
+  color: var(--paper);
 }
 
 /* K1（波2，灰沼教训）：换肤即时切换——删除主题变量插值过渡（含瞬态 .theme-animating
@@ -638,6 +645,9 @@ html[data-artist-theme] :where(.artist-scope .slide-confirm-thumb) {
 }
 html[data-artist-theme] :where(.artist-scope .slide-confirm-thumb:active) {
   cursor: grabbing;
+}
+html[data-artist-theme="ink"] .slide-confirm-thumb {
+  color: var(--paper);
 }
 
 /* ═══ 自定义首页施工批一（骨架批 D）：页面宽度 token ═══

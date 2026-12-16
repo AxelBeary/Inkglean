@@ -43,7 +43,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Location } from '@element-plus/icons-vue'
 
@@ -75,6 +75,8 @@ async function shareShowcase(): Promise<void> {
     // 剪贴板被禁（http 环境/权限拒绝）：静默不转圈，用户可从橱窗页手动复制
   }
 }
+
+onUnmounted(() => clearTimeout(copiedTimer))
 </script>
 
 <style scoped>
@@ -112,38 +114,39 @@ async function shareShowcase(): Promise<void> {
   flex-wrap: wrap;
   gap: 10px;
 }
-/* 触控目标 ≥44px；纸墨按钮（主 = 花青软底，次 = 淡墨描边） */
+/* 触控目标 ≥44px；纸墨按钮（主 = 花青实心 + 纸色反色前景，次 = 淡墨描边） */
 .wb-btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-height: 44px;
   padding: 8px 16px;
-  border-radius: 8px;
+  border-radius: var(--r-m);
   border: 1px solid var(--line);
   background: var(--card);
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 14px;
   font-family: inherit;
   text-decoration: none;
   cursor: pointer;
 }
-.wb-btn:hover { border-color: var(--color-primary); }
+.wb-btn:hover { border-color: var(--hq); }
 .wb-btn--primary {
-  background: var(--color-primary);
-  border-color: var(--color-primary);
-  color: #fff;
+  background: var(--hq);
+  border-color: var(--hq);
+  color: var(--paper);
+  font-weight: 600;
 }
-.wb-btn--primary:hover { background: var(--color-primary-hover, var(--color-primary)); }
+.wb-btn--primary:hover { background: var(--hq-d); border-color: var(--hq-d); }
 /* 次级直达入口：淡墨软底，视觉权重低于三主入口 */
 .wb-btn--demo {
   background: var(--paper2, var(--card));
-  color: var(--text-secondary);
+  color: var(--ink2);
   font-weight: 500;
 }
 /* 窄屏：三入口不换行溢出（360px/390px 零横向溢出） */
 @media (max-width: 600px) {
-  .wb-strip { padding: 14px 16px; }
+  .wb-strip { padding: 12px 16px; }
   .wb-strip-actions { gap: 8px; }
   .wb-btn { padding: 8px 12px; }
 }

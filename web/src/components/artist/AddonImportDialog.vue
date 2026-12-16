@@ -1,8 +1,8 @@
 <template>
   <!-- REQ-043 I6-a: 从 ArtStyleManager 拆出——从增项库导入弹窗（纯搬移，零行为变化） -->
-  <el-dialog v-model="visible" :title="$t('styleManage.addonImportTitle')" width="460px">
+  <el-dialog v-model="visible" :title="$t('styleManage.addonImportTitle')" width="460px" :close-on-click-modal="false">
     <div v-if="importCandidates.length" class="import-list">
-      <el-checkbox-group v-model="importSelection">
+      <el-checkbox-group v-model="importSelection" @change="onSelectionChange">
         <div v-for="tpl in importCandidates" :key="tpl.id" class="import-row">
           <el-checkbox :value="tpl.id">
             <span class="addon-tpl-name">{{ tpl.name }}</span>
@@ -32,12 +32,18 @@ import { useI18n } from 'vue-i18n'
 import { artistApi } from '../../api/index'
 import type { AddonTemplate } from '../../api/types'
 import { formatAddonPrice } from '../../utils/money'
-import { categoryLabel, controlLabel as controlLabelText, controlTagType } from './addon-utils'
+import { addonCategory, categoryLabel, controlLabel as controlLabelText, controlTagType } from './addon-utils'
 
 /** 目标画风（本弹窗消费字段：已导入增项列表） */
 interface ImportStyleLite {
   id: number
-  addons: Array<{ addon_template_id: number | null; is_enabled: number | boolean | null; price_override?: number | null }>
+  addons: Array<{
+    addon_template_id: number | null
+    is_enabled: number | boolean | null
+    price_override?: number | null
+    template_category?: string | null
+    category?: string | null
+  }>
 }
 
 const props = defineProps({
@@ -78,19 +84,35 @@ watch(() => props.modelValue, (open) => {
   if (open) importSelection.value = []
 })
 
-/** 确认导入：现有增项原状 + 新导入项（默认启用）整体 PUT（setStyleAddons upsert 语义） */
+/** 用途/加急单选互斥：同类别只保留最新勾选的一项，add 类可多选共存 */
+const templatesById = computed(() => new Map(props.templates.map(tpl => [tpl.id, tpl])))
+function onSelectionChange() {
+  const ids = importSelection.value
+  const latest = ids[ids.length - 1]
+  const category = addonCategory(templatesById.value.get(latest))
+  if (category === 'add') return
+  importSelection.value = ids.filter(id => id === latest || addonCategory(templatesById.value.get(id)) !== category)
+}
+
+/** 确认导入：现有增项原状（若新导入了 usage/rush，自动停用同画风已启用的同类项）+ 新导入项整体 PUT */
 async function confirmImportAddons() {
   const style = props.style
   if (!style || !importSelection.value.length) return
   importSaving.value = true
   try {
+    const imported = new Set(importSelection.value.map(id => addonCategory(templatesById.value.get(id))))
     const items = [
       // F0190: 孤儿行 addon_template_id 为 null，强转 number 回传会让整次导入 404；直接跳过
-      ...style.addons.filter(sa => sa.addon_template_id != null).map(sa => ({
-        addon_template_id: sa.addon_template_id as number,
-        is_enabled: !!sa.is_enabled,
-        price_override: sa.price_override ?? null
-      })),
+      ...style.addons.filter(sa => sa.addon_template_id != null).map(sa => {
+        const tplId = sa.addon_template_id as number
+        const cat = sa.template_category || sa.category ? addonCategory(sa) : addonCategory(templatesById.value.get(tplId))
+        const mutedByMutex = cat !== 'add' && imported.has(cat)
+        return {
+          addon_template_id: tplId,
+          is_enabled: mutedByMutex ? false : !!sa.is_enabled,
+          price_override: sa.price_override ?? null
+        }
+      }),
       ...importSelection.value.map(tplId => ({ addon_template_id: tplId, is_enabled: true }))
     ]
     await artistApi.setStyleAddons(style.id, items)

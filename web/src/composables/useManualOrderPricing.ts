@@ -41,7 +41,7 @@ export function useManualOrderPricing({ styles, getSubdomain }: {
     isStyleMode, isMultiStyle, selectedStyleId, selectedStyle, selectedSizeId, selectedSize, changeSize,
     regularAddons, usageAddons, rushAddons, selectedUsageId, selectedRushId, toggleUsage, toggleRush,
     styleAddonSelections, initStyleAddonDefaults, buildStyleAddons, formatStyleAddonPrice,
-    stylePricePreview, scheduleStyleCalc, stopStyleCalc
+    stylePricePreview, quotePending, scheduleStyleCalc, stopStyleCalc
   } = useStylePricing(styles, {
     getSubdomain,
     onQuote(quote) {
@@ -130,7 +130,7 @@ export function useManualOrderPricing({ styles, getSubdomain }: {
 
   return {
     // 价格状态
-    finalPriceYuan, priceTouched, priceInput, stylePricePreview,
+    finalPriceYuan, priceTouched, priceInput, stylePricePreview, quotePending,
     // 画风/尺寸选择
     isStyleMode, isMultiStyle,
     selectedStyleId, selectedStyle, selectedSizeId, selectedSize,

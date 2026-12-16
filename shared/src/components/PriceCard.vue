@@ -310,6 +310,9 @@ function loadLocalImage(dataUrl: string) {
     c.height = h
     const ctx = c.getContext('2d')
     if (!ctx) return
+    // JPEG 不保留透明度，先铺白底，避免透明区域变黑。
+    ctx.fillStyle = '#fff'
+    ctx.fillRect(0, 0, w, h)
     ctx.drawImage(img, 0, 0, w, h)
     addPick({ kind: 'local', src: c.toDataURL('image/jpeg', 0.82) })
   }

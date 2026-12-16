@@ -8,6 +8,8 @@ export interface CalOrder {
   status: string
   order_no: string
   deadline: string | null
+  order_timezone?: string | null
+  orderTimezone?: string | null
   startDate?: string | null
   created_at?: string | null
   confirmed_at?: string | null
@@ -23,6 +25,8 @@ export interface BoardOrderLite {
   id: number
   status: string
   deadline?: string | null
+  order_timezone?: string | null
+  orderTimezone?: string | null
   startDate?: string | null
   created_at?: string | null
   confirmed_at?: string | null
@@ -79,31 +83,36 @@ export function bandLabel(order: BoardOrderLite, t: (key: string) => string) {
   return noDeadline ? `⚠️ ${base}` : base
 }
 
-/** 带视觉样式（正式实心 / 缓冲半透明虚线 / 未设截稿斜纹 / 逾期朱砂 / 完成石绿）。
- * v0.38: 同时输出 band-doing/band-over/band-done 全局别名——
- * artist-tokens.css 的墨黑主题覆写挂在这组类上（实心带提亮，语义不变）。 */
+/** 纯日期保留原日历日。时间戳与今天都按订单时区换算，不使用设备时区推断。 */
+function daysUntilDeadline(order: BoardOrderLite): number | null {
+  const timeZone = (order.orderTimezone ?? order.order_timezone)?.trim()
+  const raw = order.deadline
+  if (!timeZone || !raw) return null
+  const deadline = parseDate(raw)
+  if (!deadline) return null
+  try {
+    const format = new Intl.DateTimeFormat('en-CA', {
+      timeZone, year: 'numeric', month: '2-digit', day: '2-digit'
+    })
+    const due = raw.length === 10 ? raw : format.format(deadline)
+    return (Date.parse(due) - Date.parse(format.format(new Date()))) / 86_400_000
+  } catch {
+    return null
+  }
+}
+
+/** 月历与时间条共用色带，未记录有效时区时只区分正式区和缓冲区。 */
 export function bandClass(order: BoardOrderLite) {
   if (!order.deadline && !['delivered', 'done'].includes(order.status)) {
     return ['cal-band--nodeadline', 'band-nd']
   }
   if (['delivered', 'done'].includes(order.status)) return ['cal-band--done', 'band-done']
-  const deadline = parseDate(order.deadline)
-  // 逾期和临期只按本地日比较，晚间截稿也不能多算一天。
-  deadline?.setHours(0, 0, 0, 0)
-  const todayStart = new Date()
-  todayStart.setHours(0, 0, 0, 0)
-  if (deadline && deadline < todayStart && !['delivered', 'done'].includes(order.status)) {
-    return ['cal-band--overdue', 'band-over']
-  }
-  // oimimo 吸纳批六：临期预警——今天截稿或剩余 ≤3 天 → 藤黄（对标其 DDL 三色阈值的橙档，
-  // 拾绘取更保守的 ≤3 天避免满屏预警色；>3 天保持常规花青/缓冲色）
-  if (deadline) {
-    const daysLeft = Math.round((deadline.getTime() - todayStart.getTime()) / 86_400_000)
-    if (daysLeft <= 3) {
-      return ['cal-band--soon', 'band-soon']
-    }
-  }
   const base = order._zone === 'buffer' ? 'cal-band--buffer' : 'cal-band--formal'
+  const daysLeft = daysUntilDeadline(order)
+  if (daysLeft !== null) {
+    if (daysLeft < 0) return ['cal-band--overdue', 'band-over']
+    if (daysLeft <= 3) return ['cal-band--soon', 'band-soon']
+  }
   return [base, 'band-doing']
 }
 

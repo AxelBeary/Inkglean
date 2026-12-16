@@ -124,6 +124,7 @@ const anchorClick = vi.fn<() => void>()
 
 beforeEach(() => {
   clipboardWriteText.mockReset().mockResolvedValue()
+  vi.stubGlobal('isSecureContext', true)
   vi.stubGlobal('navigator', { clipboard: { writeText: clipboardWriteText } })
   vi.stubGlobal('URL', { ...URL, createObjectURL, revokeObjectURL })
   vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(anchorClick)
@@ -131,6 +132,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   vi.restoreAllMocks()
 })
@@ -211,9 +213,12 @@ describe('OrderSummaryExportDialog（I24 脱敏摘要弹窗）', () => {
     const buttons = w.findAll('button.ose-btn')
     const downloadBtn = buttons.find(b => b.text().includes('orderSummaryExport.downloadBtn'))
     expect(downloadBtn).toBeDefined()
+    vi.useFakeTimers()
     await downloadBtn!.trigger('click')
     expect(createObjectURL).toHaveBeenCalledTimes(1)
     expect(anchorClick).toHaveBeenCalledTimes(1)
+    expect(revokeObjectURL).not.toHaveBeenCalled()
+    vi.advanceTimersByTime(1000)
     expect(revokeObjectURL).toHaveBeenCalledWith('blob:mock-url')
     expect(anchorClick).toHaveBeenCalled()
   })

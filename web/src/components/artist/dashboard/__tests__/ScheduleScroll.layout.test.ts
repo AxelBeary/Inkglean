@@ -143,7 +143,7 @@ describe('ScheduleScroll 案头横格', () => {
 
   it('状态色语义：逾期 / 待确认 / 已确认 / 进行中', async () => {
     await mountScroll([
-      { id: 1, orderNo: 'OVER', status: 'wip', startDate: localDateStr(-1), deadline: localDeadlineStr(-1) },
+      { id: 1, orderNo: 'OVER', orderTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone, status: 'wip', startDate: localDateStr(-1), deadline: localDeadlineStr(-1) },
       { id: 2, orderNo: 'PEND', status: 'pending', startDate: localDateStr(1), deadline: localDeadlineStr(2) },
       { id: 3, orderNo: 'CONF', status: 'confirmed', startDate: localDateStr(2), deadline: localDeadlineStr(3) },
       { id: 4, orderNo: 'WIP', status: 'wip', startDate: localDateStr(3), deadline: localDeadlineStr(4) }

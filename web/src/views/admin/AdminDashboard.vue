@@ -93,6 +93,14 @@
                 <span class="health-sum-num health-sum-num--fail">{{ healthCounts.fail }}</span>
                 <span class="health-sum-lab">{{ $t('admin.health.statusFail') }}</span>
               </div>
+              <div class="health-sum-chip">
+                <span class="health-sum-num health-sum-num--stale">{{ healthCounts.stale }}</span>
+                <span class="health-sum-lab">{{ $t('admin.health.statusStale') }}</span>
+              </div>
+              <div class="health-sum-chip">
+                <span class="health-sum-num health-sum-num--unknown">{{ healthCounts.unknown }}</span>
+                <span class="health-sum-lab">{{ $t('admin.health.statusUnknown') }}</span>
+              </div>
             </div>
             <p class="health-sum-at">{{ $t('admin.health.summaryAt', { time: healthAtText }) }}</p>
             <p class="health-sum-uncovered">{{ $t('admin.health.summaryUncovered', { n: HEALTH_UNCOVERED_COUNT }) }}</p>
@@ -411,17 +419,19 @@ onMounted(async () => {
 /* 819-I：控件在右——按钮组整体右对齐 */
 .quick-list { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--sp-2, 8px); }
 
-/* REQ-045 I06: 站点健康摘要卡（计数随语义色，克制墨色说明行） */
-.health-sum-counts { display: grid; grid-template-columns: repeat(3, 1fr); gap: var(--sp-2, 8px); }
+/* REQ-045 I06: 站点健康摘要卡（五态完整呈现，计数随语义色，克制墨色说明行） */
+.health-sum-counts { display: grid; grid-template-columns: repeat(auto-fit, minmax(72px, 1fr)); gap: var(--sp-2, 8px); }
 .health-sum-chip {
-  display: flex; flex-direction: column; align-items: center; gap: 2px;
-  padding: 10px 4px;
+  display: flex; flex-direction: column; align-items: center; gap: 4px;
+  padding: 8px 4px;
   background: var(--paper2); border: 1px solid var(--line); border-radius: var(--r-m);
 }
 .health-sum-num { font-size: 22px; font-weight: bold; font-family: var(--f-d); font-variant-numeric: tabular-nums; }
 .health-sum-num--ok { color: var(--sl); }
 .health-sum-num--warn { color: var(--th); }
 .health-sum-num--fail { color: var(--zs); }
+.health-sum-num--stale { color: var(--th); }
+.health-sum-num--unknown { color: var(--ink3); }
 .health-sum-lab { font-size: 12px; color: var(--ink2); }
 .health-sum-at { margin: 10px 0 0; font-size: 12px; color: var(--ink2); font-variant-numeric: tabular-nums; }
 .health-sum-uncovered { margin: 4px 0 0; font-size: 12px; color: var(--ink3); }

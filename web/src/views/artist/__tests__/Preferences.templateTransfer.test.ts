@@ -1,7 +1,7 @@
 // REQ-045 W6-PrefsLock：Preferences 挂接 TemplateTransferPanel（I22 面板）回归
 // 1) 面板在「通用」页签的布局模板分享卡内挂载，收到 prefs 与门店样式只读配置；
 // 2) @apply 携带净化模板包 → 白名单 dashboard 字段经既有 prefsCtrl.mutate 落盘（一次 PUT 全量）；
-// 3) 模板包无 dashboard 字段 → 零 PUT、零副作用（取消路径由面板保证不发事件）。
+// 3) 模板包为空 → 零 PUT、零副作用（取消路径由面板保证不发事件）。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 
@@ -147,7 +147,19 @@ describe('Preferences 布局模板分享面板挂接（W6）', () => {
     expect(h.msgSuccess).toHaveBeenCalledWith('preferences.templateApplied')
   })
 
-  it('@apply 无 dashboard 字段 → 零 PUT 零弹窗（取消/空包零副作用）', async () => {
+  it('仅导入橱窗模板时更新店铺并同步导出预览，不写首页布局', async () => {
+    const wrapper = mountPreferences()
+    await flushPromises()
+    const panel = wrapper.findComponent(TemplateTransferPanel)
+    const showcase = { templateId: 'gallery', paletteId: 'ink' }
+    panel.vm.$emit('apply', { format: TEMPLATE_SHARE_FORMAT, showcase })
+    await flushPromises()
+    expect(h.updateProfile).toHaveBeenCalledWith(showcase)
+    expect(panel.props('showcaseConfig')).toEqual({ ...showcase, accentColor: PROFILE.accent_color })
+    expect(h.putDashboardPrefs).not.toHaveBeenCalled()
+  })
+
+  it('@apply 为空 → 零 PUT 零弹窗（取消/空包零副作用）', async () => {
     const wrapper = mountPreferences()
     await flushPromises()
     h.putDashboardPrefs.mockClear()

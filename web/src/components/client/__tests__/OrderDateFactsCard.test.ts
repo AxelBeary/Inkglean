@@ -11,6 +11,7 @@ import type { OrderDateEventDTO } from '../../../api/types'
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({
+    locale: { value: 'en' },
     t: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key)
   })
 }))
@@ -85,6 +86,16 @@ describe('OrderDateFactsCard 交付日期事实卡', () => {
     const [content, orderNo] = vi.mocked(downloadBuyerOrderIcs).mock.calls[0]
     expect(content.startsWith('BEGIN:VCALENDAR')).toBe(true)
     expect(orderNo).toBe('ORD-2026-001')
+    wrapper.unmount()
+  })
+
+  it('西半球交付时刻跨日时，英文日历与卡片显示同一天', async () => {
+    const wrapper = mountCard({ ...BASE, orderTimezone: 'America/Los_Angeles', deadline: '2026-12-25 01:00:00' })
+    expect(wrapper.findAll('.date-fact-row')[1].text()).toContain('2026-12-24')
+    await wrapper.find('.date-facts-ics-btn').trigger('click')
+    const [content] = vi.mocked(downloadBuyerOrderIcs).mock.calls[0]
+    expect(content).toContain('DTSTART;VALUE=DATE:20261224')
+    expect(content).toContain('SUMMARY:Inkglean Order')
     wrapper.unmount()
   })
 

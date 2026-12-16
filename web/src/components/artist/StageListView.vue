@@ -44,7 +44,7 @@
             </button>
             <el-input
               v-else v-model="editName" size="small" class="name-input"
-              @keyup.enter="commitEdit(s)" @blur="commitEdit(s)" ref="editInput"
+              @keydown.enter="!$event.isComposing && commitEdit(s)" @blur="commitEdit(s)" ref="editInput"
             />
 
             <!-- 说明（点击编辑，始终占位保证对齐） -->
@@ -59,7 +59,7 @@
             <el-input
               v-else v-model="descEditVal" size="small" class="desc-input"
               :placeholder="$t('workflow.descPlaceholder')"
-              @keyup.enter="commitDescEdit(s)" @blur="commitDescEdit(s)" ref="descInput"
+              @keydown.enter="!$event.isComposing && commitDescEdit(s)" @blur="commitDescEdit(s)" ref="descInput"
             />
 
             <!-- 收款区（固定宽度，右对齐） -->
@@ -142,7 +142,7 @@
     <div v-if="!readonly" class="add-row">
       <el-input
         v-model="newName" :placeholder="$t('workflow.addPlaceholder')" size="small"
-        style="max-width: 200px" @keyup.enter="addStage"
+        style="max-width: 200px" @keydown.enter="!$event.isComposing && addStage()"
       />
       <el-button size="small" @click="addStage" :disabled="!newName.trim()">＋ {{ $t('common.add') }}</el-button>
     </div>

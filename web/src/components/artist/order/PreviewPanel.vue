@@ -124,7 +124,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import CardHead from '../visual/CardHead.vue'
 import { artistApi, uploadApi } from '../../../api/index'
@@ -317,6 +317,15 @@ async function saveCaption(row: PreviewRow) {
 }
 
 async function remove(row: PreviewRow) {
+  try {
+    await ElMessageBox.confirm(
+      t('preview.deleteConfirm'),
+      t('common.confirmDeleteTitle'),
+      { type: 'warning', confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel') }
+    )
+  } catch {
+    return
+  }
   try {
     await artistApi.deleteOrderPreview(props.orderId as number, row.id)
     previews.value = previews.value.filter(p => p.id !== row.id)

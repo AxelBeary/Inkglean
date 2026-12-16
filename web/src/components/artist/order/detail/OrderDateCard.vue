@@ -20,7 +20,7 @@
         <el-date-picker
           v-model="startDatePicker" type="date" value-format="YYYY-MM-DD"
           :placeholder="$t('orderDetail.startDatePlaceholder')"
-          :disabled-date="disableStartDateDate"
+          :disabled-date="disableStartDateDate" :disabled="savingDate || savingStartDate"
           clearable size="small" style="width: 170px"
           @change="onStartDateChange"
         />
@@ -31,7 +31,7 @@
         <el-date-picker
           v-model="deadlinePicker" type="date" value-format="YYYY-MM-DD"
           :placeholder="$t('orderDetail.deadlinePlaceholder')"
-          :disabled-date="disableDeadlineDate"
+          :disabled-date="disableDeadlineDate" :disabled="savingStartDate"
           clearable size="small" style="width: 170px"
           @change="onDeadlineChange"
         />
@@ -70,7 +70,7 @@
         />
       </div>
       <el-button
-        size="small" type="primary" plain :loading="savingDate"
+        size="small" type="primary" plain :loading="savingStartDate || savingDate"
         class="date-save-btn" @click="onSave"
       >
         {{ $t('orderDetail.saveDeadlineBtn') }}
@@ -132,6 +132,8 @@ const props = defineProps({
   dateHistory: { type: Array as PropType<OrderDateEventDTO[] | null>, default: null },
   summaryLoading: { type: Boolean, default: false },
   savingDate: { type: Boolean, default: false },
+  savingStartDate: { type: Boolean, default: false },
+  deadlineSaveSeq: { type: Number, default: 0 },
   formatDate: { type: Function as PropType<(v: string | null | undefined) => string>, required: true }
 })
 
@@ -163,8 +165,13 @@ const orderTzValid = computed(() => isValidIanaTimezone(props.orderTimezone))
 const timezoneChoice = ref<string | null>(props.orderTimezone ?? null)
 watch(() => props.orderTimezone, (val) => { timezoneChoice.value = val ?? null })
 
-/** 买家可见变更说明（可选，单行 200 字；保存后清空） */
+/** 买家可见变更说明（可选，单行 200 字；仅在父级确认保存成功后清空，防失败/409 丢字） */
 const dateNoteInput = ref('')
+let pendingSubmittedNote: string | null = null
+watch(() => props.deadlineSaveSeq, () => {
+  if (dateNoteInput.value.trim() === pendingSubmittedNote) dateNoteInput.value = ''
+  pendingSubmittedNote = null
+})
 
 function onStartDateChange(v: string | null) {
   emit('change-start-date', v)
@@ -180,12 +187,13 @@ function onSave() {
     ElMessage.error(t('orderDetail.orderTimezoneInvalid'))
     return
   }
+  const note = dateNoteInput.value.trim() || null
+  pendingSubmittedNote = note
   emit('save-deadline', {
     deadline: deadlinePicker.value ?? null,
     orderTimezone: tz,
-    dateNote: dateNoteInput.value.trim() || null
+    dateNote: note
   })
-  dateNoteInput.value = ''
 }
 
 /** 变更流水字段名 → 展示标签 */

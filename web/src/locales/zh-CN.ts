@@ -61,6 +61,7 @@ export default {
     tabBlocks: '键盘/触屏积木排布试玩'
   },
   errors: {
+    LEGAL_UPDATED: '协议已更新，请阅读并重新同意后再提交。',
     // 认证
     NOT_LOGGED_IN: '未登录',
     SESSION_EXPIRED: '登录已过期，请重新登录',
@@ -107,11 +108,11 @@ export default {
     FINAL_CANNOT_DISABLE: '尾款节点的收款不可关闭',
     FINAL_CANNOT_DELETE: '尾款节点不可删除',
     TRACK_ALREADY_ON: '流程跟踪已开启，请刷新页面查看',
-    NO_WORKFLOW_TEMPLATE: '请先创建工作流模板（至少 1 个节点）',
+    NO_WORKFLOW_TEMPLATE: '请先创建工作流模板（至少 3 个节点）',
     FINAL_READONLY: '不能直接修改尾款比例',
     MAX_INSTALLMENTS: '最多 20 期',
     FINAL_TOO_LOW: '尾款比例不足，无法开启新收款节点',
-    MIN_STAGES: '至少保留 1 个流程节点',
+    MIN_STAGES: '至少保留 3 个流程节点',
     REORDER_LENGTH: '排序数组长度不匹配',
     REORDER_INVALID: '排序数组包含无效节点',
     REORDER_DUPLICATE: '排序数组有重复',
@@ -759,6 +760,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   },
   // 812-tools-a: 压图改尺寸（工具页文案）
   imageResize: {
+    imageTooLarge: '图片过大，请先缩小尺寸或选择较小的文件。',
     title: '压图改尺寸',
     subtitle: '本地缩放压缩图片，按平台预设导出 WebP，图片不出浏览器',
     chooseFile: '拖入图片，或点击选择',
@@ -841,6 +843,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   },
   // REQ-035 批E: 进度对比拼图（工具页文案）
   puzzle: {
+    exportImagesFailed: '有 {count} 张图片加载失败，无法导出完整拼图。请刷新后重试。',
     title: '进度对比拼图',
     subtitle: '把同一订单的多张图片拼成一张对比图，方便向客户展示进度',
     groupSteps: '拼图设置',
@@ -1499,6 +1502,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     sectionLoadFailed: '部分内容加载失败'
   },
   orderForm: {
+    trackLinkManualCopyHint: '请选中下方的查单链接，手动复制并保存。',
+    trackCardLongPressHint: '长按图片保存查单卡，也可以截屏留存。',
+    preselectExpired: '原选的画风或尺寸已不可用，请重新选择。',
     backHome: '返回主页', title: '我要约稿',
     workflowLabel: '约稿流程',
     descLabel: '需求描述', descPlaceholder: '描述你想要的画面：角色特征、姿势、风格、背景等',
@@ -1609,6 +1615,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     }
   },
   track: {
+    removeFromHistory: '从查单记录中移除',
+    notFoundGuide: '查单链接可能已失效，请核对链接或向画师索取新链接。',
     backHome: '返回主页', title: '查询进度', search: '查询',
     // F1 围剿：粘贴完整追踪链接（令牌承载身份）
     linkLabel: '追踪链接', linkPlaceholder: '粘贴下单时保存的完整追踪链接',
@@ -1689,6 +1697,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
 
   // 迁移 v81: 过程稿（客户侧展示 + 画师侧管理；键前缀 preview.）
   preview: {
+    deleteConfirm: '确定删除这张过程稿吗？',
     title: '过程稿',
     alt: '过程稿',
     allowClient: '允许客户查看过程稿',
@@ -2187,6 +2196,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     reorderConfirm: '去录新单'
   },
   manualOrder: {
+    quotePending: '正在更新报价，请稍后再提交。',
     title: '手动录单', hint: '也可以直接粘贴客户的QQ消息，自动识别QQ号与金额、日期线索。',
     leftTitle: '客户信息', rightTitle: '价格信息',
     clientQq: '客户QQ号', clientQqPlaceholder: '5-15 位数字',
@@ -2333,6 +2343,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   },
   // v0.32 REQ-023 Phase1: 画风管理 + 增项库
   styleManage: {
+    inactiveCannotBeDefault: '请先启用该画风，再设为默认。',
     tabTemplates: '增项库', confirmTitle: '确认',
     // 增项库（SPEC-PRICE-2：类别/控件/计价方式/数量上限全维度管理）
     tplIntro: '普通增项、用途、加急统一在这里维护，再到「画风与价格」页挂到各画风。',
@@ -2454,6 +2465,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     sizeSummaryLabel: '已配增项', sizeSummaryEmpty: '未启用增项（可拖入上方胶囊）'
   },
   artworks: {
+    uploadBatchFailedAll: '{failed} 张作品均未上传成功，请重试',
+    uploadBatchPartial: '已上传 {ok} 张，另有 {failed} 张上传失败',
+    uploadBatchDone: '已上传 {ok} 张作品',
     title: '作品管理', dragUpload: '拖拽图片到此处，或点击上传作品',
     tip: '支持 JPG / PNG / WebP / GIF，建议尺寸 ≥ 800px', empty: '暂无作品',
     emptyHint: '上传图片后，作品会展示在这里',
@@ -2713,6 +2727,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     paletteMoss: '苔', paletteMossDesc: '深绿自然，温润',
   },
   workflow: {
+    minStagesHint: '流程至少保留 {min} 个节点。',
+    minStagesGuard: '至少需要 {min} 个流程节点才能保存。',
     stageList: '流程节点', paymentBar: '收款比例', overview: '流程全览',
     addPlaceholder: '新节点名称，如「细化确认」', final: '尾款', auto: '自动',
     deleteHint: '确定删除此节点？', deletePayHint: '此节点收款比例 {pct}% 将并入尾款，确定删除？',

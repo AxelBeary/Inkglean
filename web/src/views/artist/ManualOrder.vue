@@ -74,7 +74,7 @@
     </el-form>
 
     <!-- REQ-035 §五 MVP-1: 粘贴消息解析弹窗（解析→确认→回填，不自动提交）；820 第二批：叠加本地图片识别 -->
-    <el-dialog v-model="parseDialogVisible" :title="$t('manualOrder.parseDialogTitle')" width="480px">
+    <el-dialog v-model="parseDialogVisible" :title="$t('manualOrder.parseDialogTitle')" width="480px" :close-on-click-modal="false">
       <!-- 820: paste 事件在容器层拦截图片粘贴（文字粘贴不拦截，照旧进文本框） -->
       <div @paste="onParsePaste">
         <el-input
@@ -133,7 +133,7 @@
     </el-dialog>
 
     <!-- 录入成功 -->
-    <el-dialog :model-value="showResult" @update:model-value="showResult && !$event && resetForm()" :title="$t('manualOrder.resultTitle')" width="min(400px, calc(100vw - 32px))">
+    <el-dialog :model-value="showResult" @update:model-value="showResult && !$event && resetForm()" :title="$t('manualOrder.resultTitle')" width="min(400px, calc(100vw - 32px))" :close-on-click-modal="false">
       <el-result icon="success" :title="$t('manualOrder.orderNo', { no: resultNo })">
         <template #sub-title>{{ $t('manualOrder.addedToQueue') }}</template>
         <template #extra>
@@ -530,18 +530,18 @@ function applyDraft(draft: ManualDraftShape) {
 // 契约：QQ/昵称无条件带上；描述/款式尺寸/备注按勾选；deadline/startDate/priority/收款/节点
 // 一律不带（新单从零）；参考图勾选时走路径引用复用（不重复上传），数量受 MAX_IMAGE_COUNT
 // 约束。预填即新草稿起点，清除旧草稿避免恢复弹窗覆盖本次回填。
-async function applyReorderPrefill() {
+async function applyReorderPrefill(): Promise<boolean> {
   const fromId = Number(route.query.from)
-  if (!Number.isInteger(fromId) || fromId <= 0) return
+  if (!Number.isInteger(fromId) || fromId <= 0) return false
   const fillSet = parseReorderFill(route.query.fill as string | undefined)
   let source
   try {
     source = await artistApi.getOrder(fromId)
   } catch (err) {
     ElMessage.error(t('manualOrder.reorderSourceFailed', { message: err instanceof Error ? err.message : String(err) }))
-    return
+    return false
   }
-  if (!source) return
+  if (!source) return false
   // 源单运行时形状与 ReorderSourceOrder（未导出）字段重合度不足，经 unknown 中转断言，运行时引用不变
   const reorderSource = source as unknown as Parameters<typeof buildReorderTextPrefill>[0]
   const text = buildReorderTextPrefill(reorderSource, fillSet)
@@ -580,6 +580,7 @@ async function applyReorderPrefill() {
   }
   markRemoteApply()
   ElMessage.success(t('manualOrder.reorderPrefilled', { no: source.order_no || String(fromId) }))
+  return true
 }
 
 /** 恢复提示：mounted 且画风/档位数据就绪后调用；确认回填，取消/关闭清空草稿键 */
@@ -669,8 +670,9 @@ async function init() {
     // 818-D: 有再来一单预填时优先走预填（预填即新草稿起点，不再弹旧草稿恢复）；
     // 否则按 F6 原逻辑检查本地草稿（恢复回填需要 styles 已加载才能匹配画风/尺寸）
     if (route.query.from != null) {
-      await applyReorderPrefill()
-      clearDraft()
+      const prefilled = await applyReorderPrefill()
+      // 仅预填真正成功时清旧草稿；预填接口报错时保留本地草稿不误删
+      if (prefilled) clearDraft()
     } else {
       await restoreDraft()
     }

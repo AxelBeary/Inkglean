@@ -54,7 +54,6 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
-import type { ComponentPublicInstance } from 'vue'
 import SkeletonGallery from './SkeletonGallery.vue'
 import SkeletonBrand from './SkeletonBrand.vue'
 import SkeletonShop from './SkeletonShop.vue'
@@ -80,11 +79,9 @@ withDefaults(
 const activeId = ref<SkeletonId>('gallery')
 const motionOff = ref(false)
 
-/** tab 按钮引用（roving tabindex 焦点管理） */
-const tabRefs = ref<Array<ComponentPublicInstance | null>>([])
-
-function setTabRef(index: number, el: unknown): void {
-  tabRefs.value[index] = (el as ComponentPublicInstance | null) ?? null
+const tabRefs: (HTMLButtonElement | null)[] = []
+function setTabRef(index: number, el: unknown) {
+  tabRefs[index] = el instanceof HTMLButtonElement ? el : null
 }
 
 function activate(id: SkeletonId): void {
@@ -104,9 +101,7 @@ function onTablistKeydown(event: KeyboardEvent): void {
   const targetId = TAB_IDS[next]
   if (targetId === undefined) return
   activeId.value = targetId
-  const tab = tabRefs.value[next]
-  const el = tab && (tab as unknown as { $el?: HTMLElement }).$el
-  if (el && typeof el.focus === 'function') el.focus()
+  tabRefs[next]?.focus()
 }
 </script>
 

@@ -36,7 +36,7 @@
         <h4 class="ose-section-title">{{ t('orderSummaryExport.sectionOrderFacts') }}</h4>
         <dl class="ose-facts">
           <div class="ose-fact-row"><dt>{{ t('orderSummaryExport.orderNoLabel') }}</dt><dd>{{ summary.order.orderNo }}</dd></div>
-          <div class="ose-fact-row"><dt>{{ t('orderSummaryExport.statusLabel') }}</dt><dd>{{ summary.order.status }}</dd></div>
+          <div class="ose-fact-row"><dt>{{ t('orderSummaryExport.statusLabel') }}</dt><dd>{{ t(`common.orderStatus.${summary.order.status}`) }}</dd></div>
           <div class="ose-fact-row"><dt>{{ t('orderSummaryExport.tierLabel') }}</dt><dd>{{ summary.order.tierName ?? t('orderSummaryExport.notRecorded') }}</dd></div>
           <div class="ose-fact-row"><dt>{{ t('orderSummaryExport.artistLabel') }}</dt><dd>{{ summary.order.artistName }}</dd></div>
           <div class="ose-fact-row"><dt>{{ t('orderSummaryExport.createdAtLabel') }}</dt><dd>{{ summary.order.createdAt }}</dd></div>
@@ -97,7 +97,7 @@
         <h4 class="ose-section-title">{{ t('orderSummaryExport.sectionStatements') }}</h4>
         <ul v-if="summary.order.statements.length > 0" class="ose-statements">
           <li v-for="(s, i) in summary.order.statements" :key="i" class="ose-statement">
-            <span class="ose-statement-meta">{{ t('orderSummaryExport.statementMeta', { actor: s.actor, time: s.recordedAt }) }}</span>
+            <span class="ose-statement-meta">{{ t('orderSummaryExport.statementMeta', { actor: actorLabel(s.actor), time: s.recordedAt }) }}</span>
             <span class="ose-statement-content">{{ s.content }}</span>
           </li>
         </ul>
@@ -141,6 +141,8 @@
  * 绝不做倒计/逾期判断；无偿单（finalPriceCents === null）不显示 0 元。
  */
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { copyText as copyToClipboard } from '../../../utils/clipboard'
 
 /** 与 I23 DesensitizedOrderSummaryV1 严格对齐的本地结构类型 */
 interface DesensitizedOrderSummaryV1 {
@@ -185,6 +187,13 @@ const emit = defineEmits<{
 
 const { t } = useI18n()
 
+function actorLabel(actor: string) {
+  if (actor === 'artist') return t('orderDetail.dateHistoryActorArtist')
+  if (actor === 'client') return t('orderDetail.dateHistoryActorClient')
+  if (actor === 'system') return t('orderDetail.dateHistoryActorSystem')
+  return actor
+}
+
 /** 分 → 「¥xx.xx」（与站内留痕口径一致，仅已记录金额调用） */
 function formatCents(cents: number): string {
   return `¥${(cents / 100).toFixed(2)}`
@@ -208,7 +217,7 @@ function buildPlainText(s: DesensitizedOrderSummaryV1): string {
     '',
     `── ${t('orderSummaryExport.sectionOrderFacts')} ──`,
     `${t('orderSummaryExport.orderNoLabel')}：${o.orderNo}`,
-    `${t('orderSummaryExport.statusLabel')}：${o.status}`,
+    `${t('orderSummaryExport.statusLabel')}：${t(`common.orderStatus.${o.status}`)}`,
     `${t('orderSummaryExport.tierLabel')}：${o.tierName ?? t('orderSummaryExport.notRecorded')}`,
     `${t('orderSummaryExport.artistLabel')}：${o.artistName}`,
     `${t('orderSummaryExport.createdAtLabel')}：${o.createdAt}`,
@@ -248,40 +257,32 @@ function buildPlainText(s: DesensitizedOrderSummaryV1): string {
     lines.push(t('orderSummaryExport.noStatements'))
   } else {
     for (const st of o.statements) {
-      lines.push(`[${st.recordedAt}] ${st.actor}：${st.content}`)
+      lines.push(`[${st.recordedAt}] ${actorLabel(st.actor)}：${st.content}`)
     }
   }
   return lines.join('\n')
 }
 
-/** 复制纯文本摘要（客户端主动操作，无网络请求；权限受限时优雅兜底不抛未处理拒绝） */
 async function copyText(): Promise<void> {
-  const current = getCurrentSummary()
-  if (current === null) return
-  const text = buildPlainText(current)
-  try {
-    await navigator.clipboard?.writeText(text)
-  } catch {
-    // 非安全上下文或剪贴板权限拒绝时静默降级，用户仍可使用下载按钮
-  }
+  if (!props.summary) return
+  if (await copyToClipboard(buildPlainText(props.summary))) ElMessage.success(t('schedule.copied'))
+  else ElMessage.error(t('common.copyFailed'))
 }
 
-/** 下载纯文本摘要 (.txt)（Blob 本地生成，无网络请求） */
+/** 下载纯文本摘要 (.txt)（Blob 本地生成，延迟 revoke 防部分浏览器下载空文件） */
 function downloadText(): void {
-  const props = getCurrentSummary()
-  if (props === null) return
-  const blob = new Blob([buildPlainText(props)], { type: 'text/plain;charset=utf-8' })
+  const current = props.summary
+  if (current === null) return
+  const blob = new Blob([buildPlainText(current)], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
-  const a = document.createElement('a')
-  a.href = url
-  a.download = `${props.order.orderNo}-summary.txt`
-  a.click()
-  URL.revokeObjectURL(url)
-}
-
-/** 从当前实例 props 取摘要（模板层已保证非空，这里做类型收窄兜底） */
-function getCurrentSummary(): DesensitizedOrderSummaryV1 | null {
-  return props.summary
+  try {
+    const a = document.createElement('a')
+    a.href = url
+    a.download = `${current.order.orderNo}-summary.txt`
+    a.click()
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 1000)
+  }
 }
 </script>
 

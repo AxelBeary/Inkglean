@@ -3,6 +3,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { shallowMount, flushPromises } from '@vue/test-utils'
 
 vi.mock('vue-router', () => ({
+  onBeforeRouteLeave: h.onLeave,
   useRoute: () => ({ query: { tab: 'showcase' } })
 }))
 
@@ -27,6 +28,8 @@ const h = vi.hoisted(() => ({
     announcement: '',
     announcement_expires_at: null as string | null
   },
+  onLeave: vi.fn(),
+  confirm: vi.fn(() => Promise.resolve('confirm')),
   getProfile: vi.fn(),
   getRules: vi.fn(),
   getPlatforms: vi.fn(),
@@ -39,7 +42,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock('element-plus', () => ({
   ElMessage: { success: h.msgSuccess, error: h.msgError, warning: h.msgWarning, info: vi.fn() },
-  ElMessageBox: { confirm: vi.fn(() => Promise.resolve('confirm')) }
+  ElMessageBox: { confirm: h.confirm }
 }))
 
 vi.mock('../../../api/index.js', () => ({
@@ -125,9 +128,17 @@ describe('Settings 规则脏标记隔离（a1-10）', () => {
     expect(h.updateProfile).toHaveBeenCalledTimes(1)
     expect(vm.isTabDirty('showcase')).toBe(true)
 
+    // 侧栏跳转和关闭浏览器都需要保护未保存的规则。
+    const leave = h.onLeave.mock.lastCall![0]
+    h.confirm.mockRejectedValueOnce('cancel')
+    expect(await leave()).toBe(false)
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(false)
+
     // 规则真正保存后基线包含规则 → 不再脏
     await vm.saveRules()
     expect(h.updateRules).toHaveBeenCalledWith('未保存的规则')
+    expect(await leave()).toBe(true)
+    expect(window.dispatchEvent(new Event('beforeunload', { cancelable: true }))).toBe(true)
     expect(vm.isTabDirty('showcase')).toBe(false)
   })
 })

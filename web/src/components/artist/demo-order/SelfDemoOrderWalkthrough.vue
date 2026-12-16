@@ -369,7 +369,7 @@ function stageClass(idx: number): 'is-done' | 'is-current' | 'is-pending' {
   border: 1px solid var(--line);
   border-radius: var(--r-pill);
   font-size: calc(var(--font-scale, 1) * 12px);
-  color: var(--ink4);
+  color: var(--ink3);
   background: var(--paper2);
   transition: border-color var(--dur-fast), color var(--dur-fast), background-color var(--dur-fast);
 }
@@ -387,7 +387,7 @@ function stageClass(idx: number): 'is-done' | 'is-current' | 'is-pending' {
 .demo-step.is-done { border-color: var(--sl); color: var(--sl); }
 .demo-step.is-done .demo-step-num { background: var(--sl-t); color: var(--sl); }
 .demo-step.is-current { border-color: var(--hq); color: var(--hq); font-weight: 600; }
-.demo-step.is-current .demo-step-num { background: var(--hq-t); color: var(--hq-d); }
+.demo-step.is-current .demo-step-num { background: var(--hq); color: var(--paper); }
 
 /* ── 阶段面板 ── */
 .demo-panel {
@@ -629,9 +629,9 @@ function stageClass(idx: number): 'is-done' | 'is-current' | 'is-pending' {
   opacity: 0.5;
 }
 .demo-btn-primary {
-  border-color: var(--hq-d);
+  border-color: var(--hq);
   background: var(--hq);
-  color: #fff;
+  color: var(--paper);
 }
 .demo-btn-primary:hover { background: var(--hq-d); border-color: var(--hq-d); }
 .demo-btn-exit {

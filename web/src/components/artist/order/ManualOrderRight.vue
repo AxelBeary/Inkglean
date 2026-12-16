@@ -258,8 +258,8 @@ const props = defineProps({
   refUploadToken: { type: String as PropType<string | null>, default: null },
   // 建单响应可能晚于路由卸载，卸载后的 emit 不会送达父组件。
   consumeDraft: { type: Function as PropType<() => void>, default: null },
-  // 父 el-form 校验函数（() => Promise<boolean>；函数 prop 取最新引用，避免 ref 对象被模板解包成 null 快照）
-  validateForm: { type: Function as unknown as PropType<(() => Promise<boolean>) | null>, default: null }
+  // 父 el-form 校验函数（函数 prop 取最新引用，避免 ref 解包成 null 快照）
+  validateForm: { type: Function as unknown as PropType<(() => Promise<boolean>) | null>, default: null },
 })
 const emit = defineEmits(['submitting', 'submit-success', 'submit-partial', 'dirty'])
 
@@ -281,7 +281,7 @@ let submitIdemKey: string | null = null
 
 // ─── 价格状态机装配（2026-08-10 拆分：useManualOrderPricing，纯搬移零行为变化） ───
 const {
-  finalPriceYuan, priceTouched, priceInput, stylePricePreview,
+  finalPriceYuan, priceTouched, priceInput, stylePricePreview, quotePending,
   isStyleMode, isMultiStyle,
   selectedStyleId, selectedStyle, selectedSizeId,
   selectStyle, selectSize, resetSelections, sizeImage,
@@ -315,21 +315,27 @@ watch(showImages, (v) => {
 const workflowStagesRef = computed(() => props.workflowStages)
 const { initialStatus, options: initialStatusOptions, findTarget: findTargetStage } = useStageStatus(workflowStagesRef)
 
-// ─── #188-9: 「本单无偿」显式开关（null 价 = 无偿；不把 0 元塞进 final_price_cents） ───
-/** 本单无偿：勾上即不收款（价格输入禁用并清空，提交走无价自定义单路径） */
+// ─── #188-9: 「本单无偿」显式开关（勾选清空价并暂存，取消勾选时恢复原价） ───
 const isFreeOrder = ref(false)
-/** 「有效手输价」：脏标记 + 当前确有正数价格。清空输入后 finalPriceYuan 为 null → 不再放行（旧守卫只看脏标记的根因） */
+const savedPriceBeforeFree = ref<{ price: number | null; touched: boolean } | null>(null)
 const hasValidManualPrice = computed(() => priceTouched.value && (finalPriceYuan.value ?? 0) > 0)
-/** 价格输入展示值：无偿单恒显示空（后台算价回写也不外露），普通单直通手输价 */
 const priceInputDisplay = computed<number | null>({
   get: () => (isFreeOrder.value ? null : priceInput.value),
   set: (v: number | null) => { priceInput.value = v }
 })
 watch(isFreeOrder, (free) => {
-  if (!free) return
-  // 勾选无偿 = 不收款：清空手输价与脏标记（防残留价在提交时被当作改价写回）
-  finalPriceYuan.value = null
-  priceTouched.value = false
+  if (free) {
+    savedPriceBeforeFree.value = { price: finalPriceYuan.value, touched: priceTouched.value }
+    finalPriceYuan.value = null
+    priceTouched.value = false
+  } else if (savedPriceBeforeFree.value) {
+    const prev = savedPriceBeforeFree.value
+    savedPriceBeforeFree.value = null
+    if (prev.touched || finalPriceYuan.value == null) {
+      finalPriceYuan.value = prev.price
+      priceTouched.value = prev.touched
+    }
+  }
 })
 
 /** 提交按钮上显示的价格（P0-2/WEB-01 修复）：
@@ -365,15 +371,7 @@ async function runPostCreate(order: OrderDetail, idemKey: string, only?: PostCre
   const mark = (step: PostCreateStep, msg: string) => { failed.push(step); messages.push(msg) }
   const shouldRun = (step: PostCreateStep) => !only || only.includes(step)
 
-  // P0-2 修复（审计波1）：序列「createManualOrder → 先写完全部自定义增项 addExtraItem → 最后 updatePrice(手输价)」，
-  // 让手输价成为最终绝对覆盖值（原序列增项叠加在手输价之上，落库偏高）。
-  // R5 (REQ-029): 自定义增项补写——createOrder 无自定义条目字段，创建后逐条调 extra-items 接口。
-  // 带派生幂等键（该端点已消费同一 header）：请求成功但响应丢失时重试不会重复加项。
-  // 键取增项自身的 uid（不用下标：删掉前面一项会让下标复用，旧键回放导致新项没写入却判成功）。
-  // B-1：派生键必须走 deriveIdempotencyKey（sha256 hex 截断），**不能**直接拼 `${idemKey}:extra:${uid}`——
-  // 那样拼出的是 82 字符且含冒号，撞服务端 readIdempotencyKey 的 ≤64 + [A-Za-z0-9-] → 端点恒 400。
-  // #188-9 收尾：无偿单不写增项价（自定义增项也是钱）。建单已不生成金额行，
-  // 这里再拦一道，免得后置写把增项价补成一张有价单。
+  // 自定义增项补写（使用 sha256 派生幂等键；无偿单跳过）
   if (!isFreeOrder.value && shouldRun('extraItem') && customAddons.value.length > 0) {
     for (const item of customAddons.value) {
       try {
@@ -388,19 +386,11 @@ async function runPostCreate(order: OrderDetail, idemKey: string, only?: PostCre
     }
   }
 
-  // G2: 仅当画师手动改过价格才调 R2 接口写入（后端录单已按计算价自动入账）。
-  // 无脏标记时绝不 updatePrice——修复 005 事故：字段停在旧计算价被误判为画师改价，updatePrice 连带抹掉增项。
-  // 绝对赋值，天然可重放。
-  // #188-9: 无偿单绝不写价（无价 = 无偿，不能落成 0 元或残留手输价）
+  // 仅手输改价时调 updatePrice（无偿单跳过；不回传 quoteSnapshot 防超长 400）
   if (!isFreeOrder.value && shouldRun('price') && priceTouched.value && finalPriceYuan.value != null) {
     const manualCents = yuanToCents(finalPriceYuan.value)
     if (manualCents > 0) {
       try {
-        // issue #188-10：改价不再回传 quoteSnapshot。建单响应里的快照由服务端按增项拼串生成
-        // （order-create.ts buildStyleQuoteSnapshot 无长度上限，20 条长名增项即可 >500 字符），
-        // 而 PUT /price 的 body schema 对该字段 maxLength: 500 → 超长在 handler 之前先 400，
-        // 手输价永远落不了库。改价只改价：服务端 UPDATE 是 COALESCE(?, quote_snapshot)，
-        // 不传即保留原快照（既不截断也不清空）。
         await artistApi.updatePrice(order.id, { finalPriceCents: manualCents })
       } catch (e) { mark('price', t('manualOrder.postCreateFailed.price', { message: (e as Error).message })) }
     }
@@ -479,11 +469,13 @@ async function submit() {
       return
     }
 
-    // #188-9: 无价单必须显式勾「本单无偿」。旧守卫只看 priceTouched（“曾经手输过”），
-    // 输入过再清空仍判 true → 放行无价单；且无画风时整段不生效。现在口径：
-    // 勾无偿即放行；未勾则要求「选了尺寸（服务端自动算价）或有有效手输价」，二者皆无就拦下。
     if (!isFreeOrder.value && selectedSizeId.value == null && !hasValidManualPrice.value) {
       ElMessage.warning(t('manualOrder.selectSizeOrPriceOrFree'))
+      return
+    }
+    // 同时覆盖防抖等待和请求在途，手输价与无偿单不依赖报价。
+    if (!isFreeOrder.value && selectedSizeId.value != null && !hasValidManualPrice.value && quotePending.value) {
+      ElMessage.warning(t('manualOrder.quotePending'))
       return
     }
 
@@ -555,7 +547,8 @@ function clearSelectionState() {
   customAddonOpen.value = false
   customAddonName.value = ''
   customAddonPrice.value = null
-  isFreeOrder.value = false // #188-9: 无偿标记一并清掉
+  savedPriceBeforeFree.value = null
+  isFreeOrder.value = false
 }
 
 // ─── 重置（父组件 resetForm 调用） ───
@@ -730,10 +723,10 @@ onUnmounted(() => {
   box-shadow: 0 0 0 1px var(--hq);
 }
 .tier-card-check {
-  position: absolute; top: 6px; right: 6px; z-index: 1;
+  position: absolute; top: 8px; right: 8px; z-index: 1;
   width: 22px; height: 22px;
   display: flex; align-items: center; justify-content: center;
-  background: var(--hq); color: #fff;
+  background: var(--hq); color: var(--paper);
   border-radius: 50%; font-size: calc(var(--font-scale, 1) * 12px); font-weight: 700;
 }
 .tier-card-img {

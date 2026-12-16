@@ -230,17 +230,24 @@ export function loadImage(src: string): Promise<HTMLImageElement> {
  * 合成水印并导出 PNG dataURL
  * @param {string} src 原图（同源 URL 或 FileReader dataURL）
  * @param {object} options drawWatermark 参数
+ * @param maxEdge 预览时限制长边，正式导出保留原始分辨率
  * @returns {Promise<string>}
  */
-export async function composeWatermarked(src: string, options: DrawWatermarkOptions): Promise<string> {
+export async function composeWatermarked(src: string, options: DrawWatermarkOptions, maxEdge = Infinity): Promise<string> {
   const img = await loadImage(src)
   const canvas = document.createElement('canvas')
-  canvas.width = img.naturalWidth
-  canvas.height = img.naturalHeight
+  const scale = Math.min(1, maxEdge / Math.max(img.naturalWidth, img.naturalHeight))
+  canvas.width = Math.max(1, Math.round(img.naturalWidth * scale))
+  canvas.height = Math.max(1, Math.round(img.naturalHeight * scale))
   try {
     const ctx = canvas.getContext('2d')!
-    ctx.drawImage(img, 0, 0)
-    drawWatermark(ctx, { ...options, image: img })
+    ctx.drawImage(img, 0, 0, canvas.width, canvas.height)
+    drawWatermark(ctx, {
+      ...options,
+      fontSize: (options.fontSize ?? 48) * scale,
+      spacing: (options.spacing ?? 160) * scale,
+      margin: (options.margin ?? 24) * scale
+    })
     return canvas.toDataURL('image/png')
   } finally {
     // A06-03: 导出后显式归零离屏 Canvas 宽高，即时释放显存/位图缓冲区

@@ -397,7 +397,7 @@ async function downloadReport() {
 
 <style scoped>
 /* ═══ v0.45: 管理后台重设计（02-派工-管理后台重设计-20260807）——状态卡片化 ═══ */
-.health-page { }
+.health-page { min-width: 0; }
 
 /* 819-I：分组卡片 + 一行一事（对齐 QuickNote 基准） */
 .group {
@@ -413,11 +413,11 @@ async function downloadReport() {
 .update-card { margin-bottom: 16px; }
 .update-head { display: flex; align-items: center; justify-content: space-between; }
 .update-val { font-size: calc(var(--font-scale, 1) * 13px); color: var(--ink2); font-variant-numeric: tabular-nums; text-align: right; }
-.update-cmd { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.update-cmd { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; min-width: 0; max-width: 100%; }
 .update-cmd code {
   font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink);
   background: var(--paper2); border: 1px solid var(--line); border-radius: var(--r-m);
-  padding: 4px 8px; white-space: nowrap;
+  padding: 4px 8px; max-width: 100%; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
 }
 .row {
   display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center;
@@ -473,10 +473,10 @@ async function downloadReport() {
 .uncovered-desc { margin: 6px 0 8px; font-size: 13px; color: var(--ink2); }
 
 .health-card-head {
-  display: flex; align-items: center; gap: var(--sp-2, 8px);
+  display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-2, 8px);
   cursor: pointer; user-select: none;
   padding: var(--sp-1, 4px) 0;
-  width: 100%;
+  width: 100%; min-width: 0;
   border: none; background: none; font: inherit; color: inherit; text-align: inherit;
 }
 .health-card-head:focus-visible { outline: 2px solid var(--hq); outline-offset: 2px; }
@@ -509,5 +509,9 @@ async function downloadReport() {
 @media (max-width: 720px) {
   .row { grid-template-columns: 1fr; }
   .meta-row { grid-template-columns: 64px minmax(0, 1fr); }
+}
+@media (max-width: 480px) {
+  .group { padding: 4px 16px 12px; }
+  .health-summary { max-width: 100%; margin-left: 0; }
 }
 </style>

@@ -40,6 +40,12 @@
               <!-- P0-2: 当前步眉题（第 X / Y 步） -->
               <p class="step-eyebrow">{{ $t('orderForm.stepProgress', { cur: step, total: stepDefs.length }) }}</p>
 
+              <p v-if="preselectExpired && step <= sizeStep" class="preselect-expired-hint" role="status">
+                {{ $t('orderForm.preselectExpired') }}
+              </p>
+
+              <StepOneConsent v-if="showPreselectConsent" v-model:terms-agreed="form.termsAgreed" />
+
               <!-- ── 选画风（多画风步骤 1，单画风跳过） ── -->
               <StylePickStep
                 v-if="isMultiStyle" v-show="step === 1"
@@ -50,7 +56,7 @@
               >
                 <!-- 合规整改 A：18+ 与《服务条款》《隐私政策》同意（第 1 步底部，「下一步」之上） -->
                 <template #consent>
-                  <StepOneConsent v-model:terms-agreed="form.termsAgreed" />
+                  <StepOneConsent v-if="!showPreselectConsent" v-model:terms-agreed="form.termsAgreed" />
                 </template>
               </StylePickStep>
 
@@ -62,12 +68,12 @@
                 :is-multi-style="isMultiStyle"
                 @select="selectSize"
                 @prev="step = 1"
-                @next="step = addonStep"
-                @skip="step = addonStep"
+                @next="goNextFromSize"
+                @skip="goNextFromSize"
               >
                 <!-- 单画风时第 1 步就是选尺寸：A 放在「下一步」之上（多画风时该面板已渲染在隐藏态，避免第二个勾） -->
                 <template #consent>
-                  <StepOneConsent v-if="!isMultiStyle" v-model:terms-agreed="form.termsAgreed" />
+                  <StepOneConsent v-if="!isMultiStyle && !showPreselectConsent" v-model:terms-agreed="form.termsAgreed" />
                 </template>
               </SizePickStep>
 
@@ -96,7 +102,7 @@
                 @toggle-rush="toggleRush"
                 @validate-discount="validateDiscountCode"
                 @prev="step = sizeStep"
-                @next="step = detailStep"
+                @next="goNextFromAddon"
               />
 
               <!-- ── 写需求 + 上传（v0.32: 动态步骤号） ── -->
@@ -264,6 +270,14 @@
           <button type="button" class="receipt-link-button" @click="copyTrackLink">
             <span aria-live="polite">{{ trackLinkCopied ? $t('orderForm.trackLinkCopied') : $t('orderForm.copyTrackLink') }}</span>
           </button>
+          <div v-if="trackLinkManualCopy" class="receipt-manual-copy" data-testid="track-link-manual-copy">
+            <p class="receipt-manual-copy-hint">{{ $t('orderForm.trackLinkManualCopyHint') }}</p>
+            <input
+              type="text" readonly class="receipt-manual-copy-input"
+              :value="fullTrackUrl" :aria-label="$t('orderForm.copyTrackLink')"
+              @focus="selectManualLink"
+            />
+          </div>
           <button
             v-if="trackQrDataUrl"
             type="button"
@@ -302,6 +316,14 @@
         </div>
       </div>
     </el-dialog>
+
+    <!-- P1-16: 微信/QQ 等内置浏览器不支持 Blob 下载，展示高清查单卡图片引导长按保存 -->
+    <el-dialog v-model="showTrackCardPreview" :title="$t('orderForm.saveTrackCard')" width="min(420px, calc(100vw - 24px))" align-center class="track-card-preview-dialog">
+      <div v-if="trackCardPreviewUrl" class="track-card-preview" data-testid="track-card-preview">
+        <p class="track-card-preview-hint">{{ $t('orderForm.trackCardLongPressHint') }}</p>
+        <img :src="trackCardPreviewUrl" class="track-card-preview-img" :alt="$t('orderForm.saveTrackCard')" />
+      </div>
+    </el-dialog>
   </div>
 </template>
 
@@ -311,7 +333,9 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
-import { createTrackCardPng, downloadTrackCardPng } from './order-form/trackCard'
+import { createTrackCardDataUrl, createTrackCardPng, downloadTrackCardPng } from './order-form/trackCard'
+import { copyText } from '../../utils/clipboard'
+import { isInAppBrowser } from '../../utils/inAppBrowser'
 import type { VisibleArtistProfile, PublicStyleAddon } from '../../api/types'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import ClientBrandStamp from '../../components/client/ClientBrandStamp.vue'
@@ -365,6 +389,7 @@ const {
   priceBlocking, priceStatusText, submittedTotalCents,
   // v0.34 任务B：URL query 预选命中记录
   queryPreselect,
+  preselectExpired, legalUpdatedNeedsReconsent,
   // v0.35 F4: 预选摘要横幅文案（入口 A 预选可见，可回上一步改）
   preselectBannerText
 } = useOrderForm(subdomain, formRef as unknown as Parameters<typeof useOrderForm>[1], route.query)
@@ -406,20 +431,14 @@ function onEditPreselect() {
   step.value = isMultiStyle.value ? 1 : sizeStep.value
 }
 
-// ─── D 软提示（用户拍板：需求描述可空过，仅留空时弹一次确认，不拦截） ───
+// ─── D 软提示（需求描述可空过，仅留空时弹一次确认，不拦截） ───
 function goNextFromDetail() {
   if (!form.description.trim()) {
-    ElMessageBox.confirm(
-      t('orderForm.descSoftMsg'),
-      t('orderForm.descSoftTitle'),
-      {
-        confirmButtonText: t('orderForm.descSoftContinue'),
-        cancelButtonText: t('common.cancel'),
-        type: 'info'
-      }
-    )
-      .then(() => { step.value = contactStep.value })
-      .catch(() => { /* 用户取消：留在本步 */ })
+    ElMessageBox.confirm(t('orderForm.descSoftMsg'), t('orderForm.descSoftTitle'), {
+      confirmButtonText: t('orderForm.descSoftContinue'),
+      cancelButtonText: t('common.cancel'),
+      type: 'info'
+    }).then(() => { step.value = contactStep.value }).catch(() => { /* 用户取消：留在本步 */ })
     return
   }
   step.value = contactStep.value
@@ -427,6 +446,17 @@ function goNextFromDetail() {
 
 // 卡内与吸底按钮共用同一套可约尺寸判定。
 const hasAvailableSizeInStyle = computed(() => hasAvailableSize(selectedStyle.value?.sizes))
+
+function ensurePreselectConsent(): boolean {
+  if (showPreselectConsent.value && !form.termsAgreed) {
+    ElMessage.warning(t('order.validation.termsRequired'))
+    formRef.value?.scrollToField('termsAgreed')
+    return false
+  }
+  return true
+}
+const goNextFromSize = () => { if (ensurePreselectConsent()) step.value = addonStep.value }
+const goNextFromAddon = () => { if (ensurePreselectConsent()) step.value = detailStep.value }
 
 function onMobileNext() {
   if (step.value === contactStep.value) return openReceipt()
@@ -441,10 +471,9 @@ function onMobileNext() {
       ElMessage.warning(t('orderForm.selectSizeFirst'))
       return
     }
-    step.value = addonStep.value
-    return
+    return goNextFromSize()
   }
-  if (step.value === addonStep.value) step.value = detailStep.value
+  if (step.value === addonStep.value) goNextFromAddon()
 }
 
 const mobileCtaLabel = computed(() => {
@@ -456,6 +485,9 @@ const mobileCtaLabel = computed(() => {
 // ─── R58-2: 分步引导（v0.32: 动态步骤号） ───
 const step = ref(1)
 const receiptVisible = ref(false)
+// 预选跳步时，条款跟随实际首步展示。
+const termsConsentStep = ref(1)
+const showPreselectConsent = computed(() => termsConsentStep.value > 1 && step.value === termsConsentStep.value)
 
 /**
  * 动态步骤定义（SPEC-PRICE-2：画风模型唯一）：
@@ -508,6 +540,7 @@ watch(formReady, (ready) => {
   if (!ready || trackingLastStep !== null) return
   if (queryPreselect.sizeId) step.value = addonStep.value
   else if (queryPreselect.styleId && isMultiStyle.value) step.value = sizeStep.value
+  termsConsentStep.value = step.value
   trackEvent('order_form_start', { pricing_model: trackingPricingModel(), total_steps: stepDefs.value.length })
   trackingEmitStep(step.value, null)
 })
@@ -565,33 +598,21 @@ const inspireTags = computed(() => artist.value?.inspirationTags || [])
 // ─── R58-3: 小票二次确认（校验通过才弹小票，确认后走 composable 提交流程） ───
 // R24: 校验失败时弹窗列出所有未通过项，关闭后滚动到第一个未通过字段
 async function openReceipt() {
-  // 已成功下单：不再打开小票（否则确认后会用新幂等键再下一单）；成功弹窗可被 Esc 关掉，
-  // 而订单号/追踪链接只在弹窗里展示——改为重新打开它，让访客找回查单凭据（PR146 审计 m1）
-  if (orderSubmitted.value) {
-    showSuccess.value = true
-    return
-  }
+  // 已成功下单：重开成功弹窗而非再开小票（PR146 审计 m1）
+  if (orderSubmitted.value) { showSuccess.value = true; return }
   trackEvent('order_form_submit_attempt', { pricing_model: trackingPricingModel(), total_steps: stepDefs.value.length })
   try {
     await formRef.value!.validate()
   } catch (invalidFields) {
     if (invalidFields && typeof invalidFields === 'object') {
-      const items = Object.values(invalidFields)
-        .flat()
-        .map(err => err.message)
-        .filter(Boolean)
+      const items = Object.values(invalidFields).flat().map(err => err.message).filter(Boolean)
       if (items.length) {
-        // c1 猎杀修复：校验消息全部来自 i18n 翻译文案（无用户输入），但仍去掉
-        // dangerouslyUseHTMLString 危险模式——改 VNode 逐条渲染（视觉与旧 HTML 段落一致，零注入面）
         const message = h('div', items.map(msg => h('p', { style: 'margin:4px 0' }, `• ${msg}`)))
-        await ElMessageBox.alert(message, t('order.validation.title'), {
-          confirmButtonText: t('order.validation.confirm'),
-        }).catch(() => {})
+        await ElMessageBox.alert(message, t('order.validation.title'), { confirmButtonText: t('order.validation.confirm') }).catch(() => {})
       }
-      // 弹窗关闭后滚动到第一个未通过字段
       const firstField = Object.keys(invalidFields)[0]
       if (firstField === 'termsAgreed' || firstField === 'crossBorderAgreed') {
-        step.value = firstField === 'termsAgreed' ? 1 : detailStep.value
+        step.value = firstField === 'termsAgreed' ? termsConsentStep.value : detailStep.value
         await nextTick()
       }
       if (firstField) formRef.value?.scrollToField(firstField)
@@ -603,8 +624,14 @@ async function openReceipt() {
 }
 async function confirmSubmit() {
   await submit()
-  if (showSuccess.value) receiptVisible.value = false
-  else trackEvent('order_form_submit_fail', { reason: 'submit', pricing_model: trackingPricingModel(), total_steps: stepDefs.value.length })
+  if (showSuccess.value) { receiptVisible.value = false; return }
+  if (legalUpdatedNeedsReconsent.value) {
+    receiptVisible.value = false
+    step.value = termsConsentStep.value
+    await nextTick()
+    formRef.value?.scrollToField('termsAgreed')
+  }
+  trackEvent('order_form_submit_fail', { reason: 'submit', pricing_model: trackingPricingModel(), total_steps: stepDefs.value.length })
 }
 
 // ─── R58-5: 复制约稿信息（订单号 + 画风/尺寸 + 明细 + 总价） ───
@@ -629,12 +656,9 @@ function buildOrderSummary() {
 
 async function copyOrderSummary() {
   const text = returnedReceipt?.summary ?? buildOrderSummary()
-  try {
-    await navigator.clipboard.writeText(text)
-    ElMessage.success(t('orderForm.summaryCopied'))
-  } catch {
-    ElMessage.warning(t('common.copyFailed')) // 波 M：统一 i18n 文案，不再泄漏原始内容
-  }
+  const ok = await copyText(text)
+  if (ok) ElMessage.success(t('orderForm.summaryCopied'))
+  else ElMessage.warning(t('common.copyFailed'))
 }
 
 // ─── R58-6: QQ 跳转 + 复制（提交成功后联系画师） ───
@@ -644,58 +668,58 @@ function jumpToQq(qq: string | null) {
   ElMessage.info(t('orderForm.qqJumpHint'))
 }
 async function copyQq(qq: string | null) {
-  try {
-    await navigator.clipboard.writeText(String(qq))
-    ElMessage.success(t('orderForm.qqCopied'))
-  } catch {
-    ElMessage.warning(t('common.copyFailed')) // 波 M：统一 i18n 文案
-  }
+  if (!qq) return
+  const ok = await copyText(String(qq))
+  if (ok) ElMessage.success(t('orderForm.qqCopied'))
+  else ElMessage.warning(t('common.copyFailed'))
 }
 
-// ─── F1 围剿：追踪链接（全文 + 复制 + 二维码 + 直达） ───
-const fullTrackUrl = computed(() =>
-  trackUrl.value ? new URL(trackUrl.value, window.location.origin).href : ''
-)
+const fullTrackUrl = computed(() => (trackUrl.value ? new URL(trackUrl.value, window.location.origin).href : ''))
 const trackQrDataUrl = ref('')
 const showSuccessQr = ref(false)
 const trackLinkCopied = ref(false)
+const trackLinkManualCopy = ref(false)
+const showTrackCardPreview = ref(false)
+const trackCardPreviewUrl = ref('')
 watch(showSuccess, (visible) => {
-  if (!visible) {
-    showSuccessQr.value = false
-    trackLinkCopied.value = false
-  }
+  if (visible) return
+  showSuccessQr.value = false
+  trackLinkCopied.value = false
+  trackLinkManualCopy.value = false
+  showTrackCardPreview.value = false
+  trackCardPreviewUrl.value = ''
 })
+watch(showTrackCardPreview, (visible) => { if (!visible) trackCardPreviewUrl.value = '' })
+const selectManualLink = (e: FocusEvent) => { (e.target as HTMLInputElement | null)?.select() }
 
 async function copyTrackLink() {
   if (!fullTrackUrl.value) return
-  try {
-    await navigator.clipboard.writeText(fullTrackUrl.value)
+  if (await copyText(fullTrackUrl.value)) {
     trackLinkCopied.value = true
+    trackLinkManualCopy.value = false
     ElMessage.success(t('orderForm.trackLinkCopied'))
-  } catch {
-    ElMessage.warning(t('common.copyFailed'))
+  } else {
+    trackLinkManualCopy.value = true
+    ElMessage.warning(t('orderForm.trackLinkManualCopyHint'))
   }
 }
 
 async function saveTrackCard() {
   if (!fullTrackUrl.value || !resultNo.value) return
   try {
-    const qrDataUrl = await QRCode.toDataURL(fullTrackUrl.value, {
-      width: 320,
-      margin: 1,
-      errorCorrectionLevel: 'M'
-    })
-    const image = await createTrackCardPng({
-      qrDataUrl,
-      orderNo: resultNo.value,
-      artistName: artist.value?.name ?? '',
-      brandName: t('orderForm.trackCardBrand'),
-      title: t('orderForm.trackCardTitle'),
-      orderNoLabel: t('orderForm.trackCardOrderNo'),
-      artistLabel: t('orderForm.trackCardArtist'),
-      scanPrompt: t('orderForm.trackCardScan'),
-      privateNote: t('orderForm.trackCardPrivateNote')
-    })
+    const qrDataUrl = await QRCode.toDataURL(fullTrackUrl.value, { width: 320, margin: 1, errorCorrectionLevel: 'M' })
+    const cardOptions = {
+      qrDataUrl, orderNo: resultNo.value, artistName: artist.value?.name ?? '',
+      brandName: t('orderForm.trackCardBrand'), title: t('orderForm.trackCardTitle'),
+      orderNoLabel: t('orderForm.trackCardOrderNo'), artistLabel: t('orderForm.trackCardArtist'),
+      scanPrompt: t('orderForm.trackCardScan'), privateNote: t('orderForm.trackCardPrivateNote')
+    }
+    if (isInAppBrowser()) {
+      trackCardPreviewUrl.value = await createTrackCardDataUrl(cardOptions)
+      showTrackCardPreview.value = true
+      return
+    }
+    const image = await createTrackCardPng(cardOptions)
     downloadTrackCardPng(image, resultNo.value)
     ElMessage.success(t('orderForm.trackCardSaved'))
   } catch {

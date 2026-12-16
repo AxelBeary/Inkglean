@@ -59,6 +59,7 @@ export default {
     tabBlocks: 'Keyboard/touch block layout playground'
   },
   errors: {
+    LEGAL_UPDATED: 'The terms have changed. Please review and accept them again before submitting.',
     // Auth
     NOT_LOGGED_IN: 'Not logged in',
     SESSION_EXPIRED: 'Session expired, please log in again',
@@ -105,11 +106,11 @@ export default {
     FINAL_CANNOT_DISABLE: 'Cannot disable payment on final stage',
     FINAL_CANNOT_DELETE: 'Cannot delete final payment stage',
     TRACK_ALREADY_ON: 'Process tracking is already enabled. Please refresh the page to view it.',
-    NO_WORKFLOW_TEMPLATE: 'Please create a workflow template first (at least 1 stage)',
+    NO_WORKFLOW_TEMPLATE: 'Please create a workflow template first (at least 3 stages)',
     FINAL_READONLY: 'Cannot modify final payment ratio directly',
     MAX_INSTALLMENTS: 'Maximum 20 installments',
     FINAL_TOO_LOW: 'Final payment ratio too low to add new payment stage',
-    MIN_STAGES: 'At least 1 stage required',
+    MIN_STAGES: 'At least 3 stages required',
     REORDER_LENGTH: 'Reorder array length mismatch',
     REORDER_INVALID: 'Reorder array contains invalid stage',
     REORDER_DUPLICATE: 'Reorder array has duplicates',
@@ -758,6 +759,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   // 812-tools-a: Image resize (tools page copy)
   imageResize: {
+    imageTooLarge: 'This image is too large. Reduce its dimensions or choose a smaller file.',
     title: 'Image Resize',
     subtitle: 'Resize and compress locally, export WebP with platform presets — images never leave the browser',
     chooseFile: 'Drop an image here, or click to choose',
@@ -840,6 +842,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   // REQ-035 batch E: Progress comparison puzzle (tool page copy)
   puzzle: {
+    exportImagesFailed: 'Could not load {count} images. Refresh the page and try exporting the full collage again.',
     title: 'Progress Comparison',
     subtitle: 'Combine multiple images of one order into a comparison sheet to show progress to clients',
     groupSteps: 'Puzzle Settings',
@@ -1479,6 +1482,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     sectionLoadFailed: 'Some content failed to load'
   },
   orderForm: {
+    trackLinkManualCopyHint: 'Select the tracking link below, then copy and save it.',
+    trackCardLongPressHint: 'Press and hold the image to save your tracking card, or take a screenshot.',
+    preselectExpired: 'The selected style or size is no longer available. Please choose again.',
     backHome: 'Back to page', title: 'Commission me',
     workflowLabel: 'Workflow',
     descLabel: 'Description', descPlaceholder: 'Describe what you want: character features, pose, style, background, etc.',
@@ -1589,6 +1595,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     }
   },
   track: {
+    removeFromHistory: 'Remove from history',
+    notFoundGuide: 'This tracking link may have expired. Check the link or ask the artist for a new one.',
     backHome: 'Back to page', title: 'Track order', search: 'Search',
     // F1: paste the full tracking link (the token is the identity)
     linkLabel: 'Tracking link', linkPlaceholder: 'Paste the full tracking link saved after ordering',
@@ -1669,6 +1677,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
 
   // v81: work-in-progress images (client display + artist management; key prefix preview.)
   preview: {
+    deleteConfirm: 'Delete this work-in-progress image?',
     title: 'Work in progress',
     alt: 'Work in progress image',
     allowClient: 'Let the client see work in progress',
@@ -2167,6 +2176,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     reorderConfirm: 'Create new order'
   },
   manualOrder: {
+    quotePending: 'The quote is updating. Please wait before submitting.',
     title: 'Manual Entry', hint: 'You can also paste the client\'s QQ message here — the QQ number and amount/date clues are recognized automatically.',
     leftTitle: 'Client info', rightTitle: 'Pricing',
     clientQq: 'Client QQ', clientQqPlaceholder: '5-15 digits',
@@ -2313,6 +2323,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   // v0.32 REQ-023 Phase1: art styles + addon templates
   styleManage: {
+    inactiveCannotBeDefault: 'Enable this style before setting it as the default.',
     tabTemplates: 'Addon Library', confirmTitle: 'Confirm',
     // Addon templates (SPEC-PRICE-2: full category/control/pricing/max-qty management)
     tplIntro: 'The addon library is the single place to manage all price items (regular addons, usage, rush); then attach them to styles on the Styles & Pricing page.',
@@ -2434,6 +2445,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     sizeSummaryLabel: 'Addons', sizeSummaryEmpty: 'No addons enabled (drag from pool above)'
   },
   artworks: {
+    uploadBatchFailedAll: 'All {failed} uploads failed. Please try again.',
+    uploadBatchPartial: 'Uploaded {ok} artworks. Failed to upload {failed}.',
+    uploadBatchDone: 'Uploaded {ok} artworks.',
     title: 'Portfolio', dragUpload: 'Drag images here, or click to upload',
     tip: 'JPG / PNG / WebP / GIF supported; ≥ 800px recommended', empty: 'No artworks yet',
     emptyHint: 'Uploaded images will appear here',
@@ -2694,6 +2708,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     paletteMoss: 'Moss', paletteMossDesc: 'Deep green, natural, warm',
   },
   workflow: {
+    minStagesHint: 'Keep at least {min} stages in the workflow.',
+    minStagesGuard: 'Add at least {min} stages before saving.',
     stageList: 'Workflow Stages', paymentBar: 'Payment Split', overview: 'Full Workflow',
     addPlaceholder: 'New stage name, e.g. "Detailing"', final: 'Final', auto: 'Auto',
     deleteHint: 'Delete this stage?', deletePayHint: 'This stage\'s {pct}% payment will merge into the final payment. Delete?',

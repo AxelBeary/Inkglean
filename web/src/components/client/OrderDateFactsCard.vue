@@ -33,7 +33,7 @@
       <div class="date-fact-row">
         <span class="date-fact-label">{{ $t('track.dateFacts.artistDeadline') }}</span>
         <span class="date-fact-value" :class="{ 'date-fact-value--empty': !order.deadline }">
-          {{ order.deadline ? order.deadline.slice(0, 10) : $t('track.dateFacts.notRecorded') }}
+          {{ order.deadline ? displayDeadline : $t('track.dateFacts.notRecorded') }}
         </span>
       </div>
       <div v-if="order.confirmedDeliveryDate" class="date-fact-row">
@@ -80,6 +80,7 @@
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { OrderDateEventDTO } from '../../api/types'
+import { orderCalendarDay } from '../../utils/orderCalendarDay'
 import { formatDateTime } from '../../utils/datetime'
 import {
   buildBuyerOrderIcs,
@@ -103,17 +104,15 @@ interface OrderDateFactsSource {
 
 const props = defineProps<{ order: OrderDateFactsSource }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const isCancelled = computed(() => props.order.status === 'cancelled')
 const isDelivered = computed(() => props.order.status === 'delivered')
 const isFinal = computed(() => isCancelled.value || isDelivered.value)
 
-/** 日历日取「双方确认交付日优先，其次画师预计交付日」，只截 YYYY-MM-DD */
-const calendarDate = computed(() => {
-  const raw = props.order.confirmedDeliveryDate || props.order.deadline
-  return raw ? raw.slice(0, 10) : null
-})
+const displayDeadline = computed(() => orderCalendarDay(props.order.deadline, props.order.orderTimezone)
+  ?? props.order.deadline?.slice(0, 10))
+const calendarDate = computed(() => props.order.confirmedDeliveryDate || props.order.deadline)
 
 const hasCalendarDate = computed(() => Boolean(calendarDate.value))
 
@@ -162,6 +161,7 @@ function formatEventValue(field: OrderDateEventDTO['field'], value: string | nul
 /** 点击生成并下载单次 .ics（入口出现前已过三重校验，此处再按 buildBuyerOrderIcs 结果兜底） */
 function onAddCalendar() {
   const result = buildBuyerOrderIcs({
+    locale: locale.value,
     orderNo: props.order.orderNo,
     orderTimezone: props.order.orderTimezone,
     calendarDate: calendarDate.value,

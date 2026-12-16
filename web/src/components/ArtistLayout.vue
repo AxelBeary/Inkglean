@@ -192,14 +192,10 @@
             :takedown="store.profile.home_takedown"
             :page-width-style="pageWidthStyle"
           />
-          <!-- 02C: 内容区过渡（导航稳定；keyed div 触发 fade-slide——后台路由切换只动这里） -->
-          <transition name="fade-slide" mode="out-in">
-            <!-- 页宽归一批：内容容器 = 页宽唯一生效点（三档对齐 + --page-max-w 由 pageWidthStyle 内联下发，
-                 各页页级容器不再各自限宽）；container-type: inline-size 同时是页内容器查询上下文 -->
-            <div :key="$route.path" class="main-content-inner" :style="pageWidthStyle">
-              <slot v-if="store.loggedIn && !suspendingOrders && (store.sessionVerified || preservePage)" :preserve-page="preservePage" />
-            </div>
-          </transition>
+          <!-- 页宽容器跨路由常驻，避免连同子页面缓存一起卸载。 -->
+          <div class="main-content-inner" :style="pageWidthStyle">
+            <slot v-if="store.loggedIn && !suspendingOrders && (store.sessionVerified || preservePage)" :preserve-page="preservePage" />
+          </div>
         </el-main>
       </el-container>
     </el-container>

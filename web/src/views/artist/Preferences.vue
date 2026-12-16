@@ -282,7 +282,7 @@ provide(DASHBOARD_PREFS_KEY, prefsCtrl)
 const { prefs } = prefsCtrl
 /** 「自定义我的首页」抽屉开关 */
 const drawerOpen = ref(false)
-/** REQ-045 W6：画师门店样式只读配置（从已拉取的 profile 摘白名单三键，仅作模板导出展示，不落盘） */
+/** REQ-045 W6：供模板导入与导出预览使用的门店样式 */
 const profileShowcase = ref<Record<string, unknown> | null>(null)
 /** 页面位置三档（读自 prefs；未加载时按服务端默认 center 展示，控件禁用） */
 const pageAlign = computed(() => prefs.value?.pageAlign ?? 'center')
@@ -305,23 +305,33 @@ function onPageMaxChange(value: number) {
   void prefsCtrl.mutate(d => { d.pageMax = next })
 }
 
-/** REQ-045 W6：导入确认——把净化后的白名单 dashboard 字段经既有 prefsCtrl.mutate 安全落盘
- *  （F0264 在途守卫、#188-8 世代守卫、失败回滚均由控制器内部承担；取消路径面板不发事件，本函数不会被触发）。 */
-async function onTemplateApply(pkg: TemplateSharePackageV1) {
-  const d = pkg.dashboard
-  if (!d) return // 面板已净化，但防御性早退：无 dashboard 字段时零改动
-  const ok = await prefsCtrl.mutate(draft => {
-    if (d.order) draft.order = [...d.order]
-    if (d.hidden) draft.hidden = [...d.hidden]
-    if (d.width) draft.width = { ...draft.width, ...d.width }
-    if (d.density) draft.density = { ...draft.density, ...d.density }
-    if (d.scheduleStyle) draft.scheduleStyle = d.scheduleStyle
-    if (d.greetStyle) draft.greetStyle = d.greetStyle
-    if (d.pageAlign) draft.pageAlign = d.pageAlign
-    if (typeof d.pageMax === 'number') draft.pageMax = clampPageMax(d.pageMax)
-  })
-  if (ok) ElMessage.success(t('preferences.templateApplied'))
-  // 失败时 mutate 内部已报错并回滚快照，这里不重复弹
+async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV1) {
+  if (!d && !showcase) return
+  if (d) {
+    const ok = await prefsCtrl.mutate(draft => {
+      if (d.order) draft.order = [...d.order]
+      if (d.hidden) draft.hidden = [...d.hidden]
+      if (d.width) draft.width = { ...draft.width, ...d.width }
+      if (d.density) draft.density = { ...draft.density, ...d.density }
+      if (d.scheduleStyle) draft.scheduleStyle = d.scheduleStyle
+      if (d.greetStyle) draft.greetStyle = d.greetStyle
+      if (d.pageAlign) draft.pageAlign = d.pageAlign
+      if (typeof d.pageMax === 'number') draft.pageMax = clampPageMax(d.pageMax)
+    })
+    if (!ok) return // 失败时 mutate 内部已报错并回滚快照，这里不继续半写也不重复弹
+  }
+
+  if (showcase) {
+    try {
+      await artistApi.updateProfile({ ...showcase })
+      profileShowcase.value = { ...profileShowcase.value, ...showcase }
+    } catch (err) {
+      ElMessage.error(err instanceof Error ? err.message : String(err))
+      return
+    }
+  }
+
+  ElMessage.success(t('preferences.templateApplied'))
 }
 
 // ─── 818-A: 后台字号滑块（localStorage 持久化，watch 即时生效，默认 15px） ───
@@ -401,7 +411,7 @@ async function loadPreferences() {
   try {
     const profile = await artistApi.getProfile()
     form.notifyEnabled = !!profile.notify_enabled
-    // REQ-045 W6：摘出门店样式只读配置（模板/配色/强调色，供模板导出面板，不改不落盘）
+    // REQ-045 W6：从已拉取的资料摘出门店样式
     profileShowcase.value = {
       templateId: profile.template_id,
       paletteId: profile.palette_id,

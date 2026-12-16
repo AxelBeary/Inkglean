@@ -111,7 +111,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
 import type { DashboardPrefs } from '../../../api/types'
+import { copyText } from '../../../utils/clipboard'
 import {
   exportTemplatePackage,
   parseTemplatePackage,
@@ -148,11 +150,10 @@ function doExport(): void {
 
 async function copyJson(): Promise<void> {
   if (!exportResult.value) return
-  try {
-    await navigator.clipboard?.writeText(exportResult.value.json)
-    copied.value = true
-  } catch {
-    copied.value = false
+  const ok = await copyText(exportResult.value.json)
+  copied.value = ok
+  if (!ok) {
+    ElMessage.error(t('common.copyFailed'))
   }
 }
 
@@ -234,30 +235,72 @@ defineExpose({ exportResult, rawText, preview, TEMPLATE_SHARE_FORMAT })
 </script>
 
 <style scoped>
-.ttp { display: grid; gap: 12px; }
-.ttp-title { margin: 0; font-size: 15px; font-weight: 700; }
-.ttp-block { display: grid; gap: 8px; padding: 12px; border: 1px solid rgba(0, 0, 0, 0.12); border-radius: 10px; background: rgba(255, 255, 255, 0.6); }
-.ttp-block-title { font-weight: 600; font-size: 14px; }
-.ttp-hint { margin: 0; font-size: 12px; opacity: 0.75; line-height: 1.6; }
-.ttp-btn { min-height: 44px; min-width: 44px; padding: 8px 14px; font-size: 13px; border-radius: 8px; border: 1px solid rgba(0, 0, 0, 0.2); background: #fff; cursor: pointer; transition: background 0.2s, box-shadow 0.2s; }
-.ttp-btn:focus-visible { outline: 2px solid #356b69; outline-offset: 2px; }
+.ttp { display: grid; gap: 12px; color: var(--ink); }
+.ttp-title { margin: 0; font-size: 15px; font-weight: 700; color: var(--ink); }
+.ttp-block {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--card);
+  color: var(--ink);
+}
+.ttp-block-title { font-weight: 600; font-size: 14px; color: var(--ink); }
+.ttp-hint { margin: 0; font-size: 12px; color: var(--ink2); line-height: 1.6; }
+.ttp-btn {
+  min-height: 44px;
+  min-width: 44px;
+  padding: 8px 16px;
+  font-size: 13px;
+  font-family: inherit;
+  border-radius: var(--r-m);
+  border: 1px solid var(--line2);
+  background: var(--paper2);
+  color: var(--ink);
+  cursor: pointer;
+  transition: background-color var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
+}
+.ttp-btn:hover:not(:disabled) { border-color: var(--hq); }
+.ttp-btn:focus-visible { outline: 2px solid var(--hq); outline-offset: 2px; }
 .ttp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.ttp-btn-primary { background: #356b69; color: #fff; border-color: #356b69; }
-.ttp-btn-ghost { background: transparent; }
+.ttp-btn-primary { background: var(--hq); color: var(--paper); border-color: var(--hq); font-weight: 600; }
+.ttp-btn-primary:hover:not(:disabled) { background: var(--hq-d); border-color: var(--hq-d); }
+.ttp-btn-ghost { background: transparent; color: var(--ink2); border-color: var(--line2); }
+.ttp-btn-ghost:hover:not(:disabled) { background: var(--paper2); color: var(--ink); }
 .ttp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.ttp-json { width: 100%; box-sizing: border-box; font-family: monospace; font-size: 12px; line-height: 1.5; padding: 8px; border-radius: 8px; border: 1px solid rgba(0, 0, 0, 0.2); resize: vertical; }
+.ttp-json {
+  width: 100%;
+  box-sizing: border-box;
+  font-family: monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  padding: 8px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--line2);
+  background: var(--paper2);
+  color: var(--ink);
+  resize: vertical;
+}
 .ttp-export-result { display: grid; gap: 8px; }
-.ttp-export-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
-.ttp-stripped { margin: 0; font-size: 12px; opacity: 0.7; }
-.ttp-error { margin: 0; font-size: 12px; color: #a33; }
-.ttp-preview { display: grid; gap: 8px; padding: 10px; border: 1px dashed #356b69; border-radius: 10px; }
-.ttp-preview-title { font-weight: 600; font-size: 13px; }
-.ttp-sub { font-size: 12px; font-weight: 600; opacity: 0.8; }
+.ttp-export-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: var(--ink2); }
+.ttp-stripped { margin: 0; font-size: 12px; color: var(--ink3); }
+.ttp-error { margin: 0; font-size: 12px; color: var(--zs); }
+.ttp-preview {
+  display: grid;
+  gap: 8px;
+  padding: 12px;
+  border: 1px dashed var(--hq);
+  border-radius: var(--r-m);
+  background: var(--paper2);
+}
+.ttp-preview-title { font-weight: 600; font-size: 13px; color: var(--ink); }
+.ttp-sub { font-size: 12px; font-weight: 600; color: var(--ink2); }
 .ttp-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; font-size: 12px; }
-.ttp-warn .ttp-v { color: #a33; }
-.ttp-k { display: inline-block; min-width: 88px; font-weight: 600; opacity: 0.8; }
-.ttp-v { word-break: break-all; }
-.ttp-empty { margin: 0; font-size: 12px; opacity: 0.7; }
+.ttp-warn .ttp-v { color: var(--zs); }
+.ttp-k { display: inline-block; min-width: 88px; font-weight: 600; color: var(--ink); }
+.ttp-v { word-break: break-all; color: var(--ink2); }
+.ttp-empty { margin: 0; font-size: 12px; color: var(--ink3); }
 
 @media (prefers-reduced-motion: reduce) {
   .ttp-btn { transition: none; }

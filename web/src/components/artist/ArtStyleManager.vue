@@ -213,9 +213,13 @@ async function bringToFront(style: ManagerStyleRow): Promise<boolean> {
   }
 }
 
-/** 设为默认（仅多画风关闭时可见）：置顶后它即默认（首个启用画风）。
+/** 设为默认（仅多画风关闭时可见）：停用画风拦截并提示；启用画风置顶后生效。
  *  P2-3：只在 bringToFront 真成功时弹成功提示，失败绝不弹假成功。 */
 async function setAsDefault(style: ManagerStyleRow) {
+  if (!style.is_active) {
+    ElMessage.warning(t('styleManage.inactiveCannotBeDefault'))
+    return
+  }
   const ok = await bringToFront(style)
   if (ok === true) ElMessage.success(t('styleManage.defaultChanged'))
 }

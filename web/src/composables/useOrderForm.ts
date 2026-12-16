@@ -42,7 +42,7 @@ import { fetchArtistPublicProfile } from './useArtistPublicProfile'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { sanitizeHtml } from '../utils/sanitize'
-import { loadLegalInfo } from './useLegalInfo'
+import { loadLegalInfo, resetLegalInfoCache } from './useLegalInfo'
 import { formatYuanTrimmed } from '../utils/money'
 import { getAnonToken } from '../utils/track'
 import { generateId } from '../utils/id'
@@ -110,6 +110,8 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   // ─── v0.34 任务B：URL query 预选（主页选画风+尺寸后跳转带入） ───
   /** query 预选命中记录（restoreDraft 跳过依据 + OrderForm 初始步骤依据） */
   const queryPreselect = reactive<{ styleId: number | null; sizeId: number | null }>({ styleId: null, sizeId: null })
+  const preselectExpired = ref(false)
+  const legalUpdatedNeedsReconsent = ref(false)
 
   /**
    * v0.35 F4: 预选摘要横幅文案（REQ-024 F4-3：预选择必须可见、可改）。
@@ -224,6 +226,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
   // ─── 画风选择 + 计价 + 提交 ───
   function selectStyle(id: number) {
     if (selectedStyleId.value === id) return
+    preselectExpired.value = false
     selectedStyleId.value = id
     changeSize(null)
     stylePricingExpanded.value = false
@@ -238,33 +241,34 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
       ElMessage.info(t('orderForm.sizeShowcaseBlocked'))
       return
     }
+    preselectExpired.value = false
     changeSize(id)
   }
 
   /**
    * v0.34 任务B：应用 URL query 预选（?styleId=&sizeId=）
    * 主页画风展示柜选好画风+尺寸后跳转带入，用户无需重新点选。
-   * 无效/已停用 ID 静默忽略，走正常流程。优先于草稿恢复。
+   * 无效/已停用/转展示态的预选给出温和明确提示，引导买家重新选择，不再静默丢弃。
    */
   function applyQueryPreselect() {
     const q = initialQuery || {}
-    const qStyleId = Number(q.styleId)
-    const qSizeId = Number(q.sizeId)
-    // 画风：styleId 有效 → 直接选中（多画风跳过重新点选）
-    if (Number.isInteger(qStyleId) && styles.value.some(s => s.id === qStyleId)) {
-      selectedStyleId.value = qStyleId
-      queryPreselect.styleId = qStyleId
-    }
-    // 尺寸：在当前已选画风（query 选中或单画风自动选中）的 sizes 里有效才可预选（展示态除外）
-    if (Number.isInteger(qSizeId) && selectedStyleId.value != null) {
-      const style = styles.value.find(s => s.id === selectedStyleId.value)
-      const size = (style?.sizes || []).find(sz => sz.id === qSizeId && sz.display_status !== 'showcase')
-      if (size) {
-        selectedSizeId.value = qSizeId
-        initStyleAddonDefaults()
-        scheduleStyleCalc()
-        queryPreselect.sizeId = qSizeId
+    if (q.styleId) {
+      const style = styles.value.find(s => s.id === Number(q.styleId))
+      if (!style) {
+        preselectExpired.value = true
+        return
       }
+      selectedStyleId.value = queryPreselect.styleId = style.id
+    }
+    if (q.sizeId) {
+      const size = selectedStyle.value?.sizes?.find(sz => sz.id === Number(q.sizeId) && sz.display_status !== 'showcase')
+      if (!size) {
+        preselectExpired.value = true
+        return
+      }
+      selectedSizeId.value = queryPreselect.sizeId = size.id
+      initStyleAddonDefaults()
+      scheduleStyleCalc()
     }
   }
 
@@ -329,7 +333,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     hasDraftContent, restoreDraft, loadStoredDraft, discardDraft, onBeforeUnload, flushDraft
   } = useOrderFormDraft(subdomain, {
     // issue #82: 参考图列表也交给草稿单元（只传数组引用，落盘/恢复逻辑全在 orderFormHelpers）
-    form, refFileList,
+    form, refFileList, loading,
     styles, selectedStyleId, selectedSizeId, isMultiStyle,
     regularAddons, usageAddons, rushAddons, styleAddonSelections,
     selectedUsageId, selectedRushId, queryPreselect,
@@ -420,6 +424,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     }
     // 2026-11-29 整改：提交前拿服务端版本号（缓存命中即同步返回；读不到就传空串，
     // 由服务端 409 LEGAL_UPDATED 兜底——前端不伪造版本号）。
+    legalUpdatedNeedsReconsent.value = false
     const info = await loadLegalInfo()
     legalInfo.value = info
     try {
@@ -462,12 +467,19 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
       discardDraft()
       window.removeEventListener('beforeunload', onBeforeUnload)
     } catch (err) {
-      // 审计 #21 条目 3: 同 key 换内容 → 后端 409（旧行为是回放上一单结果，客户以为改成功了）。
-      // 这里必须换新 key，客户改完文案/尺寸再点一次即受理为新单意图。
-      // TASK2-01: 信封解密失败是独立错误码，必须保留原 key——清 key 会以新 key 重复下单/扣款；
-      // 服务端文案已给出「请勿重复提交/联系客服」的不可重试提示。
-      if (shouldRotateIdempotencyKey((err as ApiError).code)) submitIdemKey = null
-      ElMessage.error((err as ApiError).message)
+      const apiErr = err as ApiError
+      if (apiErr.code === 'LEGAL_UPDATED') {
+        submitIdemKey = null
+        form.termsAgreed = false
+        legalUpdatedNeedsReconsent.value = true
+        resetLegalInfoCache()
+        legalInfo.value = await loadLegalInfo()
+        ElMessage.warning(t('errors.LEGAL_UPDATED'))
+      } else {
+        // 只有服务端明确拒绝本次意图后才能换键，未知结果仍须复用原键。
+        if (shouldRotateIdempotencyKey(apiErr.code)) submitIdemKey = null
+        ElMessage.error(apiErr.message)
+      }
     } finally {
       submitting.value = false
     }
@@ -528,6 +540,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
               {
                 confirmButtonText: t('orderForm.draftRestore'),
                 cancelButtonText: t('orderForm.draftDiscard'),
+                distinguishCancelAndClose: true,
                 type: 'info'
               }
             )
@@ -537,8 +550,9 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
             void hydrateDraftRefUrls(refFileList, restoredRefPaths, (n) => {
               ElMessage.warning(t('orderForm.refRestoreExpired', { n }))
             })
-          } catch {
-            discardDraft()
+          } catch (action) {
+            // 关闭弹窗保留原稿，只有明确点「丢弃」才删除。
+            if (action === 'cancel') discardDraft()
           }
         }
       }
@@ -601,6 +615,7 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     installmentPreview,
     // v0.34 任务B：URL query 预选命中记录
     queryPreselect,
+    preselectExpired, legalUpdatedNeedsReconsent,
     // v0.35 F4: 预选摘要横幅文案
     preselectBannerText
   }

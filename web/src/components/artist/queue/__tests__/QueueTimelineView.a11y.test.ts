@@ -90,6 +90,17 @@ describe('排期时间条的本地日', () => {
     w.unmount()
   })
 
+  it('清空已保存的开工日会提交 null，截稿日保持不变', async () => {
+    const w = await mountTimeline()
+    await w.get('.tl-edit-btn').trigger('click')
+    const vm = w.vm as unknown as { dateEditStart: string; saveDateEdit(): Promise<void> }
+    vm.dateEditStart = ''
+    await vm.saveDateEdit()
+    expect(artistApi.updateStartDate).toHaveBeenCalledWith(1, null, expect.anything())
+    expect(artistApi.updateDeadline).not.toHaveBeenCalled()
+    w.unmount()
+  })
+
   it('旧截稿在东京已是 14 日、上海仍为 13 日，延后开工先写新截稿', async () => {
     const w = await mountTimeline()
     await w.setProps({ queue: [{ ...ORDER, startDate: '2026-10-12', deadline: '2026-10-13 15:30:00' }] })

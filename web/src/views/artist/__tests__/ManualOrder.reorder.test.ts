@@ -185,9 +185,11 @@ function mountPage() {
 
 describe('ManualOrder 再来一单预填（818-D）', () => {
   beforeEach(() => {
+    vi.useFakeTimers()
     setup()
   })
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
   })
 
@@ -210,6 +212,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    await vi.advanceTimersByTimeAsync(300) // 等待回填后的报价防抖完成
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
 
@@ -275,6 +278,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    await vi.advanceTimersByTimeAsync(300) // 等待回填后的报价防抖完成
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
 
@@ -302,6 +306,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
 
     expect(h.msgWarning).toHaveBeenCalledWith('manualOrder.reorderRefsTruncated:{"count":5}')
 
+    await vi.advanceTimersByTimeAsync(300) // 等待回填后的报价防抖完成
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
 
@@ -330,6 +335,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
     // 文字预填不受参考图降级影响
     expect((wrapper.find('textarea[placeholder="manualOrder.descPlaceholder"]').element as HTMLTextAreaElement).value).toBe('全身立绘 双人')
 
+    await vi.advanceTimersByTimeAsync(300) // 等待回填后的报价防抖完成
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
 

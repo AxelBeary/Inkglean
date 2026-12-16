@@ -1,4 +1,4 @@
-import { getCurrentInstance, onBeforeUnmount, onMounted, watch } from 'vue'
+import { getCurrentInstance, onActivated, onBeforeUnmount, onDeactivated, onMounted, watch } from 'vue'
 import type { InjectionKey, Ref } from 'vue'
 import { onBeforeRouteLeave, type RouteLocationNormalized } from 'vue-router'
 import { workbenchContext } from '../utils/workbenchContext'
@@ -16,7 +16,6 @@ export function useWorkbenchPage(path: string, ready: () => boolean) {
   const returning = context.resume === path
   context.resume = undefined
   const key = path.startsWith('/orders/') ? 'detail' : path
-  const saved = returning && context.scroll.get(key)
   const instance = getCurrentInstance()
   let main: HTMLElement | null = null
   let frame = 0
@@ -31,9 +30,10 @@ export function useWorkbenchPage(path: string, ready: () => boolean) {
     if (current()) leaving = { to, position: position() }
   })
 
-  onMounted(() => {
-    const root: Node | undefined = instance?.proxy?.$el
-    main = root?.parentElement?.closest<HTMLElement>('.main-content') ?? null
+  let paused = false
+  let stopRestore: (() => void) | undefined
+  function restorePosition() {
+    const saved = context.scroll.get(key)
     if (!saved || (!saved.main && !saved.windowY)) return
     // 等数据及 Vue 更新结束。图片、付款卡等异步撑高时再试，用户主动滚动则让出控制。
     let cancelled = false
@@ -41,7 +41,7 @@ export function useWorkbenchPage(path: string, ready: () => boolean) {
     const events = ['wheel', 'touchmove', 'keydown', 'pointerdown']
     const cleanup = () => events.forEach(event => window.removeEventListener(event, stop))
     events.forEach(event => window.addEventListener(event, stop, { passive: true }))
-    onBeforeUnmount(cleanup)
+    stopRestore = cleanup
     const schedule = () => {
       const until = Date.now() + 1000
       const restore = () => {
@@ -55,11 +55,29 @@ export function useWorkbenchPage(path: string, ready: () => boolean) {
       frame = requestAnimationFrame(restore)
     }
     if (ready()) schedule()
-    else watch(ready, schedule, { flush: 'post', once: true })
+    else {
+      const unwatch = watch(ready, schedule, { flush: 'post', once: true })
+      stopRestore = () => { unwatch(); cleanup() }
+    }
+  }
+
+  onMounted(() => {
+    const root: Node | undefined = instance?.proxy?.$el
+    main = root?.parentElement?.closest<HTMLElement>('.main-content') ?? null
+    if (returning) restorePosition()
+  })
+  onActivated(() => {
+    if (!paused) return
+    paused = false
+    leaving = undefined
+    context.resume = undefined
+    restorePosition()
   })
 
-  onBeforeUnmount(() => {
-    if (current()) {
+  function savePosition() {
+    stopRestore?.()
+    cancelAnimationFrame(frame)
+    if (!paused && current()) {
       const departure = leaving && router?.currentRoute.value === leaving.to ? leaving : undefined
       context.scroll.set(key, departure?.position ?? position())
       // 列表切到详情时先结束回顶，避免旧页的平滑滚动延续到详情首屏。
@@ -67,8 +85,12 @@ export function useWorkbenchPage(path: string, ready: () => boolean) {
         window.scrollTo({ top: 0, behavior: 'instant' })
       }
     }
+    paused = true
+  }
+  onDeactivated(savePosition)
+  onBeforeUnmount(() => {
+    savePosition()
     disposed = true
-    cancelAnimationFrame(frame)
   })
   return { context, returning, current }
 }

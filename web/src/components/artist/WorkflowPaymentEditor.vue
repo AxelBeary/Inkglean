@@ -1,5 +1,5 @@
 <template>
-  <div class="workflow-editor" v-loading="loading">
+  <div class="workflow-editor" :class="{ 'workflow-editor--min-stages': atMinStages }" v-loading="loading">
     <!-- 加载失败错误态 + 重试（不再 toast 后显示空列表） -->
     <div v-if="loadFailed" class="module-error">
       <span>{{ $t('workflow.loadFailed') }}</span>
@@ -17,6 +17,9 @@
         @update-desc="onUpdateDesc" @update-speech="onUpdateSpeech"
         @toggle-pay="onTogglePay" @delete="onDelete"
       />
+      <p v-if="atMinStages && stages.length > 0 && mode !== 'template'" class="min-stages-hint">
+        {{ $t('workflow.minStagesHint', { min: MIN_WORKFLOW_STAGES }) }}
+      </p>
 
       <!-- 比例条 -->
       <h4 class="section-title" style="margin-top: 20px">{{ $t('workflow.paymentBar') }}</h4>
@@ -105,6 +108,10 @@ function mapTemplateRows(rows: Array<DefaultWorkflowNode & { speech_template?: s
 // 后端仅提供默认模板的整体 PUT（无逐节点 API）——管理员默认流程编辑器
 // 采用「本地编辑 + 整体保存」：每次操作本地改 stages 后立即 saveTemplateAll()，
 // 由后端 updateDefaultTemplate 校验兜底（SUM_NOT_100 / BP_TOO_LOW / NO_PAYMENT_NODE）。
+// 至少保留接单、制作与交付三个节点。
+const MIN_WORKFLOW_STAGES = 3
+const atMinStages = computed(() => stages.value.length <= MIN_WORKFLOW_STAGES)
+
 const isTemplateAdmin = computed(() => props.mode === 'admin' && !props.artistId)
 
 // 本地临时 id（保存成功后由后端真实 id 覆盖）
@@ -162,6 +169,15 @@ interface EditorApi {
   save: (nodes: Array<{ id: number; basisPoints: number }>) => Promise<SavePaymentResult | DefaultWorkflowNode[] | EditorStage[]>
 }
 
+/** 比例条覆盖写回默认模板并整体保存（template 与 admin 默认模板模式共用，避免缺 name 触发 400） */
+function saveTemplatePayment(nodes: Array<{ id: number; basisPoints: number }>) {
+  const overrides = new Map(nodes.map(n => [n.id, n.basisPoints]))
+  for (const s of stages.value) {
+    if (s.takesPayment) s.basisPoints = overrides.get(s.id) ?? s.basisPoints
+  }
+  return saveTemplateAll()
+}
+
 const api = computed<EditorApi>(() => {
   if (props.mode === 'template') {
     return {
@@ -170,7 +186,7 @@ const api = computed<EditorApi>(() => {
       update: (_id: number, _d: Record<string, unknown>) => Promise.reject(new Error('模板不支持编辑')),
       del: (_id: number) => Promise.reject(new Error('模板不支持删除')),
       reorder: (_ids: number[]) => Promise.reject(new Error('模板不支持排序')),
-      save: (nodes: Array<{ id: number; basisPoints: number }>) => adminApi.updateDefaultWorkflow(nodes)
+      save: saveTemplatePayment
     }
   }
   if (props.mode === 'admin' && !props.artistId) {
@@ -181,14 +197,7 @@ const api = computed<EditorApi>(() => {
       update: (_id: number, _d: Record<string, unknown>) => Promise.reject(new Error('管理员默认模板走本地编辑')),
       del: (_id: number) => Promise.reject(new Error('管理员默认模板走本地编辑')),
       reorder: (_ids: number[]) => Promise.reject(new Error('管理员默认模板走本地编辑')),
-      save: (dirtyNodes: Array<{ id: number; basisPoints: number }>) => {
-        // 比例条：用 dirtyNodes 覆盖本地比例后整体保存
-        const overrides = new Map((dirtyNodes || []).map(n => [n.id, n.basisPoints]))
-        for (const s of stages.value) {
-          if (s.takesPayment && overrides.has(s.id)) s.basisPoints = overrides.get(s.id) as number | null
-        }
-        return saveTemplateAll()
-      }
+      save: saveTemplatePayment
     }
   }
   if (props.artistId) {
@@ -336,6 +345,10 @@ async function onTogglePay(id: number, val: boolean | string | number) {
 }
 
 async function onDelete(id: number) {
+  if (stages.value.length <= MIN_WORKFLOW_STAGES) {
+    ElMessage.warning(t('workflow.minStagesGuard', { min: MIN_WORKFLOW_STAGES }))
+    return
+  }
   if (dirtyNodes.value.length > 0 && !await savePayment()) return
   if (isTemplateAdmin.value) {
     try {
@@ -455,6 +468,8 @@ defineExpose({ load, hasUnsavedPayment: () => dirtyNodes.value.length > 0 })
 .reset-row { margin-top: 24px; padding-top: 16px; border-top: 1px dashed var(--line); }
 .list-header { display: flex; align-items: center; justify-content: space-between; }
 .list-header .section-title { margin: 0; }
+.min-stages-hint { margin: 8px 0 0; font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); }
+.workflow-editor--min-stages :deep(.del-btn) { opacity: 0.25; cursor: not-allowed; pointer-events: none; }
 .help-body { line-height: 1.9; font-size: calc(var(--font-scale, 1) * 14px); color: var(--ink); margin: 0; padding-left: 20px; }
 .help-body li { margin-bottom: 6px; }
 /* 加载失败错误态（对齐 dashboard module-error） */

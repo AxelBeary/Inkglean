@@ -1,3 +1,5 @@
+import { orderCalendarDay } from './orderCalendarDay'
+
 /**
  * REQ-045 · I21：买家单次交付日历提醒文件（.ics）生成器
  *
@@ -15,10 +17,12 @@ export interface BuyerOrderIcsInput {
   orderNo: string
   /** 下单时选定的 IANA 时区；缺失/空串/非法一律拒生成 */
   orderTimezone?: string | null
-  /** 交付日期 YYYY-MM-DD；缺失/非法一律拒生成 */
+  /** 交付日期 YYYY-MM-DD，或带时间的 UTC/SQLite/ISO 串；缺失/非法一律拒生成 */
   calendarDate?: string | null
   /** 订单状态；`cancelled` 拒生成（提醒已无意义且易误导） */
   orderStatus?: string | null
+  /** 输出语言（默认 'zh-CN' 保持向后兼容；'en' / 'en-*' 输出英文日历文案） */
+  locale?: string | null
 }
 
 export type BuyerIcsFailureReason = 'missing_timezone' | 'invalid_timezone' | 'invalid_date' | 'cancelled_order' | 'delivered_order'
@@ -40,14 +44,6 @@ function isValidIanaTimezone(timeZone: string): boolean {
   } catch {
     return false
   }
-}
-
-/** 校验 YYYY-MM-DD 且为真实存在的日历日（02-30 之类直接判非法） */
-function isValidCalendarDate(date: string): boolean {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return false
-  const [y, m, d] = date.split('-').map((part) => Number(part))
-  const probe = new Date(Date.UTC(y, m - 1, d))
-  return probe.getUTCFullYear() === y && probe.getUTCMonth() === m - 1 && probe.getUTCDate() === d
 }
 
 /** RFC 5545 §3.3.11 文本转义：反斜杠、分号、逗号、换行 */
@@ -104,8 +100,8 @@ export function canGenerateBuyerIcs(input: BuyerOrderIcsInput): boolean {
   const timezone = (input.orderTimezone ?? '').trim()
   if (!timezone) return false
   if (!isValidIanaTimezone(timezone)) return false
-  const date = (input.calendarDate ?? '').trim()
-  if (!date || !isValidCalendarDate(date)) return false
+  const rawDate = (input.calendarDate ?? '').trim()
+  if (!rawDate || !orderCalendarDay(rawDate, timezone)) return false
   return input.orderStatus !== 'cancelled' && input.orderStatus !== 'delivered'
 }
 
@@ -117,27 +113,40 @@ export function buildBuyerOrderIcs(input: BuyerOrderIcsInput): BuyerIcsResult {
   const timezone = (input.orderTimezone ?? '').trim()
   if (!timezone) return { ok: false, reason: 'missing_timezone' }
   if (!isValidIanaTimezone(timezone)) return { ok: false, reason: 'invalid_timezone' }
-  const date = (input.calendarDate ?? '').trim()
-  if (!date || !isValidCalendarDate(date)) return { ok: false, reason: 'invalid_date' }
+  const rawDate = (input.calendarDate ?? '').trim()
+  const date = rawDate ? orderCalendarDay(rawDate, timezone) : null
+  if (!date) return { ok: false, reason: 'invalid_date' }
   if (input.orderStatus === 'cancelled') return { ok: false, reason: 'cancelled_order' }
   if (input.orderStatus === 'delivered') return { ok: false, reason: 'delivered_order' }
 
-  const description = [
-    `订单时区：${timezone}`,
-    '本提醒按下单时选择的订单时区生成；若订单后续改期，请回到查单页重新添加日历提醒。',
-  ].join('\n')
+  const isEn = input.locale?.startsWith('en')
+  const prodId = isEn
+    ? 'PRODID:-//Inkglean//Buyer Order Reminder//EN'
+    : 'PRODID:-//Inkglean//Buyer Order Reminder//CN'
+  const summary = isEn
+    ? `Inkglean Order ${input.orderNo} Delivery Date`
+    : `Inkglean 订单 ${input.orderNo} 交付日`
+  const description = isEn
+    ? [
+        `Order timezone: ${timezone}`,
+        'Generated in the timezone selected when the order was placed. If the order is rescheduled later, please return to the order tracking page to add the calendar reminder again.',
+      ].join('\n')
+    : [
+        `订单时区：${timezone}`,
+        '本提醒按下单时选择的订单时区生成；若订单后续改期，请回到查单页重新添加日历提醒。',
+      ].join('\n')
 
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//Inkglean//Buyer Order Reminder//CN',
+    prodId,
     'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
     `UID:${escapeIcsText(input.orderNo)}-${toIcsDate(date)}@inkglean`,
     `DTSTAMP:${toIcsDate(date)}T000000Z`,
     `DTSTART;VALUE=DATE:${toIcsDate(date)}`,
     `DTEND;VALUE=DATE:${toIcsDate(nextCalendarDate(date))}`,
-    `SUMMARY:${escapeIcsText(`Inkglean 订单 ${input.orderNo} 交付日`)}`,
+    `SUMMARY:${escapeIcsText(summary)}`,
     `DESCRIPTION:${escapeIcsText(description)}`,
     'TRANSP:TRANSPARENT',
     'END:VEVENT',

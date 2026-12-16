@@ -159,7 +159,7 @@ describe('OrderDateCard（REQ-045 W7B · I20 日期卡）', () => {
     expect(past.daysLeft.value).toBeNull()
   })
 
-  it('设置合法 IANA 时区并点击保存：emit save-deadline 携带 deadline/orderTimezone/dateNote，且清空说明输入', async () => {
+  it('设置合法 IANA 时区并点击保存：emit save-deadline 携带 deadline/orderTimezone/dateNote，且成功回执后才清空说明输入', async () => {
     const w = mountCard({ orderTimezone: 'Asia/Tokyo' })
     expect(w.text()).not.toContain('orderDetail.orderTimezoneUnsetNote')
     // 填买家可见变更说明
@@ -175,7 +175,8 @@ describe('OrderDateCard（REQ-045 W7B · I20 日期卡）', () => {
       orderTimezone: 'Asia/Tokyo',
       dateNote: '买家沟通后延期一周'
     })
-    // 保存后清空说明输入
+    expect((noteInput.element as HTMLInputElement).value).toBe('买家沟通后延期一周')
+    await w.setProps({ deadlineSaveSeq: 1 })
     expect((w.find('input.input-stub').element as HTMLInputElement).value).toBe('')
   })
 
@@ -227,12 +228,12 @@ describe('useOrderDeadline（I20 订单时区红线口径）', () => {
     expect(setupDeadline({ orderTimezone: 'Not/AZone' }).daysLeft.value).toBeNull()
   })
 
-  it('changeDeadline 透传 orderTimezone/dateNote 并携带 version；savingDate 防连点', async () => {
+  it('changeDeadline 透传 orderTimezone/dateNote 并携带 version；连续改期按新版本提交', async () => {
     let release!: (v: { id: number; version: number }) => void
     h.updateDeadline.mockImplementationOnce(() => new Promise((resolve) => { release = resolve }))
     const d = setupDeadline()
     const inFlight = d.changeDeadline('2026-12-20', { orderTimezone: 'Asia/Tokyo', dateNote: '延期说明' })
-    // 在途：savingDate 置位，连点被吞
+    // 在途：savingDate 置位，下一次改期排队
     expect(d.savingDate.value).toBe(true)
     await d.changeDeadline('2026-12-21')
     expect(h.updateDeadline).toHaveBeenCalledTimes(1)
@@ -241,6 +242,8 @@ describe('useOrderDeadline（I20 订单时区红线口径）', () => {
     })
     release({ id: 1, version: 4 })
     await inFlight
+    expect(h.updateDeadline).toHaveBeenCalledTimes(2)
+    expect(h.updateDeadline).toHaveBeenLastCalledWith(1, '2026-12-21', { version: 4 })
     expect(d.savingDate.value).toBe(false)
     expect(h.success).toHaveBeenCalledWith('orderDetail.deadlineSavedSync')
   })

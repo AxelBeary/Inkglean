@@ -24,9 +24,9 @@ export const webauthnApi = {
 }
 
 export const totpRebindApi = {
-  /** 战役审计修复：Step1 验证当前码（轻量校验，不发放凭据） */
-  verifyCurrent: (code: string): Promise<{ ok: boolean }> =>
-    postJson('/auth/totp/verify-current', { code }),
+  /** 将当前验证码的校验结果关联到本次重绑。 */
+  verifyCurrent: (code: string, tempKey?: string): Promise<{ ok: boolean }> =>
+    postJson('/auth/totp/verify-current', tempKey ? { code, tempKey } : { code }),
   rebindInit: (): Promise<import('../types').RebindInitResult> =>
     postJson('/auth/totp/rebind-init'),
   rebindConfirm: (data: Record<string, unknown>): Promise<import('../types').RebindConfirmResult> =>

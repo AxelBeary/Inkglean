@@ -53,7 +53,15 @@ const activeTab = ref<'skeletons' | 'blocks'>('skeletons')
 </script>
 
 <style scoped>
+/* 桥接画师纸墨 token 到子组件消费的 --pal-* 命名空间，
+   消除墨黑主题下的纯白胶囊工具条与浅色主题下标签白字白底问题 */
 .slp {
+  --pal-bg: var(--paper);
+  --pal-bg-alt: var(--paper2);
+  --pal-surface: var(--card);
+  --pal-text: var(--ink);
+  --pal-text-dim: var(--ink2);
+  --pal-border: var(--line);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -71,30 +79,30 @@ const activeTab = ref<'skeletons' | 'blocks'>('skeletons')
   min-height: 44px;
   padding: 8px 16px;
   border: 1px solid var(--line);
-  border-radius: 8px;
+  border-radius: var(--r-m);
   background: var(--card);
-  color: var(--text-primary);
+  color: var(--ink);
   font-size: 14px;
   font-family: inherit;
   text-decoration: none;
 }
-.slp-back:hover { border-color: var(--color-primary); }
-.slp-back:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.slp-back:hover { border-color: var(--hq); }
+.slp-back:focus-visible { outline: 2px solid var(--hq); outline-offset: 2px; }
 .slp-title {
   margin: 0;
   font-family: var(--f-d, inherit);
   font-size: 22px;
   font-weight: 700;
-  color: var(--text-primary);
+  color: var(--ink);
 }
 /* 醒目隔离提示：淡墨软底 + 虚线描边，任何阶段可见 */
 .slp-notice {
   margin: 0;
-  padding: 10px 14px;
-  border: 1.5px dashed var(--color-primary);
-  border-radius: 8px;
-  background: var(--color-primary-soft, var(--card));
-  color: var(--text-primary);
+  padding: 12px 16px;
+  border: 1.5px dashed var(--hq);
+  border-radius: var(--r-m);
+  background: var(--hq-t);
+  color: var(--ink);
   font-size: 13.5px;
   line-height: 1.7;
   font-weight: 600;
@@ -104,27 +112,27 @@ const activeTab = ref<'skeletons' | 'blocks'>('skeletons')
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  padding: 6px;
+  padding: 8px;
   border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--card);
+  border-radius: var(--r-m);
+  background: var(--paper2);
 }
 .slp-tab {
   min-height: 44px;
-  padding: 0 18px;
+  padding: 0 16px;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--r-m);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ink2);
   font-family: inherit;
   font-size: 14px;
   cursor: pointer;
 }
-.slp-tab:hover { color: var(--text-primary); }
-.slp-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
+.slp-tab:hover { color: var(--ink); }
+.slp-tab:focus-visible { outline: 2px solid var(--hq); outline-offset: 2px; }
 .slp-tab.is-active {
-  background: var(--color-primary);
-  color: #fff;
+  background: var(--hq);
+  color: var(--paper);
   font-weight: 600;
 }
 

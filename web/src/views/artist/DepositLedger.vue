@@ -156,10 +156,11 @@ function loadItems() {
   try {
     const parsed = JSON.parse(raw)
     if (Array.isArray(parsed)) {
+      const now = Date.now()
       items.value = parsed
-        .filter((item) => item && typeof item.name === 'string')
-        .map((item): DepositItem => ({
-          id: typeof item.id === 'string' ? item.id : 'deposit-' + Date.now(),
+        .filter((item) => item && typeof item === 'object' && typeof item.name === 'string')
+        .map((item, idx): DepositItem => ({
+          id: typeof item.id === 'string' && item.id.trim() ? item.id : `deposit-${now}-${idx}`,
           name: item.name.slice(0, 50),
           amountCents: Number.isInteger(item.amountCents) ? item.amountCents : Math.round(Number(item.amountCents) || 0),
           status: item.status === 'received' ? 'received' : 'pending',
@@ -203,7 +204,7 @@ function submit() {
   submitting.value = true
   try {
     items.value.unshift({
-      id: 'deposit-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+      id: `deposit-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       name: form.name.trim(),
       // 元 → 整数分（口径：整数分）
       amountCents: yuanToCents(form.amountYuan),

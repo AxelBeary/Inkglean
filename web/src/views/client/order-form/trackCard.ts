@@ -67,7 +67,7 @@ function drawWrappedText(
   lines.slice(0, 3).forEach((content, index) => context.fillText(content, x, y + index * lineHeight, maxWidth))
 }
 
-export async function createTrackCardPng(options: TrackCardImageOptions): Promise<Blob> {
+async function renderTrackCardCanvas(options: TrackCardImageOptions): Promise<HTMLCanvasElement> {
   const qrImage = await loadImage(options.qrDataUrl)
   const canvas = document.createElement('canvas')
   canvas.width = CARD_WIDTH
@@ -145,12 +145,27 @@ export async function createTrackCardPng(options: TrackCardImageOptions): Promis
   context.font = '500 17px system-ui, sans-serif'
   drawWrappedText(context, options.privateNote, 106, 922, 520, 24)
 
+  return canvas
+}
+
+export async function createTrackCardPng(options: TrackCardImageOptions): Promise<Blob> {
+  const canvas = await renderTrackCardCanvas(options)
   return new Promise((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob) resolve(blob)
       else reject(new Error('PNG_ENCODING_FAILED'))
     }, 'image/png')
   })
+}
+
+/** 生成高清查单卡 PNG DataURL，供微信/QQ 内置浏览器以 `<img>` 展示并长按保存到相册 */
+export async function createTrackCardDataUrl(options: TrackCardImageOptions): Promise<string> {
+  const canvas = await renderTrackCardCanvas(options)
+  const dataUrl = canvas.toDataURL('image/png')
+  if (!dataUrl || !dataUrl.startsWith('data:image/png')) {
+    throw new Error('PNG_ENCODING_FAILED')
+  }
+  return dataUrl
 }
 
 export function trackCardFilename(orderNo: string): string {

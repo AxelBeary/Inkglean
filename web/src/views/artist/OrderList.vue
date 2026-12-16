@@ -20,6 +20,7 @@
             prefix-icon="Search"
             class="ol-search"
             @input="onSearchInput"
+            @keyup.enter="onSearchEnter"
           />
         </div>
       </div>
@@ -35,6 +36,8 @@
         <div class="filter-bar">
           <el-radio-group :model-value="compositeFilter || filter" @update:model-value="onFilterChange" size="default">
             <el-radio-button value="">{{ $t('orderList.all') }}</el-radio-button>
+            <el-radio-button value="active">{{ $t('dashboard.tag_inProgress') }}</el-radio-button>
+            <el-radio-button value="completed">{{ $t('dashboard.totalCompleted') }}</el-radio-button>
             <el-radio-button value="pending">{{ $t('common.orderStatus.pending') }}</el-radio-button>
             <el-radio-button value="confirmed">{{ $t('common.orderStatus.confirmed') }}</el-radio-button>
             <el-radio-button value="wip">{{ $t('common.orderStatus.wip') }}</el-radio-button>
@@ -52,9 +55,12 @@
     <el-progress :percentage="Math.round(fetchProgress.done / fetchProgress.total * 100)" :stroke-width="6" :show-text="false" />
     <span class="fetch-progress-text">{{ $t('orderList.fetchAllProgress', { done: fetchProgress.done, total: fetchProgress.total }) }}</span>
   </div>
+  <div v-else-if="refreshing" class="ol-refresh-bar" role="status" aria-live="polite">
+    {{ $t('common.loading') }}
+  </div>
 
   <!-- P0-3: 移动端卡片视图（≤768px 替代表格；点击进详情） -->
-  <div v-if="!loading && !loadFailed" class="order-cards">
+  <div v-if="!showInitialSkeleton && !loadFailed && displayedOrders.length > 0" class="order-cards" :class="{ 'is-refreshing': refreshing }" :aria-busy="refreshing ? 'true' : undefined">
     <router-link
       v-for="row in displayedOrders" :key="row.id"
       class="order-card"
@@ -80,18 +86,18 @@
   <!-- #58 返工 3：骨架要与内容同形。>768px 内容是表格 → 镜像行式骨架；
        ≤768px 内容整体换成 .order-cards（P0-3 卡片视图）→ 恢复卡片骨架 HySkeleton，
        两者由同一个容器查询互斥切换，不再让行式骨架在窄屏与卡片内容错位 -->
-  <div v-if="loading" class="order-skeleton-rows" aria-hidden="true">
+  <div v-if="showInitialSkeleton" class="order-skeleton-rows" aria-hidden="true">
     <div class="order-skeleton-head"></div>
     <div v-for="i in 6" :key="i" class="order-skeleton-row"></div>
   </div>
-  <div v-if="loading" class="order-skeleton-cards" aria-hidden="true">
+  <div v-if="showInitialSkeleton" class="order-skeleton-cards" aria-hidden="true">
     <HySkeleton count="6" />
   </div>
   <div v-if="loadFailed" role="alert">
     {{ $t('orderDetail.loadFailed') }}
-    <el-button class="ol-retry" @click="loadOrders">{{ $t('orderDetail.loadFailedRetry') }}</el-button>
+    <el-button class="ol-retry" @click="loadOrders()">{{ $t('orderDetail.loadFailedRetry') }}</el-button>
   </div>
-  <div class="order-table-wrap" v-show="!loading && !loadFailed">
+  <div class="order-table-wrap" :class="{ 'is-refreshing': refreshing }" :aria-busy="refreshing ? 'true' : undefined" v-show="!showInitialSkeleton && !loadFailed && !showEmpty">
     <el-table :data="displayedOrders" :default-sort="saved?.sort" stripe style="width: 100%; margin-top: 16px" @row-click="onRowClick" @sort-change="onSortChange">
       <!-- R16: 缩略图列（焦点图优先，无则 —） -->
       <el-table-column :label="$t('orderList.colImage')" width="64" class-name="thumb-col">
@@ -152,8 +158,20 @@
     </el-table>
   </div>
 
-  <!-- REQ-020 F1: 搜索无结果提示（v0.38: 统一墨线空态） -->
-  <InkEmpty v-if="!loading && !loadFailed && orders.length === 0 && searchQuery.trim()" :title="$t('orderList.noSearchResult')" />
+  <InkEmpty
+    v-if="showEmpty"
+    class="ol-empty"
+    :title="hasActiveFilter ? $t('orderList.noSearchResult') : $t('admin.noOrders')"
+  >
+    <div class="ol-empty-actions">
+      <el-button v-if="hasActiveFilter" class="ol-clear-filter-btn" @click="clearAllFilters">
+        {{ $t('artists.clearFilters') }}
+      </el-button>
+      <el-button type="primary" class="ol-manual-order-btn" @click="goManualOrder">
+        {{ $t('menu.manualOrder') }}
+      </el-button>
+    </div>
+  </InkEmpty>
 
   <!-- S-10: 分页 -->
   <div v-if="!loadFailed" style="display: flex; justify-content: flex-end; margin-top: 16px">
@@ -170,7 +188,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { ref, computed, watch, onMounted, onActivated, onDeactivated, onBeforeUnmount } from 'vue'
 import { useWorkbenchPage } from '../../composables/useWorkbenchContext'
 import { useRoute, useRouter } from 'vue-router'
 import { artistApi } from '../../api/index'
@@ -188,7 +206,10 @@ const route = useRoute()
 const router = useRouter()
 const orders = ref<ArtistOrderItem[]>([])
 const loading = ref(true)
+const hasLoadedOnce = ref(false)
+const refreshing = computed(() => loading.value && hasLoadedOnce.value)
 const loadFailed = ref(false)
+const showInitialSkeleton = computed(() => loading.value && !hasLoadedOnce.value)
 const { context, returning, current } = useWorkbenchPage('/orders', () => !loading.value && !loadFailed.value)
 const saved = returning ? context.orders : undefined
 const filter = ref(saved?.filter ?? '')
@@ -217,20 +238,36 @@ function onSearchInput() {
   // 清空按钮也会触发 input，空值只在这里立即查询一次。
   page.value = 1
   if (!searchQuery.value) void loadOrders()
-  else searchTimer = setTimeout(loadOrders, 300)
+  else searchTimer = setTimeout(() => { void loadOrders() }, 300)
 }
-onBeforeUnmount(() => {
+function onSearchEnter(event: KeyboardEvent | Event) {
+  if ('isComposing' in event && (event.isComposing || (event as KeyboardEvent).keyCode === 229)) return
+  clearTimeout(searchTimer ?? undefined)
+  invalidateLoad()
+  invalidateFullOrdersCache()
+  page.value = 1
+  void loadOrders()
+}
+let paused = false
+function stopLoading() {
+  clearTimeout(searchTimer ?? undefined)
+  invalidateLoad()
   context.orders = {
     filter: filter.value, composite: compositeFilter.value, search: searchQuery.value,
     sort: sort.value, page: page.value, size: pageSize.value
   }
-  clearTimeout(searchTimer ?? undefined)
-  loadSeq++ // a1: 卸载后慢响应/剩余分页不得继续写 refs（seq 作废）
+}
+onDeactivated(() => {
+  paused = true
+  stopLoading()
 })
+onBeforeUnmount(stopLoading)
 // #2: 复合筛选（active=非终态，过滤掉 done/delivered / completed=done+delivered，客户端过滤）
 const compositeFilter = ref(saved?.composite ?? '')
 const ACTIVE_STATUSES = ['pending', 'confirmed', 'wip', 'revision']
 const COMPLETED_STATUSES = ['done', 'delivered']
+const SINGLE_STATUSES = ['pending', 'confirmed', 'wip', 'done', 'delivered', 'cancelled']
+const COMPOSITE_STATUSES = ['active', 'completed']
 const displayedOrders = computed(() => {
   if (compositeFilter.value) {
     // 05D-O1: 复合筛选已拉全量并过滤（见 loadOrders）→ 前端分页切片
@@ -239,6 +276,8 @@ const displayedOrders = computed(() => {
   }
   return orders.value
 })
+const hasActiveFilter = computed(() => Boolean(searchQuery.value.trim() || filter.value || compositeFilter.value))
+const showEmpty = computed(() => !loading.value && !loadFailed.value && displayedOrders.value.length === 0)
 // ─── REQ-037 批3 D1: 复合筛选全量数据会话内缓存 ───
 // active/completed 复合筛选需拉全量客户端过滤；同会话短时缓存避免统计卡来回跳转重复拉；
 // 订单列表页无写操作，TTL 到期自然失效即可
@@ -259,12 +298,33 @@ function formatDate(str: string) {
 }
 
 function onFilterChange(value: string | number | boolean = filter.value) {
+  const next = String(value)
   page.value = 1
-  filter.value = String(value)
-  compositeFilter.value = '' // 手动切筛选时清除复合过滤
+  if (COMPOSITE_STATUSES.includes(next)) {
+    filter.value = ''
+    compositeFilter.value = next
+  } else {
+    filter.value = next
+    compositeFilter.value = '' // 手动切单选筛选时清除复合过滤
+  }
   invalidateFullOrdersCache()
   rememberFilterState() // E9: 筛选记忆
   loadOrders()
+}
+
+function clearAllFilters() {
+  clearTimeout(searchTimer ?? undefined)
+  searchQuery.value = ''
+  filter.value = ''
+  compositeFilter.value = ''
+  page.value = 1
+  invalidateFullOrdersCache()
+  rememberFilterState()
+  void loadOrders()
+}
+
+function goManualOrder() {
+  void router.push('/orders/new')
 }
 
 // ─── E9（2026-08-14）: 筛选记忆——筛选条件存 localStorage，回来不重置 ───
@@ -334,12 +394,14 @@ async function loadOrders() {
       orders.value = all.filter(o => statuses.includes(o.status))
       total.value = orders.value.length
       page.value = Math.min(page.value, Math.max(1, Math.ceil(total.value / pageSize.value)))
+      hasLoadedOnce.value = true
       return
     }
     const res = await artistApi.getOrders(filter.value || undefined, { page: page.value, pageSize: pageSize.value, q, sort })
     if (mySeq !== loadSeq || !current()) return
     orders.value = res.items ?? res
     total.value = res.total ?? orders.value.length
+    hasLoadedOnce.value = true
     // 离开期间订单数可能减少。旧页超出范围时按新总数重查最后一页。
     const last = Math.max(1, Math.ceil(total.value / pageSize.value))
     if (page.value > last) {
@@ -353,7 +415,10 @@ async function loadOrders() {
     ElMessage.error(err instanceof Error ? err.message : String(err))
   } finally {
     // F0298: 复合筛选全量拉取失败也要清进度，避免进度条卡在中间值
-    if (mySeq === loadSeq && current()) { loading.value = false; fetchProgress.value = null }
+    if (mySeq === loadSeq && current()) {
+      loading.value = false
+      fetchProgress.value = null
+    }
   }
 }
 
@@ -371,22 +436,32 @@ function onRowClick(row: ArtistOrderItem) {
   router.push(`/orders/${row.id}?from=orders`)
 }
 
+function applyRouteStatus() {
+  const status = route.query?.status
+  if (typeof status !== 'string' || !(SINGLE_STATUSES.includes(status) || COMPOSITE_STATUSES.includes(status))) return false
+  searchQuery.value = ''
+  onFilterChange(status)
+  return true
+}
+
+watch(() => route.query?.status, () => {
+  if (!paused && route.path === '/orders') applyRouteStatus()
+})
+
+onActivated(() => {
+  if (!paused) return
+  paused = false
+  // 详情、手动建单和排期页都可能改变列表，保留旧行并重查当前筛选。
+  invalidateFullOrdersCache()
+  if (!applyRouteStatus()) void loadOrders()
+})
+
 onMounted(() => {
-  // 从橱窗或详情回来，离开前的手选条件比最早统计卡的 URL 更新。
-  if (saved) return void loadOrders()
-  // #2: 统计卡跳转带 ?status= 时初始化筛选（优先级高于 E9 记忆值）
-  const q = route.query.status
-  if (q && typeof q === 'string') {
-    if (['pending', 'confirmed', 'wip', 'done', 'delivered', 'cancelled'].includes(q)) {
-      filter.value = q
-    } else if (q === 'active' || q === 'completed') {
-      compositeFilter.value = q // 复合值走客户端过滤，不设 filter（加载全量）
-    }
-    rememberFilterState() // E9: URL 带来的筛选同样写入记忆
-  } else {
-    restoreFilterState() // E9: 无 URL 意图时恢复上次筛选
+  if (!saved) {
+    if (applyRouteStatus()) return
+    restoreFilterState()
   }
-  loadOrders()
+  void loadOrders()
 })
 </script>
 
@@ -432,9 +507,16 @@ onMounted(() => {
 }
 
 /* REQ-037 批3 D1: 复合筛选进度条 */
-.fetch-progress { display: flex; align-items: center; gap: 10px; margin: 8px 0; }
+.fetch-progress { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
 .fetch-progress-text { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); white-space: nowrap; }
 .fetch-progress .el-progress { flex: 1; }
+.ol-refresh-bar {
+  margin-top: 12px;
+  font-size: calc(var(--font-scale, 1) * 12px);
+  color: var(--ink3);
+}
+.is-refreshing { opacity: 0.65; transition: opacity var(--dur-fast); }
+.ol-empty-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
 
 /* REQ-037 批3 D2: 订单号真链接（悬停显示链接感） */
 .order-no-link { color: inherit; text-decoration: none; }

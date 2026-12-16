@@ -8,7 +8,8 @@ const paths = new Set([
   '/tools/food', '/tools/watermark', '/tools/export', '/tools/income', '/tools/puzzle',
   '/tools/schedule', '/tools/clients', '/tools/returning', '/tools/price-calc', '/tools/reply',
   '/tools/note', '/tools/price-card', '/tools/receipt', '/tools/delivery-checklist',
-  '/tools/deposit', '/tools/deadline', '/tools/quote', '/tools/image-resize'
+  '/tools/deposit', '/tools/deadline', '/tools/quote', '/tools/image-resize',
+  '/tools/demo-order', '/tools/showcase-lab'
 ])
 
 // 先匹配未经 URL 规范化的路径，避免把外站、点段或未知工具转换成合法返回地址。

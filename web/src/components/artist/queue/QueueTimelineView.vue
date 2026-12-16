@@ -151,11 +151,11 @@
       width="min(92vw, 420px)"
       :close-on-click-modal="false"
     >
-      <el-form label-position="top">
+      <el-form label-position="top" @submit.prevent>
         <el-form-item :label="$t('queue.tlEditStart')">
           <el-date-picker
             v-model="dateEditStart" type="date" value-format="YYYY-MM-DD"
-            style="width: 100%" :disabled-date="dateEditStartDisabled"
+            clearable style="width: 100%" :disabled-date="dateEditStartDisabled"
           />
         </el-form-item>
         <el-form-item :label="$t('queue.tlEditDeadline')">
@@ -312,9 +312,12 @@ async function saveDateEdit() {
     const oldDeadline = localDateKey(src?.deadline)
     const rollbackDeadline = deadlineForWrite(src?.deadline)
     const nextDeadline = deadlineForWrite(deadline)
-    // 浏览器与服务器对旧截稿时刻可能相差一天。两端都改时，推迟开工先解除旧上限，提前则先开工。
-    const changeBoth = start !== null && start !== oldStart && deadline !== oldDeadline
-    if (changeBoth && (!oldStart || start > oldStart)) {
+    const startChanged = start !== oldStart
+    const deadlineChanged = deadline !== oldDeadline
+    // 浏览器与服务器对旧截稿时刻可能相差一天。两端都改时：
+    // 推迟或新建开工日先解除旧截稿上限；清空或提前开工日先改开工日，避免旧开工日拦住提前后的截稿日。
+    const changeBoth = startChanged && deadlineChanged
+    if (changeBoth && start !== null && (!oldStart || start > oldStart)) {
       const first = await artistApi.updateDeadline(order.id, nextDeadline, { version })
       version = first?.version
       try {
@@ -337,11 +340,11 @@ async function saveDateEdit() {
         throw err
       }
     } else {
-      if (start && start !== oldStart) {
+      if (startChanged) {
         const res = await artistApi.updateStartDate(order.id, start, { version })
         version = res?.version
       }
-      if (deadline !== oldDeadline) {
+      if (deadlineChanged) {
         const res = await artistApi.updateDeadline(order.id, nextDeadline, { version })
         version = res?.version
       }

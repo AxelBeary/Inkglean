@@ -14,14 +14,15 @@
 
     <!-- REQ-045 I04：标准模式首屏薄纸条（完整模式隐藏）——
          有单：目的地 + 下一步优先动作；无单：记一单 / 橱窗 / 分享三入口。
-         不与 OnboardingCard 冲突：并列渲染，教程不前置。 -->
+         首载未拿到 stats 前不按 0 渲染空态，改用轻量骨架占位，消除假空态闪现。 -->
     <StandardHomeStrip
-      v-if="isStandardMode"
+      v-if="isStandardMode && stats !== null"
       class="wb-strip-slot"
-      :active-count="stats?.activeCount ?? 0"
-      :pending-count="stats?.pendingCount ?? 0"
+      :active-count="stats.activeCount ?? 0"
+      :pending-count="stats.pendingCount ?? 0"
       :showcase-path="stripShowcasePath"
     />
+    <div v-else-if="isStandardMode && statsLoading" class="wb-strip-slot dash-strip-skeleton" aria-hidden="true"></div>
 
     <!-- 偏好未就绪前不首渲：否则先按默认布局（含 bars 卷轴）渲染一轮，
          偏好到达后再卸载换款——用户可见闪动，且排期数据白拉两次 -->
@@ -136,21 +137,36 @@ watch(() => store.profile, (p) => {
     void router.replace(route)
   }
 }, { immediate: true })
-// getStats 返回 ArtistStats（含 monthRevenueCents 等）
+// getStats 返回 ArtistStats（含 monthRevenueCents 等）；首载完成前保持 loading，避免闪出 0 单假空态
 const stats = ref<ArtistStats | null>(null)
+const statsLoading = ref(true)
+let statsSeq = 0
+async function loadStats(): Promise<void> {
+  const seq = ++statsSeq
+  if (stats.value === null) statsLoading.value = true
+  try {
+    const data = await artistApi.getStats()
+    if (seq === statsSeq && current()) stats.value = data
+  } catch { /* 各模块自带错误态，此处静默并保留已有统计 */ }
+  finally {
+    if (seq === statsSeq && current()) statsLoading.value = false
+  }
+}
 
-// ─── 自定义首页批一：布局偏好（失败静默回落默认布局，不破坏页面） ───
+// ─── 自定义首页批一：布局偏好（首载失败回落默认布局；重连/瞬断失败保留内存已有自定义布局） ───
 const prefs = ref<DashboardPrefs | null>(null)
 /** 首拉是否已出结果（成功或失败都算）——模板以此为准，避免默认布局先闪一轮 */
 const prefsReady = ref(false)
+let prefsSeq = 0
 async function loadPrefs(): Promise<void> {
+  const seq = ++prefsSeq
   try {
     const data = await artistApi.getDashboardPrefs()
-    if (current()) prefs.value = data
-  } catch {
-    if (current()) prefs.value = null // 回落默认布局（resolveDashboardLayout(null) = 默认基础 10 块）
-  } finally {
-    if (current()) prefsReady.value = true
+    if (seq !== prefsSeq || !current()) return
+    if (data != null) prefs.value = data
+  } catch { /* 重连失败保留已加载的布局 */ }
+  finally {
+    if (seq === prefsSeq && current()) prefsReady.value = true
   }
 }
 
@@ -187,8 +203,9 @@ const annHasContent = computed(() => annCard.value?.hasContent ?? false)
 /** 仪表盘关键数据重拉 */
 async function refreshAll() {
   if (!current()) return
-  // 偏好与 profile/stats 并行首拉：串行会让默认布局（含 bars 卷轴）多等两轮 RTT
+  // 偏好、统计与 profile 并行首拉，缩短首屏等待并避免串行阻塞
   const prefsTask = loadPrefs()
+  const statsTask = loadStats()
   try {
     await store.fetchProfile()
   } catch (err) {
@@ -196,13 +213,7 @@ async function refreshAll() {
     // eslint-disable-next-line no-console -- 重连刷新失败仅留痕，不阻塞模块
     console.warn('[Dashboard] fetchProfile failed:', err)
   }
-  if (!current()) return
-  try {
-    const data = await artistApi.getStats()
-    if (current()) stats.value = data
-  } catch { /* 各模块自带错误态，此处静默 */ }
-  // 批一：偏好重拉（失败静默回落，与首载同口径）
-  await prefsTask
+  await Promise.all([prefsTask, statsTask])
   if (!current()) return
   loaded.value = true
   // F4: 留言审核（独立失败，不阻塞其他模块）
@@ -260,6 +271,12 @@ onUnmounted(() => {
   .dash-grid { gap: 20px; }
 }
 
+.dash-strip-skeleton {
+  height: 88px;
+  border-radius: var(--r-l);
+  background: var(--paper2);
+  animation: dash-pulse 1.2s ease-in-out infinite;
+}
 /* 偏好首拉占位（与纸卡同圆角族；形状稳定，出结果后直接换真板块） */
 .dash-skeleton { display: flex; flex-direction: column; gap: 16px; }
 .dash-skeleton-row {
@@ -270,6 +287,7 @@ onUnmounted(() => {
 }
 @keyframes dash-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .45; } }
 @media (prefers-reduced-motion: reduce) {
+  .dash-strip-skeleton,
   .dash-skeleton-row { animation: none; }
 }
 

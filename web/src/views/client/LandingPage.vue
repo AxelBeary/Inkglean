@@ -2,8 +2,8 @@
   <div ref="landingRef" class="landing portal-scope">
     <PortalFloatingNav :directory-enabled="enabled" />
 
-    <!-- 首屏先显示静态文案和渐变卡，展示位返回后再补画师数量与封面。 -->
-    <PortalSplit v-if="enabled" :cards="heroCards" @enter="onEnter" @open="openArtist">
+    <!-- 首屏先显示静态文案和渐变卡，展示位返回后再补画师数量与封面（探测期间不回退单栏造成首屏跳动）。 -->
+    <PortalSplit v-if="showSplitHero" :cards="heroCards" @enter="onEnter" @open="openArtist">
       <template #preferences>
         <ClientFloatingActions docked />
       </template>
@@ -75,6 +75,8 @@ import { PORTAL_MEMORY_KEY, type PortalSide } from '../../components/portal/type
 import { safeSetItem } from '../../utils/storage'
 
 const { enabled, state, refresh } = useDirectoryCapability()
+/** 探测期间保持双栏首屏骨架（静态文案+渐变卡），仅明确关闭目录或出错才切单栏，消除首屏串行闪烁 */
+const showSplitHero = computed(() => state.value === 'enabled' || state.value === 'checking')
 const landingRef = ref<HTMLElement | null>(null)
 usePortalReveal(landingRef)
 

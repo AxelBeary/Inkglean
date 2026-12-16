@@ -245,9 +245,9 @@ export const artistApi = {
   // v0.26 B + REQ-045 W7A: 开工日
   updateStartDate: (id: number, startDate: string | null, options: UpdateDateOptions = {}): Promise<EnrichedOrderDetail> =>
     putJson(`/artist/orders/${id}/start-date`, { startDate, ...options }),
-  // REQ-045 I23/I24: 获取脱敏订单摘要（画师本人鉴权，白名单返回）
-  getOrderSummary: (id: number): Promise<DesensitizedOrderSummaryV1> =>
-    getJson(`/artist/orders/${id}/summary`),
+  // REQ-045 I23/I24: 获取脱敏订单摘要（画师本人鉴权，白名单返回；透传 locale 支持多语）
+  getOrderSummary: (id: number, locale?: string): Promise<DesensitizedOrderSummaryV1> =>
+    getJson(`/artist/orders/${id}/summary`, { params: locale ? { locale } : undefined }),
   // 问候语
   getGreeting: (): Promise<GreetingResult> => getJson('/artist/greeting'),
   // 流程与比例

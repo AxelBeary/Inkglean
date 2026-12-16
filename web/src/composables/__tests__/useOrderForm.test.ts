@@ -751,6 +751,20 @@ describe('草稿保存 / 恢复', () => {
     expect(of.selectedRushId.value).toBeNull()
   })
 
+  it('预选后停留在恢复弹窗再关闭，自动保存和卸载均保留原稿', async () => {
+    vi.useFakeTimers()
+    const draft = { form: { description: '未完成的委托' } }
+    let close!: () => void
+    confirmMock.mockImplementationOnce(() => new Promise((_, reject) => { close = () => reject('close') }))
+    const { wrapper } = await createForm({ draft, query: { styleId: '11', sizeId: '111' } })
+    await vi.advanceTimersByTimeAsync(600)
+    expect(sessionStorage.getItem('orderForm_draft_alice')).toBe(JSON.stringify(draft))
+    close()
+    await flushPromises()
+    wrapper.unmount()
+    expect(sessionStorage.getItem('orderForm_draft_alice')).toBe(JSON.stringify(draft))
+  })
+
   it('用户点"丢弃" → 草稿键被清除且不恢复', async () => {
     const { of } = await createForm({
       confirmRejects: true,
@@ -1159,6 +1173,20 @@ describe('提交', () => {
     expect(payload.agreementVersionDisplayed).toBe('2026-11-29')
     expect(payload.crossBorderAgreed).toBe(true)
     expect(payload.consentLocale).toBe('zh-CN')
+  })
+
+  it('条款更新后撤销旧勾选，重新确认再提交使用新版', async () => {
+    const { of } = await createForm({ query: { styleId: '11', sizeId: '111' } })
+    await settlePrice()
+    legalInfoMock.mockResolvedValueOnce({ agreementVersion: 'old' }).mockResolvedValueOnce({ agreementVersion: 'new' })
+    orderCreateMock.mockRejectedValueOnce({ code: 'LEGAL_UPDATED' })
+    of.form.termsAgreed = true
+    await of.submit()
+    expect(of.form.termsAgreed).toBe(false)
+    expect(of.legalInfo.value?.agreementVersion).toBe('new')
+    of.form.termsAgreed = true
+    await of.submit()
+    expect(orderCreateMock.mock.calls.map(([payload]) => payload.agreementVersionDisplayed)).toEqual(['old', 'new'])
   })
 
   it('提交失败 → 错误消息提示，showSuccess 保持 false', async () => {

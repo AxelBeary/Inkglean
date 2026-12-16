@@ -45,7 +45,7 @@
   </el-card>
 
   <!-- SPEC-003: 添加附加项弹窗（名称必填，说明可选，金额可选——空则 0） -->
-  <el-dialog v-model="extraDialogVisible" :title="$t('orderDetail.extraDialogTitle')" width="420px">
+  <el-dialog v-model="extraDialogVisible" :title="$t('orderDetail.extraDialogTitle')" width="420px" :close-on-click-modal="false">
     <el-form label-position="top">
       <el-form-item :label="$t('orderDetail.extraNameLabel')" required>
         <el-input v-model="extraForm.name" :placeholder="$t('orderDetail.extraNamePlaceholder')" maxlength="100" show-word-limit />
@@ -64,7 +64,7 @@
   </el-dialog>
 
   <!-- v0.31 五号方案A：改价弹窗（调用已有 PUT /api/artist/orders/:id/price） -->
-  <el-dialog v-model="priceDialogVisible" :title="$t('orderDetail.priceDialogTitle')" width="400px">
+  <el-dialog v-model="priceDialogVisible" :title="$t('orderDetail.priceDialogTitle')" width="400px" :close-on-click-modal="false">
     <el-form label-position="top">
       <el-form-item :label="$t('orderDetail.priceNewLabel')" required>
         <el-input-number

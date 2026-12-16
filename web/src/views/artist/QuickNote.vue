@@ -82,13 +82,23 @@ const notes = ref<NoteItem[]>([])
 const newTitle = ref('')
 const newContent = ref('')
 
-/** localStorage 读取（G-5: safeGetItem 静默降级；损坏 JSON 丢弃） */
+/** localStorage 读取（G-5: safeGetItem 静默降级；过滤 null/非对象脏数据防渲染崩溃） */
 function loadNotes(): NoteItem[] {
   const raw = safeGetItem(STORAGE_KEY)
   if (!raw) return []
   try {
-    const parsed = JSON.parse(raw)
-    return Array.isArray(parsed) ? parsed : []
+    const parsed: unknown = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const base = Date.now()
+    return parsed
+      .filter((item): item is Record<string, unknown> => item !== null && typeof item === 'object' && !Array.isArray(item))
+      .map((item, idx): NoteItem => ({
+        id: typeof item.id === 'number' && Number.isFinite(item.id) ? item.id : base + idx,
+        title: typeof item.title === 'string' ? item.title : '',
+        content: typeof item.content === 'string' ? item.content : '',
+        time: typeof item.time === 'string' ? item.time : ''
+      }))
+      .filter((item) => item.content.length > 0 || item.title.length > 0)
   } catch {
     return []
   }
