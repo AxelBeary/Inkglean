@@ -89,7 +89,7 @@
             {{ fieldLabel(ev.field) }} · {{ actorLabel(ev.actorRole) }} · {{ formatDate(ev.createdAt) }}
           </span>
           <span class="date-history-change">
-            {{ ev.oldValue ?? '—' }} → {{ ev.newValue ?? '—' }}
+            {{ formatEventValue(ev.field, ev.oldValue) }} → {{ formatEventValue(ev.field, ev.newValue) }}
             <span v-if="ev.note" class="date-history-note">{{ ev.note }}</span>
           </span>
         </li>
@@ -208,6 +208,12 @@ function actorLabel(role: OrderDateEventDTO['actorRole']): string {
     system: t('orderDetail.dateHistoryActorSystem')
   }
   return map[role]
+}
+
+/** 日期类流水值切齐日历日 YYYY-MM-DD（剥除 00:00:00 尾巴），时区值原样展示 */
+function formatEventValue(field: OrderDateEventDTO['field'], value: string | null): string {
+  if (!value) return '—'
+  return field !== 'order_timezone' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : value
 }
 </script>
 

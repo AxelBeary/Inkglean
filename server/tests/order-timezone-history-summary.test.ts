@@ -86,6 +86,13 @@ describe('REQ-045 W7A: 订单时区 + 日期变更历史 + 脱敏摘要真路由
     expect(events[0].new_value).toBe('2026-12-20 12:00:00')
     expect(events[1].old_value).toBeNull()
     expect(events[1].new_value).toBe('Asia/Tokyo')
+
+    // 写路由直接返回的增强对象即携带最新 orderTimezone 与 dateHistory，前端直接覆盖 order 不丢失流水
+    const putBody = res.json() as { orderTimezone: string | null; confirmedDeliveryDate: string | null; dateHistory: Array<{ field: string; note: string | null }> }
+    expect(putBody.orderTimezone).toBe('Asia/Tokyo')
+    expect(putBody.confirmedDeliveryDate).toBe('2026-12-25')
+    expect(putBody.dateHistory).toHaveLength(2)
+    expect(putBody.dateHistory[0].note).toBe('买家要求按东京时间计算')
   })
 
   it('TC-W7A-02: 传非法时区 Mars/Olympus 或 UTC+8 → 400 VALIDATION 且不产生历史行', async () => {

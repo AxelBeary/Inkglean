@@ -114,16 +114,8 @@ export async function orderListRoutes(fastify: FastifyInstance) {
    * GET /api/artist/orders/:id
    */
   fastify.get('/api/artist/orders/:id', { preHandler: [requireAuth, requireOwnOrder] }, async (request: FastifyRequest) => {
-    // B1 修复：增强逻辑抽至 enrichOrderForArtist，与所有变更端点统一
-    // REQ-045（v90）：附带 orderTimezone / 三轨日期 / dateHistory（源自 order_date_events）
-    const enriched = enrichOrderForArtist(request.order, request.artist.id)
-    return {
-      ...enriched,
-      orderTimezone: request.order.order_timezone ?? null,
-      buyerExpectedDate: request.order.buyer_expected_date ?? null,
-      confirmedDeliveryDate: request.order.confirmed_delivery_date ?? null,
-      dateHistory: listOrderDateEvents(db, request.order.id)
-    }
+    // B1 + REQ-045（v90）：全部单订单增强字段（含 orderTimezone / 三轨日期 / dateHistory）统一收口在 enrichOrderForArtist
+    return enrichOrderForArtist(request.order, request.artist.id)
   })
 
   /**

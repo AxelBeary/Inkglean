@@ -65,9 +65,9 @@
       <div v-for="e in historyRows" :key="e.id" class="date-history-row">
         <span class="date-history-field">{{ fieldLabel(e.field) }}</span>
         <span class="date-history-change">
-          <span class="date-history-old">{{ e.oldValue || $t('track.dateFacts.notRecorded') }}</span>
+          <span class="date-history-old">{{ formatEventValue(e.field, e.oldValue) || $t('track.dateFacts.notRecorded') }}</span>
           <span class="date-history-arrow" aria-hidden="true">→</span>
-          <span class="date-history-new">{{ e.newValue || $t('track.dateFacts.notRecorded') }}</span>
+          <span class="date-history-new">{{ formatEventValue(e.field, e.newValue) || $t('track.dateFacts.notRecorded') }}</span>
         </span>
         <p v-if="e.note" class="date-history-note">{{ $t('track.dateFacts.noteLabel') }}: {{ e.note }}</p>
         <span class="date-history-time">{{ formatDateTime(e.createdAt) }}</span>
@@ -151,6 +151,12 @@ const FIELD_LABEL_KEYS: Record<OrderDateEventDTO['field'], string> = {
 
 function fieldLabel(field: OrderDateEventDTO['field']): string {
   return t(FIELD_LABEL_KEYS[field])
+}
+
+/** 日期类流水值切齐日历日 YYYY-MM-DD（剥除后端 00:00:00 尾巴），时区值原样展示 */
+function formatEventValue(field: OrderDateEventDTO['field'], value: string | null): string {
+  if (!value) return ''
+  return field !== 'order_timezone' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : value
 }
 
 /** 点击生成并下载单次 .ics（入口出现前已过三重校验，此处再按 buildBuyerOrderIcs 结果兜底） */
