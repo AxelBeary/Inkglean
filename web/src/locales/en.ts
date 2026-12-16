@@ -2147,6 +2147,14 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     freeOrder: 'Gratis order',
     freeOrderHint: 'No payment is collected: no price or add-on amounts are written; the selected size is still recorded',
     freeOrderState: 'Gratis order · No payment',
+    // I05 (REQ-045 T07): advanced pricing collapse summary (verify active surcharges at a glance when collapsed)
+    pricingExpand: 'Expand advanced pricing options', pricingCollapse: 'Collapse advanced pricing options',
+    pricingSummaryBase: 'Base price',
+    pricingSummaryPercent: '{name} +{percent}%',
+    pricingSummaryRegularCount: '{n} add-on(s)',
+    pricingSummaryRegularAmount: '{n} add-on(s) {amount}',
+    pricingSummaryCustomCount: '{n} custom add-on(s)',
+    pricingSummaryCustomAmount: '{n} custom add-on(s) {amount}',
     // F6: manual order draft (localStorage + restore prompt)
     draftFound: 'Found an unsaved manual order draft. Restore it?',
     draftRestored: 'Draft restored',
