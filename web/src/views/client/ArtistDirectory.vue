@@ -527,3 +527,14 @@ onUnmounted(() => {
 </script>
 
 <style scoped src="./artist-directory.css"></style>
+<style scoped>
+.dir-grid {
+  display: grid;
+  /* auto-fill（不是 auto-fit）：筛到 1~2 位时空轨仍保留，卡宽不随数量放大（auto-fit 会把 312px 撑成 476px） */
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+  gap: var(--sp-4);
+  margin-top: var(--sp-4);
+  padding: 0;
+  list-style: none;
+}
+</style>

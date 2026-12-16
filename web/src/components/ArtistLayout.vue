@@ -766,3 +766,10 @@ async function logout() {
 </script>
 
 <style scoped src="./layout/artist-layout.css"></style>
+<style scoped>
+.main-content-inner {
+  /* 822 布局重做：命名 page，供页级断点指名查询（无名 @container 匹配不受影响，既有页面零变动） */
+  container-name: page;
+  container-type: inline-size;
+}
+</style>
