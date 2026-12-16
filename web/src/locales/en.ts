@@ -2059,6 +2059,21 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     startDateSavedSync: 'Start date saved, schedule synced',
     daysLeft: '{n} days left', daysOverdue: '{n} days overdue', daysToday: 'Due today',
     dateSyncNote: 'Date changes sync to the calendar and timeline views',
+    // REQ-045 W7B (I20): date card — order timezone / buyer-visible note / read-only facts / change history; I24: export desensitized summary
+    exportSummaryBtn: 'Export desensitized summary',
+    orderTimezoneLabel: 'Order timezone',
+    orderTimezonePlaceholder: 'Select or enter an IANA timezone',
+    orderTimezoneInvalid: 'Not a valid IANA timezone',
+    orderTimezoneUnsetNote: 'No order timezone set: only the raw date is recorded; no countdown or overdue judgement',
+    dateNoteLabel: 'Buyer-visible change note',
+    dateNotePlaceholder: 'Optional, up to 200 characters',
+    saveDeadlineBtn: 'Save expected date & note',
+    buyerExpectedDateLabel: 'Buyer expected date',
+    confirmedDeliveryDateLabel: 'Mutually confirmed delivery date',
+    confirmedDateNote: 'Changing the expected date will not overwrite the mutually confirmed delivery date',
+    dateHistoryTitle: 'Date change history',
+    dateFieldDeadline: 'Expected delivery date', dateFieldStartDate: 'Start date', dateFieldBuyerExpected: 'Buyer expected date', dateFieldConfirmedDelivery: 'Confirmed delivery date', dateFieldOrderTimezone: 'Order timezone',
+    dateHistoryActorArtist: 'Artist', dateHistoryActorClient: 'Buyer', dateHistoryActorSystem: 'System',
     // R58-6: QQ jump + copy
     jumpQq: 'Open QQ', copyQq: 'Copy QQ', qqCopied: 'Client QQ copied',
     // F1: artist resends the client tracking link (new token invalidates the old one)

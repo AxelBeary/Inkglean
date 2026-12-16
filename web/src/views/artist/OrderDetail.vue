@@ -17,42 +17,18 @@
       @change-priority="onPriorityChange"
     />
 
-    <!-- v0.38: 日期卡二合一（REQ-026 §四）——开工日/截稿日两字段一卡，即时保存逻辑不变（changeStartDate/changeDeadline），
-           卡头右侧剩余天数 chip：剩 N 天(花青) / 今天截稿(藤黄) / 逾期 N 天(朱砂) -->
-    <el-card class="od-card date-card od-head-date">
-      <template #header>
-        <CardHead :title="$t('orderDetail.dateCardTitle')">
-          <template #extra>
-            <StatusChip v-if="deadlineChip" :type="deadlineChip.type">{{ deadlineChip.text }}</StatusChip>
-          </template>
-        </CardHead>
-      </template>
-      <div class="date-card-body">
-        <!-- v0.26 B: 开工日（date-picker，可清除，即时保存 + 自动填截稿日） -->
-        <div class="date-field">
-          <span class="date-field-label">{{ $t('orderDetail.colStartDate') }}</span>
-          <el-date-picker
-            v-model="startDatePicker" type="date" value-format="YYYY-MM-DD"
-            :placeholder="$t('orderDetail.startDatePlaceholder')"
-            :disabled-date="disableStartDateDate"
-            clearable size="small" style="width: 170px"
-            @change="changeStartDate"
-          />
-        </div>
-        <!-- R51: 截稿日（date-picker，可清除，即时保存） -->
-        <div class="date-field">
-          <span class="date-field-label">{{ $t('orderDetail.colDeadline') }}</span>
-          <el-date-picker
-            v-model="deadlinePicker" type="date" value-format="YYYY-MM-DD"
-            :placeholder="$t('orderDetail.deadlinePlaceholder')"
-            :disabled-date="disableDeadlineDate"
-            clearable size="small" style="width: 170px"
-            @change="changeDeadline"
-          />
-        </div>
-      </div>
-      <p class="date-card-note">{{ $t('orderDetail.dateSyncNote') }}</p>
-    </el-card>
+    <!-- REQ-045 W7B（I20）：日期卡拆出 OrderDateCard，保存/写回仍走 useOrderDeadline（chip 按订单时区红线口径输出） -->
+    <OrderDateCard
+      v-model:deadline-picker="deadlinePicker" v-model:start-date-picker="startDatePicker"
+      :deadline-chip="deadlineChip" :disable-deadline-date="disableDeadlineDate" :disable-start-date-date="disableStartDateDate"
+      :order-timezone="order.orderTimezone ?? order.order_timezone ?? null"
+      :buyer-expected-date="order.buyerExpectedDate ?? order.buyer_expected_date ?? null"
+      :confirmed-delivery-date="order.confirmedDeliveryDate ?? order.confirmed_delivery_date ?? null"
+      :date-history="order.dateHistory ?? null" :summary-loading="summaryLoading" :saving-date="savingDate"
+      :format-date="formatDate"
+      @open-summary="openSummaryDialog" @save-deadline="onSaveDeadline"
+      @change-deadline="changeDeadline" @change-start-date="changeStartDate"
+    />
 
     <!-- v129: 宽屏双列——主列（进度/图库/备注/增项/交付）与侧列（修改记录/收款/沟通/日志），窄屏回落单列 -->
     <div class="od-main">
@@ -386,6 +362,9 @@
       <el-button type="primary" @click="confirmReorder">{{ $t('orderDetail.reorderConfirm') }}</el-button>
     </template>
   </el-dialog>
+
+  <!-- REQ-045 I24: 脱敏摘要弹窗（取数在 openSummaryDialog，只消费白名单摘要） -->
+  <OrderSummaryExportDialog v-model:visible="summaryDialogVisible" :summary="orderSummary" />
 </template>
 
 <script setup lang="ts">
@@ -393,7 +372,7 @@ import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useWorkbenchPage } from '../../composables/useWorkbenchContext'
 import { artistApi } from '../../api/index'
-import type { EnrichedOrderDetail, OrderPriority, ClientProfile, ClientSummary } from '../../api/types'
+import type { EnrichedOrderDetail, OrderPriority, ClientProfile, ClientSummary, DesensitizedOrderSummaryV1 } from '../../api/types'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import OrderTimeline from '../../components/shared/OrderTimeline.vue'
@@ -413,9 +392,10 @@ import PublishShareDialogs from '../../components/artist/order/PublishShareDialo
 // F-09 巨型文件拆分批·丁：两张哑卡抽出（基本信息卡含 F9 快查卡 / 修改记录卡，零行为变化）
 import OrderInfoCard from '../../components/artist/order/detail/OrderInfoCard.vue'
 import OrderRevisionCard from '../../components/artist/order/detail/OrderRevisionCard.vue'
+import OrderDateCard from '../../components/artist/order/detail/OrderDateCard.vue' // REQ-045 W7B（I20）：日期卡拆出
+import OrderSummaryExportDialog from '../../components/artist/order/OrderSummaryExportDialog.vue' // REQ-045 I24：脱敏摘要弹窗
 // v0.38: 统一视觉组件（REQ-026 §二）
 import CardHead from '../../components/artist/visual/CardHead.vue'
-import StatusChip from '../../components/artist/visual/StatusChip.vue'
 import { usePasteUpload } from '../../composables/usePasteUpload'
 import { useSignatureRefresh } from '../../composables/useSignatureRefresh'
 import { formatDateTime } from '../../utils/datetime'
@@ -519,8 +499,28 @@ const {
   openGalleryViewer, handleGalleryFileSelect, handleGalleryDrop,
   guardDragEnter, guardDragOver, guardDrop, selectFocusImage, uploadGalleryFiles, validateImageFile
 } = useOrderGallery({ routeId, onRefresh: loadOrder, applyOrder })
-const { deadlineChip, deadlinePicker, disableDeadlineDate, disableStartDateDate, changeDeadline, startDatePicker, changeStartDate } =
+const { deadlineChip, deadlinePicker, disableDeadlineDate, disableStartDateDate, changeDeadline, startDatePicker, changeStartDate, savingDate } =
   useOrderDeadline({ order, routeId, applyOrder, onConflict: loadOrder })
+
+// ─── REQ-045 W7B（I20/I24）：保存三件套走 changeDeadline（M-9 统一写入口）；脱敏摘要先取后弹，失败明示不静默（在途防连点） ───
+function onSaveDeadline(payload: { deadline: string | null; orderTimezone: string | null; dateNote: string | null }) {
+  changeDeadline(payload.deadline, { orderTimezone: payload.orderTimezone, dateNote: payload.dateNote })
+}
+const summaryDialogVisible = ref(false)
+const orderSummary = ref<DesensitizedOrderSummaryV1 | null>(null)
+const summaryLoading = ref(false)
+async function openSummaryDialog() {
+  if (summaryLoading.value) return
+  summaryLoading.value = true
+  try {
+    orderSummary.value = await artistApi.getOrderSummary(routeId)
+    summaryDialogVisible.value = true
+  } catch (err) {
+    ElMessage.error((err as ApiErrShape).message)
+  } finally {
+    summaryLoading.value = false
+  }
+}
 const {
   payments, paymentsLoading, paymentsError, paymentSubmitting, loadPayments,
   payDialogVisible, payForm, submitPayment, nodePayDialogVisible, nodePayTarget, nodePayForm,
@@ -668,11 +668,7 @@ onUnmounted(() => {
 /* 基本信息卡（含 F9 客户快查卡）与其配套样式已随 OrderInfoCard 拆出（F-09 拆分批·丁）；
    .od-head-info 的 grid-column 仍在本页（子组件根元素继承本页 scope，命中不变） */
 
-/* ─── v0.38: 日期卡二合一（REQ-026 §四：两字段一卡，交互逻辑不变） ─── */
-.date-card-body { display: flex; gap: 28px; flex-wrap: wrap; }
-.date-field { display: flex; flex-direction: column; gap: 6px; }
-.date-field-label { font-size: calc(var(--font-scale, 1) * 13px); color: var(--ink2); }
-.date-card-note { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); margin: 12px 0 0; }
+/* v0.38: 日期卡样式已随 OrderDateCard 拆出；.od-head-date 的 grid-column 仍在本页（子组件根元素继承本页 scope） */
 
 /* ─── R39 方案B：状态区 ─── */
 /* 终态只读横幅（已交付=石绿软底 / 已取消=中性，7 色语义一对一） */
