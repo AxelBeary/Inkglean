@@ -3786,5 +3786,97 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     copied: 'Link copied — paste it into your system browser',
     copyFailed: 'Could not copy automatically. Please copy the URL from the address bar',
     close: 'Got it'
+  },
+  // ═══ REQ-045 I08 / T14: storefront skeleton prototypes (three-skeleton comparator + fictional sample data) ═══
+  showcasePreview: {
+    label: 'Storefront skeleton comparator',
+    note: 'T14 structure prototype: three skeletons render the same fictional sample data, for comparing browsing paths only. No real data is connected.',
+    tablistLabel: 'Choose a storefront skeleton',
+    tabs: {
+      gallery: 'Gallery skeleton',
+      brand: 'Brand skeleton',
+      shop: 'Shop skeleton'
+    },
+    motion: {
+      off: 'Reduce motion',
+      on: 'Restore motion'
+    },
+    shared: {
+      artworks: 'Sample works',
+      viewQuote: 'Linked quote',
+      workDays: 'About {n} days'
+    },
+    gallery: {
+      eyebrow: 'Standalone art gallery',
+      heroLabel: 'Featured work',
+      gridLabel: 'Album grid',
+      quoteTitle: 'Quote list',
+      linkedNote: 'Select a work to highlight its linked package in the quote list.'
+    },
+    brand: {
+      eyebrow: 'Brand website',
+      navLabel: 'Section navigation',
+      navWorks: 'Works',
+      navPricing: 'Pricing',
+      navProcess: 'Process',
+      navRules: 'Rules',
+      serviceTitle: 'How I work',
+      serviceBody: 'One-on-one confirmation from brief to delivery, with a clear checkpoint at every stage.',
+      worksTitle: 'Works',
+      pricingTitle: 'Pricing',
+      processTitle: 'Commission process',
+      rulesTitle: 'Public rules'
+    },
+    shop: {
+      eyebrow: 'Product showcase',
+      filterLabel: 'Category filter',
+      filterAll: 'All',
+      catPortrait: 'Portrait',
+      catScene: 'Scene',
+      catEmote: 'Emotes',
+      pick: 'Pick this',
+      entryPrice: 'From',
+      entrySchedule: 'Queue',
+      entryCta: 'Pick a package now'
+    },
+    sample: {
+      nickname: 'Sample Artist · Inkling (fictional data)',
+      bio: 'A sample storefront focused on characters and scenery, with quiet palettes and generous whitespace. Everything on this page is fictional prototype content.',
+      status: 'Open for commissions',
+      works: {
+        w1: 'Morning Mist',
+        w2: 'Night Voyage',
+        w3: 'Catnap',
+        w4: 'Long Way'
+      },
+      tiers: {
+        t1: 'Headshot portrait',
+        t2: 'Scene illustration',
+        t3: 'Emote set'
+      },
+      tierNotes: {
+        t1: 'Single bust with a simple base color.',
+        t2: 'A scene with character and background.',
+        t3: 'A set of eight chat stickers.'
+      },
+      steps: {
+        s1: 'Brief & confirm',
+        s2: 'Sketch review',
+        s3: 'Full rendering',
+        s4: 'Delivery'
+      },
+      stepNotes: {
+        s1: 'Confirm subject, style and usage',
+        s2: 'Agree on composition at sketch stage',
+        s3: 'Color and detail per approved sketch',
+        s4: 'Deliver finals and agreed files'
+      },
+      rules: {
+        r1: 'Please read the rules on this page before commissioning.',
+        r2: 'Commercial use must be declared when ordering.',
+        r3: 'Revision scope follows the chosen package.'
+      },
+      schedule: 'New slots within about two weeks'
+    }
   }
 }
