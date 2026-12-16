@@ -23,7 +23,11 @@
       <!-- ── Tab 通用：通知 / 仪表盘（保留现有数据流） ── -->
       <el-tab-pane :label="$t('preferences.tabGeneral')" name="general">
         <div class="pref-group">
-          <div class="pref-group-head">{{ $t('preferences.groupNotify') }}</div>
+          <div class="pref-group-head">
+            {{ $t('preferences.groupNotify') }}
+            <!-- REQ-045 W7B：通道开发中灰标 + 同源说明——开关绑定保留（兼容老数据读写），但不再让人误以为推送已接通 -->
+            <el-tag type="info" size="small">{{ $t('common.notifyDevTag') }}</el-tag>
+          </div>
           <div class="pref-row">
             <div class="pref-row-text">
               <div class="pref-row-label">{{ $t('preferences.notifyLabel') }}</div>
@@ -33,6 +37,8 @@
               <el-switch v-model="form.notifyEnabled" />
             </div>
           </div>
+          <!-- REQ-045 W7B：克制说明（同源键，防两页文案漂移）：平台自动推送仍在开发中，不会悄悄发出或假报成功 -->
+          <p class="pref-notify-dev-hint">{{ $t('common.notifyDevHint') }}</p>
         </div>
 
         <div class="pref-group">
@@ -457,6 +463,13 @@ onMounted(() => {
 .pref-row-control { display: flex; align-items: center; }
 /* 822 批：上下堆叠行（快捷按钮：说明在上，预览+勾选格在下吃满宽） */
 .pref-row--stack { grid-template-columns: 1fr; align-items: start; }
+
+/* REQ-045 W7B：通知通道开发中同源说明（克制灰字，不吃视觉重心） */
+.pref-notify-dev-hint {
+  margin: 0; padding: 0 0 12px;
+  border-top: 1px solid var(--line);
+  font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); line-height: 1.6;
+}
 
 /* 822 批：快捷按钮微缩预览（首页快捷区 1:1 同款：三列网格 + 手剪不规则角 + 图标在上；
    点卡片 = 取消勾选，添加在下方勾选格做） */

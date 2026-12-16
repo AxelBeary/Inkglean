@@ -342,6 +342,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // REQ-028 interim: the QQ queue-reminder channel is not wired up yet; one shared copy for both order pages
     notifyDevTag: 'In development',
     notifyDevHint: "This option isn't usable yet: the platform's QQ notification channel is still in development, so nothing would be sent even if it were checked — it is greyed out and unchecked by default. Your queue position and order progress are always visible on the site, so your commission is unaffected.",
+    // REQ-045 W7B: order-side honesty copy — states the fact only (nothing was auto-pushed); copying the tracking link is the real fallback
+    notifyOrderSavedHonesty: 'Order saved. The automatic notification channel is still in development (no reminder was auto-pushed) — to notify your client, copy the tracking link and send it to them.',
     footer: 'Inkglean · Artist Commission Platform'
   },
   disclaimer: {
