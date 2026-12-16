@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <!-- v0.38: 画师后台骨架重做（REQ-026 §三.1）——纸墨 token 体系
        功能清单不丢：折叠（手动+窄屏自动）、三组导航、留言角标、身份区、登出、移动端抽屉、主题切换、语言切换
        artist-scope 类 = token 作用域标记（artist-tokens.css 过渡规则） -->
@@ -24,7 +24,7 @@
         </div>
 
         <!-- 导航（REQ-016 C 三组：工作/经营/门面；激活态花青软底 + 左侧 3px 竖条） -->
-        <nav class="nav" :class="{ 'nav--collapsed': collapsed }">
+        <nav v-if="store.sessionVerified" class="nav" :class="{ 'nav--collapsed': collapsed }">
           <div v-for="group in menuGroups" :key="group.labelKey" class="nav-group">
             <div v-show="!collapsed" class="nav-title">{{ $t(group.labelKey) }}</div>
             <template v-for="item in group.items" :key="item.index">
@@ -59,10 +59,12 @@
         <!-- 底部：身份区 + 登出 + 主题/语言（展开/折叠两态） -->
         <div class="sidebar-footer" :class="{ 'sidebar-footer--collapsed': collapsed }">
           <!-- 展开态：完整身份区 -->
-          <template v-if="!collapsed">
+          <template v-if="!collapsed && store.sessionVerified">
             <div class="identity">
-              <img v-if="avatarUrl" :src="avatarUrl" class="avatar avatar--img" alt="" />
-              <div v-else class="avatar avatar--seal"><SealStamp text="绘" :animate="false" /></div>
+              <router-link class="avatar-link" :inert="!store.subdomain" :to="showcasePath" :aria-label="$t('showcaseNav.mine')" @click="rememberWorkbench">
+                <img v-if="avatarUrl" :src="avatarUrl" class="avatar avatar--img" alt="" />
+                <div v-else class="avatar avatar--seal"><SealStamp text="绘" :animate="false" /></div>
+              </router-link>
               <div class="identity-info">
                 <span class="identity-name">{{ store.artistName }}</span>
                 <span class="identity-status">
@@ -81,7 +83,7 @@
             </div>
           </template>
           <!-- R21 折叠态：头像图标化，状态/登出收入 tooltip -->
-          <template v-else>
+          <template v-else-if="store.sessionVerified">
             <el-tooltip placement="right" effect="light" :hide-after="200">
               <template #content>
                 <div class="identity-tooltip">
@@ -95,8 +97,10 @@
                   </el-button>
                 </div>
               </template>
-              <img v-if="avatarUrl" :src="avatarUrl" class="avatar avatar--img avatar--mini" alt="" />
-              <div v-else class="avatar avatar--mini avatar--seal"><SealStamp text="绘" :animate="false" /></div>
+              <router-link class="avatar-link" :inert="!store.subdomain" :to="showcasePath" :aria-label="$t('showcaseNav.mine')" @click="rememberWorkbench">
+                <img v-if="avatarUrl" :src="avatarUrl" class="avatar avatar--img avatar--mini" alt="" />
+                <div v-else class="avatar avatar--mini avatar--seal"><SealStamp text="绘" :animate="false" /></div>
+              </router-link>
             </el-tooltip>
             <div class="collapsed-tools">
               <LayoutTools :announcement="announcement" :announcement-unread="announcementUnread" :open-announcement="openAnnouncement" />
@@ -114,10 +118,40 @@
         <MobileTopbar v-model="drawerVisible" :is-mobile="isMobile" :page-title="pageTitle">
           <LayoutTools :announcement="announcement" :announcement-unread="announcementUnread" :open-announcement="openAnnouncement" />
         </MobileTopbar>
+        <nav v-if="store.sessionVerified" class="showcase-nav" :aria-label="$t('showcaseNav.label')">
+          <router-link to="/dashboard" class="workspace-link">{{ $t('showcaseNav.workbench') }}</router-link>
+          <router-link v-if="store.subdomain" :to="showcasePath" @click="rememberWorkbench">{{ $t('showcaseNav.mine') }}</router-link>
+          <button v-else type="button" :disabled="profileLoading" @click="loadShowcaseProfile">{{ $t('showcaseNav.mine') }}</button>
+          <router-link v-if="directoryEnabled" :to="lastList() || '/artists'" @click="rememberWorkbench">{{ $t('showcaseNav.browse') }}</router-link>
+          <button v-else-if="directoryState === 'error'" type="button" @click="refresh">{{ $t('showcaseNav.retry') }}</button>
+          <button
+            v-if="route.path === '/dashboard'" class="tour-help" type="button"
+            :title="$t('tour.title')" :aria-label="$t('tour.title')" @click="replayTour"
+          >
+            <QuestionFilled aria-hidden="true" />
+          </button>
+        </nav>
         <el-main class="main-content">
+          <section
+            v-if="sessionVerificationFailed && store.loggedIn && !store.sessionVerified"
+            class="session-verification-error"
+            role="alert"
+            aria-live="assertive"
+          >
+            <p>{{ t('sessionVerification.failed') }}</p>
+            <button
+              type="button"
+              class="session-verification-retry"
+              :aria-label="t('sessionVerification.retry')"
+              :disabled="sessionVerificationPending"
+              @click="prepareVerifiedSession"
+            >
+              {{ sessionVerificationPending ? t('sessionVerification.retrying') : t('sessionVerification.retry') }}
+            </button>
+          </section>
           <!-- v76 W4：主页被平台下架横幅（v-if 判定与页宽下发留本页，标记与样式见 layout/HomeTakedownBanner.vue） -->
           <HomeTakedownBanner
-            v-if="store.profile?.home_takedown"
+            v-if="store.sessionVerified && store.profile?.home_takedown"
             :takedown="store.profile.home_takedown"
             :page-width-style="pageWidthStyle"
           />
@@ -126,7 +160,7 @@
             <!-- 页宽归一批：内容容器 = 页宽唯一生效点（三档对齐 + --page-max-w 由 pageWidthStyle 内联下发，
                  各页页级容器不再各自限宽）；container-type: inline-size 同时是页内容器查询上下文 -->
             <div :key="$route.path" class="main-content-inner" :style="pageWidthStyle">
-              <slot />
+              <slot v-if="store.loggedIn && !suspendingOrders && (store.sessionVerified || preservePage)" :preserve-page="preservePage" />
             </div>
           </transition>
         </el-main>
@@ -141,7 +175,7 @@
           <span class="brand-name font-display">{{ $t('menu.logo') }}</span>
         </div>
       </template>
-      <nav class="nav nav--drawer">
+      <nav v-if="store.sessionVerified" class="nav nav--drawer">
         <!-- 工具箱收纳：四分类组展开（纸墨提案 §5.5，drawerMenuGroups）；
              v127⑨：工具分类改三列格（图标在上文字在下），与普通单列菜单拉开层级，不再三十条糊成一列 -->
         <div
@@ -175,10 +209,12 @@
           </template>
         </div>
       </nav>
-      <div class="drawer-footer">
+      <div v-if="store.sessionVerified" class="drawer-footer">
         <div class="identity">
-          <img v-if="avatarUrl" :src="avatarUrl" class="avatar avatar--img" alt="" />
-          <div v-else class="avatar avatar--seal"><SealStamp text="绘" :animate="false" /></div>
+          <router-link class="avatar-link" :inert="!store.subdomain" :to="showcasePath" :aria-label="$t('showcaseNav.mine')" @click="rememberWorkbench">
+            <img v-if="avatarUrl" :src="avatarUrl" class="avatar avatar--img" alt="" />
+            <div v-else class="avatar avatar--seal"><SealStamp text="绘" :animate="false" /></div>
+          </router-link>
           <div class="identity-info">
             <span class="identity-name">{{ store.artistName }}</span>
             <span class="identity-status">
@@ -205,10 +241,14 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
+import { ref, computed, watch, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { rememberWorkbenchRoute } from '../utils/workbenchContext'
+import { lastList } from '../utils/navMemory'
+import { useDirectoryCapability } from '../composables/useDirectoryCapability'
 import { useArtistStore } from '../stores/artist'
+import { pauseArtistRequests } from '../api/modules/session-ownership'
 import { useThemeStore } from '../stores/theme'
 import { safeGetItem, safeSetItem } from '../utils/storage'
 // 818-A: 字号滑块共享 util（与 Preferences 同一映射/应用口径）
@@ -218,7 +258,7 @@ import { applyAnimSpeed, readAnimSpeed, applyReduceMotion, readReduceMotion } fr
 import { artistApi } from '../api/index'
 // REQ-037 批2 A4: 会话强校验 composable（与 AdminLayout 共用单一实现）
 import { useSessionGuard } from '../composables/useSessionGuard'
-import { Expand, Fold, Management } from '@element-plus/icons-vue'
+import { Expand, Fold, Management, QuestionFilled } from '@element-plus/icons-vue'
 // F-09 巨型文件拆分：三处工具 trio / 移动端顶栏 / 公告弹窗拆为纯展示子件（目录 ./layout/）；
 // 公告加载与已读写入、语言切换动作、菜单派生 computed、轮询与生命周期全部仍留在本页。
 import LayoutTools from './layout/LayoutTools.vue'
@@ -228,6 +268,8 @@ import AnnouncementDialog from './layout/AnnouncementDialog.vue'
 import HomeTakedownBanner from './layout/HomeTakedownBanner.vue'
 import { trackPageView, BASE_MENU_ITEMS, MENU_GROUPS, type ArtistMenuItem } from './layout/artistMenu'
 // 818-E: 新手导览浮层（Teleport 到 body，挂单根内仅为避免 fragment）
+import { start as startTour } from '../composables/useTour'
+import { trackEvent } from '../utils/track'
 import TourOverlay from './artist/tour/TourOverlay.vue'
 // 工具箱四分类注册表（纸墨提案 §5.5；单一事实源，ArtistLayout/ToolsHome 共用）
 import { TOOLS_MENU_ITEMS, TOOL_BOX_CATEGORIES } from '../constants/toolbox'
@@ -235,6 +277,11 @@ import type { ToolMenuItem } from '../constants/toolbox'
 // F5a 批4: 未传头像画师的头像兜底 = 品牌印章（朱砂「绘」，复用已完成态印章组件）
 import SealStamp from './artist/visual/SealStamp.vue'
 import type { PlatformAnnouncement, ArtistProfileResult } from '../api/types'
+
+function replayTour() {
+  trackEvent('tour_start')
+  startTour()
+}
 
 const route = useRoute()
 const router = useRouter()
@@ -244,6 +291,34 @@ const store = useArtistStore() as ReturnType<typeof useArtistStore> & {
   profile: Partial<ArtistProfileResult> | null
 }
 const themeStore = useThemeStore()
+const { enabled: directoryEnabled, state: directoryState, refresh } = useDirectoryCapability(() => route.path)
+const { validateSession } = useSessionGuard()
+if (store.loggedIn) store.beginSessionVerification()
+const sessionVerificationFailed = ref(false)
+const sessionVerificationPending = ref(false)
+let layoutMounted = false
+let verificationAttempt = 0
+const preservePage = ref(false)
+let resumeRequests: ((sameSession: boolean) => void) | undefined
+const suspendingOrders = ref(false)
+const showcasePath = computed(() => store.subdomain ? '/artist/' + store.subdomain : route.fullPath)
+const loadingRevision = ref<number>()
+const profileLoading = computed(() => loadingRevision.value === store.sessionRevision)
+async function loadShowcaseProfile() {
+  if (!store.loggedIn || !store.sessionVerified || profileLoading.value) return
+  const revision = store.sessionRevision
+  loadingRevision.value = revision
+  try {
+    await store.fetchProfile()
+  } catch {
+    // 留在当前页，允许重试。当前会话的 401 由 HTTP 层统一清理。
+  } finally {
+    if (loadingRevision.value === revision) loadingRevision.value = undefined
+  }
+}
+function rememberWorkbench() {
+  if (store.sessionVerified && store.profile?.id) rememberWorkbenchRoute(route.fullPath, store.profile.id)
+}
 
 // ─── v0.38: 后台主题作用域 ───
 // 挂/摘已由路由守卫统一管理（router/index.js beforeEach）：进入后台路由提前挂 token，
@@ -281,8 +356,10 @@ const announcementUnread = computed(() => {
 })
 
 async function loadAnnouncement() {
+  const revision = store.sessionRevision
   try {
-    announcement.value = await artistApi.getAnnouncement()
+    const result = await artistApi.getAnnouncement()
+    if (revision === store.sessionRevision && store.sessionVerified && store.loggedIn) announcement.value = result
   } catch {
     /* 失败静默：公告非关键路径 */
   }
@@ -368,28 +445,54 @@ function onNarrowChange(e: MediaQueryListEvent) { isNarrow.value = e.matches }
 function onMobileChange(e: MediaQueryListEvent) { isMobile.value = e.matches }
 
 onMounted(() => {
+  layoutMounted = true
   mqNarrow.addEventListener('change', onNarrowChange)
   mqMobile.addEventListener('change', onMobileChange)
   applyFontSizeFromStorage()
   applyAnimSpeedFromStorage()
   applyReduceMotionFromStorage()
-  loadPagePrefs() // 页宽归一批：页宽偏好拉取（失败静默落默认）
-  validateSession() // G-1: 服务端会话强校验（成败均静默处理，不阻塞骨架渲染）
-  // 0817 报障配套：刷新/直达时 store 尚无 profile，导航开关（统计/留言）判定依赖它——
-  // 预拉一次让「未知」窗口期尽量短（失败静默，fetchProfile 内部已有 401 登出守卫）
-  if (store.loggedIn && !store.profile) store.fetchProfile().catch(err => {
-    console.warn('[ArtistLayout] 骨架预拉 profile 失败', err) // eslint-disable-line no-console -- 审计 F-7：失败留痕，回落逻辑不变
-  })
-  loadAnnouncement() // REQ-043 I4: 公告入口数据（登录态接口，失败静默）
-  // I0: 待确认订单角标轮询（5 分钟；页面隐藏暂停，可见立即刷新——visibilitychange）
-  startPendingOrderPolling()
-  document.addEventListener('visibilitychange', onVisibilityChange)
+  void prepareVerifiedSession()
+  document.addEventListener('visibilitychange', onVisibilityChange, true)
+  window.addEventListener('pageshow', onPageShow)
+  window.addEventListener('storage', onSessionChange)
 })
+function willRestoreWorkbench(id: number) {
+  // 冷启动没有内存画像，但列表首请求仍可能使用按账号持久化的筛选偏好。
+  if (store.profile?.id === id) return true
+  if (route.path === '/orders') return !!safeGetItem('orderlist_filter_memory:' + id)
+  return route.path === '/queue' && !!(safeGetItem('queue_view_mode:' + id) || safeGetItem('queue_tl_zoom:' + id))
+}
+
+async function prepareVerifiedSession() {
+  if (sessionVerificationPending.value || !store.loggedIn || !layoutMounted) return
+  const attempt = ++verificationAttempt
+  sessionVerificationPending.value = true
+  const valid = await validateSession(() => attempt === verificationAttempt && layoutMounted && store.loggedIn, willRestoreWorkbench)
+  if (attempt !== verificationAttempt || !layoutMounted) return
+  sessionVerificationPending.value = false
+  if (!valid || !store.sessionVerified || !store.loggedIn) {
+    if (store.loggedIn && !store.sessionVerified) sessionVerificationFailed.value = true
+    else sessionVerificationFailed.value = false
+    return
+  }
+  sessionVerificationFailed.value = false
+  preservePage.value = false
+  loadPagePrefs()
+  // 冷启动没有旧工作上下文，可先用核验画像导航。复核过的完整资料无需再请求。
+  if (!store.profile || 'qqNumber' in store.profile) void loadShowcaseProfile()
+  loadAnnouncement()
+  startPendingOrderPolling()
+}
 onUnmounted(() => {
+  layoutMounted = false
+  resumeRequests?.(false)
+  verificationAttempt++
   mqNarrow.removeEventListener('change', onNarrowChange)
   mqMobile.removeEventListener('change', onMobileChange)
   stopPendingOrderPolling()
-  document.removeEventListener('visibilitychange', onVisibilityChange)
+  document.removeEventListener('visibilitychange', onVisibilityChange, true)
+  window.removeEventListener('pageshow', onPageShow)
+  window.removeEventListener('storage', onSessionChange)
 })
 
 // ─── I0（REQ-039）: 待确认订单角标轮询 ───
@@ -399,16 +502,20 @@ const PENDING_ORDER_POLL_MS = 5 * 60 * 1000
 let pendingOrderTimer: ReturnType<typeof setInterval> | null = null
 
 async function refreshPendingOrderCount() {
-  if (!store.loggedIn) return
+  if (!store.sessionVerified || !store.loggedIn) return
+  const revision = store.sessionRevision
   try {
     const stats = await artistApi.getStats()
-    pendingOrderCount.value = stats?.pendingCount || 0
+    if (revision === store.sessionRevision && store.sessionVerified && store.loggedIn) {
+      pendingOrderCount.value = stats?.pendingCount || 0
+    }
   } catch { /* 轮询失败静默，下次再试 */ }
 }
 
 /** 留言待审角标：与订单角标同款轮询（同频率、同可见性暂停），口径对齐 */
 async function refreshPendingMsgCount() {
-  if (!store.loggedIn) return
+  if (!store.sessionVerified || !store.loggedIn) return
+  const revision = store.sessionRevision
   // 820-L：留言关闭时角标恒 0（导航已隐藏，也不发后台请求）
   if (store.profile?.guestbook_enabled === 0) {
     pendingMsgCount.value = 0
@@ -418,11 +525,14 @@ async function refreshPendingMsgCount() {
     // F0182 返工（尾巴批 pr-review-20261123）：全量翻页只为止于计数——服务端 /api/artist/messages
     // 已加可选 status 过滤参数，角标单请求取 total（pageSize=1 只带回 1 行，最小响应面）
     const res = await artistApi.getMessages({ page: 1, pageSize: 1, status: 'pending' })
-    pendingMsgCount.value = res.total ?? 0
+    if (revision === store.sessionRevision && store.sessionVerified && store.loggedIn) {
+      pendingMsgCount.value = res.total ?? 0
+    }
   } catch { /* 轮询失败静默，下次再试 */ }
 }
 
 function startPendingOrderPolling() {
+  if (!store.sessionVerified || !store.loggedIn) return
   stopPendingOrderPolling()
   refreshPendingOrderCount()
   refreshPendingMsgCount()
@@ -439,20 +549,71 @@ function stopPendingOrderPolling() {
   }
 }
 
-function onVisibilityChange() {
-  // 页面隐藏时暂停（省电/省请求），回到前台立即刷新并恢复轮询
+async function onVisibilityChange() {
   if (document.hidden) {
-    stopPendingOrderPolling()
-  } else {
-    startPendingOrderPolling()
+    // 真正离开前台后，旧核验即使在后台完成也不能恢复私有页面。
+    verificationAttempt++
+    sessionVerificationPending.value = false
+  } else if (sessionVerificationPending.value) return
+  stopPendingOrderPolling()
+  if (!store.loggedIn || suspendingOrders.value) return
+  if (store.sessionVerified) {
+    preservePage.value = route.path !== '/orders'
+    if (!preservePage.value) {
+      // 先让订单页取消防抖、保存滚动，再收起上方导航，避免浏览器锚定改变保存的位置。
+      const revision = store.sessionRevision
+      rememberWorkbench()
+      suspendingOrders.value = true
+      await nextTick()
+      suspendingOrders.value = false
+      if (!layoutMounted || store.sessionRevision !== revision) return
+    }
+    store.beginSessionVerification()
+    if (preservePage.value) {
+      const revision = store.sessionRevision
+      const resume = pauseArtistRequests()
+      resumeRequests = valid => resume(valid && store.sessionRevision === revision)
+    }
   }
+  if (!document.hidden) void prepareVerifiedSession()
+}
+
+// 页面补全资料也可能发现身份变化。与前台恢复共用同一轮核验，隐藏时等到再次可见。
+watch(() => store.sessionVerified, verified => {
+  if (verified) {
+    resumeRequests?.(true)
+    resumeRequests = undefined
+    return
+  }
+  stopPendingOrderPolling()
+  pendingOrderCount.value = pendingMsgCount.value = 0
+  announcementOpen.value = false
+  announcement.value = null
+  if (!document.hidden) void prepareVerifiedSession()
+})
+
+function onPageShow(event: PageTransitionEvent) {
+  if (event.persisted) void onVisibilityChange()
+}
+
+function onSessionChange(event: StorageEvent) {
+  if (event.key !== 'artist_session_change' && !(event.key === 'artist_logged_in' && !event.newValue)) return
+  // 登录通知与普通重复唤醒不同，通知到达前已生成的响应不能再放行。
+  verificationAttempt++
+  sessionVerificationPending.value = false
+  void onVisibilityChange()
 }
 
 // 窗口变宽时自动关闭抽屉
 watch(isMobile, (mobile) => { if (!mobile) drawerVisible.value = false })
 
 // 页宽归一批：布局全会话单挂载，路由变化时重拉页宽偏好（Preferences 保存后回首页自然生效，无跨页广播）
-watch(() => route.path, () => { loadPagePrefs() })
+watch(() => route.path, () => {
+  resumeRequests?.(false)
+  resumeRequests = undefined
+  preservePage.value = false
+  if (store.sessionVerified && store.loggedIn) loadPagePrefs()
+})
 
 /** 实际折叠状态：窄屏强制折叠，否则尊重用户偏好 */
 const collapsed = computed(() => isNarrow.value || userCollapsed.value)
@@ -491,8 +652,11 @@ const pageAlign = ref<'left' | 'center' | 'full'>('center')
 const pageMax = ref(1350)
 
 async function loadPagePrefs() {
+  if (!store.sessionVerified || !store.loggedIn) return
+  const revision = store.sessionRevision
   try {
     const prefs = await artistApi.getDashboardPrefs()
+    if (revision !== store.sessionRevision || !store.sessionVerified || !store.loggedIn) return
     pageAlign.value = prefs.pageAlign
     pageMax.value = prefs.pageMax
   } catch { /* 非关键路径：失败静默落默认 center + 1350px */ }
@@ -522,7 +686,6 @@ async function logout() {
 }
 
 // ─── G-1（P2-8）: 后台会话强校验（REQ-037 批2 A4: 逻辑收敛进 useSessionGuard，AdminLayout 同款复用） ───
-const { validateSession } = useSessionGuard()
 </script>
 
 <style scoped>
@@ -713,12 +876,77 @@ const { validateSession } = useSessionGuard()
 .logout-btn { color: var(--sb-text-dim); font-size: calc(var(--font-scale, 1) * 12px); transition: color var(--dur-fast), background-color var(--dur-fast); }
 .logout-btn:hover { color: var(--sb-text-on); }
 
+.avatar-link {
+  display: grid;
+  place-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  text-decoration: none;
+}
+.showcase-nav {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: var(--sb-bg);
+  border-bottom: 1px solid var(--sb-border);
+}
+.showcase-nav a, .showcase-nav button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 0 12px;
+  color: var(--ink);
+  background: transparent;
+  font: inherit;
+  text-decoration: none;
+  border: 0;
+  border-radius: var(--r-paper);
+  cursor: pointer;
+}
+.showcase-nav .tour-help { min-width: 44px; justify-content: center; }
+.tour-help svg { width: 1.25em; height: 1.25em; }
+.showcase-nav .workspace-link, .showcase-nav a:hover, .showcase-nav button:hover {
+  background: var(--hq-t);
+  font-weight: 600;
+}
+@media (max-width: 600px) {
+  .showcase-nav { top: 54px; }
+  .showcase-nav a, .showcase-nav button { padding: 0 8px; }
+}
+
 /* ─── 主内容区 ─── */
 .main-content {
   background: var(--paper);
   padding: 24px 28px;
   /* K1（波2，灰沼教训）：主内容区底色随主题即时切换，不插值 */
 }
+.session-verification-error {
+  max-width: 680px;
+  margin: 0 auto 20px;
+  padding: 16px 20px;
+  border: 1px solid var(--sb-border);
+  border-left: 3px solid var(--zs);
+  border-radius: var(--r-paper);
+  background: var(--hq-t);
+  color: var(--ink);
+}
+.session-verification-error p { margin: 0 0 12px; line-height: 1.6; }
+.session-verification-retry {
+  min-height: 44px;
+  padding: 0 16px;
+  border: 1px solid var(--sb-border);
+  border-radius: var(--r-paper);
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+.session-verification-retry:disabled { cursor: wait; opacity: .7; }
 /* ─── 页宽归一批：内容容器页宽口径 + 容器查询上下文 ───
    max-width/margin 由 pageWidthStyle 内联下发（三档对齐）；
    container-type: inline-size 使页内多列断点（如 OrderDetail 双列）改认容器宽，

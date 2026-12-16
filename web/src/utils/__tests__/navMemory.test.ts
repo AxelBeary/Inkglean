@@ -122,3 +122,15 @@ describe('常量', () => {
     expect(ARTIST_DIRECTORY_PATH).toBe('/artists')
   })
 })
+
+it('只接收目录、单个白名单筛选和合法预览，读写两端拒绝私密路由与额外字段', () => {
+  for (const path of ['/track', '/delivery', '/artists?track=x', '/artists?delivery=x', '/artists?q=a&q=b',
+    '/artists?status=hidden', '/artists#peek=bad/path', '/artists?x=1#peek=abc']) {
+    rememberList(path)
+    expect(lastList()).toBeNull()
+    window.sessionStorage.setItem('ig:list', path)
+    expect(lastList()).toBeNull()
+    rememberListScroll(path, 100)
+    expect(consumeListScroll(path)).toBeNull()
+  }
+})

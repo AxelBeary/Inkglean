@@ -17,21 +17,32 @@ export function usePortalShowcase(source: PortalDataSource = defaultPortalSource
   /** true = 请求失败（断网/5xx）。与「后端说没有展示位」是两种状态，文案与出口都不同 */
   const error = ref(false)
 
+  let generation = 0
+  function clear() {
+    ++generation
+    items.value = []
+    loading.value = true
+    error.value = false
+  }
+
   async function load(): Promise<void> {
+    const request = ++generation
     loading.value = true
     error.value = false
     try {
       const res = await source.getShowcase()
+      if (request !== generation) return
       items.value = [...(res?.items ?? [])].sort((a, b) => a.rank - b.rank)
     } catch {
+      if (request !== generation) return
       error.value = true
       items.value = []
     } finally {
-      loading.value = false
+      if (request === generation) loading.value = false
     }
   }
 
-  return { items, loading, error, load }
+  return { items, loading, error, load, clear }
 }
 
 /**

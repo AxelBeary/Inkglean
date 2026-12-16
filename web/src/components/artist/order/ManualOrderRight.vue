@@ -174,10 +174,10 @@
     v-model:custom-addon-open="customAddonOpen"
     v-model:custom-addon-name="customAddonName"
     v-model:custom-addon-price="customAddonPrice"
-    v-model:price-input="priceInput"
+    v-model:price-input="priceInputDisplay"
+    v-model:free-order="isFreeOrder"
     :display-price="displayPrice"
     :submitting="submitting"
-    :free-order="isFreeOrder"
     :format-yuan-value="formatYuanValue"
     :style-price-preview="stylePricePreview"
     :custom-addons="customAddons"
@@ -237,10 +237,12 @@ const props = defineProps({
   // 参考图路径数组（左栏上传后经父组件同步回传，提交时使用）
   uploadedRefs: { type: Array as PropType<string[]>, default: () => [] },
   refUploadToken: { type: String as PropType<string | null>, default: null },
+  // 建单响应可能晚于路由卸载，卸载后的 emit 不会送达父组件。
+  consumeDraft: { type: Function as PropType<() => void>, default: null },
   // 父 el-form 校验函数（() => Promise<boolean>；函数 prop 取最新引用，避免 ref 对象被模板解包成 null 快照）
   validateForm: { type: Function as unknown as PropType<(() => Promise<boolean>) | null>, default: null }
 })
-const emit = defineEmits(['submit-success', 'submit-partial', 'dirty'])
+const emit = defineEmits(['submitting', 'submit-success', 'submit-partial', 'dirty'])
 
 // 表单字段（字段级 v-model 双向绑定——vue/no-mutating-props 规范：不直接改 props）
 const clientQq = defineModel('clientQq', { type: String, default: '' })
@@ -423,6 +425,7 @@ async function submit() {
   // 上锁先于任何 await：校验等待窗口内不再进第二次提交
   if (submitting.value) return
   submitting.value = true
+  emit('submitting', true)
   try {
     // G-4（R-17）: 幂等键契约核对——手动录单端点（POST /api/artist/orders/manual，I6-d）已消费
     // idempotency-key header：scope = manual-order:{artistId}，同 key 重放原样返回首单结果、不重复建单。
@@ -490,6 +493,7 @@ async function submit() {
       { headers: { 'idempotency-key': idemKey, ...(anonToken ? { 'x-anon-token': anonToken } : {}) } }
     )
 
+    props.consumeDraft?.()
     // 后置写阶段：任一失败即「部分完成」——保留 key、不报成功，交父页提示并支持重试
     const res = await runPostCreate(order, idemKey)
     if (res.failed.length > 0) {
@@ -508,11 +512,12 @@ async function submit() {
     ElMessage.error((err as Error).message)
   } finally {
     submitting.value = false
+    emit('submitting', false)
   }
 }
 
 // ─── 右栏状态变化 → 通知父组件调度草稿保存（F6） ───
-watch([selectedStyleId, selectedSizeId, customAddons, finalPriceYuan], () => emit('dirty'), { deep: true })
+watch([selectedStyleId, selectedSizeId, selectedUsageId, selectedRushId, customAddons, finalPriceYuan, isFreeOrder], () => emit('dirty'), { deep: true })
 watch(styleAddonSelections, () => emit('dirty'), { deep: true })
 
 /**

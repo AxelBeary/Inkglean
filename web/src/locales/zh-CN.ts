@@ -1,6 +1,33 @@
 import toolMessages from '@inkglean/shared/locales/zh-CN'
 
 export default {
+  showcaseNav: {
+    label: '橱窗导航',
+    workbench: '工作台',
+    mine: '我的橱窗',
+    browse: '逛逛',
+    owner: '这是你的公开橱窗',
+    hidden: '你的橱窗已隐藏，访客看不到橱窗内容。',
+    edit: '装修',
+    buyer: '像买家一样看',
+    exitBuyer: '退出访客视角',
+    copy: '复制公开链接',
+    viewShop: '查看橱窗',
+    unavailable: '这件作品已不可用。',
+    openWork: '查看第 {n} 件作品',
+    disabled: '本站未启用画师目录',
+    retry: '重试加载目录',
+    setting: '画师目录',
+    enable: '确认开启画师目录？',
+    disable: '确认关闭画师目录？',
+    impact: '关闭后，本站将隐藏画师目录、精选推荐和逛逛入口。公开橱窗仍可通过链接访问。',
+    saveFailed: '目录设置保存失败，请重试。'
+  },
+  sessionVerification: {
+    failed: '暂时无法确认登录状态，工作台内容已隐藏。请检查网络后重试。',
+    retry: '重新验证',
+    retrying: '正在验证…'
+  },
   errors: {
     // 认证
     NOT_LOGGED_IN: '未登录',
@@ -1467,8 +1494,11 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     refRestoreExpired: '有 {n} 张参考图已失效，请重新上传',
     // R58-6: QQ 跳转 + 复制
     artistQqLabel: '画师QQ', jumpQq: '跳转QQ', copyQq: '复制QQ', qqCopied: 'QQ号已复制', qqJumpHint: '正在唤起 QQ…若未打开，请复制 QQ 号手动添加好友',
-    // F1 围剿：成功态追踪链接（全文 + 复制 + 二维码）
-    saveTrackHint: '请私下保存专属查单链接；持有链接的人可查看订单，请勿公开分享。',
+    // REQ-045 T09：匿名回执持久保存，提醒查单凭证保持私密
+    saveTrackHint: '把查单卡或专属链接私下保存好。持有者可以查看订单，请勿公开分享。',
+    saveTrackCard: '保存查单卡', trackCardSaved: '查单卡已保存，请勿公开分享', trackCardSaveFailed: '查单卡保存失败，请复制查单链接后重试',
+    trackCardBrand: '拾绘 · 私密查单卡', trackCardTitle: '订单进度', trackCardOrderNo: '订单号',
+    trackCardArtist: '画师', trackCardScan: '扫码查看订单进度', trackCardPrivateNote: '此卡含私密查单凭证，请保存好，勿公开分享。',
     copyTrackLink: '复制查单链接', trackLinkCopied: '查单链接已复制', trackQrAlt: '追踪链接二维码',
     trackQrShow: '在其他设备查看', trackQrHide: '收起二维码',
     // R58-2: 分步引导
@@ -2090,6 +2120,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     usage: '用途', rush: '加急',
     totalPrice: '总价', finalPrice: '最终价格（元）', finalPriceHint: '可手动修改，留空则使用计算价',
     priceDetail: '明细',
+    enterPrice: '填金额或选无偿',
     desc: '需求描述', descPlaceholder: '从QQ聊天中复制客户的需求描述',
     // 818-D: 备注（再来一单回填源单备注；创建后写入新单）
     note: '备注（选填）', notePlaceholder: '需要跟单记录的备注信息（如沟通要点、线下约定）',
@@ -3382,7 +3413,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
         // B7-F0111：更换管理员留痕动作词条
         admin_transfer: '更换管理员',
         // R-2：导出动作自身的留痕词条
-        admin_actions_export: '导出留痕'
+        admin_actions_export: '导出留痕',
+        site_capabilities_set: '设置站点能力'
       },
       targetType: {
         report: '举报',
@@ -3391,7 +3423,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
         artist: '画师',
         deliverable: '交付文件',
         // R-2：导出动作留痕的对象类型
-        admin_action: '留痕账本'
+        admin_action: '留痕账本',
+        site: '站点'
       }
     }  },
 
@@ -3533,14 +3566,23 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
 
   // ═══ REQ-043 I2: 开张任务卡（后端标记隐藏，前端不靠 localStorage） ═══
   onboarding: {
-    title: '开张任务卡',
-    subtitle: '开张前先带你逛一遍后台，之后每天用得顺手',
-    tourBtn: '跟我逛一遍后台',
+    title: '{name}，这是你的工作室。想先做什么？',
+    record: '记一单',
+    subtitle: '整理已有订单，不必先开店或配置价目表。',
+    shop: '开个接稿小店',
+    showcase: '展示作品',
+    publicNotice: '上传的作品和保存的价格可能公开，是否展示取决于主页状态、站点目录开关和推荐条件。',
+    showcaseNotice: '只想展示作品？请先确认已暂停接稿。上传作品不会自动暂停接稿。',
+    confirmShop: '知道了，去设置价格',
+    confirmShowcase: '知道了，去管理作品',
+    tourBtn: '逛逛后台',
+    skip: '本次跳过',
     dismiss: '不再提示',
-    // 方案 A（2026-08-21）：首页目录开业门槛引导（口径与后端就绪判定一致）
+    dismissError: '未能关闭提示，请重试。',
+    loadError: '暂时无法读取开张进度。',
+    retry: '重试',
     taskArtwork: '上传至少 1 张作品',
-    taskTier: '设置价格（至少 1 个启用画风带尺寸）',
-    gateNote: '两项都完成后，你的小店会自动出现在平台首页'
+    taskTier: '设置价格（至少 1 个启用画风带尺寸）'
   },
 
   // ═══ 818-E: 后台分步高亮导览（tour） ═══

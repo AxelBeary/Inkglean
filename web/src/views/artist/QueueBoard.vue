@@ -82,7 +82,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, onBeforeUnmount, provide } from 'vue'
+import { queuePositionKey, useWorkbenchPage } from '../../composables/useWorkbenchContext'
+import { workbenchPreference, type QueuePosition } from '../../utils/workbenchContext'
 import { artistApi } from '../../api/index'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -100,6 +102,9 @@ import type { QueueOrderItem } from '../../api/types'
 
 const queue = ref<QueueOrderItem[]>([])
 const loading = ref(true)
+const ready = computed(() => !loading.value && !bufferLoading.value && !completedLoading.value)
+const { context, returning, current } = useWorkbenchPage('/queue', () => ready.value)
+const position: QueuePosition = returning ? { ...context.queue } : {}
 
 // 方案 B: 看板交付弹窗（直接弹，不跳详情页）
 const deliverDialogVisible = ref(false)
@@ -115,7 +120,7 @@ async function onDeliveredFromBoard() {
   await loadCompletedQueue()
 }
 // P0-3b: 标签切换（正式区 / 缓冲区）——状态留父，切视图不丢
-const activeTab = ref('formal')
+const activeTab = ref(position.tab ?? 'formal')
 
 // ─── R20: 焦点图显示模式（全局设置；仅 无/大 两态，旧值 small 映射为 large） ───
 const FOCUS_DISPLAY_KEY = 'queue_focus_display'
@@ -135,13 +140,22 @@ function onFocusDisplayChange(val: string) {
 
 // ─── SPEC-005: 视图切换（列表 / 月历 / 时间条）+ 默认视图（localStorage，复用"默认面板"模式）。
 //    820-M: 自绘切换控件改 el-tabs，viewMode 即页签 v-model，切换时持久化 ───
-const VIEW_MODE_KEY = 'queue_view_mode'
+const viewMemory = workbenchPreference('queue_view_mode')
 const VALID_VIEW_MODES = ['board', 'calendar', 'timeline']
-const viewMode = ref(
-  VALID_VIEW_MODES.includes(safeGetItem(VIEW_MODE_KEY) ?? '') ? (safeGetItem(VIEW_MODE_KEY) ?? 'board') : 'board'
-)
+const preferred = viewMemory.read()
+const viewMode = ref(position.view ?? (preferred && VALID_VIEW_MODES.includes(preferred) ? preferred : 'board'))
+provide(queuePositionKey, {
+  position,
+  ready: computed(() => !loading.value && !bufferLoading.value),
+  visible: computed(() => viewMode.value === 'timeline')
+})
+onBeforeUnmount(() => {
+  position.tab = activeTab.value
+  position.view = viewMode.value
+  context.queue = position
+})
 function saveViewMode(val: string | number) {
-  safeSetItem(VIEW_MODE_KEY, String(val))
+  viewMemory.write(String(val))
 }
 
 // ─── M-8（审计 260830）: 加载统一序号守卫 ───
@@ -156,12 +170,13 @@ let completedLoadSeq = 0
 let reorderSeq = 0
 
 async function loadQueue() {
+  if (!current()) return
   const mySeq = ++loadSeq
   reorderSeq++ // M-8: 作废在途拖拽重排响应（其写回归律认此序号）
   loading.value = true
   try {
     const data = await artistApi.getQueue()
-    if (mySeq !== loadSeq) return // 晚到即旧快照，整体丢弃
+    if (mySeq !== loadSeq || !current()) return // 晚到即旧快照，整体丢弃
     queue.value = data
     lastServerOrder.value = queue.value.map(o => o.id) // REQ-037 C1
     // M-8: 撤销基准同步到最新服务端确认顺序——撤销写错库的真实通道是 reorderUndoTarget（拖拽开始时的旧快照），
@@ -169,7 +184,7 @@ async function loadQueue() {
     reorderUndoTarget = lastServerOrder.value
     reorderToastVisible.value = false
   } catch (err) {
-    if (mySeq !== loadSeq) return
+    if (mySeq !== loadSeq || !current()) return
     ElMessage.error((err instanceof Error ? err.message : '') || String(err))
   } finally {
     if (mySeq === loadSeq) loading.value = false // 过期响应不得提前熄灭新请求的 loading
@@ -185,9 +200,11 @@ let reorderUndoTarget: number[] = []        // 本次拖拽前的顺序（撤销
 async function undoReorder() {
   try {
     const restored = await artistApi.reorderQueue(reorderUndoTarget)
+    if (!current()) return
     queue.value = restored
     lastServerOrder.value = restored.map(o => o.id)
   } catch (err) {
+    if (!current()) return
     ElMessage.error((err instanceof Error ? err.message : '') || String(err))
     await loadQueue()
   } finally {
@@ -208,13 +225,13 @@ async function onDragEnd(evt: { oldIndex?: number; newIndex?: number }) {
   try {
     const orderedIds = queue.value.map(item => item.id)
     const newQueue = await artistApi.reorderQueue(orderedIds)
-    if (mySeq !== reorderSeq) return
+    if (mySeq !== reorderSeq || !current()) return
     queue.value = newQueue
     lastServerOrder.value = newQueue.map(o => o.id)
     reorderToastVisible.value = true
   } catch (err) {
     // 守卫内（mySeq 已核对）：回滚重拉走 loadQueue 自己的 loadSeq 守卫
-    if (mySeq !== reorderSeq) return
+    if (mySeq !== reorderSeq || !current()) return
     ElMessage.error((err instanceof Error ? err.message : '') || String(err))
     // 回滚：重新加载
     await loadQueue()
@@ -222,14 +239,15 @@ async function onDragEnd(evt: { oldIndex?: number; newIndex?: number }) {
 }
 
 async function loadBufferQueue() {
+  if (!current()) return
   const mySeq = ++bufferLoadSeq
   bufferLoading.value = true
   try {
     const data = await artistApi.getQueue('buffer')
-    if (mySeq !== bufferLoadSeq) return
+    if (mySeq !== bufferLoadSeq || !current()) return
     bufferQueue.value = data
   } catch (err) {
-    if (mySeq !== bufferLoadSeq) return
+    if (mySeq !== bufferLoadSeq || !current()) return
     ElMessage.error((err instanceof Error ? err.message : '') || String(err))
   } finally {
     if (mySeq === bufferLoadSeq) bufferLoading.value = false
@@ -238,14 +256,15 @@ async function loadBufferQueue() {
 
 /** REQ-013 #7: 加载完成区（最近 7 天已交付订单） */
 async function loadCompletedQueue() {
+  if (!current()) return
   const mySeq = ++completedLoadSeq
   completedLoading.value = true
   try {
     const data = await artistApi.getQueue('completed')
-    if (mySeq !== completedLoadSeq) return
+    if (mySeq !== completedLoadSeq || !current()) return
     completedQueue.value = data
   } catch (err) {
-    if (mySeq !== completedLoadSeq) return
+    if (mySeq !== completedLoadSeq || !current()) return
     ElMessage.error((err instanceof Error ? err.message : '') || String(err))
   } finally {
     if (mySeq === completedLoadSeq) completedLoading.value = false

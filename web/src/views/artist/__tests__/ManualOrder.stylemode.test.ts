@@ -35,10 +35,18 @@ const h = vi.hoisted(() => ({
   styles: [] as unknown[],
   pricing: null as typeof MOCK_PRICING | null,
   styleCalc: null as typeof MOCK_STYLE_CALC | null,
-  styleCalcCalls: 0,
+  styleCalcCalls: vi.fn(),
   created: null as Record<string, unknown> | null,
   updatedPrice: null as Record<string, unknown> | null,
   extraItems: [] as { id: number; data: { name: string; priceCents: number } }[]
+}))
+
+vi.mock('../../../api/modules/manual-pricing', () => ({
+  manualPricingApi: {
+    getPricing: () => Promise.resolve(h.pricing),
+    getStyles: () => Promise.resolve(h.styles),
+    calculateStylePrice: h.styleCalcCalls
+  }
 }))
 
 vi.mock('../../../api/index.js', () => ({
@@ -53,11 +61,6 @@ vi.mock('../../../api/index.js', () => ({
     updateStartDate: () => Promise.resolve({}),
     advanceStage: () => Promise.resolve({}),
     updateStatus: () => Promise.resolve({})
-  },
-  artistPublicApi: {
-    getPricing: () => Promise.resolve(h.pricing),
-    getPublicStyles: () => Promise.resolve(h.styles),
-    calculateStylePrice: () => { h.styleCalcCalls += 1; return Promise.resolve(h.styleCalc) }
   },
   uploadApi: { reference: () => Promise.resolve({ filePath: 'references/test.png', url: '/uploads/references/test.png' }) }
 }))
@@ -131,7 +134,7 @@ function setupState({ styles = [], profile = MOCK_PROFILE, pricing = MOCK_PRICIN
   h.styles = styles
   h.pricing = pricing
   h.styleCalc = styleCalc
-  h.styleCalcCalls = 0
+  h.styleCalcCalls.mockReset().mockResolvedValue(h.styleCalc)
   h.created = null
   h.updatedPrice = null
   h.extraItems = []
@@ -202,7 +205,8 @@ describe('ManualOrder 画风模式（SPEC-PRICE-2）', () => {
     expect(wrapper.findAll('.style-addon-item')).toHaveLength(2)
     expect(wrapper.findAll('.mult-chip--usage')).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(300)
-    expect(h.styleCalcCalls).toBeGreaterThan(0)
+    expect(h.styleCalcCalls).toHaveBeenCalledWith({ styleSizeId: 111, addons: [] })
+    expect(wrapper.text()).not.toContain('manualOrder.initLoadFailed')
     expect(wrapper.text()).toContain('manualOrder.totalPrice')
 
     // 4. 勾选 switch 增项（定位画风增项区块内——页面第一个 ElSwitch 是 R6 图片开关）

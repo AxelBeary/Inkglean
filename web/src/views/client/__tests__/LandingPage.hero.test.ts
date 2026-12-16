@@ -49,6 +49,9 @@ vi.mock('../../../api/index', () => ({
   portalApi: { getShowcase: vi.fn(), getGithubVersion: vi.fn() },
   artistPublicApi: { getAll: vi.fn().mockResolvedValue([]) }
 }))
+vi.mock('../../../api/modules/site-capabilities', () => ({
+  siteCapabilitiesApi: { public: vi.fn().mockResolvedValue({ directoryEnabled: true }) }
+}))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() })
 }))

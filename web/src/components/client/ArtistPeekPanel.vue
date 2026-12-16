@@ -53,15 +53,21 @@
         <!-- 作品：预览只放三张（v3 口径：先看个大概，更多去主页） -->
         <h3 class="peek-h3">{{ $t('artists.peekWorks') }}</h3>
         <ul v-if="artworks.length" class="peek-works">
-          <li v-for="w in artworks" :key="w.id" class="peek-work">
-            <img
-              v-if="w.image_path && !brokenWorks.has(w.id)"
-              :src="imgUrl(w.image_path)"
-              alt=""
-              loading="lazy"
-              @error="markWorkBroken(w.id)"
-            />
-            <span v-else class="peek-work-blank" aria-hidden="true"></span>
+          <li v-for="(w, index) in artworks" :key="w.id" class="peek-work">
+            <button
+              type="button" class="peek-open-work"
+              :aria-label="$t('showcaseNav.openWork', { n: index + 1 })"
+              @click="$emit('go', artist.subdomain, w.id)"
+            >
+              <img
+                v-if="w.image_path && !brokenWorks.has(w.id)"
+                :src="imgUrl(w.image_path)"
+                alt=""
+                loading="lazy"
+                @error="markWorkBroken(w.id)"
+              />
+              <span v-else class="peek-work-blank" aria-hidden="true"></span>
+            </button>
           </li>
         </ul>
         <p v-else class="peek-hint">{{ $t('artists.peekNoWorks') }}</p>
@@ -96,7 +102,7 @@ const props = defineProps<{
   /** 预览里展示的作品图（最多 3 张；接口取不到时给空数组，不臆造） */
   artworks: Array<{ id: number; image_path: string }>
 }>()
-const emit = defineEmits<{ (e: 'close'): void; (e: 'go', subdomain: string): void }>()
+const emit = defineEmits<{ (e: 'close'): void; (e: 'go', subdomain: string, workId?: number): void }>()
 
 const { t } = useI18n()
 const panelRef = ref<HTMLElement | null>(null)
@@ -158,14 +164,14 @@ onMounted(async () => {
   document.documentElement.style.overflow = 'hidden'
   document.addEventListener('keydown', onKey)
   await nextTick()
-  closeRef.value?.focus()
+  closeRef.value?.focus({ preventScroll: true })
 })
 
 onUnmounted(() => {
   document.removeEventListener('keydown', onKey)
   document.documentElement.style.overflow = prevOverflow
   // 触发元素可能已因列表重渲染而移除，focus 前判 isConnected
-  if (opener?.isConnected) opener.focus()
+  if (opener?.isConnected) opener.focus({ preventScroll: true })
 })
 </script>
 
@@ -311,6 +317,10 @@ onUnmounted(() => {
   grid-template-columns: repeat(3, 1fr);
   gap: var(--sp-2);
   list-style: none;
+}
+.peek-open-work {
+  display: block; width: 100%; min-height: 44px; padding: 0; border: 0;
+  cursor: pointer; background: transparent;
 }
 .peek-work img,
 .peek-work-blank {

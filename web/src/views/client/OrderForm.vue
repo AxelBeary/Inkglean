@@ -256,11 +256,14 @@
         <div v-if="fullTrackUrl" class="receipt-track-private">
           <p class="receipt-track-hint">{{ $t('orderForm.saveTrackHint') }}</p>
           <div class="receipt-actions receipt-actions--success">
-            <button type="button" class="receipt-btn receipt-btn--primary" @click="copyTrackLink">
-              <span aria-live="polite">{{ trackLinkCopied ? $t('orderForm.trackLinkCopied') : $t('orderForm.copyTrackLink') }}</span>
+            <button type="button" class="receipt-btn receipt-btn--primary" data-testid="save-track-card" @click="saveTrackCard">
+              {{ $t('orderForm.saveTrackCard') }}
             </button>
             <button type="button" class="receipt-btn" @click="goTrack">{{ $t('orderForm.viewProgress') }}</button>
           </div>
+          <button type="button" class="receipt-link-button" @click="copyTrackLink">
+            <span aria-live="polite">{{ trackLinkCopied ? $t('orderForm.trackLinkCopied') : $t('orderForm.copyTrackLink') }}</span>
+          </button>
           <button
             v-if="trackQrDataUrl"
             type="button"
@@ -308,6 +311,7 @@ import { useRoute, useRouter, onBeforeRouteLeave } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import QRCode from 'qrcode'
+import { createTrackCardPng, downloadTrackCardPng } from './order-form/trackCard'
 import type { VisibleArtistProfile, PublicStyleAddon } from '../../api/types'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import ClientBrandStamp from '../../components/client/ClientBrandStamp.vue'
@@ -670,6 +674,32 @@ async function copyTrackLink() {
     ElMessage.success(t('orderForm.trackLinkCopied'))
   } catch {
     ElMessage.warning(t('common.copyFailed'))
+  }
+}
+
+async function saveTrackCard() {
+  if (!fullTrackUrl.value || !resultNo.value) return
+  try {
+    const qrDataUrl = await QRCode.toDataURL(fullTrackUrl.value, {
+      width: 320,
+      margin: 1,
+      errorCorrectionLevel: 'M'
+    })
+    const image = await createTrackCardPng({
+      qrDataUrl,
+      orderNo: resultNo.value,
+      artistName: artist.value?.name ?? '',
+      brandName: t('orderForm.trackCardBrand'),
+      title: t('orderForm.trackCardTitle'),
+      orderNoLabel: t('orderForm.trackCardOrderNo'),
+      artistLabel: t('orderForm.trackCardArtist'),
+      scanPrompt: t('orderForm.trackCardScan'),
+      privateNote: t('orderForm.trackCardPrivateNote')
+    })
+    downloadTrackCardPng(image, resultNo.value)
+    ElMessage.success(t('orderForm.trackCardSaved'))
+  } catch {
+    ElMessage.warning(t('orderForm.trackCardSaveFailed'))
   }
 }
 

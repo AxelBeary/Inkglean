@@ -2,6 +2,7 @@
 // 由 api/index.ts（barrel）再导出，调用方 import 路径不变
 
 import { getJson, postJson, putJson, patchJson, deleteJson } from './http'
+import { workbenchGeneration } from './session-ownership'
 import type { RequestConfig } from './http'
 import type { PagedResult, HasMoreResult, PublicArtistDTO, AuthMeResult, Artwork, ArtworkWithTags, ArtworkWithWarning, PublishArtworkResult, SetArtworkTagsResult, DeleteArtworkResult, CommissionRule, GuestbookMessage, SimpleSuccessResult, WorkflowStageDTO, WorkflowResult, SavePaymentResult, DeleteStageResult, GreetingResult, DiscountCode, DiscountCodesResult, ToggleDiscountResult, DeleteDiscountResult, AddonTemplate, DeleteAddonTemplateResult, StyleSize, StyleAddonWithTemplate, ArtStyleWithDetails, SizeAddonOverride, SizeAddonOverrideBatchItem, DeletedResult, OrderStatus, OrderPriority, OrderDetail, EnrichedOrderDetail, DeliverResult, ArtistOrderItem, QueueOrderItem, ArtistOrdersResult, OrderLogsResult, PaymentsResult, AddPaymentResult, RefreshSignaturesResult, ArtistStats, CustomerTokenResult, TodoResult, ScheduleResult, DashboardPrefs, ActivityResult, ArtistTrackingResult, ToolsClientsResult, ToolsClientResult, SaveToolsClientResult, OkResult, ReturningClientsResult, StandaloneIncomesResult, CreateStandaloneIncomeResult, IncomeSummaryResult, ArtistProfileResult, VersionedOptions, UpdateStatusOptions, PublishArtworkRequest, CreateDiscountCodeRequest, UpdateDiscountCodeRequest, CreateManualOrderRequest, AddNoteRequest, ExtraItemRequest, AddReferenceRequest, SetFocusImageRequest, UpdatePriceRequest, AddPaymentRequest, DeliverRequest, SavePaymentNode, AddonTemplateInput, ArtStyleInput, StyleSizeInput, StyleAddonSetItem, SizeOverrideSetItem, SaveToolsClientRequest, CreateStandaloneIncomeRequest, OnboardingState, PlatformAnnouncement, OrderPreviewsResult, ArtistOrderPreview, OrderPreviewSettings, CreateOrderPreviewRequest, UpdateOrderPreviewRequest } from '../types'
 // DTO 类型统一从 '../types'（barrel）按名取用；inline import('../types') 为原 import('./types') 的路径等价改写
@@ -36,7 +37,8 @@ export interface SaveAddonSettingsResult {
 export const artistApi = {
   // G-1（P2-8）: 会话强校验（布局挂载时调用；以服务端 isAdmin 为准修正本地标记）
   getMe: (): Promise<AuthMeResult> => getJson('/auth/me'),
-  getProfile: (): Promise<ArtistProfileResult> => getJson('/artist/profile'),
+  getProfile: (redirectOnUnauthorized: RequestConfig['redirectOnUnauthorized'] = true): Promise<ArtistProfileResult> =>
+    getJson('/artist/profile', { redirectOnUnauthorized }),
   updateProfile: (data: Record<string, unknown>): Promise<PublicArtistDTO> => putJson('/artist/profile', data),
   // H-3: 桌面端登录设备账本（本人视角清单 + 撕账移除；404 = 设备不存在或已被移除）
   getMyDevices: (): Promise<import('../types').DesktopDevicesResult> => getJson('/artist/devices'),
@@ -105,7 +107,7 @@ export const artistApi = {
   getAllOrders: async (q?: string): Promise<ArtistOrderItem[]> => {
     // a3: in-flight 去重——并发触发（组件重挂载/多消费者）共享同一次分页循环，避免重复请求与乱序返回
     // F0176: 按 q 分槽，跨 q 并发互不干扰
-    const key = q ?? ''
+    const key = `${workbenchGeneration}:${q ?? ''}`
     const existing = allOrdersInflight.get(key)
     if (existing) return existing
     const promise = (async () => {

@@ -9,6 +9,9 @@ import en from '../../../locales/en'
 import { PORTAL_MEMORY_KEY } from '../../../components/portal/types'
 
 const nav = vi.hoisted(() => ({ push: vi.fn<(t: unknown) => Promise<void>>(() => Promise.resolve()) }))
+vi.mock('../../../api/modules/site-capabilities', () => ({
+  siteCapabilitiesApi: { public: vi.fn().mockResolvedValue({ directoryEnabled: true }) }
+}))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: nav.push })
 }))

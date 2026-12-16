@@ -1,4 +1,31 @@
 export default {
+  showcaseNav: {
+    label: 'Showcase navigation',
+    workbench: 'Workspace',
+    mine: 'My showcase',
+    browse: 'Explore',
+    owner: 'This is your public showcase',
+    hidden: 'Your showcase is hidden. Visitors cannot see its contents.',
+    edit: 'Customize',
+    buyer: 'View as a buyer',
+    exitBuyer: 'Exit buyer view',
+    copy: 'Copy public link',
+    viewShop: 'View showcase',
+    unavailable: 'This work is no longer available.',
+    openWork: 'View work {n}',
+    disabled: 'The artist directory is disabled on this site.',
+    retry: 'Retry directory',
+    setting: 'Artist directory',
+    enable: 'Enable the artist directory?',
+    disable: 'Disable the artist directory?',
+    impact: 'Turning this off hides the directory, featured artists and Explore links. Public showcases remain accessible by direct link.',
+    saveFailed: 'Could not save the directory setting. Please try again.'
+  },
+  sessionVerification: {
+    failed: 'Your sign-in could not be verified. Workspace content is hidden. Check your connection and try again.',
+    retry: 'Retry verification',
+    retrying: 'Verifying…'
+  },
   errors: {
     // Auth
     NOT_LOGGED_IN: 'Not logged in',
@@ -1447,8 +1474,11 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     refRestoreExpired: '{n} reference image(s) are no longer available, please upload again',
     // R58-6: QQ jump + copy
     artistQqLabel: 'Artist QQ', jumpQq: 'Open QQ', copyQq: 'Copy QQ', qqCopied: 'QQ number copied', qqJumpHint: 'Opening QQ… If nothing happens, copy the QQ number and add the artist manually',
-    // F1: success-page tracking link (full text + copy + QR)
-    saveTrackHint: 'Keep this tracking link private. Anyone holding it can view the order; do not share it publicly.',
+    // REQ-045 T09: persist the anonymous receipt and keep its tracking credential private
+    saveTrackHint: 'Save the tracking card or private link somewhere safe. Anyone holding it can view the order, so do not share it publicly.',
+    saveTrackCard: 'Save tracking card', trackCardSaved: 'Tracking card saved. Keep it somewhere safe.', trackCardSaveFailed: 'Could not save the tracking card. Copy the tracking link and try again.',
+    trackCardBrand: 'Inkglean · Private tracking card', trackCardTitle: 'Order progress', trackCardOrderNo: 'Order number',
+    trackCardArtist: 'Artist', trackCardScan: 'Scan to view order progress', trackCardPrivateNote: 'This card contains a private tracking credential. Keep it safe and do not share it publicly.',
     copyTrackLink: 'Copy tracking link', trackLinkCopied: 'Tracking link copied', trackQrAlt: 'QR code of the tracking link',
     trackQrShow: 'Open on another device', trackQrHide: 'Hide QR code',
     // R58-2: step-by-step guide
@@ -2070,6 +2100,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     usage: 'Usage', rush: 'Rush',
     totalPrice: 'Total', finalPrice: 'Final price (CNY)', finalPriceHint: 'Editable; leave blank to use calculated price',
     priceDetail: 'Details',
+    enterPrice: 'Set price or mark free',
     desc: 'Description', descPlaceholder: "Paste the client's request from the QQ chat",
     // 818-D: notes (prefilled from the source order; written after creation)
     note: 'Notes (optional)', notePlaceholder: 'Notes to carry along (e.g. communication points, off-platform agreements)',
@@ -3362,7 +3393,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         // B7-F0111: admin transfer audit action label
         admin_transfer: 'Transfer admin',
         // R-2: label for the export action's own trail entry
-        admin_actions_export: 'Export trail'
+        admin_actions_export: 'Export trail',
+        site_capabilities_set: 'Update site capabilities'
       },
       targetType: {
         report: 'Report',
@@ -3371,7 +3403,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         artist: 'Artist',
         deliverable: 'Delivery file',
         // R-2: target type of the export action's own trail entry
-        admin_action: 'Action trail'
+        admin_action: 'Action trail',
+        site: 'Site'
       }
     }
   },
@@ -3514,14 +3547,23 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
 
   // ═══ REQ-043 I2: Onboarding card (hidden by backend markers, no localStorage) ═══
   onboarding: {
-    title: 'Getting Started',
-    subtitle: 'Before you open shop, let us walk you around — it will make every day easier',
-    tourBtn: 'Show me around the studio',
-    dismiss: 'Dismiss',
-    // Plan A (2026-08-21): home-directory readiness guidance (matches backend ready check)
+    title: 'Welcome to your studio, {name}. What would you like to do first?',
+    record: 'Log an order',
+    subtitle: 'Track an existing order without opening a shop or setting up a price list.',
+    shop: 'Open a shop',
+    showcase: 'Show my work',
+    publicNotice: 'Uploaded artwork and saved prices may be public. Visibility depends on your homepage status, the site directory setting, and recommendation criteria.',
+    showcaseNotice: 'Only showing your work? Make sure commissions are paused. Uploading artwork won’t pause them for you.',
+    confirmShop: 'Got it, set prices',
+    confirmShowcase: 'Got it, manage artwork',
+    tourBtn: 'Take a tour',
+    skip: 'Skip for now',
+    dismiss: 'Don’t show again',
+    dismissError: 'Couldn’t dismiss this card. Please try again.',
+    loadError: 'Couldn’t load your progress.',
+    retry: 'Retry',
     taskArtwork: 'Upload at least 1 artwork',
-    taskTier: 'Set your prices (at least 1 active style with a size)',
-    gateNote: 'Finish both and your shop will appear on the platform home page automatically'
+    taskTier: 'Set your prices (at least 1 active style with a size)'
   },
 
   // ═══ 818-E: Guided studio tour ═══

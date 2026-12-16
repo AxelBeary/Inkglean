@@ -13,6 +13,7 @@
       </a>
       <nav class="pfn-links" :aria-label="$t('portal.floatNav.label')">
         <a
+          v-if="directoryEnabled"
           href="#showcase"
           class="pfn-link"
           :class="{ 'is-active': activeSection === 'showcase' }"
@@ -41,7 +42,7 @@
         <router-link class="pfn-pill pfn-pill--ghost" to="/for-artists">
           {{ $t('portal.floatNav.forArtists') }}
         </router-link>
-        <router-link class="pfn-pill pfn-pill--ink" to="/artists">
+        <router-link v-if="directoryEnabled" class="pfn-pill pfn-pill--ink" to="/artists">
           {{ $t('portal.floatNav.artists') }}
         </router-link>
       </div>
@@ -55,6 +56,7 @@ import { onMounted, onUnmounted, ref } from 'vue'
 
 const visible = ref(false)
 const progress = ref('0')
+defineProps<{ directoryEnabled: boolean }>()
 const activeSection = ref<'showcase' | 'why' | 'oss'>('showcase')
 
 let rafId = 0

@@ -15,6 +15,8 @@
     <!-- 偏好未就绪前不首渲：否则先按默认布局（含 bars 卷轴）渲染一轮，
          偏好到达后再卸载换款——用户可见闪动，且排期数据白拉两次 -->
     <div v-if="prefsReady" class="dash-grid">
+      <!-- 开箱独占首行，尊重隐藏偏好。完成或关闭后不留下空的 panel。 -->
+      <OnboardingCard v-if="showOnboarding" class="panel panel--full" />
       <div
         v-for="(panel, i) in layout"
         :key="panel.id"
@@ -46,8 +48,6 @@
         <ActivityFeed v-else-if="panel.id === 'activity'" :max-rows="panel.maxRows" />
         <!-- 无公告数据时整块不渲染（v-show 按卡内 hasContent，不管用户怎么排） -->
         <DashboardAnnouncementCard v-else-if="panel.id === 'announcement'" :ref="setAnnCard" />
-        <!-- 开张任务系统显隐逻辑在 OnboardingCard 内部（完成/dismiss 后消失），优先于用户自定义 -->
-        <OnboardingCard v-else-if="panel.id === 'onboarding'" />
         <!-- 批二可选板块（板块库：自愿添加才上首页；收入类默认不见钱与「钱不进日报」并存） -->
         <IncomeTrendMiniCard v-else-if="panel.id === 'incomeChart'" />
         <IncomeMonthCard v-else-if="panel.id === 'incomeMonth'" />
@@ -69,6 +69,7 @@
 import { ref, shallowRef, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
+import { useWorkbenchPage } from '../../composables/useWorkbenchContext'
 import { useArtistStore } from '../../stores/artist'
 import { artistApi } from '../../api/index'
 import { subscribeReconnect } from '../../utils/reconnect'
@@ -106,9 +107,11 @@ const router = useRouter()
 
 // ─── 822 批：进入后台时先打开——进仪表盘页且 profile 就绪后，按设置一次性 replace 到目标页；
 //     dashboard/未设置 = 停留仪表盘；redirected 旗标防重连刷新重复跳 ───
-const panelRedirected = ref(false)
+const loaded = ref(false)
+const { returning, current } = useWorkbenchPage('/dashboard', () => loaded.value)
+const panelRedirected = ref(returning || router.currentRoute?.value.meta.withinWorkbench === true)
 watch(() => store.profile, (p) => {
-  if (panelRedirected.value) return
+  if (panelRedirected.value || !current()) return
   const panel = (p as { dashboard_default_panel?: string | null } | null)?.dashboard_default_panel
   const route = resolveDefaultPanelRoute(panel)
   if (route) {
@@ -125,11 +128,12 @@ const prefs = ref<DashboardPrefs | null>(null)
 const prefsReady = ref(false)
 async function loadPrefs(): Promise<void> {
   try {
-    prefs.value = await artistApi.getDashboardPrefs()
+    const data = await artistApi.getDashboardPrefs()
+    if (current()) prefs.value = data
   } catch {
-    prefs.value = null // 回落默认布局（resolveDashboardLayout(null) = 默认基础 10 块）
+    if (current()) prefs.value = null // 回落默认布局（resolveDashboardLayout(null) = 默认基础 10 块）
   } finally {
-    prefsReady.value = true
+    if (current()) prefsReady.value = true
   }
 }
 
@@ -139,8 +143,10 @@ const guestbookGated = computed(() =>
 )
 
 /** 最终渲染序列：prefs 解析 → 系统控制优先过滤（旧 dashModules 开关已被 prefs 吞并，不再消费） */
+const panels = computed(() => resolveDashboardLayout(prefs.value))
+const showOnboarding = computed(() => panels.value.some(p => p.id === 'onboarding'))
 const layout = computed(() =>
-  resolveDashboardLayout(prefs.value).filter(p => !(p.id === 'guestbook' && guestbookGated.value))
+  panels.value.filter(p => p.id !== 'onboarding' && !(p.id === 'guestbook' && guestbookGated.value))
 )
 
 // F4: 留言审核（pendingCount 徽标 + 重连重拉）
@@ -163,17 +169,25 @@ const annHasContent = computed(() => annCard.value?.hasContent ?? false)
 
 /** 仪表盘关键数据重拉 */
 async function refreshAll() {
+  if (!current()) return
   // 偏好与 profile/stats 并行首拉：串行会让默认布局（含 bars 卷轴）多等两轮 RTT
   const prefsTask = loadPrefs()
   try {
     await store.fetchProfile()
   } catch (err) {
+    if (!current()) return
     // eslint-disable-next-line no-console -- 重连刷新失败仅留痕，不阻塞模块
     console.warn('[Dashboard] fetchProfile failed:', err)
   }
-  try { stats.value = await artistApi.getStats() } catch { /* 各模块自带错误态，此处静默 */ }
+  if (!current()) return
+  try {
+    const data = await artistApi.getStats()
+    if (current()) stats.value = data
+  } catch { /* 各模块自带错误态，此处静默 */ }
   // 批一：偏好重拉（失败静默回落，与首载同口径）
   await prefsTask
+  if (!current()) return
+  loaded.value = true
   // F4: 留言审核（独立失败，不阻塞其他模块）
   guestbookCard.value?.load()
 }

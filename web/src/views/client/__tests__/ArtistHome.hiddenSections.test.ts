@@ -17,7 +17,11 @@ const getPlatforms = vi.fn()
 // #57: 预览横幅用例需要切换路由 query（预览参数决定 isPreview）
 const routeState = vi.hoisted(() => ({ query: {} as Record<string, string> }))
 
+vi.mock('../../../api/modules/site-capabilities', () => ({
+  siteCapabilitiesApi: { public: vi.fn().mockResolvedValue({ directoryEnabled: true }) }
+}))
 vi.mock('vue-router', () => ({
+  useRouter: () => ({ replace: vi.fn() }),
   useRoute: () => ({ params: { subdomain: 'alice' }, query: routeState.query })
 }))
 const fetchArtistPublicProfile = vi.fn()
@@ -25,6 +29,7 @@ vi.mock('../../../composables/useArtistPublicProfile', () => ({
   fetchArtistPublicProfile: (...args: unknown[]) => fetchArtistPublicProfile(...args)
 }))
 vi.mock('../../../api/index', () => ({
+  authApi: { me: vi.fn().mockRejectedValue({ status: 401 }) },
   artistPublicApi: {
     getWorkflow: (...a: unknown[]) => getWorkflow(...a),
     getPublicStyles: (...a: unknown[]) => getPublicStyles(...a),
@@ -52,6 +57,7 @@ function mountHome(pinia = createPinia()) {
       stubs: {
         // 四模板为 defineAsyncComponent 懒加载，本测试只关心 hidden 分支，统一打桩
         ArtistHomeClassic: true, ArtistHomeGallery: true, ArtistHomeFolio: true, ArtistHomeAtelier: true,
+        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         ClientFloatingActions: true
       }
     }

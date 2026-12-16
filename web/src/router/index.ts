@@ -21,6 +21,7 @@ declare module 'vue-router' {
     titleKey?: string
     requiresAuth?: boolean
     requiresAdmin?: boolean
+    withinWorkbench?: boolean
     /** B2: 门户路由标记——挂 html[data-portal]，让 portal-tokens.css 的整套变量生效 */
     portal?: boolean
   }
@@ -289,6 +290,8 @@ function probeSetupStatus(): Promise<SetupStatusProbe> {
 
 // 路由守卫
 router.beforeEach(async (to, _from, next) => {
+  // 工作台内部主动返回首页（包括导览上一步）时，保留用户选择，默认面板只用于进入后台。
+  if (to.name === 'ArtistDashboard') to.meta.withinWorkbench = _from.meta.requiresAuth === true
   // REQ-038: 开箱设置初始化守卫
   // 跳过已初始化检查的路由，避免无限循环；存储一律走 safe 封装（G-5：存储禁用不卡路由）
   // F0260: 原排除 ArtistLogin，全新未初始化部署直访 /login 可绕过向导；改为也探测（SetupWizard 仍排除防循环）

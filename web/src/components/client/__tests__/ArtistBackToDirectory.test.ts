@@ -1,4 +1,4 @@
-// B5 「返回全部画师」：只在从列表点进来时出现（rememberLeave/consumeLeave 契约）
+// 直接访问、重挂和浏览历史均不可影响显式目录目的地。
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
@@ -12,13 +12,16 @@ import ArtistBackToDirectory from '../ArtistBackToDirectory.vue'
 const i18n = createI18n({ legacy: false, locale: 'zh-CN', fallbackLocale: 'zh-CN', messages: { 'zh-CN': zhCN } })
 
 function mountBack(subdomain = 'mobai') {
-  return mount(ArtistBackToDirectory, { props: { subdomain }, global: { plugins: [i18n] } })
+  return mount(ArtistBackToDirectory, { props: { subdomain }, global: {
+    plugins: [i18n],
+    stubs: { RouterLink: { props: ['to'], template: '<a :href="to" @click.prevent><slot /></a>' } }
+  } })
 }
 
 beforeEach(() => {
   back.mockClear()
   window.sessionStorage.clear()
-  // 组件直接调 window.history.back()（与 router.back() 等价，见组件内注释）
+  // 无论上一条是什么，均不得盲退。
   vi.spyOn(window.history, 'back').mockImplementation(back)
 })
 
@@ -30,20 +33,22 @@ describe('显示条件', () => {
     expect(w.find('.back-fab').exists()).toBe(true)
   })
 
-  it('直接开画师页（无标记）→ 不显示，不给假的「返回列表」', async () => {
+  it('直接开画师页（无标记）→ 显示逛逛，不给假的「返回列表」', async () => {
     const w = mountBack('mobai')
     await flushPromises()
-    expect(w.find('.back-fab').exists()).toBe(false)
+    expect(w.get('.back-fab').attributes('href')).toBe('/artists')
+    expect(w.get('.back-fab').text()).toBe(zhCN.showcaseNav.browse)
   })
 
-  it('标记是别的画师 → 不显示', async () => {
+  it('标记是别的画师 → 显示逛逛', async () => {
     rememberLeave('other')
     const w = mountBack('mobai')
     await flushPromises()
-    expect(w.find('.back-fab').exists()).toBe(false)
+    expect(w.get('.back-fab').attributes('href')).toBe('/artists')
+    expect(w.get('.back-fab').text()).toBe(zhCN.showcaseNav.browse)
   })
 
-  it('标记一次性：看过一次后重挂不再显示', async () => {
+  it('标记一次性：重挂后入口仍在，文案恢复逛逛', async () => {
     rememberLeave('mobai')
     const first = mountBack('mobai')
     await flushPromises()
@@ -51,55 +56,50 @@ describe('显示条件', () => {
     first.unmount()
     const second = mountBack('mobai')
     await flushPromises()
-    expect(second.find('.back-fab').exists()).toBe(false)
+    expect(second.get('.back-fab').attributes('href')).toBe('/artists')
+    expect(second.get('.back-fab').text()).toBe(zhCN.showcaseNav.browse)
   })
 })
 
 describe('点击行为', () => {
-  it('有可退条目 → history.back()（列表自己还原滚动与筛选）', async () => {
-    // vue-router 把 back/current/forward 写在 history.state 里；本用例模拟「上一条是列表」
+  it('上一条是列表，仍显式回目录', async () => {
     window.history.replaceState({ back: '/artists', current: '/artist/mobai', forward: null }, '')
     rememberLeave('mobai')
-    const w = mountBack('mobai')
+    const w = mountBack()
     await flushPromises()
-    await w.find('.back-fab').trigger('click')
-    expect(back).toHaveBeenCalledTimes(1)
+    await w.get('.back-fab').trigger('click')
+    expect(back).not.toHaveBeenCalled()
+    expect(w.get('.back-fab').attributes('href')).toBe('/artists')
+    expect(w.get('.back-fab').text()).toBe(zhCN.artists.backToList)
   })
 
-  it('没有可退条目 → 退回 lastList() 记的那条列表（整页跳转）', async () => {
-    // 清掉 history.state 的 back（模拟历史被整理/直接打开）
-    window.history.replaceState({ back: null, current: '/artist/mobai', forward: null }, '')
+  it('没有可退条目 → 退回 lastList 记的筛选及预览', async () => {
+    window.history.replaceState({ back: null }, '')
     rememberLeave('mobai')
-    rememberList('/artists?q=墨&status=open')
-    const assign = vi.fn()
-    const orig = window.location
-    Object.defineProperty(window, 'location', {
-      writable: true,
-      configurable: true,
-      value: { ...orig, assign }
-    })
-    const w = mountBack('mobai')
+    rememberList('/artists?q=墨&status=open#peek=mobai')
+    const w = mountBack()
     await flushPromises()
-    await w.find('.back-fab').trigger('click')
+    await w.get('.back-fab').trigger('click')
     expect(back).not.toHaveBeenCalled()
-    expect(assign).toHaveBeenCalledWith('/artists?q=墨&status=open')
-    Object.defineProperty(window, 'location', { writable: true, configurable: true, value: orig })
+    expect(w.get('.back-fab').attributes('href')).toBe('/artists?q=墨&status=open#peek=mobai')
   })
 
   it('连 lastList 都没有 → 回 /artists 默认页', async () => {
-    window.history.replaceState({ back: null, current: '/artist/mobai', forward: null }, '')
+    window.history.replaceState({ back: null }, '')
     rememberLeave('mobai')
-    const assign = vi.fn()
-    const orig = window.location
-    Object.defineProperty(window, 'location', {
-      writable: true,
-      configurable: true,
-      value: { ...orig, assign }
-    })
-    const w = mountBack('mobai')
+    const w = mountBack()
     await flushPromises()
-    await w.find('.back-fab').trigger('click')
-    expect(assign).toHaveBeenCalledWith('/artists')
-    Object.defineProperty(window, 'location', { writable: true, configurable: true, value: orig })
+    await w.get('.back-fab').trigger('click')
+    expect(w.get('.back-fab').attributes('href')).toBe('/artists')
+    expect(back).not.toHaveBeenCalled()
+  })
+
+  it('上一条是私密页时忽略历史，重挂仍保留目录上下文', async () => {
+    window.history.replaceState({ back: '/delivery' }, '')
+    rememberList('/artists?q=ink#peek=mobai')
+    const w = mountBack()
+    await w.get('.back-fab').trigger('click')
+    expect(back).not.toHaveBeenCalled()
+    expect(w.get('.back-fab').attributes('href')).toBe('/artists?q=ink#peek=mobai')
   })
 })

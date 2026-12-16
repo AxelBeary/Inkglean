@@ -61,7 +61,7 @@ export const authApi = {
   // REQ-027: QQ 号 + TOTP 动态口令登录（替代旧登录码）
   verify: (qqNumber: string, code: string): Promise<AuthVerifyResult> =>
     postJson('/auth/verify', { qqNumber, code }),
-  me: (): Promise<AuthMeResult> => getJson('/auth/me'),
+  me: (redirectOnUnauthorized = true): Promise<AuthMeResult> => getJson('/auth/me', { redirectOnUnauthorized }),
   // H-2 修复：补全登出接口，清除 httpOnly cookie
   logout: async (): Promise<void> => {
     try {

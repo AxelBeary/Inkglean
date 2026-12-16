@@ -34,6 +34,11 @@ const h = vi.hoisted(() => ({
   profile: { subdomain: 'alice' },
   created: null as Record<string, unknown> | null,
   createdOptions: null as CreatedOptions | null,
+  updatePrice: vi.fn(),
+  createdCount: 0,
+  createFailed: false,
+  confirm: vi.fn(() => Promise.resolve('confirm')),
+  waitCreate: null as Promise<void> | null,
   // #188-11：默认无画风（既有用例口径不变）；需要右栏画风/尺寸的用例自行注入
   styles: [] as unknown[]
 }))
@@ -56,32 +61,38 @@ vi.mock('element-plus', async () => {
   const actual = await vi.importActual<Record<string, unknown>>('element-plus')
   return {
     ...actual,
-    ElMessageBox: { confirm: vi.fn(() => Promise.resolve('confirm')) },
+    ElMessageBox: { confirm: h.confirm },
     ElMessage: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() }
   }
 })
+
+vi.mock('../../../api/modules/manual-pricing', () => ({
+  manualPricingApi: {
+    getPricing: () => Promise.resolve({ styles: [], installments: [], discountEnabled: false }),
+    getStyles: () => Promise.resolve(h.styles),
+    calculateStylePrice: () => Promise.resolve(null)
+  }
+}))
 
 vi.mock('../../../api/index.js', () => ({
   artistApi: {
     getProfile: () => Promise.resolve(h.profile),
     getWorkflow: () => Promise.resolve({ stages: [] }),
     getOrders: () => Promise.resolve({ items: [] }),
-    createManualOrder: (data: Record<string, unknown>, options: CreatedOptions) => {
+    createManualOrder: async (data: Record<string, unknown>, options: CreatedOptions) => {
+      h.createdCount++
+      await h.waitCreate
+      if (h.createFailed) return Promise.reject(new Error('failed'))
       h.created = data
       h.createdOptions = options
-      return Promise.resolve({ id: 1, order_no: 'TEST-001', quote_snapshot: null as string | null })
+      return Promise.resolve({ id: h.createdCount, order_no: 'TEST-001', quote_snapshot: null as string | null })
     },
-    updatePrice: () => Promise.resolve({}),
+    updatePrice: h.updatePrice,
     addExtraItem: () => Promise.resolve({}),
     updateDeadline: () => Promise.resolve({}),
     updateStartDate: () => Promise.resolve({}),
     advanceStage: () => Promise.resolve({}),
     updateStatus: () => Promise.resolve({})
-  },
-  artistPublicApi: {
-    getPricing: () => Promise.resolve({ styles: [], installments: [], discountEnabled: false }),
-    getPublicStyles: () => Promise.resolve(h.styles),
-    calculateStylePrice: () => Promise.resolve(null)
   },
   uploadApi: { reference: () => Promise.resolve({ filePath: 'references/t.png', url: '/uploads/references/t.png' }) }
 }))
@@ -185,10 +196,15 @@ function dispatchStorage(key: string, newValue: string | null) {
   window.dispatchEvent(ev)
 }
 
-function mountPage() {
+function mountPage(saved?: string) {
+  h.createdCount = 0
+  h.createFailed = false
+  h.waitCreate = null
+  h.updatePrice.mockReset().mockResolvedValue({})
   h.created = null
   h.createdOptions = null
   localStorage.clear()
+  if (saved) localStorage.setItem(DRAFT_KEY, saved)
   const wrapper = mount(ManualOrder, {
     global: {
       plugins: [ElementPlus],
@@ -198,7 +214,7 @@ function mountPage() {
       stubs: {
         'el-date-picker': { template: '<div class="date-picker-stub" />' },
         'el-upload': { template: '<div class="upload-stub" />' },
-        'el-dialog': { props: ['modelValue'], template: '<div v-if="modelValue"><slot /></div>' },
+        'el-dialog': { name: 'DialogStub', props: ['modelValue'], template: '<div v-if="modelValue"><slot /></div>' },
         'el-tooltip': { template: '<span><slot /></span>' },
         'el-icon': { template: '<span><slot /></span>' },
         'el-empty': { template: '<div class="empty-stub" />' }
@@ -216,6 +232,242 @@ beforeEach(() => {
 afterEach(() => {
   vi.useRealTimers()
   vi.restoreAllMocks()
+})
+
+async function enterAndSubmit() {
+  const { wrapper, vm } = mountPage()
+  await flushPromises()
+  await wrapper.get('input[placeholder="manualOrder.clientQqPlaceholder"]').setValue('10001')
+  await vi.advanceTimersByTimeAsync(800)
+  expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull()
+  wrapper.get('.mo-final-row').getComponent(ElInputNumber).vm.$emit('update:modelValue', 100)
+  await flushPromises()
+  return { wrapper, vm, submit: async () => {
+    await wrapper.get('.mo-submit-btn').trigger('click')
+    await flushPromises()
+    expect(h.createdCount).toBe(1)
+  } }
+}
+
+describe('ManualOrder 建单后不再保存已消费草稿', () => {
+  it('成功后待执行的防抖、刷新和离页都不恢复原单', async () => {
+    const { wrapper, submit } = await enterAndSubmit()
+    try {
+      await submit()
+      expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+      await vi.advanceTimersByTimeAsync(900)
+      expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+      window.dispatchEvent(new Event('beforeunload'))
+      expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it('创建后立即消费草稿，即使后续改价尚未结束', async () => {
+    const { wrapper, submit } = await enterAndSubmit()
+    let resolve!: () => void
+    h.updatePrice.mockReturnValueOnce(new Promise<void>(done => { resolve = done }))
+    try {
+      await submit()
+      expect(h.updatePrice).toHaveBeenCalledTimes(1)
+      window.dispatchEvent(new Event('beforeunload'))
+      expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    } finally {
+      resolve()
+      await flushPromises()
+      wrapper.unmount()
+    }
+  })
+
+  it('部分完成后刷新不复现，重试只补失败步骤，保留其他标签的新草稿', async () => {
+    const { wrapper, submit, vm } = await enterAndSubmit()
+    try {
+      h.updatePrice.mockRejectedValueOnce(new Error('price failed'))
+      let retry!: () => void
+      h.confirm.mockReturnValueOnce(new Promise(done => { retry = () => done('confirm') }))
+      await submit()
+      expect(h.updatePrice).toHaveBeenCalledTimes(1)
+      window.dispatchEvent(new Event('beforeunload'))
+      expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+      localStorage.setItem(DRAFT_KEY, draftPayload('New'))
+      dispatchStorage(DRAFT_KEY, draftPayload('New'))
+      await flushPromises()
+      expect(vm.form.clientName).toBe('')
+      retry()
+      await flushPromises()
+      expect(h.createdCount).toBe(1)
+      expect(h.updatePrice).toHaveBeenCalledTimes(2)
+    } finally {
+      wrapper.unmount()
+    }
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(draftPayload('New'))
+  })
+
+  it('关闭补写提示后开始新单，改价与草稿均属于新单', async () => {
+    const { wrapper, submit, vm } = await enterAndSubmit()
+    try {
+      h.updatePrice.mockRejectedValueOnce(new Error('failed'))
+      h.confirm.mockRejectedValueOnce('cancel')
+      await submit()
+      expect(vm.form.clientQq).toBe('')
+      await wrapper.get('input[placeholder="manualOrder.clientQqPlaceholder"]').setValue('10002')
+      wrapper.get('.mo-final-row').getComponent(ElInputNumber).vm.$emit('update:modelValue', 200)
+      await vi.advanceTimersByTimeAsync(900)
+      expect(JSON.parse(localStorage.getItem(DRAFT_KEY)!).form.clientQq).toBe('10002')
+      await wrapper.get('.mo-submit-btn').trigger('click')
+      await flushPromises()
+      expect(h.createdCount).toBe(2)
+      expect(h.updatePrice.mock.calls).toEqual([[1, { finalPriceCents: 10000 }], [2, { finalPriceCents: 20000 }]])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('本页提交不会误删其他标签刚写入的草稿', async () => {
+    const { wrapper, submit } = await enterAndSubmit()
+    try {
+      const newer = draftPayload('Other')
+      localStorage.setItem(DRAFT_KEY, newer)
+      dispatchStorage(DRAFT_KEY, newer)
+      await submit()
+      expect(localStorage.getItem(DRAFT_KEY)).toBe(newer)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each([true, false])('单画风等待恢复期间保留原稿，其他标签已提交时跳过恢复，已提交 %s', async (consumed) => {
+    let accept!: () => void
+    h.confirm.mockReturnValueOnce(new Promise(done => { accept = () => done('confirm') }))
+    h.styles = MOCK_STYLES.slice(0, 1)
+    const { wrapper, vm } = mountPage(draftPayload())
+    try {
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(900)
+      expect(localStorage.getItem(DRAFT_KEY)).toBe(draftPayload())
+      if (consumed) {
+        localStorage.removeItem(DRAFT_KEY)
+        dispatchStorage(DRAFT_KEY, null)
+      }
+      accept()
+      await flushPromises()
+      await vi.advanceTimersByTimeAsync(900)
+      expect(vm.form.clientName).toBe(consumed ? '' : 'Remote')
+      if (consumed) expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    } finally {
+      wrapper.unmount()
+      h.styles = []
+    }
+  })
+
+  it('关闭成功弹窗重置订单，直接再点提交不会重复创建', async () => {
+    const { wrapper, submit, vm } = await enterAndSubmit()
+    try {
+      await submit()
+      const dialogs = wrapper.findAllComponents({ name: 'DialogStub' })
+      dialogs.at(-1)!.vm.$emit('update:modelValue', false)
+      await flushPromises()
+      expect(vm.form.clientQq).toBe('')
+      await wrapper.get('.mo-submit-btn').trigger('click')
+      await flushPromises()
+      expect(h.createdCount).toBe(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('建单失败后刷新保留草稿与最新手输价格', async () => {
+    const { wrapper, submit } = await enterAndSubmit()
+    try {
+      h.createFailed = true
+      await submit()
+      window.dispatchEvent(new Event('beforeunload'))
+      const saved = JSON.parse(localStorage.getItem(DRAFT_KEY)!)
+      expect(saved.form.clientQq).toBe('10001')
+      expect(saved.finalPriceYuan).toBe(100)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('恢复后清空最后一个字段，删除本页原稿', async () => {
+    const { wrapper, vm } = mountPage(draftPayload('A').replace('10001', ''))
+    try {
+      await flushPromises()
+      expect(vm.form.clientName).toBe('A')
+      await vi.advanceTimersByTimeAsync(900)
+      expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull()
+      vm.form.clientName = ''
+      await vi.advanceTimersByTimeAsync(900)
+      expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('切换无偿标记后自动更新草稿', async () => {
+    const { wrapper, vm } = mountPage()
+    try {
+      await flushPromises()
+      vm.form.clientQq = '10001'
+      await vi.advanceTimersByTimeAsync(900)
+      expect(JSON.parse(localStorage.getItem(DRAFT_KEY)!).freeOrder).toBe(false)
+      await wrapper.get('.mo-free-row .el-switch').trigger('click')
+      await vi.advanceTimersByTimeAsync(900)
+      expect(JSON.parse(localStorage.getItem(DRAFT_KEY)!).freeOrder).toBe(true)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it.each(['before', 'after', 'none'])('请求中离页，建单成功后只删除自己的离页快照，其他标签写入时间 %s', async (newer) => {
+    const { wrapper, submit } = await enterAndSubmit()
+    let done!: () => void
+    h.waitCreate = new Promise<void>(resolve => { done = resolve })
+    await submit()
+    expect(wrapper.get('input[placeholder="manualOrder.clientQqPlaceholder"]').attributes('disabled')).toBeDefined()
+    if (newer === 'before') {
+      localStorage.setItem(DRAFT_KEY, draftPayload('New'))
+      dispatchStorage(DRAFT_KEY, draftPayload('New'))
+      await vi.advanceTimersByTimeAsync(900)
+    }
+    wrapper.unmount()
+    expect(localStorage.getItem(DRAFT_KEY)).not.toBeNull()
+    if (newer === 'after') localStorage.setItem(DRAFT_KEY, draftPayload('New'))
+    done()
+    await flushPromises()
+    expect(h.updatePrice).toHaveBeenCalledTimes(1)
+    expect(localStorage.getItem(DRAFT_KEY)).toBe(newer !== 'none' ? draftPayload('New') : null)
+  })
+
+  it('清空最后一个字段并立即离页，取消防抖且删除自己的旧草稿', async () => {
+    const { wrapper, vm } = mountPage(draftPayload('A').replace('10001', ''))
+    await flushPromises()
+    expect(vm.form.clientName).toBe('A')
+    vm.form.clientName = ''
+    await flushPromises()
+    wrapper.unmount()
+    expect(localStorage.getItem(DRAFT_KEY)).toBeNull()
+  })
+
+  it('继续录入后仅保存新数据，离页保留防抖窗口内的输入', async () => {
+    const { wrapper, submit, vm } = await enterAndSubmit()
+    try {
+      await submit()
+      const next = wrapper.findAll('button').find(b => b.text().includes('manualOrder.continueEntry'))
+      await next!.trigger('click')
+      await flushPromises()
+      expect(vm.form.clientQq).toBe('')
+      await wrapper.get('input[placeholder="manualOrder.clientQqPlaceholder"]').setValue('10002')
+    } finally {
+      wrapper.unmount()
+    }
+    const saved = JSON.parse(localStorage.getItem(DRAFT_KEY)!)
+    expect(saved.form.clientQq).toBe('10002')
+    expect(saved.finalPriceYuan).toBeNull()
+  })
 })
 
 describe('ManualOrder 多标签草稿（G-4）', () => {

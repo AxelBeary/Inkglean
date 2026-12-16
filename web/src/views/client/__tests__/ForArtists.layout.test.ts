@@ -8,11 +8,13 @@
 // 2026-12-05（D-01 研判）：原⑤「界面」截图占位区已删除——每格净宽仅 296×185px 看不清，
 //   与上方 4 大真实互动沙盒 70%~85% 重复；本文件改为「占位区不得回潮」的负向守卫。
 import { describe, it, expect, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import zhCN from '../../../locales/zh-CN'
 import en from '../../../locales/en'
 
+const readCapability = vi.hoisted(() => vi.fn().mockResolvedValue({ directoryEnabled: true }))
+vi.mock('../../../api/modules/site-capabilities', () => ({ siteCapabilitiesApi: { public: readCapability } }))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() }),
 }))
@@ -121,8 +123,9 @@ describe('结构六段与 CTA 次数', () => {
     expect(cols[0].findAll('li')).toHaveLength(6)
   })
 
-  it('CTA 恰好两次：页头登录 + 首屏一对 + 结尾一对', () => {
+  it('CTA 恰好两次：页头登录 + 首屏一对 + 结尾一对', async () => {
     const wrapper = mountPage()
+    await flushPromises()
     // 正文里带 .fa-btn 的按钮只应出现在首屏与结尾两块
     const ctaBlocks = ['fa-hero', 'fa-endcta']
     const btnCount = wrapper.findAll('.fa-btn').length
@@ -136,8 +139,9 @@ describe('结构六段与 CTA 次数', () => {
     expect(wrapper.find('#details .fa-btn').exists()).toBe(false)
   })
 
-  it('结尾 CTA 指向 /login 与 /artists（先介绍再登录 / 先看别人的主页）', () => {
+  it('结尾 CTA 指向 /login 与 /artists（先介绍再登录 / 先看别人的主页）', async () => {
     const wrapper = mountPage()
+    await flushPromises()
     const hrefs = wrapper.findAll('.fa-endcta a').map(a => a.attributes('href'))
     expect(hrefs).toContain('/login')
     expect(hrefs).toContain('/artists')
@@ -192,4 +196,13 @@ describe('移动端单列与触控目标', () => {
     expect(m).not.toBeNull()
     expect(Number(m![1])).toBeGreaterThanOrEqual(44)
   })
+})
+
+it('关闭目录时页头与结尾均隐藏发现入口，仍可登录', async () => {
+  readCapability.mockResolvedValueOnce({ directoryEnabled: false })
+  const w = mountPage()
+  await flushPromises()
+  expect(w.findAll('a[href="/artists"]')).toHaveLength(0)
+  expect(w.find('a[href="/login"]').exists()).toBe(true)
+  w.unmount()
 })

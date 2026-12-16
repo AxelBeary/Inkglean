@@ -12,7 +12,7 @@
         </RouterLink>
         <nav class="fa-nav" :aria-label="$t('forArtists.navLabel')">
           <RouterLink class="fa-nav-link fa-home" to="/">{{ $t('forArtists.navHome') }}</RouterLink>
-          <RouterLink class="fa-nav-link" to="/artists">{{ $t('forArtists.navArtists') }}</RouterLink>
+          <RouterLink v-if="enabled" class="fa-nav-link" to="/artists">{{ $t('forArtists.navArtists') }}</RouterLink>
           <!-- 登录按钮：始终可见，不随滚动消失。目标即既有 /login（逻辑零改动） -->
           <RouterLink class="fa-nav-link fa-login" to="/login">{{ $t('forArtists.navLogin') }}</RouterLink>
           <ClientFloatingActions docked />
@@ -134,7 +134,8 @@
               <RouterLink class="fa-btn fa-btn-ink" to="/login">
                 {{ $t('forArtists.ctaLogin') }} <span aria-hidden="true">→</span>
               </RouterLink>
-              <RouterLink class="fa-btn fa-btn-ghost" to="/artists">{{ $t('forArtists.ctaSeeArtists') }}</RouterLink>
+              <button v-if="state === 'error'" type="button" class="fa-btn fa-btn-ghost" @click="refresh">{{ $t('showcaseNav.retry') }}</button>
+              <RouterLink v-if="enabled" class="fa-btn fa-btn-ghost" to="/artists">{{ $t('forArtists.ctaSeeArtists') }}</RouterLink>
             </div>
             <p class="fa-endnote">{{ $t('forArtists.endNote') }}</p>
           </div>
@@ -160,6 +161,7 @@
 </template>
 
 <script setup lang="ts">
+import { useDirectoryCapability } from '../../composables/useDirectoryCapability'
 import { onMounted, onUnmounted, ref } from 'vue'
 import { usePortalReveal } from '../../composables/usePortalReveal'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
@@ -228,6 +230,7 @@ const WHY_NEW = [
   'forArtists.whyNew6'
 ] as const
 
+const { enabled, state, refresh } = useDirectoryCapability()
 </script>
 
 <style scoped>

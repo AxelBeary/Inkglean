@@ -45,6 +45,9 @@ vi.mock('../../../api/index', () => ({
   // 目录区撤除后本页不再调 /artists；保留桩以防将来回灌时静默真请求
   artistPublicApi: { getAll: vi.fn().mockResolvedValue([]) }
 }))
+vi.mock('../../../api/modules/site-capabilities', () => ({
+  siteCapabilitiesApi: { public: vi.fn().mockResolvedValue({ directoryEnabled: true }) }
+}))
 vi.mock('vue-router', () => ({
   useRouter: () => ({ push: vi.fn() })
 }))
@@ -108,9 +111,10 @@ beforeEach(() => {
 })
 
 describe('加载态 = 骨架（迁移自旧目录区，宿主改为作品墙）', () => {
-  it('请求未落地时渲染 9 块骨架，并播报「正在加载展示位」', () => {
+  it('请求未落地时渲染 9 块骨架，并播报「正在加载展示位」', async () => {
     // resetState 已置 loading=true，即「请求未落地」
     const wrapper = mountPage()
+    await flushPromises()
     expect(wrapper.findAll('.tile-skeleton')).toHaveLength(9)
     expect(wrapper.find('[role="status"]').text()).toBe(zhCN.portal.showcase.loading)
     // 加载态不得同时出现空态/断网态

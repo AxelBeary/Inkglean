@@ -57,12 +57,29 @@
         </el-button>
       </div>
     </div>
+    <div class="group directory-settings">
+      <div class="row">
+        <div class="field-text">
+          <div class="lab">{{ $t('showcaseNav.setting') }}</div>
+          <div class="desc">{{ $t('showcaseNav.impact') }}</div>
+        </div>
+        <el-button v-if="directoryFailed" @click="loadDirectory">{{ $t('common.loadRetry') }}</el-button>
+        <el-switch
+          v-else
+          :aria-label="$t('showcaseNav.setting')" :model-value="directory === true"
+          :disabled="directory === null || updatingDirectory" :loading="directory === null || updatingDirectory"
+          @change="changeDirectory"
+        />
+      </div>
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { reactive, ref, computed, onMounted } from 'vue'
-import { ElMessage } from 'element-plus'
+import { siteCapabilitiesApi } from '../../api/modules/site-capabilities'
+import { clearDirectoryCache } from '../../composables/useDirectoryCapability'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { adminSiteInfoApi } from '../../api/index'
 import type { SiteInfo } from '../../api/types'
@@ -137,10 +154,49 @@ async function save() {
   }
 }
 
+const directory = ref<boolean | null>(null)
+const directoryFailed = ref(false)
+const updatingDirectory = ref(false)
+
+async function loadDirectory() {
+  directoryFailed.value = false
+  directory.value = null
+  try {
+    const { directoryEnabled } = await siteCapabilitiesApi.get()
+    if (typeof directoryEnabled !== 'boolean') throw new Error()
+    directory.value = directoryEnabled
+    if (!directoryEnabled) clearDirectoryCache()
+  } catch {
+    directoryFailed.value = true
+  }
+}
+
+async function changeDirectory(next: unknown) {
+  if (updatingDirectory.value || directory.value === null || typeof next !== 'boolean' || next === directory.value) return
+  updatingDirectory.value = true
+  try {
+    try {
+      await ElMessageBox.confirm(t('showcaseNav.impact'), t(next ? 'showcaseNav.enable' : 'showcaseNav.disable'))
+    } catch { return }
+    const result = await siteCapabilitiesApi.update(next)
+    if (result.directoryEnabled !== next) throw new Error()
+    directory.value = next
+    if (!next) clearDirectoryCache()
+    ElMessage.success(t('admin.siteInfo.saved'))
+  } catch {
+    ElMessage.error(t('showcaseNav.saveFailed'))
+    await loadDirectory()
+  } finally {
+    updatingDirectory.value = false
+  }
+}
+
+onMounted(loadDirectory)
 onMounted(load)
 </script>
 
 <style scoped>
+.directory-settings { margin-top: 16px; }
 /* 回显失败横幅：沿用 admin 既有错误态（朱砂浸染，克制不刺眼） */
 .load-error-banner {
   max-width: 860px; margin: 0 0 16px; padding: 12px 16px;

@@ -92,7 +92,7 @@
     <el-button class="ol-retry" @click="loadOrders">{{ $t('orderDetail.loadFailedRetry') }}</el-button>
   </div>
   <div class="order-table-wrap" v-show="!loading && !loadFailed">
-    <el-table :data="displayedOrders" stripe style="width: 100%; margin-top: 16px" @row-click="onRowClick" @sort-change="onSortChange">
+    <el-table :data="displayedOrders" :default-sort="saved?.sort" stripe style="width: 100%; margin-top: 16px" @row-click="onRowClick" @sort-change="onSortChange">
       <!-- R16: 缩略图列（焦点图优先，无则 —） -->
       <el-table-column :label="$t('orderList.colImage')" width="64" class-name="thumb-col">
         <template #default="{ row }">
@@ -170,7 +170,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
+import { useWorkbenchPage } from '../../composables/useWorkbenchContext'
 import { useRoute, useRouter } from 'vue-router'
 import { artistApi } from '../../api/index'
 import type { ArtistOrderItem } from '../../api/types'
@@ -181,22 +182,27 @@ import InkEmpty from '../../components/artist/visual/InkEmpty.vue'
 // M3: 订单卡片骨架屏（加载期替代 v-loading 遮罩；≤768px 卡片档与 .order-cards 同形）
 import HySkeleton from '../../components/shared/HySkeleton.vue'
 import { formatDateTimeShort } from '../../utils/datetime'
-import { safeGetItem, safeSetItem } from '../../utils/storage'
+import { workbenchPreference } from '../../utils/workbenchContext'
 
 const route = useRoute()
 const router = useRouter()
 const orders = ref<ArtistOrderItem[]>([])
 const loading = ref(true)
 const loadFailed = ref(false)
-const filter = ref('')
+const { context, returning, current } = useWorkbenchPage('/orders', () => !loading.value && !loadFailed.value)
+const saved = returning ? context.orders : undefined
+const filter = ref(saved?.filter ?? '')
 // REQ-020 F1: 搜索（300ms debounce）
-const searchQuery = ref('')
+const searchQuery = ref(saved?.search ?? '')
 // v130: 排序口径（''=默认时间倒序 / time_asc 时间正序 / priority 优先级高→低，后端白名单）
-const sortMode = ref('')
+const sort = ref(saved?.sort)
+const sortMode = computed(() => sort.value?.prop === 'priority' ? 'priority'
+  : sort.value?.order === 'ascending' ? 'time_asc' : '')
 function onSortChange({ prop, order }: { prop?: string | null; order?: string | null }) {
-  if (!order) sortMode.value = ''
-  else if (prop === 'created_at') sortMode.value = order === 'ascending' ? 'time_asc' : ''
-  else if (prop === 'priority') sortMode.value = 'priority'
+  if (!order) sort.value = undefined
+  else if (prop === 'created_at' || prop === 'priority') {
+    sort.value = { prop, order: order === 'ascending' ? 'ascending' : 'descending' }
+  }
   else return
   invalidateFullOrdersCache()
   page.value = 1
@@ -213,12 +219,16 @@ function onSearchInput() {
   if (!searchQuery.value) void loadOrders()
   else searchTimer = setTimeout(loadOrders, 300)
 }
-onUnmounted(() => {
+onBeforeUnmount(() => {
+  context.orders = {
+    filter: filter.value, composite: compositeFilter.value, search: searchQuery.value,
+    sort: sort.value, page: page.value, size: pageSize.value
+  }
   clearTimeout(searchTimer ?? undefined)
   loadSeq++ // a1: 卸载后慢响应/剩余分页不得继续写 refs（seq 作废）
 })
 // #2: 复合筛选（active=非终态，过滤掉 done/delivered / completed=done+delivered，客户端过滤）
-const compositeFilter = ref('')
+const compositeFilter = ref(saved?.composite ?? '')
 const ACTIVE_STATUSES = ['pending', 'confirmed', 'wip', 'revision']
 const COMPLETED_STATUSES = ['done', 'delivered']
 const displayedOrders = computed(() => {
@@ -238,8 +248,8 @@ let fullOrdersCache: FullOrdersCacheShape | null = null // { key, items, at }
 const FULL_ORDERS_CACHE_TTL = 60_000
 function invalidateFullOrdersCache() { fullOrdersCache = null }
 const fetchProgress = ref<{ done: number; total: number } | null>(null) // { done, total } | null
-const page = ref(1)
-const pageSize = ref(ORDER_LIST_UI_PAGE_SIZE)
+const page = ref(saved?.page ?? 1)
+const pageSize = ref(saved?.size ?? ORDER_LIST_UI_PAGE_SIZE)
 const total = ref(0)
 
 import { statusType, priorityType } from '../../constants/order'
@@ -259,16 +269,16 @@ function onFilterChange(value: string | number | boolean = filter.value) {
 
 // ─── E9（2026-08-14）: 筛选记忆——筛选条件存 localStorage，回来不重置 ───
 // URL ?status=（统计卡跳转）优先级高于记忆值；存储只存白名单内枚举，脏值不信任。
-// 只记状态筛选（单选/复合），搜索词属临时输入不记。
-const FILTER_MEMORY_KEY = 'orderlist_filter_memory'
+// 只持久化状态枚举，搜索留在本标签页内存。已知画师不读取其他账号的筛选。
+const filterMemory = workbenchPreference('orderlist_filter_memory')
 const FILTER_MEMORY_STATUSES = ['', 'pending', 'confirmed', 'wip', 'revision', 'done', 'delivered', 'cancelled']
 const FILTER_MEMORY_COMPOSITES = ['', 'active', 'completed']
 function rememberFilterState() {
-  safeSetItem(FILTER_MEMORY_KEY, JSON.stringify({ filter: filter.value, composite: compositeFilter.value }))
+  filterMemory.write(JSON.stringify({ filter: filter.value, composite: compositeFilter.value }))
 }
 function restoreFilterState() {
   try {
-    const raw = safeGetItem(FILTER_MEMORY_KEY)
+    const raw = filterMemory.read()
     if (!raw) return
     const saved = JSON.parse(raw)
     const f = typeof saved?.filter === 'string' && FILTER_MEMORY_STATUSES.includes(saved.filter) ? saved.filter : ''
@@ -297,7 +307,7 @@ async function fetchAllOrders(seq: number, q: string | undefined, sort: string |
   let pages = 1
   for (let p = 1; p <= pages; p++) {
     const res = await artistApi.getOrders(undefined, { page: p, pageSize, q, sort })
-    if (seq !== loadSeq) return null
+    if (seq !== loadSeq || !current()) return null
     const items = res.items ?? res
     if (p === 1) pages = Math.max(1, Math.ceil((res.total ?? items.length) / pageSize))
     all.push(...items)
@@ -308,6 +318,7 @@ async function fetchAllOrders(seq: number, q: string | undefined, sort: string |
 }
 
 async function loadOrders() {
+  if (!current()) return
   clearTimeout(searchTimer ?? undefined)
   loadFailed.value = false
   const mySeq = invalidateLoad()
@@ -318,24 +329,31 @@ async function loadOrders() {
   try {
     if (composite) {
       const all = await fetchAllOrders(mySeq, q, sort)
-      if (mySeq !== loadSeq || !all) return
+      if (mySeq !== loadSeq || !current() || !all) return
       const statuses = composite === 'active' ? ACTIVE_STATUSES : COMPLETED_STATUSES
       orders.value = all.filter(o => statuses.includes(o.status))
       total.value = orders.value.length
+      page.value = Math.min(page.value, Math.max(1, Math.ceil(total.value / pageSize.value)))
       return
     }
     const res = await artistApi.getOrders(filter.value || undefined, { page: page.value, pageSize: pageSize.value, q, sort })
-    if (mySeq !== loadSeq) return
+    if (mySeq !== loadSeq || !current()) return
     orders.value = res.items ?? res
     total.value = res.total ?? orders.value.length
+    // 离开期间订单数可能减少。旧页超出范围时按新总数重查最后一页。
+    const last = Math.max(1, Math.ceil(total.value / pageSize.value))
+    if (page.value > last) {
+      page.value = last
+      if (total.value) await loadOrders()
+    }
   } catch (err) {
-    if (mySeq !== loadSeq) return
+    if (mySeq !== loadSeq || !current()) return
     orders.value = []
     loadFailed.value = true
     ElMessage.error(err instanceof Error ? err.message : String(err))
   } finally {
     // F0298: 复合筛选全量拉取失败也要清进度，避免进度条卡在中间值
-    if (mySeq === loadSeq) { loading.value = false; fetchProgress.value = null }
+    if (mySeq === loadSeq && current()) { loading.value = false; fetchProgress.value = null }
   }
 }
 
@@ -354,6 +372,8 @@ function onRowClick(row: ArtistOrderItem) {
 }
 
 onMounted(() => {
+  // 从橱窗或详情回来，离开前的手选条件比最早统计卡的 URL 更新。
+  if (saved) return void loadOrders()
   // #2: 统计卡跳转带 ?status= 时初始化筛选（优先级高于 E9 记忆值）
   const q = route.query.status
   if (q && typeof q === 'string') {

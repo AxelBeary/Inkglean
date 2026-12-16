@@ -391,6 +391,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { useWorkbenchPage } from '../../composables/useWorkbenchContext'
 import { artistApi } from '../../api/index'
 import type { EnrichedOrderDetail, OrderPriority, ClientProfile, ClientSummary } from '../../api/types'
 import { ElMessage } from 'element-plus'
@@ -440,6 +441,7 @@ const route = useRoute()
 const router = useRouter()
 const routeId = route.params.id as unknown as number
 const order = ref<OrderDetailState | null>(null)
+const { context, current } = useWorkbenchPage('/orders/' + routeId, () => !!order.value)
 // v128: 修改记录（后端从操作流水推导，随所有单订单端点下发，order.value 覆盖不丢）
 const revisionRecords = computed(() => order.value?.revisionRecords ?? [])
 // REQ-037 F1: 加载失败错误态（对齐 Settings profileLoadFailed 模式：页面内横幅+重试，不再白屏死局）
@@ -459,9 +461,9 @@ const backTitle = computed(() => {
   return t('orderDetail.backToList')
 })
 function goBack() {
-  if (fromSource === 'queue') router.push('/queue')
-  else if (fromSource === 'dashboard') router.push('/dashboard')
-  else router.push('/orders')
+  const path = fromSource === 'queue' ? '/queue' : fromSource === 'dashboard' ? '/dashboard' : '/orders'
+  context.resume = path
+  router.push(path)
 }
 
 import { statusType } from '../../constants/order'
@@ -476,6 +478,7 @@ function formatDate(str: string | null | undefined) {
 // （statusAction 互斥锁只防按钮连点，管不住跨路并发）；所有整体替换 order 的写入收敛到这里：
 // 响应 version >= 当前才赋值（首载无基准直接赋）；返回值表示是否真正写入，调用方据此同步基线
 function applyOrder(next: OrderDetailState | null): boolean {
+  if (!current()) return false
   if (next && order.value && next.version < order.value.version) return false
   order.value = next
   return true
@@ -487,15 +490,16 @@ function applyOrder(next: OrderDetailState | null): boolean {
 // M-9: 写回亦经 applyOrder 双保险——序号守卫防同路晚到旧快照，version 单调守卫防跨路旧快照
 let loadOrderSeq = 0
 async function loadOrder() {
+  if (!current()) return
   const mySeq = ++loadOrderSeq
   try {
     loadError.value = false
     const data = await artistApi.getOrder(routeId)
-    if (mySeq !== loadOrderSeq) return
+    if (mySeq !== loadOrderSeq || !current()) return
     // 真正写入才同步优先级回滚基线（旧快照被拒收时不得拖着 prevPriority 一起倒退）
     if (applyOrder(data)) prevPriority.value = data?.priority || 'medium'
   } catch (err) {
-    if (mySeq !== loadOrderSeq) return
+    if (mySeq !== loadOrderSeq || !current()) return
     if (order.value) {
       ElMessage.error((err as ApiErrShape).message)
     } else {
@@ -613,10 +617,12 @@ const clientSummary = ref<ClientSummary | null>(null)
 async function loadClientCard(qq: string) {
   try {
     const res = await artistApi.getToolsClient(qq)
+    if (!current() || order.value?.client_qq !== qq) return
     clientProfile.value = res.profile
     clientSummary.value = res.summary
   } catch {
     // 客户无标记无汇总 / 查询失败：卡片整块不渲染，静默不吵（同录单页口径）
+    if (!current() || order.value?.client_qq !== qq) return
     clientProfile.value = null
     clientSummary.value = null
   }

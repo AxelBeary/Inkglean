@@ -1,9 +1,15 @@
-import { computed, reactive, ref, watch, type Ref } from 'vue'
+import { computed, hasInjectionContext, inject, reactive, ref, watch, type InjectionKey, type Ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { artistPublicApi } from '../api/index'
 import type { PublicArtStyle, PublicStyleAddon, StyleAddonSelection, StylePriceResult } from '../api/types'
 import { formatAddonPrice } from '../utils/money'
 import type { AddonSelRecord } from './orderFormHelpers'
+
+// 录单页提供本人试算接口，客户下单页继续使用公开接口与折扣码。
+export const manualQuoteKey: InjectionKey<(selection: {
+  styleSizeId: number
+  addons: StyleAddonSelection[]
+}) => Promise<StylePriceResult>> = Symbol('manualQuote')
 
 interface PricingOptions {
   getSubdomain: () => string
@@ -14,6 +20,7 @@ interface PricingOptions {
 /** 客户下单和画师录单共用同一组选择、请求载荷与报价有效期。 */
 export function useStylePricing(styles: Ref<PublicArtStyle[]>, options: PricingOptions) {
   const { t } = useI18n()
+  const manualQuote = hasInjectionContext() ? inject(manualQuoteKey, null) : null
   const isStyleMode = computed(() => styles.value.length > 0)
   const isMultiStyle = computed(() => styles.value.length > 1)
   const selectedStyleId = ref<number | null>(null)
@@ -83,12 +90,14 @@ export function useStylePricing(styles: Ref<PublicArtStyle[]>, options: PricingO
       timer = undefined
       styleCalcError.value = ''
       try {
-        const quote = await artistPublicApi.calculateStylePrice({
-          subdomain: options.getSubdomain(),
-          styleSizeId: sizeId,
-          addons: buildStyleAddons(),
-          ...(options.getDiscountCode && { discountCode: options.getDiscountCode() })
-        })
+        const selection = { styleSizeId: sizeId, addons: buildStyleAddons() }
+        const quote = manualQuote
+          ? await manualQuote(selection)
+          : await artistPublicApi.calculateStylePrice({
+              subdomain: options.getSubdomain(),
+              ...selection,
+              ...(options.getDiscountCode && { discountCode: options.getDiscountCode() })
+            })
         if (current !== revision) return
         stylePricePreview.value = quote
         options.onQuote?.(quote)

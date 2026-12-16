@@ -124,7 +124,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, inject, onBeforeUnmount } from 'vue'
+import { queuePositionKey } from '../../../composables/useWorkbenchContext'
 import type { PropType } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -172,7 +173,12 @@ interface CalCell {
 const WEEKDAY_KEYS = ['queue.calMon', 'queue.calTue', 'queue.calWed', 'queue.calThu', 'queue.calFri', 'queue.calSat', 'queue.calSun']
 
 /** 当前可见月份（Date 对象，指向当月 1 日） */
-const calCursor = ref(startOfMonth(new Date()))
+const position = inject(queuePositionKey, null)?.position
+const calCursor = ref(startOfMonth(new Date(position?.month ?? Date.now())))
+onBeforeUnmount(() => {
+  // 非 lazy 的两个页签各有一个实例，只有月历实例可以写月份。
+  if (position && props.viewMode === 'calendar') position.month = calCursor.value.getTime()
+})
 
 function startOfMonth(d: Date) {
   return new Date(d.getFullYear(), d.getMonth(), 1)
@@ -319,7 +325,7 @@ function goOrder(order: BoardOrderLite) {
 </script>
 
 <style scoped>
-.cal { min-height: 400px; }
+.cal { min-height: 400px; container-type: inline-size; }
 .cal-head {
   display: flex; align-items: center; gap: 8px;
   margin-bottom: 12px;
@@ -330,7 +336,14 @@ function goOrder(order: BoardOrderLite) {
   font-family: var(--f-d);
   font-variant-numeric: tabular-nums;
 }
-.cal-today-btn { margin-left: 8px; }
+/* 月份选择器由 Element Plus 渲染，窄容器内与“回今天”同排，翻月操作独占首行。 */
+@container (max-width: 600px) {
+  .cal-head {
+    display: grid; grid-template-columns: 72px 1fr 72px;
+    max-width: 304px;
+  }
+  .cal-head :deep(.cal-month-picker) { grid-column: span 2; width: 100%; }
+}
 
 .cal-weekdays {
   display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
@@ -384,7 +397,6 @@ function goOrder(order: BoardOrderLite) {
 .cal-cell--free:not(.cal-cell--today):not(.cal-cell--weekend) {
   background: color-mix(in srgb, var(--sl) 7%, var(--card));
 }
-.cal-month-picker { width: 132px; }
 /* 批G: 日视图展开（当天完整订单列表） */
 .cal-day-list {
   display: flex; flex-direction: column; gap: 6px;
@@ -504,7 +516,6 @@ function goOrder(order: BoardOrderLite) {
   .cal-day-num { font-size: calc(var(--font-scale, 1) * 10px); }
   .cal-band { padding: 1px 3px; font-size: calc(var(--font-scale, 1) * 9px); }
   .cal-head-title { font-size: calc(var(--font-scale, 1) * 15px); min-width: 90px; }
-  .cal-month-picker { width: 96px; }
   .cal-day-item-band { max-width: 110px; }
 }
 </style>

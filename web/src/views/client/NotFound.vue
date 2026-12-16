@@ -12,7 +12,8 @@
       </div>
 
       <!-- 画师入口（可选展示，加载失败静默隐藏） -->
-      <section v-if="artists.length" class="not-found-artists">
+      <button v-if="state === 'error'" class="not-found-home-btn" @click="refresh">{{ $t('showcaseNav.retry') }}</button>
+      <section v-if="enabled && artists.length" class="not-found-artists">
         <div class="not-found-artists-divider"></div>
         <p class="not-found-artists-title">{{ $t('notFound.artistsTitle') }}</p>
         <div class="not-found-artist-grid">
@@ -37,13 +38,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { useDirectoryCapability } from '../../composables/useDirectoryCapability'
+import { ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { artistPublicApi } from '../../api/index'
 import type { ArtistListItem } from '../../api/types'
 import { ARTIST_STATUS_TYPE } from '../../constants/order'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 
+const { enabled, state, refresh } = useDirectoryCapability()
 const router = useRouter()
 const artists = ref<ArtistListItem[]>([])
 const statusType = (s: string) => ARTIST_STATUS_TYPE[s] || 'info'
@@ -55,10 +58,15 @@ function enterArtist(artist: ArtistListItem) {
   router.push(`/artist/${sub}`)
 }
 
-onMounted(async () => {
+watch(enabled, async (allowed, _, onCleanup) => {
+  artists.value = []
+  if (!allowed) return
+  let current = true
+  onCleanup(() => { current = false })
   // 404 页画师入口是锦上添花：加载失败静默隐藏，不影响主信息
   try {
     const list = await artistPublicApi.getAll()
+    if (!current) return
     // 只推荐可约稿（open）画师；已排满/休息/隐藏不进导流位
     artists.value = (list || []).filter((a) => a.status === 'open').slice(0, 6)
   } catch { /* 静默失败：只显示 404 主体 */ }

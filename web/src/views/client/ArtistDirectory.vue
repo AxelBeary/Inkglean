@@ -8,15 +8,33 @@
         </RouterLink>
         <nav class="dir-nav" :aria-label="$t('artists.navLabel')">
           <RouterLink class="dir-nav-link dir-home" to="/">{{ $t('forArtists.navHome') }}</RouterLink>
-          <RouterLink class="dir-nav-link is-current" to="/artists" aria-current="page">{{ $t('forArtists.navArtists') }}</RouterLink>
-          <RouterLink class="dir-nav-link" to="/for-artists">{{ $t('portal.floatNav.forArtists') }}</RouterLink>
-          <RouterLink class="dir-nav-link dir-nav-login" to="/login">{{ $t('forArtists.navLogin') }}</RouterLink>
+          <template v-if="viewer">
+            <RouterLink class="dir-nav-link" :to="workbench">{{ $t('showcaseNav.workbench') }}</RouterLink>
+            <RouterLink class="dir-nav-link" :to="'/artist/' + viewer.subdomain">{{ $t('showcaseNav.mine') }}</RouterLink>
+          </template>
+          <template v-else>
+            <RouterLink class="dir-nav-link" to="/for-artists">{{ $t('portal.floatNav.forArtists') }}</RouterLink>
+            <RouterLink class="dir-nav-link dir-nav-login" to="/login">{{ $t('forArtists.navLogin') }}</RouterLink>
+          </template>
+          <span v-if="enabled" class="dir-nav-link is-current" aria-current="page">{{ $t('showcaseNav.browse') }}</span>
           <ClientFloatingActions docked />
         </nav>
       </div>
     </header>
 
-    <div class="artists-inner">
+    <div v-if="state === 'disabled'" class="artists-inner">
+      <h1 class="dir-title">{{ $t('showcaseNav.disabled') }}</h1>
+      <RouterLink class="dir-nav-link" to="/">{{ $t('forArtists.navHome') }}</RouterLink>
+    </div>
+    <div v-else-if="state === 'error'" class="artists-inner">
+      <LandingStatePanel variant="error" :title="$t('artists.loadFailed')" :description="$t('artists.loadFailedDesc')" @retry="refresh" />
+    </div>
+    <div v-else-if="!enabled" class="artists-inner" role="status" :aria-label="$t('artists.loading')">
+      <div class="dir-grid">
+        <div v-for="i in SKELETON_COUNT" :key="i" class="dir-skeleton" aria-hidden="true"></div>
+      </div>
+    </div>
+    <div v-else class="artists-inner">
       <header class="dir-head">
         <nav class="dir-crumbs" :aria-label="$t('artists.breadcrumbLabel')">
           <RouterLink to="/" class="dir-crumb-link">{{ $t('artists.crumbHome') }}</RouterLink>
@@ -94,6 +112,8 @@
 
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUpdate, onMounted, onUnmounted, ref, watch } from 'vue'
+import { usePublicViewer } from '../../composables/usePublicViewer'
+import { useDirectoryCapability } from '../../composables/useDirectoryCapability'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
@@ -114,6 +134,8 @@ const SKELETON_COUNT = 6
 const { t } = useI18n()
 const route = useRoute()
 const router = useRouter()
+const { viewer, workbench } = usePublicViewer()
+const { enabled, state, refresh } = useDirectoryCapability()
 
 const artists = ref<ArtistListItem[]>([])
 const loading = ref(true)
@@ -191,7 +213,7 @@ const countText = computed(() => {
 })
 
 const peekArtist = computed(() =>
-  peekSlug.value ? visible.value.find((a) => a.subdomain === peekSlug.value) ?? null : null
+  enabled.value && peekSlug.value ? visible.value.find((a) => a.subdomain === peekSlug.value) ?? null : null
 )
 
 function readQueryQ(): string {
@@ -200,7 +222,7 @@ function readQueryQ(): string {
 }
 
 /**
- * 列表自身的地址（不带 hash）：navMemory 与滚动还原都以它为键。
+ * 列表自身的地址（含合法预览）：navMemory 与滚动还原都以它为键。
  * 注意：必须在「本页路由仍是列表」时求值并留存——组件卸载时 route 已切到目标页，
  * 那一刻再求值会拿到 /artist/xxx，写进去的滚动位置就永远命中不了（实测踩到过）。
  */
@@ -211,7 +233,8 @@ function listUrl(): string {
   if (q) sp.set('q', q)
   if (st !== 'all') sp.set('status', st)
   const s = sp.toString()
-  return s ? ARTIST_DIRECTORY_PATH + '?' + s : ARTIST_DIRECTORY_PATH
+  const hash = /^#peek=[a-z0-9]{2,20}$/i.test(route.hash) ? route.hash : ''
+  return ARTIST_DIRECTORY_PATH + (s ? '?' + s : '') + hash
 }
 
 /** 刷新快照（只在仍处于本页时调用：mounted / query 变化） */
@@ -255,10 +278,10 @@ watch(query, (q) => {
 
 // 列表地址记忆：URL 一变就记（画师主页的「返回」用它兜底）
 watch(
-  () => [route.path, route.query.q, route.query.status],
+  () => [enabled.value, route.path, route.query.q, route.query.status, route.hash],
   () => {
     // 只在仍停在本页时刷新：切到画师页时路由已变，此时求值会把别人的地址记进列表槽
-    if (!route.path.startsWith(ARTIST_DIRECTORY_PATH)) return
+    if (!enabled.value || route.path !== ARTIST_DIRECTORY_PATH) return
     refreshListKey()
     rememberList(listKey)
   },
@@ -282,7 +305,7 @@ function syncPeekFromHash(): void {
   // 以 route.hash 为事实源（不用 window.location.hash）：vue-router 解析过的值在两种
   // 进入方式（路由跳转 / 冷启动带 hash）下都一致，且返回/前进都会触发 route.hash 的 watch。
   const h = safeDecodeHash(route.hash || '')
-  if (h.startsWith(PEEK_PREFIX)) {
+  if (/^#peek=[a-z0-9]{2,20}$/i.test(h)) {
     const nextSlug = h.slice(PEEK_PREFIX.length) || null
     const changed = nextSlug !== peekSlug.value
     peekSlug.value = nextSlug
@@ -299,6 +322,13 @@ function syncPeekFromHash(): void {
   }
 }
 
+function directoryQuery() {
+  const result: Record<string, string> = {}
+  if (query.value.trim()) result.q = query.value.trim()
+  if (status.value !== 'all') result.status = status.value
+  return result
+}
+
 function openPeek(a: ArtistListItem): void {
   peekSlug.value = a.subdomain
   peekArtworks.value = []
@@ -313,23 +343,25 @@ function openPeek(a: ArtistListItem): void {
    */
   // 显式带齐 path/query/hash：只传 hash 依赖 resolve 继承当前 query，行为随小版本而变，写死更稳
   void router
-    .push({ path: ARTIST_DIRECTORY_PATH, query: { ...route.query }, hash: PEEK_PREFIX + a.subdomain })
+    .push({ path: ARTIST_DIRECTORY_PATH, query: directoryQuery(), hash: PEEK_PREFIX + a.subdomain })
     .catch(() => { /* 同址重复，忽略 */ })
   void loadPeekArtworks(a.subdomain)
 }
 
+let peekRequest = 0
 async function loadPeekArtworks(subdomain: string): Promise<void> {
+  const current = ++peekRequest
   try {
     const gallery = await artistPublicApi.getPublicGallery(subdomain)
     // 用户可能已切到别的画师或关掉预览：只回填仍然匹配的那次
-    if (peekSlug.value === subdomain) {
+    if (current === peekRequest && enabled.value && peekSlug.value === subdomain) {
       peekArtworks.value = (gallery.artworks || [])
         .slice(0, 3)
         .map((w) => ({ id: w.id, image_path: w.image_path }))
     }
   } catch {
     // 画廊端点失败不影响预览本体（仅当仍停留在同一画师时才清空，避免慢失败覆盖新画师作品）
-    if (peekSlug.value === subdomain) {
+    if (current === peekRequest && enabled.value && peekSlug.value === subdomain) {
       peekArtworks.value = []
     }
   }
@@ -347,7 +379,7 @@ function closePeek(): void {
   peekSlug.value = null
   if ((route.hash || '').startsWith(PEEK_PREFIX)) {
     void router
-      .replace({ path: ARTIST_DIRECTORY_PATH, query: { ...route.query } })
+      .replace({ path: ARTIST_DIRECTORY_PATH, query: directoryQuery() })
       .catch(() => { /* 同址重复，忽略 */ })
   }
 }
@@ -381,11 +413,13 @@ onBeforeUpdate(() => {
   })
 })
 
-function goArtist(subdomain: string): void {
+function goArtist(subdomain: string, workId?: number): void {
+  if (!enabled.value) return
   if (typeof subdomain !== 'string' || !/^[a-z0-9]{2,20}$/i.test(subdomain)) return
   rememberLeave(subdomain)
   peekPushed = false
-  void router.push(`/artist/${subdomain}`)
+  const work = workId && Number.isSafeInteger(workId) && workId > 0 ? '?work=' + workId : ''
+  void router.push(`/artist/${subdomain}${work}`)
 }
 
 // ─── 滚动位置：离开时记，回来时按列表 URL 命中后恢复 ───
@@ -398,16 +432,18 @@ function onScroll(): void {
   lastScrollY = window.scrollY || window.pageYOffset || 0
 }
 function rememberScroll(): void {
-  if (!listKey) return
+  if (!listKey || !enabled.value || loading.value) return
   rememberListScroll(listKey, lastScrollY)
 }
 function restoreScroll(): void {
   // #145-26: 请求在途时离开页面，晚到的 restoreScroll 不能滚新页面、更不能消费滚动记录
-  if (disposed) return
+  if (disposed || route.path !== ARTIST_DIRECTORY_PATH) return
   const y = consumeListScroll(listKey)
   if (y == null) return
   // 等列表真正渲染出来再滚：文档还没高时 scrollTo 会被夹回 0
-  void nextTick(() => window.scrollTo({ top: y, behavior: 'auto' }))
+  void nextTick(() => {
+    if (!disposed && enabled.value && route.path === ARTIST_DIRECTORY_PATH) window.scrollTo({ top: y, behavior: 'auto' })
+  })
 }
 
 // hash 变化（后退关预览 / 前进再开）→ 同步预览状态。
@@ -415,19 +451,26 @@ function restoreScroll(): void {
 // 而 route.hash 是路由层的事实源，两条路都会走到这里。
 watch(
   () => route.hash,
-  () => syncPeekFromHash()
+  () => {
+    if (enabled.value && route.path === ARTIST_DIRECTORY_PATH) syncPeekFromHash()
+  }
 )
 
 // ─── 数据 ───
 
+let request = 0
 async function load(): Promise<void> {
+  const current = ++request
   loading.value = true
   loadError.value = false
   errorDetail.value = ''
   try {
-    artists.value = await artistPublicApi.getAll()
+    const result = await artistPublicApi.getAll()
+    if (disposed || current !== request || !enabled.value) return
+    artists.value = result
     writeArtistListCache(artists.value)
   } catch (err) {
+    if (disposed || current !== request || !enabled.value) return
     clearArtistListCache()
     loadError.value = true
     artists.value = []
@@ -436,7 +479,7 @@ async function load(): Promise<void> {
     // toast 只是补充（会消失），状态表达由上面的失败面板承担
     ElMessage.error(msg || t('artists.loadFailed'))
   } finally {
-    loading.value = false
+    if (current === request) loading.value = false
   }
 }
 
@@ -446,10 +489,21 @@ function reload(): void {
   void load()
 }
 
-onMounted(async () => {
-  refreshListKey()
+onMounted(() => {
   window.addEventListener('scroll', onScroll, { passive: true })
   window.addEventListener('pagehide', rememberScroll)
+})
+
+watch(enabled, async allowed => {
+  if (!allowed) {
+    if (state.value === 'checking' && listKey && !loading.value) rememberListScroll(listKey, lastScrollY)
+    ++request
+    ++peekRequest
+    artists.value = []
+    peekSlug.value = null
+    peekArtworks.value = []
+    return
+  }
   syncPeekFromHash()
 
   // 从画师主页返回：60s 内的同一份列表直接复用，不重复请求
@@ -460,11 +514,12 @@ onMounted(async () => {
   } else {
     await load()
   }
-  restoreScroll()
+  if (enabled.value && !loadError.value) restoreScroll()
 })
 
 onUnmounted(() => {
   disposed = true
+  ++peekRequest
   window.removeEventListener('scroll', onScroll)
   window.removeEventListener('pagehide', rememberScroll)
   rememberScroll()
@@ -491,7 +546,8 @@ onUnmounted(() => {
   max-width: 1000px;
   margin: 0 auto;
   padding: 0 var(--sp-4);
-  height: 56px;
+  min-height: 56px;
+  flex-wrap: wrap;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -519,12 +575,14 @@ onUnmounted(() => {
 }
 .dir-nav {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 20px;
   font-size: 13px;
 }
 .dir-nav-link {
   display: inline-flex;
+  min-height: 44px;
   align-items: center;
   color: var(--portal-text-dim);
   text-decoration: none;

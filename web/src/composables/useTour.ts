@@ -6,7 +6,7 @@
  *   跨嵌套路由切换（ArtistLayoutRoute 常驻）不丢进度。
  * - 稳健优先：目标元素找不到时轮询等待（懒加载路由/组件晚挂载都兜住），超时自动跳过该步；
  *   路由跳转失败或导览被停止时立即收尾，不留半截浮层。
- * - 持久化：首次进入自动启动的标记走 localStorage（safe 封装，键带 inkglean 前缀）；
+ * - 持久化：曾经主动启动的标记走 localStorage（safe 封装，键带 inkglean 前缀）；
  *   start() 不做 seen 检查——OnboardingCard 主按钮即「重置/再看一遍」入口。
  */
 import { computed, reactive } from 'vue'
@@ -242,7 +242,7 @@ export function start(steps: TourStep[] = [...DEFAULT_TOUR_STEPS]): void {
   state.ready = false
   state.targetEl = null
   state.rect = null
-  // 启动即记 seen：中途刷新不会再次自动弹（按钮「再看一遍」不受影响）
+  // 启动即记 seen：保留旧版记录（按钮「再看一遍」不受影响）
   markSeen()
   void goTo(0)
 }

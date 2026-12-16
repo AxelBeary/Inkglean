@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist } from './setup.js'
 import { buildApp } from '../src/app.js'
+import { createSession } from '../src/features/auth/auth.service.js'
 import * as styleService from '../src/features/pricing/style.service.js'
 import * as stylePricingService from '../src/features/pricing/style-pricing.service.js'
 
@@ -278,7 +279,7 @@ describe('SPEC-PRICE-2 计价引擎 (calculateStylePrice)', () => {
 
 // ─── 路由测试 ───
 
-describe('calculate-style-price 路由（SPEC-PRICE-2 唯一算价入口）', () => {
+describe('calculate-style-price 路由（SPEC-PRICE-2 共用计价引擎）', () => {
   let app: FastifyInstance
   beforeEach(async () => {
     cleanDb()
@@ -286,6 +287,83 @@ describe('calculate-style-price 路由（SPEC-PRICE-2 唯一算价入口）', ()
     await app.ready()
   })
   afterEach(() => app.close())
+
+  const manualPricing = '/api/artist/manual-pricing'
+  const manualStyles = '/api/artist/manual-styles'
+  const manualQuote = '/api/artist/manual-calculate-style-price'
+
+  it('本人录单的配置和试算都需要画师登录', async () => {
+    expect((await app.inject({ url: manualPricing })).statusCode).toBe(401)
+    expect((await app.inject({ url: manualStyles })).statusCode).toBe(401)
+    const quote = await app.inject({ method: 'POST', url: manualQuote, payload: { styleSizeId: 1 } })
+    expect(quote.statusCode).toBe(401)
+  })
+
+  it('隐藏新店无画风也能加载配置并录入无偿单，主页保持隐藏', async () => {
+    const artist = seedArtist({ status: 'hidden' })
+    const cookies = { artist_token: createSession(artist.id, artist.token_version) }
+    const pricing = await app.inject({ url: manualPricing, cookies })
+    expect(pricing.statusCode).toBe(200)
+    expect(pricing.json()).toEqual({ styles: [], installments: expect.any(Array), discountEnabled: false })
+    const order = await app.inject({
+      method: 'POST', url: '/api/artist/orders/manual', cookies,
+      payload: { clientQq: '654321', freeOrder: true }
+    })
+    expect(order.statusCode).toBe(200)
+    expect(db.prepare('SELECT status FROM artists WHERE id = ?').get(artist.id)).toEqual({ status: 'hidden' })
+  })
+
+  it('隐藏店录单沿用公开配置和商用增项报价，访客仍不可见', async () => {
+    const { artist, sizeBody, saBg, saCommercial } = setupStandardScene()
+    const cookies = { artist_token: createSession(artist.id, artist.token_version) }
+    const publicPricing = '/api/public/pricing/price-test'
+    const publicQuote = '/api/public/calculate-style-price'
+    const payload = {
+      styleSizeId: sizeBody.id,
+      addons: [{ styleAddonId: saBg.id }, { styleAddonId: saCommercial.id }]
+    }
+    const publicPayload = { subdomain: artist.subdomain, ...payload }
+    const visible = await app.inject({ url: publicPricing })
+    const listed = await app.inject({ method: 'POST', url: publicQuote, payload: publicPayload })
+    expect(visible.statusCode).toBe(200)
+    expect(listed.json().totalCents).toBe(112500)
+    db.prepare("UPDATE artists SET status = 'hidden' WHERE id = ?").run(artist.id)
+    expect((await app.inject({ url: publicPricing })).statusCode).toBe(404)
+    expect((await app.inject({ url: '/api/public/styles/price-test' })).statusCode).toBe(404)
+    expect((await app.inject({ method: 'POST', url: publicQuote, payload: publicPayload })).statusCode).toBe(404)
+    const pricing = await app.inject({ url: manualPricing, cookies })
+    expect(pricing.statusCode).toBe(200)
+    expect(pricing.json()).toEqual(visible.json())
+    const styles = await app.inject({ url: manualStyles, cookies })
+    expect(styles.statusCode).toBe(200)
+    expect(styles.json()).toEqual(visible.json().styles)
+    const quote = await app.inject({ method: 'POST', url: manualQuote, cookies, payload })
+    expect(quote.statusCode).toBe(200)
+    expect(quote.json()).toEqual(listed.json())
+  })
+
+  it('录单试算只接受本人的可约尺寸，保留参数校验', async () => {
+    const { artist, sizeHead } = setupStandardScene()
+    const other = seedArtist()
+    const cookies = { artist_token: createSession(other.id, other.token_version) }
+    const config = await app.inject({ url: manualPricing, cookies })
+    expect(config.json().styles).toEqual([])
+    expect((await app.inject({ url: manualStyles, cookies })).json()).toEqual([])
+    const foreign = await app.inject({
+      method: 'POST', url: manualQuote, cookies,
+      payload: { styleSizeId: sizeHead.id, subdomain: artist.subdomain }
+    })
+    expect(foreign.statusCode).toBe(404)
+    expect(foreign.json().code).toBe('STYLE_SIZE_NOT_FOUND')
+    const owner = { artist_token: createSession(artist.id, artist.token_version) }
+    const invalid = await app.inject({ method: 'POST', url: manualQuote, cookies: owner, payload: {} })
+    expect(invalid.statusCode).toBe(400)
+    db.prepare("UPDATE style_sizes SET display_status = 'closed' WHERE id = ?").run(sizeHead.id)
+    const closed = await app.inject({
+      method: 'POST', url: manualQuote, cookies: owner, payload: { styleSizeId: sizeHead.id }
+    })
+    expect(closed.json().code).toBe('STYLE_SIZE_NOT_AVAILABLE')
+  })
 
   it('TC-RT-01: 正常计算 200', async () => {
     const scene = setupStandardScene()
