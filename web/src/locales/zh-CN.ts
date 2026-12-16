@@ -2451,6 +2451,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     tabDisplay: '显示与字号',
     groupNotify: '通知',
     groupDashboard: '仪表盘',
+    // REQ-045 W6：布局模板分享面板（导出/导入）
+    groupTemplateTransfer: '布局模板分享',
+    templateApplied: '已应用导入的布局模板',
     groupFont: '字号',
     groupAppearance: '外观',
     groupAnimation: '动画',

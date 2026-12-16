@@ -98,6 +98,17 @@
           </div>
         </div>
 
+        <!-- REQ-045 W6：布局模板分享面板（挂接 I22 TemplateTransferPanel）。
+             导入确认后把净化后的白名单 dashboard 字段走既有 mutate 链路落盘；取消不发事件，零副作用。 -->
+        <div class="pref-group">
+          <div class="pref-group-head">{{ $t('preferences.groupTemplateTransfer') }}</div>
+          <TemplateTransferPanel
+            :dashboard-prefs="prefs"
+            :showcase-config="profileShowcase"
+            @apply="onTemplateApply"
+          />
+        </div>
+
         <div class="pref-save-bar">
           <el-button type="primary" @click="save" :loading="saving" :disabled="loadFailed">{{ $t('settings.save') }}</el-button>
         </div>
@@ -238,6 +249,8 @@ import { FONT_SIZE_MIN, FONT_SIZE_MAX, readFontSize, applyFontSize, writeFontSiz
 import { ANIM_SPEED_MIN, ANIM_SPEED_MAX, ANIM_SPEED_STEP, readAnimSpeed, applyAnimSpeed, writeAnimSpeed, readReduceMotion, applyReduceMotion, writeReduceMotion } from '../../utils/animSpeed'
 // 自定义首页批一（v70）：抽屉入口 + 页面宽度控件（与抽屉共用同一份 prefs 控制器）
 import DashboardPrefsDrawer from '../../components/artist/dashboard/DashboardPrefsDrawer.vue'
+import TemplateTransferPanel from '../../components/artist/dashboard/TemplateTransferPanel.vue'
+import type { TemplateSharePackageV1 } from '../../utils/templateTransfer'
 import { DASHBOARD_PREFS_KEY, useDashboardPrefs, PAGE_MAX_MIN, PAGE_MAX_MAX, PAGE_MAX_STEP, PAGE_MAX_DEFAULT, clampPageMax } from '../../utils/dashboard-prefs'
 
 const { t } = useI18n()
@@ -262,6 +275,8 @@ provide(DASHBOARD_PREFS_KEY, prefsCtrl)
 const { prefs } = prefsCtrl
 /** 「自定义我的首页」抽屉开关 */
 const drawerOpen = ref(false)
+/** REQ-045 W6：画师门店样式只读配置（从已拉取的 profile 摘白名单三键，仅作模板导出展示，不落盘） */
+const profileShowcase = ref<Record<string, unknown> | null>(null)
 /** 页面位置三档（读自 prefs；未加载时按服务端默认 center 展示，控件禁用） */
 const pageAlign = computed(() => prefs.value?.pageAlign ?? 'center')
 /** 最大宽度滑杆草稿：input 只更新此值（旁边数字同步），松手 change 才提交 */
@@ -281,6 +296,25 @@ function onPageMaxChange(value: number) {
   const next = clampPageMax(value)
   pageMaxDraft.value = next
   void prefsCtrl.mutate(d => { d.pageMax = next })
+}
+
+/** REQ-045 W6：导入确认——把净化后的白名单 dashboard 字段经既有 prefsCtrl.mutate 安全落盘
+ *  （F0264 在途守卫、#188-8 世代守卫、失败回滚均由控制器内部承担；取消路径面板不发事件，本函数不会被触发）。 */
+async function onTemplateApply(pkg: TemplateSharePackageV1) {
+  const d = pkg.dashboard
+  if (!d) return // 面板已净化，但防御性早退：无 dashboard 字段时零改动
+  const ok = await prefsCtrl.mutate(draft => {
+    if (d.order) draft.order = [...d.order]
+    if (d.hidden) draft.hidden = [...d.hidden]
+    if (d.width) draft.width = { ...draft.width, ...d.width }
+    if (d.density) draft.density = { ...draft.density, ...d.density }
+    if (d.scheduleStyle) draft.scheduleStyle = d.scheduleStyle
+    if (d.greetStyle) draft.greetStyle = d.greetStyle
+    if (d.pageAlign) draft.pageAlign = d.pageAlign
+    if (typeof d.pageMax === 'number') draft.pageMax = clampPageMax(d.pageMax)
+  })
+  if (ok) ElMessage.success(t('preferences.templateApplied'))
+  // 失败时 mutate 内部已报错并回滚快照，这里不重复弹
 }
 
 // ─── 818-A: 后台字号滑块（localStorage 持久化，watch 即时生效，默认 15px） ───
@@ -360,6 +394,12 @@ async function loadPreferences() {
   try {
     const profile = await artistApi.getProfile()
     form.notifyEnabled = !!profile.notify_enabled
+    // REQ-045 W6：摘出门店样式只读配置（模板/配色/强调色，供模板导出面板，不改不落盘）
+    profileShowcase.value = {
+      templateId: profile.template_id,
+      paletteId: profile.palette_id,
+      accentColor: profile.accent_color
+    }
     // 822 批：null/空 = 仪表盘（默认行为），不再回退 queue（旧口径下 queue 实为死值）
     form.dashboardDefaultPanel = profile.dashboard_default_panel || 'dashboard'
 

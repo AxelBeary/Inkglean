@@ -2431,6 +2431,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     tabDisplay: 'Display & Font',
     groupNotify: 'Notifications',
     groupDashboard: 'Dashboard',
+    // REQ-045 W6: layout template sharing panel (export/import)
+    groupTemplateTransfer: 'Layout template sharing',
+    templateApplied: 'Imported layout template applied',
     groupFont: 'Font size',
     groupAppearance: 'Appearance',
     groupAnimation: 'Motion',

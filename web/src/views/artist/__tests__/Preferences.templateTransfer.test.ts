@@ -1,0 +1,163 @@
+// REQ-045 W6-PrefsLock：Preferences 挂接 TemplateTransferPanel（I22 面板）回归
+// 1) 面板在「通用」页签的布局模板分享卡内挂载，收到 prefs 与门店样式只读配置；
+// 2) @apply 携带净化模板包 → 白名单 dashboard 字段经既有 prefsCtrl.mutate 落盘（一次 PUT 全量）；
+// 3) 模板包无 dashboard 字段 → 零 PUT、零副作用（取消路径由面板保证不发事件）。
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import { defineComponent } from 'vue'
+
+const h = vi.hoisted(() => ({
+  getProfile: vi.fn(),
+  updateProfile: vi.fn(),
+  getDashboardPrefs: vi.fn(),
+  putDashboardPrefs: vi.fn(),
+  msgSuccess: vi.fn(),
+  msgError: vi.fn(),
+  msgWarning: vi.fn(),
+  toggleArtistTheme: vi.fn()
+}))
+
+vi.mock('vue-i18n', () => ({
+  useI18n: () => ({ t: (key: string) => key })
+}))
+
+vi.mock('element-plus', () => ({
+  ElMessage: { success: h.msgSuccess, error: h.msgError, warning: h.msgWarning, info: vi.fn() },
+  ElMessageBox: { confirm: vi.fn(() => Promise.resolve('confirm')) }
+}))
+
+vi.mock('../../../api/index.js', () => ({
+  artistApi: {
+    getProfile: h.getProfile,
+    updateProfile: h.updateProfile,
+    getDashboardPrefs: h.getDashboardPrefs,
+    putDashboardPrefs: h.putDashboardPrefs
+  }
+}))
+
+vi.mock('../../../stores/theme.js', () => ({
+  useThemeStore: () => ({ isArtistInk: false, toggleArtistTheme: h.toggleArtistTheme })
+}))
+
+// 面板打桩：只保留 props/emits 契约（挂载断言 + $emit('apply') 触发父级处理）
+vi.mock('../../../components/artist/dashboard/TemplateTransferPanel.vue', () => ({
+  default: defineComponent({
+    name: 'TemplateTransferPanel',
+    props: { dashboardPrefs: { type: Object, default: null }, showcaseConfig: { type: Object, default: null } },
+    emits: ['apply'],
+    template: '<div class="ttp-stub" />'
+  })
+}))
+
+// 抽屉打桩：避免其 onMounted 取数干扰本用例的调用计数
+vi.mock('../../../components/artist/dashboard/DashboardPrefsDrawer.vue', () => ({
+  default: defineComponent({ name: 'DashboardPrefsDrawer', template: '<div class="drawer-stub" />' })
+}))
+
+import Preferences from '../Preferences.vue'
+import TemplateTransferPanel from '../../../components/artist/dashboard/TemplateTransferPanel.vue'
+import { TEMPLATE_SHARE_FORMAT } from '../../../utils/templateTransfer'
+import type { DashboardPrefs } from '../../../api/types'
+
+/** 服务端归一化基线 prefs（GET 永远返回完整合法值） */
+const BASE_PREFS: DashboardPrefs = {
+  v: 1,
+  order: ['greet', 'plaque', 'stats', 'schedule', 'todo', 'guestbook', 'activity', 'announcement', 'onboarding', 'quick'],
+  hidden: [],
+  width: {},
+  density: {},
+  scheduleStyle: 'bars',
+  greetStyle: 'plain',
+  pageAlign: 'center',
+  pageMax: 1350
+}
+
+const PROFILE = {
+  notify_enabled: 1,
+  dashboard_default_panel: null,
+  quick_actions: null,
+  template_id: 'classic',
+  palette_id: 'paper',
+  accent_color: '#356B69'
+}
+
+function mountPreferences() {
+  return mount(Preferences, {
+    global: {
+      mocks: { $t: (key: string) => key },
+      directives: { loading: () => {} }
+    }
+  })
+}
+
+describe('Preferences 布局模板分享面板挂接（W6）', () => {
+  beforeEach(() => {
+    h.getProfile.mockReset().mockResolvedValue({ ...PROFILE })
+    h.updateProfile.mockReset().mockResolvedValue({})
+    h.getDashboardPrefs.mockReset().mockResolvedValue({ ...BASE_PREFS, order: [...BASE_PREFS.order], width: { ...BASE_PREFS.width }, density: { ...BASE_PREFS.density } })
+    h.putDashboardPrefs.mockReset().mockImplementation(async (payload: DashboardPrefs) => JSON.parse(JSON.stringify(payload)))
+    h.msgSuccess.mockClear()
+    h.msgError.mockClear()
+  })
+
+  it('面板挂载并收到 prefs 与门店样式只读配置', async () => {
+    const wrapper = mountPreferences()
+    await flushPromises()
+
+    const panel = wrapper.findComponent(TemplateTransferPanel)
+    expect(panel.exists()).toBe(true)
+    expect(panel.props('dashboardPrefs')).toEqual(BASE_PREFS)
+    expect(panel.props('showcaseConfig')).toEqual({ templateId: 'classic', paletteId: 'paper', accentColor: '#356B69' })
+  })
+
+  it('@apply 携带白名单 dashboard 字段 → 经 mutate 一次 PUT 全量落盘并弹成功', async () => {
+    const wrapper = mountPreferences()
+    await flushPromises()
+    h.putDashboardPrefs.mockClear()
+
+    const importedOrder = [...BASE_PREFS.order].reverse()
+    wrapper.findComponent(TemplateTransferPanel).vm.$emit('apply', {
+      format: TEMPLATE_SHARE_FORMAT,
+      exportedAt: '2026-01-01T00:00:00.000Z',
+      dashboard: {
+        order: importedOrder,
+        hidden: ['greet'],
+        width: { stats: 'full' },
+        density: { todo: 5 },
+        scheduleStyle: 'ledger',
+        greetStyle: 'seal',
+        pageAlign: 'left',
+        pageMax: 1100
+      }
+    })
+    await flushPromises()
+
+    expect(h.putDashboardPrefs).toHaveBeenCalledTimes(1)
+    const payload = h.putDashboardPrefs.mock.calls[0][0] as DashboardPrefs
+    expect(payload.order).toEqual(importedOrder)
+    expect(payload.hidden).toEqual(['greet'])
+    expect(payload.width).toEqual({ stats: 'full' })
+    expect(payload.density).toEqual({ todo: 5 })
+    expect(payload.scheduleStyle).toBe('ledger')
+    expect(payload.greetStyle).toBe('seal')
+    expect(payload.pageAlign).toBe('left')
+    expect(payload.pageMax).toBe(1100)
+    expect(h.msgSuccess).toHaveBeenCalledWith('preferences.templateApplied')
+  })
+
+  it('@apply 无 dashboard 字段 → 零 PUT 零弹窗（取消/空包零副作用）', async () => {
+    const wrapper = mountPreferences()
+    await flushPromises()
+    h.putDashboardPrefs.mockClear()
+
+    wrapper.findComponent(TemplateTransferPanel).vm.$emit('apply', {
+      format: TEMPLATE_SHARE_FORMAT,
+      exportedAt: '2026-01-01T00:00:00.000Z'
+    })
+    await flushPromises()
+
+    expect(h.putDashboardPrefs).not.toHaveBeenCalled()
+    expect(h.msgSuccess).not.toHaveBeenCalled()
+    expect(h.msgError).not.toHaveBeenCalled()
+  })
+})
