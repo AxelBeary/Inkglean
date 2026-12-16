@@ -115,14 +115,19 @@ export async function orderActionRoutes(fastify: FastifyInstance) {
         properties: {
           deadline: { type: ['string', 'null'], maxLength: 50 },
           // D-1（R-5）: 乐观锁版本（不传 = 兼容期服务层取当前版本，行为不变）
-          version: { type: 'integer', minimum: 1 }
+          version: { type: 'integer', minimum: 1 },
+          // REQ-045（v90）：订单时区（合法 IANA；显式 null = 清除；不传 = 不碰）；
+          // 非法值由服务层 isValidIanaTimezone 拒为 400 VALIDATION
+          orderTimezone: { type: ['string', 'null'], maxLength: 64 },
+          // REQ-045：日期变更附言（只进 order_date_events，不影响任何列值）
+          dateNote: { type: ['string', 'null'], maxLength: 200 }
         },
         additionalProperties: false
       }
     }
   }, async (request: FastifyRequest) => {
-    const { deadline, version } = request.body as { deadline: string | null; version?: number }
-    return enrichOrderForArtist(orderService.updateDeadline(request.order.id, deadline, version), request.artist.id)
+    const { deadline, version, orderTimezone, dateNote } = request.body as { deadline: string | null; version?: number; orderTimezone?: string | null; dateNote?: string | null }
+    return enrichOrderForArtist(orderService.updateDeadline(request.order.id, deadline, version, { orderTimezone, dateNote }), request.artist.id)
   })
 
   /**
@@ -138,14 +143,16 @@ export async function orderActionRoutes(fastify: FastifyInstance) {
         properties: {
           startDate: { type: ['string', 'null'], maxLength: 10 },
           // D-1（R-5）: 乐观锁版本（不传 = 兼容期服务层取当前版本，行为不变）
-          version: { type: 'integer', minimum: 1 }
+          version: { type: 'integer', minimum: 1 },
+          // REQ-045：日期变更附言（值确实变化时同事务写 order_date_events）
+          dateNote: { type: ['string', 'null'], maxLength: 200 }
         },
         additionalProperties: false
       }
     }
   }, async (request: FastifyRequest) => {
-    const { startDate, version } = request.body as { startDate: string | null; version?: number }
-    return enrichOrderForArtist(orderService.updateStartDate(request.order.id, startDate, version), request.artist.id)
+    const { startDate, version, dateNote } = request.body as { startDate: string | null; version?: number; dateNote?: string | null }
+    return enrichOrderForArtist(orderService.updateStartDate(request.order.id, startDate, version, { dateNote }), request.artist.id)
   })
 
   /**

@@ -12,6 +12,8 @@ import db from '../../db/connection.js'
 import type { ArtistOrderRow } from '../../types/entities.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { withIdempotency, readIdempotencyKey } from '../../shared/idempotency.js'
+import { listOrderDateEvents } from './order-date-events.service.js'
+import { buildDesensitizedOrderSummary } from './order-summary.serializer.js'
 
 // ============================================
 // 订单路由 - 画师端列表/队列/统计子插件（从 order.routes.ts 拆出）
@@ -113,7 +115,58 @@ export async function orderListRoutes(fastify: FastifyInstance) {
    */
   fastify.get('/api/artist/orders/:id', { preHandler: [requireAuth, requireOwnOrder] }, async (request: FastifyRequest) => {
     // B1 修复：增强逻辑抽至 enrichOrderForArtist，与所有变更端点统一
-    return enrichOrderForArtist(request.order, request.artist.id)
+    // REQ-045（v90）：附带 orderTimezone / 三轨日期 / dateHistory（源自 order_date_events）
+    const enriched = enrichOrderForArtist(request.order, request.artist.id)
+    return {
+      ...enriched,
+      orderTimezone: request.order.order_timezone ?? null,
+      buyerExpectedDate: request.order.buyer_expected_date ?? null,
+      confirmedDeliveryDate: request.order.confirmed_delivery_date ?? null,
+      dateHistory: listOrderDateEvents(db, request.order.id)
+    }
+  })
+
+  /**
+   * GET /api/artist/orders/:id/summary
+   * REQ-045（I23 · T22）：白名单脱敏摘要真路由。
+   * 挂 requireAuth + requireOwnOrder（跨画师一律 404 不暴露存在性，现行惯例）。
+   * 响应由 buildDesensitizedOrderSummary 白名单构造——trackToken / clientQq /
+   * artistNote / 交付直链等敏感键在类型与运行时两侧都无通路，输出 0 出现。
+   * statements 由 order_date_events 真实历史映射：只含 actor + 中性变更事实 + recordedAt。
+   */
+  fastify.get('/api/artist/orders/:id/summary', { preHandler: [requireAuth, requireOwnOrder] }, async (request: FastifyRequest) => {
+    const order = request.order
+    const events = listOrderDateEvents(db, order.id)
+    // 当前节点名（只取名字，不取进度/话术；按画师归属限定防跨画师探测节点）
+    const stageRow = order.current_stage_id
+      ? db.prepare('SELECT name FROM artist_workflow_stages WHERE id = ? AND artist_id = ?')
+          .get(order.current_stage_id, request.artist.id) as { name: string } | undefined
+      : undefined
+    // 日期变更历史 → 单方记录说明（actor + 中性事实 + recordedAt，附言原样承载）
+    const statements = events.map(e => ({
+      actor: e.actorRole,
+      content: e.note
+        ? `日期字段 ${e.field} 由 ${e.oldValue ?? '未记录'} 改为 ${e.newValue ?? '未记录'}（附言：${e.note}）`
+        : `日期字段 ${e.field} 由 ${e.oldValue ?? '未记录'} 改为 ${e.newValue ?? '未记录'}`,
+      recordedAt: e.createdAt ?? ''
+    }))
+    return buildDesensitizedOrderSummary({
+      siteName: request.artist.name,
+      orderNo: order.order_no,
+      status: order.status,
+      tierName: order.tier_name ?? null,
+      artistName: order.artist_name ?? request.artist.name,
+      createdAt: order.created_at,
+      updatedAt: order.updated_at,
+      currentStageName: stageRow?.name ?? null,
+      finalPriceCents: order.final_price_cents ?? null,
+      paidTotalCents: order.paid_total_cents ?? null,
+      extraItems: (order.extraItems ?? []).map(item => ({ name: item.name, priceCents: item.price_cents })),
+      rawDeadline: order.deadline ?? null,
+      rawStartDate: order.start_date ?? null,
+      orderTimezone: order.order_timezone ?? null,
+      statements
+    })
   })
 
   /**

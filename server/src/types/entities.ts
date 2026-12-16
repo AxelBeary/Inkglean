@@ -100,6 +100,13 @@ export interface Order {
   queue_zone: 'formal' | 'buffer'
   current_stage_id: number | null
   deadline: string | null
+  // REQ-045（v90）：订单时区 + 三轨日期（画师截稿 / 买家期望 / 双方确认交付）。
+  // 全部可空：老单 NULL 不补造历史；任何写路径不得跨轨覆盖（confirmed_delivery_date
+  // 只能由确认交付链路写，deadline 接口碰都不碰）。可选属性 = 仅 SELECT o.* 读路径携带，
+  // 不强制历史构造方补齐。
+  order_timezone?: string | null
+  buyer_expected_date?: string | null
+  confirmed_delivery_date?: string | null
   paid_total_cents: number
   // v81: 过程稿对客户可见开关（0=关，客户看不到任何过程稿）+ 免费修改次数（0=不限）
   preview_visible_to_client: number
