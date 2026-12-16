@@ -60,8 +60,9 @@ function buildStyle(): ManagerStyleRow {
   return { id: 1, name: 'Q版', sort_order: 0, is_active: 1, sizes: [size], addons: [addon] }
 }
 
-function mountCard(isFirst: boolean, isLast: boolean) {
+function mountCard(isFirst: boolean, isLast: boolean, attach = false) {
   return mount(StyleCard, {
+    ...(attach ? { attachTo: document.body } : {}),
     props: {
       style: buildStyle(),
       locked: false,
@@ -107,14 +108,18 @@ describe('StyleCard REQ-045 S03Touch：↑↓ 调序按钮', () => {
   })
 
   it('键盘可达：原生 type=button 可聚焦，聚焦后命中焦点环选择器', async () => {
-    const wrapper = mountCard(false, false)
-    const [up] = wrapper.findAll('.style-move-btn')
-    expect(up.attributes('type')).toBe('button')
-    up.element.focus()
-    expect(document.activeElement).toBe(up.element)
-    await up.trigger('focus')
-    // 样式表中焦点环绑在 :focus-visible（组件内已声明），这里断言类名/元素存在即可编译期锁住入口
-    expect(up.classes()).toContain('style-move-btn')
+    const wrapper = mountCard(false, false, true)
+    try {
+      const [up] = wrapper.findAll('.style-move-btn')
+      expect(up.attributes('type')).toBe('button')
+      ;(up.element as HTMLElement).focus()
+      expect(document.activeElement).toBe(up.element)
+      await up.trigger('focus')
+      // 样式表中焦点环绑在 :focus-visible（组件内已声明），这里断言类名/元素存在即可编译期锁住入口
+      expect(up.classes()).toContain('style-move-btn')
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('aria-label 走 i18n 词条（含分组 label），不硬编码文案', () => {

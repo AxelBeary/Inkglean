@@ -91,7 +91,7 @@ function buildSummary(overrides?: {
 
 // ─── Element Plus 组件桩（el-dialog 默认 jsdom 不渲染 teleport 弹层） ───
 
-const globalOpts: ComponentMountingOptions<OrderSummaryExportDialog>['global'] = {
+const globalOpts: ComponentMountingOptions<typeof OrderSummaryExportDialog>['global'] = {
   stubs: {
     'el-dialog': {
       name: 'ElDialog',
