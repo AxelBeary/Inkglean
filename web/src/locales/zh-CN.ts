@@ -2913,7 +2913,58 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       downloaded: '诊断包已下载', downloadFailed: '诊断包下载失败', downloadTimeout: '下载超时，请重试',
       diskNote: '仅供参考',
       statusOk: '正常', statusWarn: '警告', statusFail: '异常',
-      emptyHint: '点击「开始检查」运行 8 项系统检查'
+      statusUnknown: '未知', statusStale: '已过期',
+      emptyHint: '点击「开始检查」运行 8 项系统检查',
+      // REQ-045 I06: 检查时点与新鲜度标签（结果为时点快照，超过 5 分钟视为过期）
+      checkedAtLabel: '本次检查完成', checkedAtHint: '结果为检查时点的快照，超过 5 分钟视为过期，不代表当前状态',
+      freshTag: '刚检查', staleTag: '已过期，建议重新检测',
+      // REQ-045 I06: 分项卡元数据（来源 / 影响范围 / 建议动作）
+      sourceLabel: '检查来源', impactLabel: '影响范围', actionLabel: '建议动作',
+      sourceInternal: '站内实时自检', sourceUncovered: '未覆盖',
+      impact: {
+        db: '订单、留言与画师等全部业务数据的读写',
+        migration: '数据库结构版本，落后时新功能字段缺失',
+        uploads: '参考图与过程稿上传落盘',
+        disk: '上传与备份的剩余空间，低于水位时上传被拒',
+        integrity: '订单关联数据一致性，孤儿记录需人工修复',
+        backup: '灾难恢复能力，取决于备份是否最新',
+        secret: '会话令牌安全，弱密钥生产环境将拒绝启动',
+        node: '运行环境版本（信息项）',
+        fallback: '该项影响范围暂无说明'
+      },
+      action: {
+        db: '若异常：检查数据库文件与磁盘挂载后重试',
+        migration: '若落后：在服务器执行更新命令应用迁移',
+        uploads: '若不可访问：检查上传目录权限与挂载',
+        disk: '若低于水位：清理或扩容磁盘后再开放上传',
+        integrity: '若有孤儿记录：核对订单数据并人工修复',
+        backup: '若过期：运行备份脚本并确认定时任务',
+        secret: '若为弱值：更换强随机 SESSION_SECRET 后重启',
+        node: '信息项，无需处理',
+        fallback: '展开详情排查，或联系运维'
+      },
+      // REQ-045 I06: 未覆盖能力（如实占位，恒未知，不代表正常）
+      uncoveredTitle: '未覆盖能力',
+      uncoveredHint: '以下能力不在站内自检范围内，状态如实标为未知，不代表正常：',
+      uncovered: {
+        notify: {
+          name: '通知推送通道',
+          desc: '服务端推送通道开发中，尚未接入自检',
+          impact: '故障时不会主动通知到人，需主动查看本页',
+          action: '等待推送通道上线后自动纳入自检'
+        },
+        externalProbe: {
+          name: '站外站点探活',
+          desc: '未接入外部探针，站点对外可达性未知',
+          impact: '站点对公网不可达时此处不会告警',
+          action: '如需外部监测，接入探针后在此展示'
+        }
+      },
+      // REQ-045 I06: 总览页站点健康摘要
+      summaryTitle: '站点健康摘要', viewHealth: '前往系统自检',
+      summaryAt: '最近检查：{time}',
+      summaryLoading: '加载中…', summaryNotChecked: '尚未检查',
+      summaryUncovered: '另有 {n} 项未覆盖能力，状态未知'
     },
     // 0818 拍板方案 A：系统更新检查（只读面板）
     update: {
