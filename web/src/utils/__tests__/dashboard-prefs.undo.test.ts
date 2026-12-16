@@ -108,10 +108,12 @@ describe('I11 撤销栈：基础恢复', () => {
     expect(ctrl.prefs.value?.hidden).toEqual([])
     expect(ctrl.prefs.value?.width.stats).toBe('half')
 
-    // 撤销第二步：stats 宽度回到 full，顺序改动仍在
+    // 撤销第二步：stats 宽度回到 full，顺序改动仍在（plaque 仍在 quick 之后）
     await ctrl.undo()
     expect(ctrl.prefs.value?.width.stats).toBe('full')
-    expect(ctrl.prefs.value?.order[ctrl.prefs.value.order.length - 1]).toBe('plaque')
+    expect(ctrl.prefs.value?.order.indexOf('plaque')).toBe(
+      (ctrl.prefs.value?.order.indexOf('quick') ?? -2) + 1
+    )
 
     // 撤销第一步：顺序复原，栈空
     await ctrl.undo()

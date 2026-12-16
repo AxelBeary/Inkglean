@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createI18n } from 'vue-i18n'
-import zhCN from '../../../../locales/zh-CN'
+import zhCN from '../../../../../locales/zh-CN'
 import BlockEditorControlsProto from '../BlockEditorControlsProto.vue'
 import {
   BLOCK_TYPES,
@@ -24,7 +24,7 @@ import {
   toggleSpan,
   undoBlocks
 } from '../blockEditorModel'
-import type { BlockHistory, EditorBlock } from '../blockEditorModel'
+import type { EditorBlock } from '../blockEditorModel'
 
 const i18n = createI18n({
   legacy: false,
@@ -169,12 +169,12 @@ describe('BlockEditorControlsProto 组件（REQ-045 I10）', () => {
 
     // 路径 B：卡片聚焦后 Alt+↑ / Alt+↓，各做一次
     const keyCards = wKey.findAll('.be-card')
-    keyCards[2].element.focus()
+    ;(keyCards[2].element as HTMLElement).focus()
     await keyCards[2].trigger('keydown', { key: 'ArrowUp', altKey: true })
     const afterFirst = order(wKey)
     expect(afterFirst).toEqual(['门面简介', '联系方式', '作品墙'])
     const keyCards2 = wKey.findAll('.be-card')
-    keyCards2[0].element.focus()
+    ;(keyCards2[0].element as HTMLElement).focus()
     await keyCards2[0].trigger('keydown', { key: 'ArrowDown', altKey: true })
     expect(order(wKey)).toEqual(byButtons)
     wBtn.unmount()
@@ -184,7 +184,7 @@ describe('BlockEditorControlsProto 组件（REQ-045 I10）', () => {
   it('键盘调序后焦点保留在原卡片上，aria-live 播报最新位置', async () => {
     const w = mountEditor(fixedBlocks())
     const card = w.findAll('.be-card')[2]
-    card.element.focus()
+    ;(card.element as HTMLElement).focus()
     await card.trigger('keydown', { key: 'ArrowUp', altKey: true })
     await nextTick()
     await nextTick()
