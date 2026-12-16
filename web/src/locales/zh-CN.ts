@@ -2167,6 +2167,14 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     freeOrder: '本单无偿',
     freeOrderHint: '勾选后不收款：不写价格与增项价，已选尺寸照常记录',
     freeOrderState: '本单无偿 · 不收款',
+    // I05 (REQ-045 T07): 高级报价折叠摘要（折叠时一眼核对生效中的加价因子）
+    pricingExpand: '展开高级报价选项', pricingCollapse: '收起高级报价选项',
+    pricingSummaryBase: '基础报价',
+    pricingSummaryPercent: '{name} +{percent}%',
+    pricingSummaryRegularCount: '增项 {n} 项',
+    pricingSummaryRegularAmount: '增项 {n} 项 {amount}',
+    pricingSummaryCustomCount: '自定义增项 {n} 项',
+    pricingSummaryCustomAmount: '自定义增项 {n} 项 {amount}',
     // F6: 录单草稿（localStorage 暂存 + 恢复提示）
     draftFound: '发现未提交的录单草稿，是否恢复？',
     draftRestored: '已恢复草稿',

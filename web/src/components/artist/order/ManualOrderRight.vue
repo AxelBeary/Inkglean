@@ -66,9 +66,26 @@
       </div>
     </div>
 
-    <!-- 普通增项（多选共存；开关类/个数类）
+    <!-- I05 (REQ-045 T07): 高级报价折叠摘要（默认展开；折叠时一眼核对生效中的加价因子）
+         无偿单不渲染切换按钮，只标示无偿状态（口径同 #188-9 UI 收尾） -->
+    <PricingSummaryBadge
+      v-if="selectedSizeId != null"
+      v-model="advancedOpen"
+      :free-order="isFreeOrder"
+      :usage-addons="usageAddons"
+      :rush-addons="rushAddons"
+      :regular-addons="regularAddons"
+      :selected-usage-id="selectedUsageId"
+      :selected-rush-id="selectedRushId"
+      :addon-selections="styleAddonSelections"
+      :custom-addons="customAddons"
+      :custom-addons-total="customAddonsTotal"
+      :style-price-preview="stylePricePreview"
+    />
+
+    <!-- 普通增项（多选共存；开关类/个数类；I05: 折叠时整块不渲染）
          #188-9 UI 收尾：无偿单不传 styleAddons（增项只影响价格、不落明细），留着能填是骗人的 → 整块隐藏 -->
-    <div v-if="selectedSizeId && !isFreeOrder && regularAddons.length > 0" class="mo-field">
+    <div v-if="advancedOpen && selectedSizeId && !isFreeOrder && regularAddons.length > 0" class="mo-field">
       <div class="mo-field-label">{{ $t('manualOrder.addons') }}</div>
       <div class="style-addon-list">
         <div v-for="a in regularAddons" :key="a.id" class="style-addon-item">
@@ -94,10 +111,10 @@
     </div>
 
     <!-- 用途 / 加急单选（issue #188 收尾拆分：chip 区在 ManualOrderAddonChips；
-         未选尺寸时整块不渲染，选中态与点选仍归本组件的价格状态机。
+         未选尺寸时整块不渲染，选中态与点选仍归本组件的价格状态机。I05: 折叠时整块不渲染。
          #188-9 UI 收尾：无偿单同样隐藏——它们只影响价格，勾了不生效就是误导） -->
     <ManualOrderAddonChips
-      v-if="selectedSizeId && !isFreeOrder"
+      v-if="advancedOpen && selectedSizeId && !isFreeOrder"
       :usage-addons="usageAddons"
       :rush-addons="rushAddons"
       :selected-usage-id="selectedUsageId"
@@ -212,6 +229,8 @@ import MoMobileBar from './detail/MoMobileBar.vue'
 // issue #188 巨型文件收尾（ManualOrderRight 曾到 835 行 > 800 防阀）：价格字段 / 用途加急 chip 两件抽出
 import ManualOrderPriceField from './ManualOrderPriceField.vue'
 import ManualOrderAddonChips from './ManualOrderAddonChips.vue'
+// I05 (REQ-045 T07): 高级报价折叠摘要（纯展示子件；展开/折叠只是 UI，不影响计价/草稿/提交）
+import PricingSummaryBadge from './PricingSummaryBadge.vue'
 
 /** 草稿快照（F6 草稿回填消费的右栏状态） */
 interface DraftAddonSelLite { toggled?: boolean | null; quantity?: number | null }
@@ -280,6 +299,8 @@ const {
 
 // ─── REQ-015 新增状态 ───
 const mobileDetailOpen = ref(false)
+// ─── I05 (REQ-045 T07): 高级报价折叠态（默认展开保既有交互；仅 UI 开关，不进草稿/提交） ───
+const advancedOpen = ref(true)
 
 // ─── v0.38 补漏 R6: 图片显示开关（localStorage 记忆，默认开） ───
 const SHOW_IMAGES_KEY = 'manualOrder_showImages'
@@ -655,19 +676,15 @@ onUnmounted(() => {
 }
 .mo-section::before {
   content: '';
-  width: 4px; height: 13px;
-  background: var(--zs);
-  border-radius: 2px 1px 2px 1px;
-  flex: none;
+  width: 4px; height: 13px; flex: none;
+  background: var(--zs); border-radius: 2px 1px 2px 1px;
 }
 
 /* ─── R6 (REQ-029): 图片显示开关 ─── */
 .mo-show-images {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 12px; margin-bottom: 16px;
-  background: var(--paper2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-m);
+  background: var(--paper2); border: 1px solid var(--line); border-radius: var(--r-m);
   font-size: calc(var(--font-scale, 1) * 13px); font-weight: 600; color: var(--ink);
 }
 
@@ -728,8 +745,7 @@ onUnmounted(() => {
 .tier-card-img--empty {
   display: flex; align-items: center; justify-content: center;
   font-size: calc(var(--font-scale, 1) * 32px); font-weight: 700; color: var(--ink4);
-  aspect-ratio: 4 / 3;
-  font-family: var(--f-d);
+  aspect-ratio: 4 / 3; font-family: var(--f-d);
 }
 .tier-card-desc {
   font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); margin-top: 2px;
@@ -743,8 +759,7 @@ onUnmounted(() => {
 .tier-card-days { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); margin-top: 2px; }
 .mo-empty-tiers {
   padding: 24px; text-align: center;
-  color: var(--ink3); font-size: calc(var(--font-scale, 1) * 13px);
-  border: 1px dashed var(--line2); border-radius: var(--r-m);
+  color: var(--ink3); font-size: calc(var(--font-scale, 1) * 13px); border: 1px dashed var(--line2); border-radius: var(--r-m);
 }
 
 /* v0.38 D路: 画风增项列表（平铺式，对齐 OrderForm 交互；radio 选项可换行） */
@@ -753,8 +768,7 @@ onUnmounted(() => {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 0; border-bottom: 1px solid var(--line);
 }
-.style-addon-item:last-child { border-bottom: none; }
-.style-addon-item :deep(.el-radio-group) { flex-wrap: wrap; justify-content: flex-end; }
+.style-addon-item:last-child { border-bottom: none; }.style-addon-item :deep(.el-radio-group) { flex-wrap: wrap; justify-content: flex-end; }
 
 /* ─── 倍率 ─── */
 .multiplier-section { width: 100%; }
@@ -771,12 +785,8 @@ onUnmounted(() => {
 /* 价格明细样式已随 detail/MoPricePreview.vue 拆出 */
 .mo-price-sticky {
   position: sticky; top: 24px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--r-l);
-  padding: 20px;
-  box-shadow: var(--sh-1);
-  z-index: 10;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-l); padding: 20px;
+  box-shadow: var(--sh-1); z-index: 10;
 }
 /* 最终价格 / 无偿开关样式已随 ManualOrderPriceField 拆出 */
 .mo-submit-btn { width: 100%; margin-top: 4px; }
