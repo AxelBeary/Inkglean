@@ -14,6 +14,7 @@ import { createPinia } from 'pinia'
 import { reactive } from 'vue'
 // 源码级断言用 ?raw（同 LandingPage.hero.test.ts 口径）
 import directorySource from '../ArtistDirectory.vue?raw'
+import directoryStyleSource from '../artist-directory.css?raw'
 import zhCN from '../../../locales/zh-CN'
 import en from '../../../locales/en'
 
@@ -419,7 +420,8 @@ describe('筛选防抽搐（2026-12-08）：离场卡按 patch 前快照钉位�
   })
 
   it('网格用 auto-fill（不是 auto-fit）：筛到 1~2 位时卡宽不被撑大', () => {
-    const src = directorySource
+    expect(directorySource).toContain('<style scoped src="./artist-directory.css"></style>')
+    const src = directoryStyleSource
     const grid = src
       .slice(src.indexOf('.dir-grid {'), src.indexOf('}', src.indexOf('.dir-grid {')))
       .replace(/\/\*[\s\S]*?\*\//g, '') // 只看声明，注释里提到 auto-fit 不算

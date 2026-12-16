@@ -8,6 +8,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 // 源码级证据走 vite ?raw 静态导入（本仓 tsconfig types 仅 vite/client，不引 node:fs/process）
 import parentSrc from '../../ArtistLayout.vue?raw'
+import parentStyleRaw from '../artist-layout.css?raw'
 import layoutToolsRaw from '../LayoutTools.vue?raw'
 import mobileTopbarRaw from '../MobileTopbar.vue?raw'
 import announcementDialogRaw from '../AnnouncementDialog.vue?raw'
@@ -331,8 +332,7 @@ describe('F-09 拆分后 ArtistLayout 生命周期与骨架', () => {
     for (const frag of [
       '<div class="artist-layout artist-scope">',
       'class="main-content-inner" :style="pageWidthStyle"',
-      'container-name: page;',
-      'container-type: inline-size;',
+      '<style scoped src="./layout/artist-layout.css"></style>',
       'const PENDING_ORDER_POLL_MS = 5 * 60 * 1000',
       'function stopPendingOrderPolling()',
       'document.addEventListener(\'visibilitychange\', onVisibilityChange, true)',
@@ -344,6 +344,8 @@ describe('F-09 拆分后 ArtistLayout 生命周期与骨架', () => {
     ]) {
       expect(parentSrc).toContain(frag)
     }
+    expect(parentStyleRaw).toContain('container-name: page;')
+    expect(parentStyleRaw).toContain('container-type: inline-size;')
     // 单根（818-E/e8 白屏防线）：TourOverlay 不能变成并列第二根
     expect(parentSrc.split('\n').filter(l => l.trim() === '<TourOverlay />').length).toBe(1)
 
