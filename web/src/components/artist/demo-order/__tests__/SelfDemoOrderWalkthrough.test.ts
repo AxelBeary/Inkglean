@@ -10,7 +10,13 @@ import { mount } from '@vue/test-utils'
 
 vi.mock('vue-i18n', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
-  return { ...actual, useI18n: () => ({ t: (key: string) => key }) }
+  return {
+    ...actual,
+    useI18n: () => ({
+      t: (key: string, params?: Record<string, unknown>) =>
+        params && 'no' in params ? `${key}:${String(params.no)}` : key
+    })
+  }
 })
 
 import SelfDemoOrderWalkthrough from '../SelfDemoOrderWalkthrough.vue'
@@ -112,7 +118,7 @@ describe('SelfDemoOrderWalkthrough：纯内存 5 步演练闭环', () => {
     await btnByText(wrapper, 'selfDemoOrder.acceptBtn').trigger('click')
     await btnByText(wrapper, 'selfDemoOrder.startProgressBtn').trigger('click')
     await btnByText(wrapper, 'selfDemoOrder.progressBtn').trigger('click')
-    expect(wrapper.find('.demo-order-no').exists() || wrapper.find('.demo-order-no-line').exists()).toBe(true)
+    expect(wrapper.find('.demo-stage-live').exists()).toBe(true)
 
     // 顶部常驻退出按钮
     await btnByText(wrapper, 'selfDemoOrder.exit').trigger('click')

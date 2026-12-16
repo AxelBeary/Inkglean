@@ -26,7 +26,7 @@ function mountComparator() {
 /** 收集当前面板内所有 [data-price-cents] 数值的去重升序集合 */
 function priceCentsOf(wrapper: ReturnType<typeof mountComparator>): string[] {
   return Array.from(
-    new Set(wrapper.findAll('[data-price-cents]').map(node => node.attributes('data-price-cents')))
+    new Set(wrapper.findAll('[data-price-cents]').map(node => node.attributes('data-price-cents') ?? ''))
   ).sort((a, b) => Number(a) - Number(b))
 }
 
@@ -101,7 +101,7 @@ describe('ShowcaseSkeletonComparator（REQ-045 I08）', () => {
     const tabIds = ['gallery', 'brand', 'shop'] as const
     for (const id of tabIds) {
       await wrapper.find(`[role="tab"][data-skeleton="${id}"]`).trigger('click')
-      const ids = wrapper.findAll('[data-artwork-id]').map(node => node.attributes('data-artwork-id'))
+      const ids = wrapper.findAll('[data-artwork-id]').map(node => node.attributes('data-artwork-id') ?? '')
       // 同一骨架内无重复展示，且与素材集合完全一致
       expect(new Set(ids).size).toBe(ids.length)
       ids.forEach(v => expect(artworkIds.has(v)).toBe(true))

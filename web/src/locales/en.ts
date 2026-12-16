@@ -3848,8 +3848,10 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       gallery: 'Gallery Wall',
       pricing: 'Price List',
       contact: 'Contact',
-      guestbook: 'Guestbook',
-// ═══ REQ-045 I08 / T14: storefront skeleton prototypes (three-skeleton comparator + fictional sample data) ═══
+      guestbook: 'Guestbook'
+    }
+  },
+  // ═══ REQ-045 I08 / T14: storefront skeleton prototypes (three-skeleton comparator + fictional sample data) ═══
   showcasePreview: {
     label: 'Storefront skeleton comparator',
     note: 'T14 structure prototype: three skeletons render the same fictional sample data, for comparing browsing paths only. No real data is connected.',
@@ -3939,8 +3941,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         r3: 'Revision scope follows the chosen package.'
       },
       schedule: 'New slots within about two weeks'
-    },
-// ═══ REQ-045 I13: artist workbench self-serve demo order (in-memory only, no real orders or notifications) ═══
+    }
+  },
+  // ═══ REQ-045 I13: artist workbench self-serve demo order (in-memory only, no real orders or notifications) ═══
   selfDemoOrder: {
     title: 'Self-Serve Demo Order',
     subtitle: 'Walk through the full loop of buyer ordering, artist acceptance, progress updates, and buyer tracking — all just a rehearsal.',

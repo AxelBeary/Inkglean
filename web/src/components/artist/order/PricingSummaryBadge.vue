@@ -75,7 +75,7 @@ const props = withDefaults(defineProps<{
   customAddonsTotal?: number
   /** 计价引擎返回的实时报价（普通增项合计取其明细行，前端不复算） */
   stylePricePreview?: StylePriceResult | null
-}>, {
+}>(), {
   freeOrder: false,
   usageAddons: () => [],
   rushAddons: () => [],
