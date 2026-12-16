@@ -7,8 +7,8 @@ import type { Ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import type { ComponentMountingOptions } from '@vue/test-utils'
 import OrderDateCard from '../OrderDateCard.vue'
-import { useOrderDeadline } from '../../../../composables/useOrderDeadline'
-import type { EnrichedOrderDetail, OrderDateEventDTO } from '../../../../api/types'
+import { useOrderDeadline } from '../../../../../composables/useOrderDeadline'
+import type { EnrichedOrderDetail, OrderDateEventDTO } from '../../../../../api/types'
 
 // ─── Spies（vi.mock 自动提升，经 vi.hoisted 暴露） ───
 const h = vi.hoisted(() => ({
@@ -29,7 +29,7 @@ vi.mock('vue-i18n', () => ({
   })
 }))
 
-vi.mock('../../../../api/index', () => ({
+vi.mock('../../../../../api/index', () => ({
   artistApi: {
     updateDeadline: h.updateDeadline,
     updateStartDate: h.updateStartDate
@@ -38,6 +38,9 @@ vi.mock('../../../../api/index', () => ({
 
 // ─── Element Plus 组件桩 ───
 const globalOpts: ComponentMountingOptions<typeof OrderDateCard>['global'] = {
+  mocks: {
+    $t: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key)
+  },
   stubs: {
     'el-card': { template: '<div class="card-stub"><slot name="header" /><slot /></div>' },
     'el-date-picker': {
@@ -178,7 +181,9 @@ describe('OrderDateCard（REQ-045 W7B · I20 日期卡）', () => {
 
   it('自填非法 IANA 时区：保存被拦截并提示，不 emit save-deadline', async () => {
     const w = mountCard({ orderTimezone: 'Asia/Shanghai' })
-    await w.find('select.select-stub').setValue('Mars/Phobos')
+    // HTML <select> 不允许设置未列出的 option，allow-create 自填走组件 update:modelValue 契约
+    w.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'Mars/Phobos')
+    await w.vm.$nextTick()
     await findBtn(w, 'orderDetail.saveDeadlineBtn').trigger('click')
     expect(w.emitted('save-deadline')).toBeUndefined()
     expect(h.error).toHaveBeenCalledWith('orderDetail.orderTimezoneInvalid')

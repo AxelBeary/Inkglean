@@ -68,7 +68,7 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
   })
 
   // 日期卡头 chip：剩 N 天(花青=进行中) / 今天截稿(藤黄=待确认) / 逾期 N 天(朱砂=逾期)——7 色语义一对一
-  const deadlineChip = computed(() => {
+  const deadlineChip = computed<{ type: 'doing' | 'pend' | 'over'; text: string } | null>(() => {
     const days = daysLeft.value
     if (days === null) return null
     if (days > 0) return { type: 'doing', text: t('orderDetail.daysLeft', { n: days }) }

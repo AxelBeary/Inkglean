@@ -258,7 +258,7 @@ function onRedo(): void {
 
 <style scoped>
 /* 配色走全局 --pal-*（亮暗随 html.dark 自动切，无需门户作用域类）；
-   强调/焦点环用 --color-primary；间距字号走 --sp-*/--fs-*；
+   强调/焦点环用 --color-primary；间距字号走 --sp-* 与 --fs-*；
    圆角用 var(--r-*, fallback)——嵌入门户页时拾取门户 token，独立挂载退回同值。 */
 .be {
   display: flex;

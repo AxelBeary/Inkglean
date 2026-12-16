@@ -72,7 +72,9 @@
       <el-button
         size="small" type="primary" plain :loading="savingDate"
         class="date-save-btn" @click="onSave"
-      >{{ $t('orderDetail.saveDeadlineBtn') }}</el-button>
+      >
+        {{ $t('orderDetail.saveDeadlineBtn') }}
+      </el-button>
     </div>
     <p v-if="!orderTzValid" class="date-tz-warning">{{ $t('orderDetail.orderTimezoneUnsetNote') }}</p>
 
@@ -98,6 +100,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
+import type { PropType } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import CardHead from '../../visual/CardHead.vue'
@@ -120,16 +123,16 @@ interface SaveDeadlinePayload {
 }
 
 const props = defineProps({
-  deadlineChip: { type: Object as () => DeadlineChip | null, default: null },
-  disableDeadlineDate: { type: Function as () => (d: Date) => boolean, required: true },
-  disableStartDateDate: { type: Function as () => (d: Date) => boolean, required: true },
-  orderTimezone: { type: String as () => string | null, default: null },
-  buyerExpectedDate: { type: String as () => string | null, default: null },
-  confirmedDeliveryDate: { type: String as () => string | null, default: null },
-  dateHistory: { type: Array as () => OrderDateEventDTO[] | null, default: null },
+  deadlineChip: { type: Object as PropType<DeadlineChip | null>, default: null },
+  disableDeadlineDate: { type: Function as PropType<(d: Date) => boolean>, required: true },
+  disableStartDateDate: { type: Function as PropType<(d: Date) => boolean>, required: true },
+  orderTimezone: { type: String as PropType<string | null>, default: null },
+  buyerExpectedDate: { type: String as PropType<string | null>, default: null },
+  confirmedDeliveryDate: { type: String as PropType<string | null>, default: null },
+  dateHistory: { type: Array as PropType<OrderDateEventDTO[] | null>, default: null },
   summaryLoading: { type: Boolean, default: false },
   savingDate: { type: Boolean, default: false },
-  formatDate: { type: Function as () => (v: string | null | undefined) => string, required: true }
+  formatDate: { type: Function as PropType<(v: string | null | undefined) => string>, required: true }
 })
 
 const emit = defineEmits<{
