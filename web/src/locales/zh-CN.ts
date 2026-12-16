@@ -2516,7 +2516,12 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     pageAlignCenter: '居中',
     pageAlignFull: '撑满',
     pageMaxLabel: '最大宽度',
-    pageMaxDesc: '仅左置/居中档生效。'
+    pageMaxDesc: '仅左置/居中档生效。',
+    // I11：撤销上一步 + 键盘上移/下移（拖拽排序的可达替代）
+    undo: '撤销上一步',
+    undoAria: '撤销上一步改动',
+    moveUpAria: '上移{name}',
+    moveDownAria: '下移{name}'
   },
   settings: {
     title: '主页设置', tabProfile: '基本资料', tabShowcase: '主页展示', tabTemplate: '模板与风格',
