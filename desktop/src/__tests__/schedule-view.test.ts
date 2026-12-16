@@ -26,10 +26,14 @@ function iso(daysFromNow: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
+// 既有相对日期用例基于设备今天构造，显式选用同一时区。
+const TEST_ORDER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
 function sched(p: Partial<SchedOrder> = {}): SchedOrder {
   return {
     id: 1, key: 'cloud-1', who: '桃桃', what: 'OC立绘', status: 'wip',
-    zone: 'formal', startDate: null, deadline: null, createdAt: null, done: false, ...p
+    zone: 'formal', startDate: null, deadline: null, orderTimezone: TEST_ORDER_TZ,
+    createdAt: null, done: false, ...p
   }
 }
 

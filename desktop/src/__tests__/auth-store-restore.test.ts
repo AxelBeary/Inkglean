@@ -46,6 +46,22 @@ beforeEach(() => {
   h.deleteSecret.mockClear()
 })
 
+it('悬浮窗收到主窗切换通知后跟随本地模式，并可恢复新会话', async () => {
+  const store = useAuthStore()
+  await store.restore()
+  const key = 'shihui-desktop-local-mode-v1'
+  localStorage.setItem(key, '1')
+  window.dispatchEvent(new StorageEvent('storage', { key, newValue: '1' }))
+  expect(store.mode).toBe('local')
+
+  h.artist = JSON.stringify({ id: 2, name: '小满' })
+  localStorage.removeItem(key)
+  window.dispatchEvent(new StorageEvent('storage', { key: 'shihui-desktop-auth-changed' }))
+  await vi.waitFor(() => expect(store.artist?.name).toBe('小满'))
+  expect(store.mode).toBe('cloud')
+  store.$dispose()
+})
+
 describe('logout() 切出后不可恢复旧会话', () => {
   const localModeKey = 'shihui-desktop-local-mode-v1'
 

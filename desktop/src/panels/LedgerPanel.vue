@@ -104,6 +104,11 @@ async function submit() {
   }
 }
 
+const failedAdvance = ref<number | null>(null)
+async function advance(id: number) {
+  failedAdvance.value = await ledger.advanceStatus(id) ? null : id
+}
+
 function advanceLabel(o: LocalOrder): string {
   const next = nextStatus(o.status)
   if (!next) return STATUS_LABEL[o.status]
@@ -210,11 +215,13 @@ function unhook(f: LocalFile) {
             type="button"
             class="adv"
             :title="`标记为${STATUS_LABEL[nextStatus(o.status) ?? o.status]}`"
-            @click="ledger.advanceStatus(o.id)"
+            @click="advance(o.id)"
           >
             {{ advanceLabel(o) }}
           </button>
         </div>
+
+        <span v-if="failedAdvance === o.id" class="form-err" role="alert">未能更新这笔委托，请重试</span>
 
         <!-- 文件区：只记路径不搬迁；丢失标深朱可重指路 -->
         <div v-if="expandedId === o.id" class="files-box">
@@ -319,6 +326,7 @@ function unhook(f: LocalFile) {
 .ok:hover { color: var(--hq); background: var(--hq-t2); border-color: var(--hq); }
 .ok:disabled { opacity: .5; cursor: not-allowed; }
 /* F0027: 落账失败反馈，朱砂色不占新栅值 */
+.rows > .form-err { flex: none; }
 .form-err { font-size: 12px; color: var(--zs-d); flex: 1 1 100%; }
 .no {
   font-size: 12px; color: var(--ink4); padding: 6px 10px; flex: none; border-radius: var(--r-s-hand);

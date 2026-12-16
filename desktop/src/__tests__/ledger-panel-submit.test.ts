@@ -134,3 +134,13 @@ describe('DSK-10：记一笔 busy 上锁，连点不重复落账', () => {
     expect(root!.querySelector<HTMLButtonElement>('.ok')!.disabled).toBe(false)
   })
 })
+
+it('推进写入失败保留原状态，并在该行下方提示重试', async () => {
+  const { ledger } = await mountPanel()
+  ledger.orders = [fakeRow(7)]
+  await nextTick()
+  root!.querySelector<HTMLButtonElement>('.adv')!.click()
+  await flush()
+  expect(ledger.orders[0].status).toBe('draft')
+  expect(root!.querySelector('[role="alert"]')?.textContent).toContain('请重试')
+})

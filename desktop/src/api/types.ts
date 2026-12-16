@@ -47,6 +47,7 @@ export interface TodoItem {
   clientName: string | null
   status: string
   deadline: string | null
+  orderTimezone?: string | null
   tag: string
   /** E3: 当前工作流节点名（后端增补字段；旧服务端/无节点时缺失或 null，前端降级为既有措辞） */
   stageName?: string | null
@@ -178,6 +179,8 @@ export interface QueueRow {
   queue_zone: 'formal' | 'buffer'
   queue_position: number | null
   deadline: string | null
+  order_timezone?: string | null
+  orderTimezone?: string | null
   start_date: string | null
   /** 路由层驼峰副本（= start_date），前端消费它不消费 snake_case */
   startDate: string | null

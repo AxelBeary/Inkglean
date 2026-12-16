@@ -1,8 +1,8 @@
 // 9/4 主页重设计落码波1 · 契约层口径哨兵。
 // 钉住四件事：①六态判定顺序（照网页端平移，改序即红）②月历格子口径（42 格/周一开头/free 受名额约束）
 // ③摘要签三条诚实口径（逾期压满窗口/已完成不占/未设截稿画满）④归一化（双模式 key 前缀防撞 + 本地不伪造开工日）。
-import { describe, it, expect } from 'vitest'
-import { bandLabel, bandTone, daysLeft, parseDate, todayStart } from '../schedule/band'
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { bandLabel, bandTone, daysLeft, daysLeftInTimezone, parseDate, todayStart } from '../schedule/band'
 import { buildCalCells, monthCursor, orderSpan, shiftMonth } from '../schedule/cal'
 import { buildSchedStrip } from '../schedule/strip'
 import { computeCanAccept } from '../schedule/accept'
@@ -25,10 +25,14 @@ function localIso(y: number, m1: number, d: number): string {
   return `${y}-${String(m1).padStart(2, '0')}-${String(d).padStart(2, '0')}T00:00:00`
 }
 
+// 既有相对日期用例基于设备今天构造，显式选用同一时区。
+const TEST_ORDER_TZ = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+
 function sched(p: Partial<SchedOrder> = {}): SchedOrder {
   return {
     id: 1, key: 'cloud-1', who: '桃桃', what: 'OC立绘', status: 'wip',
-    zone: 'formal', startDate: null, deadline: null, createdAt: null, done: false, ...p
+    zone: 'formal', startDate: null, deadline: null, orderTimezone: TEST_ORDER_TZ,
+    createdAt: null, done: false, ...p
   }
 }
 
@@ -67,6 +71,24 @@ describe('bandTone（六态判定顺序，照网页端 queue-band 平移）', ()
   it('缓冲区 → buffer；正式区 → formal', () => {
     expect(bandTone(sched({ deadline: iso(10), zone: 'buffer' }))).toBe('buffer')
     expect(bandTone(sched({ deadline: iso(10), zone: 'formal' }))).toBe('formal')
+  })
+  it('云端缺失或非法时区保留原区位，本地单仍按设备日判断', () => {
+    expect(bandTone(sched({ deadline: iso(-5), orderTimezone: null }))).toBe('formal')
+    expect(bandTone(sched({ deadline: iso(1), zone: 'buffer', orderTimezone: 'Not/AZone' }))).toBe('buffer')
+    expect(bandTone(sched({ key: 'local-1', deadline: iso(-1), orderTimezone: null }))).toBe('over')
+  })
+})
+
+describe('订单时区的日历日', () => {
+  afterEach(() => { vi.useRealTimers() })
+
+  it('同一时刻使用订单时区，纯日期保持原值，UTC 时间戳换算到当地', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-16T23:30:00Z'))
+    expect(bandTone(sched({ deadline: '2026-12-16', orderTimezone: 'Asia/Shanghai' }))).toBe('over')
+    expect(bandTone(sched({ deadline: '2026-12-16', orderTimezone: 'America/Los_Angeles' }))).toBe('soon')
+    expect(daysLeftInTimezone('2026-12-16 16:30:00', 'Asia/Shanghai')).toBe(0)
+    expect(daysLeftInTimezone('2026-02-31', 'Asia/Shanghai')).toBeNull()
   })
 })
 
@@ -130,6 +152,14 @@ describe('fromQueueRows（云端归一）', () => {
     const bad = { items: [] } as unknown as QueueRow[]
     expect(fromQueueRows(bad, [])).toEqual([])
     expect(fromQueueRows([], bad)).toEqual([])
+  })
+  it('透传 QueueRow 的 order_timezone / orderTimezone 到 SchedOrder', () => {
+    const rows = fromQueueRows([
+      queueRow({ id: 1, order_timezone: 'Asia/Tokyo' }),
+      queueRow({ id: 2, orderTimezone: 'America/New_York' }),
+      queueRow({ id: 3 })
+    ], [])
+    expect(rows.map(r => r.orderTimezone)).toEqual(['Asia/Tokyo', 'America/New_York', null])
   })
 })
 

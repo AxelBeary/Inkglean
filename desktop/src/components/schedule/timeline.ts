@@ -2,7 +2,7 @@
 // 三条纯函数供 ScheduleTimeline.vue 消费，无副作用、可单测。
 // 窗口口径：今天零点起 N 天（2 周=14 天、1 月=30 天、3 月=90 天）。
 // 区间口径：startDate || createdAt → deadline；缺任一端该单不进时间条（诚实缺席）。
-import { bandTone, parseDate, todayStart } from '../../schedule/band'
+import { bandTone, orderDaysLeft, parseDate, todayStart } from '../../schedule/band'
 import type { BandTone } from '../../schedule/band'
 import type { SchedOrder } from '../../schedule/types'
 
@@ -107,11 +107,11 @@ export function buildTimelineRows(
 function buildBarLabel(o: SchedOrder, tone: BandTone): string {
   if (tone === 'done') return '已完成'
   if (tone === 'over') {
-    const dl = daysLeftOf(o.deadline)
+    const dl = orderDaysLeft(o)
     return dl !== null ? `逾期${-dl}天` : '逾期'
   }
   if (tone === 'soon') {
-    const dl = daysLeftOf(o.deadline)
+    const dl = orderDaysLeft(o)
     if (dl === 0) return '今天截稿'
     if (dl === 1) return '明天截稿'
     return dl !== null ? `剩${dl}天` : '临期'
@@ -119,13 +119,6 @@ function buildBarLabel(o: SchedOrder, tone: BandTone): string {
   if (tone === 'nodeadline') return '未排期'
   if (tone === 'buffer') return '候补'
   return o.what || '进行中'
-}
-
-function daysLeftOf(deadline: string | null): number | null {
-  const d = parseDate(deadline)
-  if (!d) return null
-  const now = todayStart()
-  return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - now.getTime()) / 86400000)
 }
 
 /** 构建时间轴刻度标签（4~6 个 M/D 标签均匀分布在窗口内） */

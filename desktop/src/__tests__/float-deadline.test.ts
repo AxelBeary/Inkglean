@@ -172,3 +172,15 @@ describe('U45 · 云端模式行为不变', () => {
     expect(text()).toContain('明天截稿')
   })
 })
+
+it('云端截稿卡断网后重连自动恢复', async () => {
+  vi.mocked(fetchDeadlineSoon).mockRejectedValueOnce(new Error('offline'))
+  await mountDeadline(() => {}, { mode: 'cloud' })
+  expect(text()).toContain('暂时取不到截稿')
+  vi.mocked(fetchDeadlineSoon).mockResolvedValueOnce({
+    items: [{ id: 1, orderNo: 'AC-1', clientName: '小满', deadline: '', daysLeft: 1 }]
+  })
+  window.dispatchEvent(new Event('online'))
+  await flush()
+  expect(text()).toContain('小满')
+})

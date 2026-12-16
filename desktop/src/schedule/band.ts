@@ -43,7 +43,52 @@ export function todayStart(): Date {
   return new Date(n.getFullYear(), n.getMonth(), n.getDate())
 }
 
-/** 截稿日与今天零点差几天（负数=已逾期）；空/非法返 null */
+// 每个订单时区只创建一份格式化器，月历同一行会跨多个日期格。
+const dateFormats = new Map<string, Intl.DateTimeFormat>()
+
+/** 纯日期按订单日历日保留，SQLite UTC 时间戳先转到订单时区。 */
+function deadlineCalendar(deadline: string | null, timezone: string | null | undefined) {
+  const timeZone = timezone?.trim()
+  if (!timeZone || !deadline) return null
+  let format = dateFormats.get(timeZone)
+  if (!format) {
+    try {
+      format = new Intl.DateTimeFormat('sv-SE', { timeZone })
+      dateFormats.set(timeZone, format)
+    } catch {
+      return null
+    }
+  }
+  const raw = deadline.trim()
+  const parsed = parseDate(raw)
+  if (!parsed) return null
+  const day = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : format.format(parsed)
+  return { day, format }
+}
+
+export function orderDeadlineDay(o: SchedOrder): string | null {
+  if (o.key.startsWith('local-')) {
+    const date = parseDate(o.deadline)
+    return date && dateKey(date)
+  }
+  return deadlineCalendar(o.deadline, o.orderTimezone)?.day ?? o.deadline?.slice(0, 10) ?? null
+}
+
+export function daysLeftInTimezone(
+  deadline: string | null,
+  timezone: string | null | undefined,
+  now = new Date()
+): number | null {
+  const calendar = deadlineCalendar(deadline, timezone)
+  if (!calendar) return null
+  return (Date.parse(calendar.day) - Date.parse(calendar.format.format(now))) / 86400000
+}
+
+export function orderDaysLeft(o: SchedOrder): number | null {
+  return o.key.startsWith('local-') ? daysLeft(o.deadline) : daysLeftInTimezone(o.deadline, o.orderTimezone)
+}
+
+/** 截稿日与今天零点差几天（负数=已逾期）；空/非法返 null（供本地记账单等本地日历日场景使用） */
 export function daysLeft(deadline: string | null): number | null {
   const d = parseDate(deadline)
   if (!d) return null
@@ -52,11 +97,11 @@ export function daysLeft(deadline: string | null): number | null {
   return Math.round((b - a) / 86400000)
 }
 
-/** 六态判定（顺序即优先级，照网页端 bandClass 原样） */
+/** 六态判定，缺失时区的云端单保留原始区位。 */
 export function bandTone(o: SchedOrder): BandTone {
   if (!o.deadline && !o.done) return 'nodeadline'
   if (o.done) return 'done'
-  const dl = daysLeft(o.deadline)
+  const dl = orderDaysLeft(o)
   if (dl !== null && dl < 0) return 'over'
   if (dl !== null && dl <= 3) return 'soon'
   return o.zone === 'buffer' ? 'buffer' : 'formal'

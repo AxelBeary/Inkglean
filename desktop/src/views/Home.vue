@@ -1,3 +1,8 @@
+<script lang="ts">
+// 应用启动只恢复一次悬浮窗，切页返回时不抢焦点。
+let tornRestoredOnce = false
+</script>
+
 <script setup lang="ts">
 // 首页「案头长卷」（方向 A，9/4 波1 主页重设计落码；原型 HTML 已按 2026-11-19 用户拍板删除，本文件即视觉真值）。
 // 页面即摊开的手卷：题签（拾绘/日期/画师名/概览句/墨笔菜单/显隐/挂牌）→ 卷心（今日要办 ⇄ 排期月历 可切换 + 侧景列 + 插件列）
@@ -18,6 +23,7 @@ import { checkAndDownloadUpdate, installPendingUpdate, isDesktop } from '../brid
 import { openFloatingWindow } from '../bridge/window'
 import { useLocalLedgerStore } from '../stores/localLedger'
 import { useAutoTimeStore } from '../stores/autoTime'
+import { daysLeftInTimezone } from '../schedule/band'
 import { buildLocalDeadlineAlerts, buildLocalGlance, localDaysLeft } from '../components/home/localGlance'
 import { useHomeCloudData } from '../components/home/homeCloudData'
 import { setTrayTooltip } from '../bridge/tray'
@@ -141,7 +147,7 @@ const glanceParts = computed<GlancePart[]>(() => {
   if (!cloud.value) return buildLocalGlance(ledger.orders, ledger.paidThisMonth)
   const parts: GlancePart[] = []
   const overdue = (todos.value ?? []).filter(t =>
-    t.status !== 'done' && t.status !== 'delivered' && (localDaysLeft(t.deadline) ?? 0) < 0
+    t.status !== 'done' && t.status !== 'delivered' && (daysLeftInTimezone(t.deadline, t.orderTimezone) ?? 0) < 0
   ).length
   const total = todos.value?.length ?? 0
   if (overdue > 0) parts.push({ text: `${overdue} 笔逾期`, tone: 'od' })
@@ -187,10 +193,9 @@ const bodyClass = computed(() => {
   return 'body--solo'
 })
 
-// ─── 撕悬浮启动恢复：重开应用仍按偏好撕出态拉起悬浮窗；拉起失败即清掉该件撕出态，
-// 防「已撕出」占位骗人（826 终验报障同源整改） ───
 function restoreTorn() {
-  if (!isDesktop()) return
+  if (!isDesktop() || tornRestoredOnce) return
+  tornRestoredOnce = true
   for (const kind of [...prefs.prefs.torn]) {
     openFloatingWindow(kind).catch(() => { prefs.setTorn(kind, false) })
   }
@@ -222,6 +227,8 @@ function onRefresh(): void {
   void sched.load(true) // 排期强制重拉（卷心月历 + 卷尾摘要签同步刷新）
 }
 
+let unmounted = false
+
 onMounted(async () => {
   window.addEventListener('online', onOnline)
   window.addEventListener('offline', onOffline)
@@ -238,12 +245,14 @@ onMounted(async () => {
   } else {
     // 本地模式：读本地记账；先等主窗建表再恢复悬浮窗（只读投影窗无 execute，抢跑会误报，U45）
     if (!ledger.loaded) await ledger.loadAll()
+    if (unmounted) return
     restoreTorn()
     // 截稿提醒（波14）：本地记账未完成单里的逾期/今天/明天，同云端一条链（每日去重）
     void checkDeadlineAlerts(buildLocalDeadlineAlerts(ledger.orders))
   }
 })
 onUnmounted(() => {
+  unmounted = true
   window.removeEventListener('online', onOnline)
   window.removeEventListener('offline', onOffline)
   autoTime.stop()

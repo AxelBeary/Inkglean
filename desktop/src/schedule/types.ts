@@ -25,6 +25,8 @@ export interface SchedOrder {
   /** 开工日（本地一律 null，见文件头拍板②） */
   startDate: string | null
   deadline: string | null
+  /** 云端单按订单时区计算，缺失或非法时不作倒计时。 */
+  orderTimezone?: string | null
   /** 下单/确认时刻，作开工日缺失时的带区间回退（本地一律 null） */
   createdAt: string | null
   /** 已完成（云端 delivered|done；本地 delivered|paid） */
@@ -51,6 +53,7 @@ export function fromQueueRows(formal: QueueRow[], buffer: QueueRow[]): SchedOrde
       zone: r.queue_zone === 'buffer' ? 'buffer' : zone,
       startDate: r.startDate ?? r.start_date ?? null,
       deadline: r.deadline ?? null,
+      orderTimezone: r.order_timezone ?? r.orderTimezone ?? null,
       createdAt: r.created_at ?? null,
       done: CLOUD_DONE.has(r.status),
       version: r.version
