@@ -1,0 +1,53 @@
+/* ═══ v0.38: 全页换肤到纸墨 token（REQ-026 §二；模板与类名不动——测试断言依赖） ═══ */
+/* ═══ v0.45: 样式块原样搬出 ManualOrder.vue（零规则变化，零类名变化） ═══ */
+/* ─── 页面容器（子组件内部样式各自 scoped 搬入） ─── */
+/* 页宽归一批：移除页级限宽 1200px + margin auto，交给 ArtistLayout 内容容器统一管（--page-max-w） */
+/* H1 页面标题：文楷 28/700（REQ §1.3） */
+.manual-order-page h2 {
+  font-family: var(--f-d);
+  font-size: calc(var(--font-scale, 1) * 28px); font-weight: 700;
+  color: var(--ink);
+  letter-spacing: .02em;
+}
+.hint { color: var(--ink3); font-size: calc(var(--font-scale, 1) * 13px); margin-top: 4px; }
+
+/* ─── 双栏网格（≥1024px） ─── */
+.mo-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 32px;
+  align-items: start;
+}
+
+/* ─── 响应式：平板（600–1024px）单栏 ───
+   容器查询批：视口断点改认容器宽（布局容器已加 container-type: inline-size），
+   防窗口宽而页窄（--page-max-w 小档）时双栏发挤；目标浏览器均支持 container queries，无需 fallback */
+@container (max-width: 1023px) {
+  .mo-grid { grid-template-columns: 1fr; }
+}
+
+/* ─── REQ-035 §五 MVP-1: 粘贴消息解析（顶部按钮 + 弹窗结果） ─── */
+.mo-toolbar { margin: 12px 0 18px; }
+.parse-result {
+  margin-top: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  padding: 12px 14px;
+  background: var(--paper2);
+  display: flex; flex-direction: column; gap: 8px;
+}
+.parse-row { display: flex; align-items: center; gap: 10px; font-size: calc(var(--font-scale, 1) * 13px); }
+.parse-key { color: var(--ink2); width: 76px; flex: none; }
+.parse-empty { color: var(--ink3); }
+.parse-tip { margin: 2px 0 0; font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); }
+/* 820 第二批：图片识别行（按钮 + 提示，与解析结果同纸面底色） */
+.parse-ocr-row {
+  margin-top: 10px;
+  display: flex; align-items: center; gap: 10px;
+}
+
+/* ─── 响应式：手机（<600px）底部钉住价格条（价格条本体在 ManualOrderRight） ─── */
+@media (max-width: 599px) {
+  /* 底部留白，防内容被价格条遮挡 */
+  .manual-order-page { padding-bottom: 90px; }
+}

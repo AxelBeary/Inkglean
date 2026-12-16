@@ -165,6 +165,8 @@ import { recognizeImageText, OcrError, OCR_MAX_SIZE_MB } from '../../utils/ocr'
 import { parseReorderFill, buildReorderTextPrefill, buildReorderRefs, findReorderStyleTarget } from '../../utils/reorderFill'
 import { MAX_IMAGE_COUNT } from '../../constants/upload'
 import { ChatDotRound, Picture } from '@element-plus/icons-vue'
+import { hasDraftContent as hasDraftContentOf, buildDraftSnapshot } from './manual-order/manualOrderDraft'
+import type { RightDraftState, ManualDraftShape } from './manual-order/manualOrderDraft'
 
 const { t } = useI18n()
 const route = useRoute()
@@ -428,39 +430,11 @@ function resetForm() {
 const DRAFT_KEY_PREFIX = 'huiyue_manual_order_draft'
 const draftKey = () => (subdomain.value ? `${DRAFT_KEY_PREFIX}_${subdomain.value}` : null)
 
-/** 右栏草稿状态形状（ManualOrderRight 为 JS 组件，getDraftState 返回未声明，局部补齐消费字段） */
-interface RightDraftState {
-  styleId?: number | null
-  sizeId?: number | null
-  addonSelections?: Record<string, { toggled?: boolean; quantity: number } | null>
-  usageId?: number | null
-  rushId?: number | null
-  customAddons?: unknown[]
-  finalPriceYuan?: number | null
-  priceTouched?: boolean
-  /** #188-9: 本单无偿标记（无价单必须显式标记，需随草稿保留） */
-  freeOrder?: boolean
-}
-
+/** 右栏草稿状态形状（v0.45 拆至 manual-order/manualOrderDraft.ts，无行为变化） */
 /** 表单是否有内容（任一字段非空）——有内容才落盘，避免空表单刷新生造草稿键 */
 function hasDraftContent() {
   const r = (rightRef.value?.getDraftState() || {}) as RightDraftState
-  return (isMultiStyle.value && r.styleId != null)
-    || r.sizeId != null
-    || !!form.description.trim()
-    || !!form.note.trim()
-    || !!form.clientQq.trim()
-    || !!form.clientName.trim()
-    || !!form.deadline
-    || !!form.startDate
-    || form.priority !== 'medium'
-    || form.clientNotify
-    || Object.values(r.addonSelections || {}).some(s => s && (s.toggled || s.quantity > 0))
-    || r.usageId != null
-    || r.rushId != null
-    || (r.customAddons || []).length > 0
-    || r.finalPriceYuan != null
-    || !!r.freeOrder
+  return hasDraftContentOf(form, r, isMultiStyle.value)
 }
 
 function saveDraft() {
@@ -475,28 +449,8 @@ function saveDraft() {
     return
   }
   const r = (rightRef.value?.getDraftState() || {}) as RightDraftState
-  // G-5: 裸读写换 safe 封装（写入失败静默降级）
-  draftSnapshot = JSON.stringify({
-    form: {
-      clientQq: form.clientQq,
-      clientName: form.clientName,
-      description: form.description,
-      note: form.note,
-      priority: form.priority,
-      deadline: form.deadline,
-      startDate: form.startDate,
-      clientNotify: form.clientNotify
-    },
-    // SPEC-PRICE-2: 三步走状态（styleId/sizeId/普通增项勾选/用途/加急）
-    styleState: { styleId: r.styleId, sizeId: r.sizeId, addonSelections: r.addonSelections, usageId: r.usageId, rushId: r.rushId },
-    // 自定义增项（只存可序列化字段，uid 恢复时重发）
-    customAddons: r.customAddons || [],
-    // G2: 手输价格恢复（恢复时保留脏标记，避免被重算价格覆盖）
-    finalPriceYuan: r.finalPriceYuan,
-    priceTouched: r.priceTouched,
-    // #188-9: 无偿标记随草稿保存（否则刷新后无价单失去显式标记、提交会被拦）
-    freeOrder: r.freeOrder
-  })
+  // G-5: 裸读写换 safe 封装（写入失败静默降级）；快照序列化拆至 manualOrderDraft.ts（零行为变化）
+  draftSnapshot = buildDraftSnapshot(form, r)
   safeSetItem(key, draftSnapshot)
 }
 
@@ -542,30 +496,7 @@ function markRemoteApply() {
   })
 }
 
-/** 草稿落盘形状（localStorage 序列化；旧草稿多余字段静默忽略） */
-interface ManualDraftShape {
-  form?: {
-    clientQq?: string
-    clientName?: string
-    description?: string
-    note?: string
-    priority?: string
-    deadline?: string | null
-    startDate?: string | null
-    clientNotify?: boolean
-  }
-  styleState?: {
-    styleId?: number | null
-    sizeId?: number | null
-    addonSelections?: Record<string, { toggled?: boolean; quantity?: number }> | null
-    usageId?: number | null
-    rushId?: number | null
-  }
-  customAddons?: Array<Record<string, unknown>>
-  finalPriceYuan?: number | null
-  priceTouched?: boolean
-  freeOrder?: boolean
-}
+/** 草稿落盘形状（localStorage 序列化；旧草稿多余字段静默忽略；v0.45 拆至 manualOrderDraft.ts） */
 
 /** 把草稿回填到表单（画风/尺寸/增项若已被画师删除则逐项丢弃——右栏 setDraftState 内部校验） */
 function applyDraft(draft: ManualDraftShape) {
@@ -772,57 +703,4 @@ onUnmounted(() => {
 })
 </script>
 
-<style scoped>
-/* ═══ v0.38: 全页换肤到纸墨 token（REQ-026 §二；模板与类名不动——测试断言依赖） ═══ */
-/* ─── 页面容器（子组件内部样式各自 scoped 搬入） ─── */
-/* 页宽归一批：移除页级限宽 1200px + margin auto，交给 ArtistLayout 内容容器统一管（--page-max-w） */
-/* H1 页面标题：文楷 28/700（REQ §1.3） */
-.manual-order-page h2 {
-  font-family: var(--f-d);
-  font-size: calc(var(--font-scale, 1) * 28px); font-weight: 700;
-  color: var(--ink);
-  letter-spacing: .02em;
-}
-.hint { color: var(--ink3); font-size: calc(var(--font-scale, 1) * 13px); margin-top: 4px; }
-
-/* ─── 双栏网格（≥1024px） ─── */
-.mo-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 32px;
-  align-items: start;
-}
-
-/* ─── 响应式：平板（600–1024px）单栏 ───
-   容器查询批：视口断点改认容器宽（布局容器已加 container-type: inline-size），
-   防窗口宽而页窄（--page-max-w 小档）时双栏发挤；目标浏览器均支持 container queries，无需 fallback */
-@container (max-width: 1023px) {
-  .mo-grid { grid-template-columns: 1fr; }
-}
-
-/* ─── REQ-035 §五 MVP-1: 粘贴消息解析（顶部按钮 + 弹窗结果） ─── */
-.mo-toolbar { margin: 12px 0 18px; }
-.parse-result {
-  margin-top: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-m);
-  padding: 12px 14px;
-  background: var(--paper2);
-  display: flex; flex-direction: column; gap: 8px;
-}
-.parse-row { display: flex; align-items: center; gap: 10px; font-size: calc(var(--font-scale, 1) * 13px); }
-.parse-key { color: var(--ink2); width: 76px; flex: none; }
-.parse-empty { color: var(--ink3); }
-.parse-tip { margin: 2px 0 0; font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); }
-/* 820 第二批：图片识别行（按钮 + 提示，与解析结果同纸面底色） */
-.parse-ocr-row {
-  margin-top: 10px;
-  display: flex; align-items: center; gap: 10px;
-}
-
-/* ─── 响应式：手机（<600px）底部钉住价格条（价格条本体在 ManualOrderRight） ─── */
-@media (max-width: 599px) {
-  /* 底部留白，防内容被价格条遮挡 */
-  .manual-order-page { padding-bottom: 90px; }
-}
-</style>
+<style scoped src="./manual-order/manual-order.css"></style>
