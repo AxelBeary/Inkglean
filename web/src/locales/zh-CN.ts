@@ -3758,7 +3758,97 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       gallery: '作品墙',
       pricing: '价目表',
       contact: '联系方式',
-      guestbook: '留言板'
+      guestbook: '留言板',
+// ═══ REQ-045 I08 / T14：门面骨架试样（三种骨架对比器 + 脱敏示例素材，独立命名空间） ═══
+  showcasePreview: {
+    label: '门面骨架对比器',
+    note: 'T14 结构原型：三种骨架消费同一份虚构示例素材，仅用于对比浏览路径，不接入任何真实数据。',
+    tablistLabel: '选择门面骨架',
+    tabs: {
+      gallery: '画廊骨架',
+      brand: '品牌骨架',
+      shop: '橱窗骨架'
+    },
+    motion: {
+      off: '减少动效',
+      on: '恢复动效'
+    },
+    shared: {
+      artworks: '示例作品',
+      viewQuote: '关联报价',
+      workDays: '工期约 {n} 天'
+    },
+    gallery: {
+      eyebrow: '独立艺术画廊',
+      heroLabel: '主视觉',
+      gridLabel: '画册网格',
+      quoteTitle: '报价一览',
+      linkedNote: '选中作品后，报价一览会高亮其关联套餐。'
+    },
+    brand: {
+      eyebrow: '品牌官网',
+      navLabel: '章节导航',
+      navWorks: '作品',
+      navPricing: '报价',
+      navProcess: '流程',
+      navRules: '规则',
+      serviceTitle: '服务说明',
+      serviceBody: '从需求沟通到交付验收全程一对一确认，每个阶段都有明确的沟通节点。',
+      worksTitle: '作品',
+      pricingTitle: '报价',
+      processTitle: '委托流程',
+      rulesTitle: '公开规则'
+    },
+    shop: {
+      eyebrow: '商品橱窗',
+      filterLabel: '分类筛选',
+      filterAll: '全部',
+      catPortrait: '人物',
+      catScene: '场景',
+      catEmote: '表情',
+      pick: '选这款',
+      entryPrice: '起价',
+      entrySchedule: '排期',
+      entryCta: '立即选款'
+    },
+    sample: {
+      nickname: '示例画师 · 阿墨（虚构素材）',
+      bio: '专注人物与场景插画的示例门面，喜欢安静的色调与留白。本页所有资料均为原型虚构内容。',
+      status: '营业中',
+      works: {
+        w1: '晨雾',
+        w2: '夜航',
+        w3: '小憩',
+        w4: '远行'
+      },
+      tiers: {
+        t1: '头像立绘',
+        t2: '场景插画',
+        t3: '表情包套组'
+      },
+      tierNotes: {
+        t1: '单人胸像，含简单底色。',
+        t2: '含人物与背景的场景构图。',
+        t3: '一组八枚聊天表情。'
+      },
+      steps: {
+        s1: '需求确认',
+        s2: '草稿沟通',
+        s3: '深入绘制',
+        s4: '交付验收'
+      },
+      stepNotes: {
+        s1: '确认题材、风格与用途',
+        s2: '草稿阶段确认构图',
+        s3: '按确认稿完成上色与细化',
+        s4: '交付终稿与约定文件'
+      },
+      rules: {
+        r1: '约稿前请先阅读本页规则说明。',
+        r2: '商用授权需在下单时注明。',
+        r3: '修改范围以所选套餐说明为准。'
+      },
+      schedule: '约两周内可排新单'
     }
   }
 }
