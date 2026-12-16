@@ -26,6 +26,28 @@ export default {
     retry: 'Retry verification',
     retrying: 'Verifying…'
   },
+  // REQ-045 I04: standard/full workbench mode (toggle entry + standard-mode home strip)
+  workbenchMode: {
+    toggleAria: 'Switch workbench mode (current: {mode})',
+    toggleHint: 'Standard mode keeps only high-frequency navigation and a lighter home; full mode shows everything.',
+    currentStandard: 'Standard mode',
+    currentFull: 'Full mode',
+    labelStandard: 'Standard',
+    labelFull: 'Full',
+    moreToggle: 'Show more',
+    stripTitle: 'Workbench home',
+    stripHere: 'You are at: Workbench',
+    stripPending: '{n} order(s) awaiting confirmation — handle them first',
+    stripActive: '{n} active order(s) in progress — see what is next',
+    viewOrders: 'View all orders',
+    goQueue: 'Go to schedule',
+    emptyHint: 'No orders yet — pick a step below to start:',
+    manualOrder: 'Log an order',
+    viewShowcase: 'View my showcase',
+    share: 'Share my showcase',
+    shareAria: 'Copy my public showcase link',
+    copied: 'Link copied'
+  },
   errors: {
     // Auth
     NOT_LOGGED_IN: 'Not logged in',

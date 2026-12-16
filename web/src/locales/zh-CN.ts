@@ -28,6 +28,28 @@ export default {
     retry: '重新验证',
     retrying: '正在验证…'
   },
+  // REQ-045 I04：标准/完整工作台模式（切换入口 + 标准模式首屏薄纸条）
+  workbenchMode: {
+    toggleAria: '切换工作台模式（当前：{mode}）',
+    toggleHint: '标准模式只保留高频导航与精简首屏；完整模式展示全部功能。',
+    currentStandard: '标准模式',
+    currentFull: '完整模式',
+    labelStandard: '标准',
+    labelFull: '完整',
+    moreToggle: '展开更多',
+    stripTitle: '工作台首屏',
+    stripHere: '当前目的地：工作台',
+    stripPending: '有 {n} 单待确认，建议先去处理',
+    stripActive: '有 {n} 单进行中，看看接下来做什么',
+    viewOrders: '查看全部订单',
+    goQueue: '去看排期',
+    emptyHint: '还没有订单，从下面任选一步开始：',
+    manualOrder: '记一单',
+    viewShowcase: '查看我的橱窗',
+    share: '分享我的橱窗',
+    shareAria: '复制我的橱窗公开链接',
+    copied: '链接已复制'
+  },
   errors: {
     // 认证
     NOT_LOGGED_IN: '未登录',
