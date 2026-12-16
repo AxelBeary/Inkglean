@@ -3696,5 +3696,56 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     copied: '链接已复制，请粘贴到系统浏览器打开',
     copyFailed: '自动复制失败，请手动复制地址栏链接',
     close: '我知道了'
+  },
+  // REQ-045 I10：橱窗积木编辑器（键盘与触屏等价入口原型，T15/T18）独立命名空间。
+  // zh/en 键路径必须一一对应（check-i18n L-14 拦截）；模板零硬编码中文。
+  editorControlsProto: {
+    label: '橱窗积木编辑器（原型）',
+    insertTypeLabel: '插入积木类型',
+    undo: '撤销',
+    redo: '重做',
+    blockCount: '共 {n} 块积木',
+    keyboardHint: '聚焦卡片后，可用 Alt+↑ / Alt+↓ 调整顺序，焦点会留在原卡片上。',
+    cardLabel: '第 {pos} 位：{title}',
+    moveUp: '上移',
+    moveDown: '下移',
+    toggleSpanToFull: '切换为全宽',
+    toggleSpanToHalf: '切换为半宽',
+    hide: '隐藏',
+    show: '显示',
+    insertBelow: '在下方插入',
+    remove: '移除',
+    hiddenBadge: '已隐藏',
+    spanHalf: '半宽',
+    spanFull: '全宽',
+    moveUpAria: '上移「{title}」',
+    moveDownAria: '下移「{title}」',
+    toggleSpanAriaToFull: '将「{title}」切换为全宽',
+    toggleSpanAriaToHalf: '将「{title}」切换为半宽',
+    hideAria: '隐藏「{title}」',
+    showAria: '显示「{title}」',
+    insertBelowAria: '在「{title}」下方插入{type}',
+    removeAria: '移除「{title}」',
+    announce: {
+      movedUp: '「{title}」已上移到第 {pos} 位',
+      movedDown: '「{title}」已下移到第 {pos} 位',
+      top: '「{title}」已在最上方',
+      bottom: '「{title}」已在最下方',
+      spanFull: '「{title}」已切换为全宽',
+      spanHalf: '「{title}」已切换为半宽',
+      hidden: '「{title}」已隐藏',
+      shown: '「{title}」已显示',
+      inserted: '「{type}」已插入到第 {pos} 位',
+      removed: '「{title}」已移除',
+      undo: '已撤销，当前共 {n} 块积木',
+      redo: '已重做，当前共 {n} 块积木'
+    },
+    blockTypes: {
+      intro: '门面简介',
+      gallery: '作品墙',
+      pricing: '价目表',
+      contact: '联系方式',
+      guestbook: '留言板'
+    }
   }
 }

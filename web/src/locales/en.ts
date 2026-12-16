@@ -3786,5 +3786,56 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     copied: 'Link copied — paste it into your system browser',
     copyFailed: 'Could not copy automatically. Please copy the URL from the address bar',
     close: 'Got it'
+  },
+  // REQ-045 I10: showcase block editor (keyboard & touch parity prototype, T15/T18).
+  // Key paths must mirror zh-CN exactly (check-i18n L-14 guard).
+  editorControlsProto: {
+    label: 'Showcase Block Editor (Prototype)',
+    insertTypeLabel: 'Block type to insert',
+    undo: 'Undo',
+    redo: 'Redo',
+    blockCount: '{n} blocks',
+    keyboardHint: 'Focus a card, then use Alt+↑ / Alt+↓ to reorder. Focus stays on the card.',
+    cardLabel: 'Position {pos}: {title}',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    toggleSpanToFull: 'Switch to full width',
+    toggleSpanToHalf: 'Switch to half width',
+    hide: 'Hide',
+    show: 'Show',
+    insertBelow: 'Insert below',
+    remove: 'Remove',
+    hiddenBadge: 'Hidden',
+    spanHalf: 'Half width',
+    spanFull: 'Full width',
+    moveUpAria: 'Move {title} up',
+    moveDownAria: 'Move {title} down',
+    toggleSpanAriaToFull: 'Switch {title} to full width',
+    toggleSpanAriaToHalf: 'Switch {title} to half width',
+    hideAria: 'Hide {title}',
+    showAria: 'Show {title}',
+    insertBelowAria: 'Insert {type} below {title}',
+    removeAria: 'Remove {title}',
+    announce: {
+      movedUp: '{title} moved up to position {pos}',
+      movedDown: '{title} moved down to position {pos}',
+      top: '{title} is already at the top',
+      bottom: '{title} is already at the bottom',
+      spanFull: '{title} switched to full width',
+      spanHalf: '{title} switched to half width',
+      hidden: '{title} hidden',
+      shown: '{title} shown',
+      inserted: '{type} inserted at position {pos}',
+      removed: '{title} removed',
+      undo: 'Undone. {n} blocks now',
+      redo: 'Redone. {n} blocks now'
+    },
+    blockTypes: {
+      intro: 'Intro',
+      gallery: 'Gallery Wall',
+      pricing: 'Price List',
+      contact: 'Contact',
+      guestbook: 'Guestbook'
+    }
   }
 }
