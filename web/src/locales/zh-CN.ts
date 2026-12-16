@@ -2054,6 +2054,21 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     startDateSavedSync: '开工日已保存，排期已同步',
     daysLeft: '剩 {n} 天', daysOverdue: '逾期 {n} 天', daysToday: '今天截稿',
     dateSyncNote: '改期会自动同步到月历与时间条视图',
+    // REQ-045 W7B（I20）：日期卡——订单时区/买家可见说明/只读事实/变更流水；I24：导出脱敏摘要
+    exportSummaryBtn: '导出脱敏摘要',
+    orderTimezoneLabel: '订单时区',
+    orderTimezonePlaceholder: '选择或输入 IANA 时区',
+    orderTimezoneInvalid: '该时区不是合法 IANA 时区',
+    orderTimezoneUnsetNote: '未设置订单时区：仅记录原始日期，不做倒计/逾期判断',
+    dateNoteLabel: '买家可见变更说明',
+    dateNotePlaceholder: '可选，最多 200 字',
+    saveDeadlineBtn: '保存预计日期与说明',
+    buyerExpectedDateLabel: '买家期望日期',
+    confirmedDeliveryDateLabel: '双方确认交付日',
+    confirmedDateNote: '修改预计日期不会覆盖双方确认交付日',
+    dateHistoryTitle: '日期变更记录',
+    dateFieldDeadline: '预计交付日', dateFieldStartDate: '开工日', dateFieldBuyerExpected: '买家期望日期', dateFieldConfirmedDelivery: '双方确认交付日', dateFieldOrderTimezone: '订单时区',
+    dateHistoryActorArtist: '画师', dateHistoryActorClient: '买家', dateHistoryActorSystem: '系统',
     // R58-6: QQ 跳转 + 复制
     jumpQq: '跳转QQ', copyQq: '复制QQ', qqCopied: '客户QQ已复制',
     // F1 围剿：画师补发客户追踪链接（新令牌作废旧令牌，旧链接失效）
