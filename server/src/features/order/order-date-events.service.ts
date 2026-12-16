@@ -23,8 +23,8 @@ export type OrderDateField =
   | 'buyer_expected_date'
   | 'confirmed_delivery_date'
 
-/** 变更发起方 */
-export type DateEventActorRole = 'artist' | 'buyer' | 'system'
+/** 变更发起方（与 order_activity_logs / 前端 OrderDateEventDTO 统一使用 client） */
+export type DateEventActorRole = 'artist' | 'client' | 'system'
 
 /**
  * 严格 IANA 时区校验——与 order-summary.serializer.ts 的 normalizeTimezone

@@ -107,15 +107,17 @@
 .nav-more-toggle:hover { color: var(--sb-text-on); background: var(--sb-hover); }
 .nav-more-groups { padding-top: 8px; }
 .mode-toggle-btn {
-  display: inline-flex; align-items: center; gap: 6px;
+  display: inline-flex; align-items: center; gap: 5px;
   min-height: 44px;
-  padding: 6px 10px;
+  padding: 0 10px;
   border: 1px solid var(--sb-hover);
   border-radius: var(--r-m);
   background: transparent;
   color: var(--sb-text);
-  font-size: calc(var(--font-scale, 1) * 13px);
+  font-size: calc(var(--font-scale, 1) * 12px);
   font-family: inherit;
+  white-space: nowrap;
+  flex-shrink: 0;
   cursor: pointer;
 }
 .mode-toggle-btn:hover { color: var(--sb-text-on); background: var(--sb-hover); }
@@ -211,7 +213,7 @@
 .dot-danger { background: var(--zs); }
 /* A6: 隐藏≈离线：灰点（侧栏 dim 灰，与 identity-status 文字同色系） */
 .dot-hidden { background: var(--sb-text-dim); }
-.footer-actions { display: flex; align-items: center; justify-content: space-between; }
+.footer-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
 .logout-btn { color: var(--sb-text-dim); font-size: calc(var(--font-scale, 1) * 12px); transition: color var(--dur-fast), background-color var(--dur-fast); }
 .logout-btn:hover { color: var(--sb-text-on); }
 

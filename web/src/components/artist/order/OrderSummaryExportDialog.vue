@@ -5,7 +5,7 @@
   <el-dialog
     :model-value="visible"
     :title="t('orderSummaryExport.title')"
-    width="640px"
+    width="min(640px, calc(100vw - 24px))"
     :close-on-click-modal="false"
     @update:model-value="emit('update:visible', $event)"
   >

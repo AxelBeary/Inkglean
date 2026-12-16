@@ -111,6 +111,7 @@
           <TemplateTransferPanel
             :dashboard-prefs="prefs"
             :showcase-config="profileShowcase"
+            hide-heading
             @apply="onTemplateApply"
           />
         </div>

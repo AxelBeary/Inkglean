@@ -22,23 +22,23 @@
       {{ $t('track.dateFacts.deliveredNotice') }}
     </div>
 
-    <!-- 三轨日期分列（只报事实，缺失标「未记录」，不互推不折算） -->
+    <!-- 三轨日期分列（只报日历日事实 YYYY-MM-DD，缺失标「未记录」，不互推不折算） -->
     <div class="date-facts-grid">
       <div class="date-fact-row">
         <span class="date-fact-label">{{ $t('track.dateFacts.buyerExpected') }}</span>
         <span class="date-fact-value" :class="{ 'date-fact-value--empty': !order.buyerExpectedDate }">
-          {{ order.buyerExpectedDate || $t('track.dateFacts.notRecorded') }}
+          {{ order.buyerExpectedDate ? order.buyerExpectedDate.slice(0, 10) : $t('track.dateFacts.notRecorded') }}
         </span>
       </div>
       <div class="date-fact-row">
         <span class="date-fact-label">{{ $t('track.dateFacts.artistDeadline') }}</span>
         <span class="date-fact-value" :class="{ 'date-fact-value--empty': !order.deadline }">
-          {{ order.deadline || $t('track.dateFacts.notRecorded') }}
+          {{ order.deadline ? order.deadline.slice(0, 10) : $t('track.dateFacts.notRecorded') }}
         </span>
       </div>
       <div v-if="order.confirmedDeliveryDate" class="date-fact-row">
         <span class="date-fact-label">{{ $t('track.dateFacts.confirmed') }}</span>
-        <span class="date-fact-value">{{ order.confirmedDeliveryDate }}</span>
+        <span class="date-fact-value">{{ order.confirmedDeliveryDate.slice(0, 10) }}</span>
       </div>
     </div>
 

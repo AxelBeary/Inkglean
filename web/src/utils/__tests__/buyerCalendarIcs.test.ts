@@ -38,8 +38,11 @@ describe('canGenerateBuyerIcs / buildBuyerOrderIcs 的拒生成边界', () => {
     expect(buildBuyerOrderIcs({ ...validInput, orderStatus: 'cancelled' })).toEqual({ ok: false, reason: 'cancelled_order' })
   })
 
-  it('已交付/完结等终态仍可提醒（仅取消不可）', () => {
-    expect(canGenerateBuyerIcs({ ...validInput, orderStatus: 'delivered' })).toBe(true)
+  it('未取消且未交付状态（wip/done）可提醒；已交付终态（delivered）拒生成', () => {
+    expect(canGenerateBuyerIcs({ ...validInput, orderStatus: 'wip' })).toBe(true)
+    expect(canGenerateBuyerIcs({ ...validInput, orderStatus: 'done' })).toBe(true)
+    expect(canGenerateBuyerIcs({ ...validInput, orderStatus: 'delivered' })).toBe(false)
+    expect(buildBuyerOrderIcs({ ...validInput, orderStatus: 'delivered' })).toEqual({ ok: false, reason: 'delivered_order' })
   })
 })
 
@@ -102,6 +105,11 @@ describe('buildBuyerOrderIcs 的合法生成路径', () => {
       const body = lowered.replace('uid:ink-20261224-001-20261224@inkglean', '')
       expect(body).not.toContain(leak)
     }
+  })
+  it('已交付终态（delivered）同样拒生成（P2-1 工具层兜底）', () => {
+    const deliveredInput = { orderNo: 'INK-20261224-002', orderTimezone: 'Asia/Tokyo', calendarDate: '2026-12-24', orderStatus: 'delivered' }
+    expect(canGenerateBuyerIcs(deliveredInput)).toBe(false)
+    expect(buildBuyerOrderIcs(deliveredInput)).toEqual({ ok: false, reason: 'delivered_order' })
   })
 })
 

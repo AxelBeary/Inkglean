@@ -21,7 +21,7 @@ export interface BuyerOrderIcsInput {
   orderStatus?: string | null
 }
 
-export type BuyerIcsFailureReason = 'missing_timezone' | 'invalid_timezone' | 'invalid_date' | 'cancelled_order'
+export type BuyerIcsFailureReason = 'missing_timezone' | 'invalid_timezone' | 'invalid_date' | 'cancelled_order' | 'delivered_order'
 
 export type BuyerIcsResult =
   | { ok: true; content: string }
@@ -106,7 +106,7 @@ export function canGenerateBuyerIcs(input: BuyerOrderIcsInput): boolean {
   if (!isValidIanaTimezone(timezone)) return false
   const date = (input.calendarDate ?? '').trim()
   if (!date || !isValidCalendarDate(date)) return false
-  return input.orderStatus !== 'cancelled'
+  return input.orderStatus !== 'cancelled' && input.orderStatus !== 'delivered'
 }
 
 /**
@@ -120,6 +120,7 @@ export function buildBuyerOrderIcs(input: BuyerOrderIcsInput): BuyerIcsResult {
   const date = (input.calendarDate ?? '').trim()
   if (!date || !isValidCalendarDate(date)) return { ok: false, reason: 'invalid_date' }
   if (input.orderStatus === 'cancelled') return { ok: false, reason: 'cancelled_order' }
+  if (input.orderStatus === 'delivered') return { ok: false, reason: 'delivered_order' }
 
   const description = [
     `订单时区：${timezone}`,

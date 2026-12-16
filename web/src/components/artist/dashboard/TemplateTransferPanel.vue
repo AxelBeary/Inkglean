@@ -5,7 +5,7 @@
        - 导入：parseTemplatePackage 只进入本地草稿预览态，展示将变更字段、被剔除键、未知板块；
          用户确认才 emit('apply')，取消则什么都不发生——本面板永不直连服务端。 -->
   <section class="ttp" :aria-label="t('templateTransfer.title')">
-    <h3 class="ttp-title">{{ t('templateTransfer.title') }}</h3>
+    <h3 v-if="!hideHeading" class="ttp-title">{{ t('templateTransfer.title') }}</h3>
 
     <!-- 导出：纯净模板 JSON -->
     <div class="ttp-block">
@@ -123,6 +123,7 @@ import {
 const props = defineProps<{
   dashboardPrefs: DashboardPrefs | null
   showcaseConfig: Record<string, unknown> | null
+  hideHeading?: boolean
 }>()
 
 const emit = defineEmits<{
