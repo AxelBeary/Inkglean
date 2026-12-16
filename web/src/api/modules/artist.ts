@@ -4,7 +4,7 @@
 import { getJson, postJson, putJson, patchJson, deleteJson } from './http'
 import { workbenchGeneration } from './session-ownership'
 import type { RequestConfig } from './http'
-import type { PagedResult, HasMoreResult, PublicArtistDTO, AuthMeResult, Artwork, ArtworkWithTags, ArtworkWithWarning, PublishArtworkResult, SetArtworkTagsResult, DeleteArtworkResult, CommissionRule, GuestbookMessage, SimpleSuccessResult, WorkflowStageDTO, WorkflowResult, SavePaymentResult, DeleteStageResult, GreetingResult, DiscountCode, DiscountCodesResult, ToggleDiscountResult, DeleteDiscountResult, AddonTemplate, DeleteAddonTemplateResult, StyleSize, StyleAddonWithTemplate, ArtStyleWithDetails, SizeAddonOverride, SizeAddonOverrideBatchItem, DeletedResult, OrderStatus, OrderPriority, OrderDetail, EnrichedOrderDetail, DeliverResult, ArtistOrderItem, QueueOrderItem, ArtistOrdersResult, OrderLogsResult, PaymentsResult, AddPaymentResult, RefreshSignaturesResult, ArtistStats, CustomerTokenResult, TodoResult, ScheduleResult, DashboardPrefs, ActivityResult, ArtistTrackingResult, ToolsClientsResult, ToolsClientResult, SaveToolsClientResult, OkResult, ReturningClientsResult, StandaloneIncomesResult, CreateStandaloneIncomeResult, IncomeSummaryResult, ArtistProfileResult, VersionedOptions, UpdateStatusOptions, PublishArtworkRequest, CreateDiscountCodeRequest, UpdateDiscountCodeRequest, CreateManualOrderRequest, AddNoteRequest, ExtraItemRequest, AddReferenceRequest, SetFocusImageRequest, UpdatePriceRequest, AddPaymentRequest, DeliverRequest, SavePaymentNode, AddonTemplateInput, ArtStyleInput, StyleSizeInput, StyleAddonSetItem, SizeOverrideSetItem, SaveToolsClientRequest, CreateStandaloneIncomeRequest, OnboardingState, PlatformAnnouncement, OrderPreviewsResult, ArtistOrderPreview, OrderPreviewSettings, CreateOrderPreviewRequest, UpdateOrderPreviewRequest } from '../types'
+import type { PagedResult, HasMoreResult, PublicArtistDTO, AuthMeResult, Artwork, ArtworkWithTags, ArtworkWithWarning, PublishArtworkResult, SetArtworkTagsResult, DeleteArtworkResult, CommissionRule, GuestbookMessage, SimpleSuccessResult, WorkflowStageDTO, WorkflowResult, SavePaymentResult, DeleteStageResult, GreetingResult, DiscountCode, DiscountCodesResult, ToggleDiscountResult, DeleteDiscountResult, AddonTemplate, DeleteAddonTemplateResult, StyleSize, StyleAddonWithTemplate, ArtStyleWithDetails, SizeAddonOverride, SizeAddonOverrideBatchItem, DeletedResult, OrderStatus, OrderPriority, OrderDetail, EnrichedOrderDetail, DeliverResult, ArtistOrderItem, QueueOrderItem, ArtistOrdersResult, OrderLogsResult, PaymentsResult, AddPaymentResult, RefreshSignaturesResult, ArtistStats, CustomerTokenResult, TodoResult, ScheduleResult, DashboardPrefs, ActivityResult, ArtistTrackingResult, ToolsClientsResult, ToolsClientResult, SaveToolsClientResult, OkResult, ReturningClientsResult, StandaloneIncomesResult, CreateStandaloneIncomeResult, IncomeSummaryResult, ArtistProfileResult, VersionedOptions, UpdateDateOptions, UpdateStatusOptions, DesensitizedOrderSummaryV1, PublishArtworkRequest, CreateDiscountCodeRequest, UpdateDiscountCodeRequest, CreateManualOrderRequest, AddNoteRequest, ExtraItemRequest, AddReferenceRequest, SetFocusImageRequest, UpdatePriceRequest, AddPaymentRequest, DeliverRequest, SavePaymentNode, AddonTemplateInput, ArtStyleInput, StyleSizeInput, StyleAddonSetItem, SizeOverrideSetItem, SaveToolsClientRequest, CreateStandaloneIncomeRequest, OnboardingState, PlatformAnnouncement, OrderPreviewsResult, ArtistOrderPreview, OrderPreviewSettings, CreateOrderPreviewRequest, UpdateOrderPreviewRequest } from '../types'
 // DTO 类型统一从 '../types'（barrel）按名取用；inline import('../types') 为原 import('./types') 的路径等价改写
 
 /** F0176: getAllOrders in-flight 去重改为按 q 分槽的 Map——原来单一槽跨 q 并发会互相覆盖，导致重复全量分页 */
@@ -237,14 +237,17 @@ export const artistApi = {
   dismissOnboarding: (): Promise<{ dismissed: true }> => postJson('/artist/onboarding/dismiss', {}),
   // REQ-043 I4: 平台公告（零主动打扰，登录态可读）
   getAnnouncement: (): Promise<PlatformAnnouncement | null> => getJson('/artist/announcement'),
-  // R51: 截稿日
+  // R51 + REQ-045 W7A: 截稿日（可选透传 orderTimezone 与 dateNote，写入 order_date_events）
   getUpcomingDeadlines: (): Promise<import('../types').DeadlineRow[]> => getJson('/artist/orders/upcoming-deadlines'),
   // D-1（R-5）: options.version 可选——时间条拖拽两步 PUT 用响应 version 接力
-  updateDeadline: (id: number, deadline: string | null, options: VersionedOptions = {}): Promise<EnrichedOrderDetail> =>
+  updateDeadline: (id: number, deadline: string | null, options: UpdateDateOptions = {}): Promise<EnrichedOrderDetail> =>
     putJson(`/artist/orders/${id}/deadline`, { deadline, ...options }),
-  // v0.26 B: 开工日
-  updateStartDate: (id: number, startDate: string | null, options: VersionedOptions = {}): Promise<EnrichedOrderDetail> =>
+  // v0.26 B + REQ-045 W7A: 开工日
+  updateStartDate: (id: number, startDate: string | null, options: UpdateDateOptions = {}): Promise<EnrichedOrderDetail> =>
     putJson(`/artist/orders/${id}/start-date`, { startDate, ...options }),
+  // REQ-045 I23/I24: 获取脱敏订单摘要（画师本人鉴权，白名单返回）
+  getOrderSummary: (id: number): Promise<DesensitizedOrderSummaryV1> =>
+    getJson(`/artist/orders/${id}/summary`),
   // 问候语
   getGreeting: (): Promise<GreetingResult> => getJson('/artist/greeting'),
   // 流程与比例
