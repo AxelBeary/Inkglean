@@ -4,10 +4,16 @@
 // 纪律：找不到窗口等场景返回 Result 静默语义，绝不 panic 拖垮壳；不碰保险箱/凭据。
 use serde::Deserialize;
 use std::sync::Mutex;
-use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
+use tauri::{
+    AppHandle, LogicalSize, Manager, PhysicalPosition, Runtime, WebviewUrl, WebviewWindow,
+    WebviewWindowBuilder, Window, WindowEvent,
+};
 
 /// 主窗口 label（tauri.conf.json app.windows 首项，capabilities 按此匹配）
 const MAIN_WINDOW: &str = "main";
+// 与 tauri.conf.json 的主窗 minWidth/minHeight 保持一致。
+const MAIN_MIN_LOGICAL_WIDTH: f64 = 768.0;
+const MAIN_MIN_LOGICAL_HEIGHT: f64 = 600.0;
 
 /// 撕悬浮三件的 label 前缀（kind 见 FloatingKind::label）。
 /// 主窗关闭收尾与导入前握手清单共用这一条口径，别再各写一份 `starts_with`。
@@ -97,6 +103,62 @@ impl FloatingKind {
 fn main_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
     app.get_webview_window(MAIN_WINDOW)
         .ok_or_else(|| "主窗口不存在".to_string())
+}
+
+/// 恢复主窗时的安全尺寸。全屏切换或 DPI 变化后若尺寸低于可用下限，只修复异常尺寸，不干预正常缩放。
+fn clamped_main_size(current: LogicalSize<f64>) -> Option<LogicalSize<f64>> {
+    let width = current.width.max(MAIN_MIN_LOGICAL_WIDTH);
+    let height = current.height.max(MAIN_MIN_LOGICAL_HEIGHT);
+    (width != current.width || height != current.height).then(|| LogicalSize::new(width, height))
+}
+
+/// 检查系统已经应用的尺寸，只修复低于下限的维度。
+pub(crate) fn repair_main_window_size<R: Runtime>(win: &WebviewWindow<R>) -> tauri::Result<bool> {
+    // 最小化、最大化和应用自身全屏时不碰系统正在管理的几何状态。
+    if win.is_minimized()? || win.is_maximized()? || win.is_fullscreen()? {
+        return Ok(false);
+    }
+
+    let scale = win.scale_factor()?.max(f64::EPSILON);
+    let physical = win.inner_size()?;
+    let current = LogicalSize::new(
+        physical.width as f64 / scale,
+        physical.height as f64 / scale,
+    );
+    if let Some(target) = clamped_main_size(current) {
+        win.set_size(target)?;
+        return Ok(true);
+    }
+    Ok(false)
+}
+
+/// 安装主窗原生最小尺寸限制，然后修补此前已保存的异常还原尺寸。
+pub(crate) fn configure_main_window_size<R: Runtime>(win: &WebviewWindow<R>) -> tauri::Result<()> {
+    win.set_min_size(Some(LogicalSize::new(
+        MAIN_MIN_LOGICAL_WIDTH,
+        MAIN_MIN_LOGICAL_HEIGHT,
+    )))?;
+    repair_main_window_size(win)?;
+    Ok(())
+}
+
+/// 从 Tauri 原生窗口事件回到主 Webview 窗口，处理全屏退出、尺寸和 DPI 变化。
+pub(crate) fn repair_main_window_event<R: Runtime>(
+    window: &Window<R>,
+    event: &WindowEvent,
+) -> tauri::Result<bool> {
+    // 跨屏时 ScaleFactorChanged 可能先于系统调整尺寸，不能用新倍率解读旧像素。
+    // 等 Resized 到达或窗口重新获得焦点后再读实际尺寸。
+    if window.label() != MAIN_WINDOW
+        || !matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true))
+    {
+        return Ok(false);
+    }
+
+    let Some(main) = window.app_handle().get_webview_window(MAIN_WINDOW) else {
+        return Ok(false);
+    };
+    repair_main_window_size(&main)
 }
 
 /// 主窗口最小化（自绘标题栏按钮）
@@ -204,6 +266,54 @@ pub async fn desktop_floating_close(app: AppHandle, kind: FloatingKind) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn minimum_matches_main_window_config() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let main = &config["app"]["windows"][0];
+        assert_eq!(main["minWidth"].as_f64(), Some(MAIN_MIN_LOGICAL_WIDTH));
+        assert_eq!(main["minHeight"].as_f64(), Some(MAIN_MIN_LOGICAL_HEIGHT));
+    }
+
+    #[test]
+    fn collapsed_main_window_is_clamped_to_configured_minimum() {
+        let repaired = clamped_main_size(LogicalSize::new(42.0, 42.0)).expect("应触发修复");
+        assert_eq!(repaired.width, MAIN_MIN_LOGICAL_WIDTH);
+        assert_eq!(repaired.height, MAIN_MIN_LOGICAL_HEIGHT);
+    }
+
+    #[test]
+    fn normal_main_window_size_is_left_unchanged() {
+        assert!(clamped_main_size(LogicalSize::new(1200.0, 820.0)).is_none());
+    }
+
+    #[test]
+    fn valid_width_is_preserved_when_only_height_is_too_small() {
+        let repaired = clamped_main_size(LogicalSize::new(1200.0, 42.0)).expect("高度应触发修复");
+        assert_eq!(repaired.width, 1200.0);
+        assert_eq!(repaired.height, MAIN_MIN_LOGICAL_HEIGHT);
+    }
+
+    #[test]
+    fn main_resize_event_repairs_the_native_webview_window() {
+        use tauri::PhysicalSize;
+
+        let app = tauri::test::mock_app();
+        let main = WebviewWindowBuilder::new(&app, MAIN_WINDOW, Default::default())
+            .inner_size(1200.0, 42.0)
+            .build()
+            .expect("应构建 mock 主窗口");
+        configure_main_window_size(&main).expect("应设置原生最小尺寸限制");
+
+        // 使用 Tauri 的真实 WebviewWindow → 原生 Window 关联和事件处理入口。
+        // MockRuntime 固定报告零尺寸，故此处应实际调用 set_size 走修复分支。
+        assert!(repair_main_window_event(
+            &main.as_ref().window(),
+            &WindowEvent::Resized(PhysicalSize::new(0, 42)),
+        )
+        .expect("窗口尺寸修复应成功"));
+    }
 
     #[test]
     fn floating_label_prefix_matches_all_three_kinds() {

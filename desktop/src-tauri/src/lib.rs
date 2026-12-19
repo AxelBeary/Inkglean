@@ -9,6 +9,20 @@ use tauri_plugin_global_shortcut::{Code, Modifiers, Shortcut, ShortcutState};
 
 use bridge::window::{CloseAction, CloseBehaviorState};
 
+// Windows 发布版没有控制台。每次启动仅保留首个窗口错误，避免拖动时反复写盘。
+fn report_window_error(app: &tauri::AppHandle, stage: &str, err: tauri::Error) {
+    static REPORTED: std::sync::Once = std::sync::Once::new();
+    REPORTED.call_once(|| {
+        let message = format!("主窗口{stage}失败：{err}");
+        eprintln!("{message}");
+        if let Ok(dir) = app.path().app_log_dir() {
+            if std::fs::create_dir_all(&dir).is_ok() {
+                let _ = std::fs::write(dir.join("window-recovery.log"), message);
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     // 全局快捷键（REQ-014 首发）：Ctrl+Alt+S 唤隐主窗口（拾绘＝S；口径登记于 STATUS，可改）
@@ -69,11 +83,21 @@ pub fn run() {
         .setup(|app| {
             // 托盘常驻：启动即建，图标随 bundle.icon 单一事实源
             tray::setup_tray(app.handle())?;
+            // Windows 从独占全屏应用返回时可能把无边框主窗还原成标题栏高度；
+            // 启动时先挂原生最小尺寸约束，后续事件再由同一修复函数兜底。
+            if let Some(main) = app.get_webview_window("main") {
+                if let Err(err) = bridge::window::configure_main_window_size(&main) {
+                    report_window_error(app.handle(), "尺寸约束初始化", err);
+                }
+            }
             Ok(())
         })
         // 关闭到托盘拦截：主窗口关窗请求时按偏好改「隐藏驻留」；
         // 覆盖自绘关闭按钮/标题栏右键/Alt+F4 全部路径（悬浮三件不在此列，照常销毁）
         .on_window_event(|window, event| {
+            if let Err(err) = bridge::window::repair_main_window_event(window, event) {
+                report_window_error(window.app_handle(), "尺寸恢复", err);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     let app = window.app_handle();
