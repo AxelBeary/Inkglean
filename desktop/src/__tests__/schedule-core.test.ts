@@ -80,7 +80,13 @@ describe('bandTone（六态判定顺序，照网页端 queue-band 平移）', ()
 })
 
 describe('订单时区的日历日', () => {
-  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
+  afterEach(() => {
+    vi.useRealTimers()
+    // Windows 上原先未设置 TZ 时，仅删除环境变量不会重置 Node 的本地时区。
+    vi.stubEnv('TZ', TEST_ORDER_TZ)
+    vi.unstubAllEnvs()
+    expect(Intl.DateTimeFormat().resolvedOptions().timeZone).toBe(TEST_ORDER_TZ)
+  })
 
   it.each(['America/Los_Angeles', 'Asia/Shanghai'])('%s 设备上的云单按订单日历日落格，缺时区保留原始日期', zone => {
     vi.stubEnv('TZ', zone)

@@ -112,7 +112,7 @@ fn clamped_main_size(current: LogicalSize<f64>) -> Option<LogicalSize<f64>> {
     (width != current.width || height != current.height).then(|| LogicalSize::new(width, height))
 }
 
-/// 给主窗补上原生最小尺寸约束，并修复已经被系统压扁的还原尺寸。
+/// 检查系统已经应用的尺寸，只修复低于下限的维度。
 pub(crate) fn repair_main_window_size<R: Runtime>(win: &WebviewWindow<R>) -> tauri::Result<bool> {
     // 最小化、最大化和应用自身全屏时不碰系统正在管理的几何状态。
     if win.is_minimized()? || win.is_maximized()? || win.is_fullscreen()? {
@@ -147,13 +147,10 @@ pub(crate) fn repair_main_window_event<R: Runtime>(
     window: &Window<R>,
     event: &WindowEvent,
 ) -> tauri::Result<bool> {
+    // 跨屏时 ScaleFactorChanged 可能先于系统调整尺寸，不能用新倍率解读旧像素。
+    // 等 Resized 到达或窗口重新获得焦点后再读实际尺寸。
     if window.label() != MAIN_WINDOW
-        || !matches!(
-            event,
-            WindowEvent::Resized(_)
-                | WindowEvent::Focused(true)
-                | WindowEvent::ScaleFactorChanged { .. }
-        )
+        || !matches!(event, WindowEvent::Resized(_) | WindowEvent::Focused(true))
     {
         return Ok(false);
     }
@@ -269,6 +266,15 @@ pub async fn desktop_floating_close(app: AppHandle, kind: FloatingKind) -> Resul
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn minimum_matches_main_window_config() {
+        let config: serde_json::Value =
+            serde_json::from_str(include_str!("../../tauri.conf.json")).unwrap();
+        let main = &config["app"]["windows"][0];
+        assert_eq!(main["minWidth"].as_f64(), Some(MAIN_MIN_LOGICAL_WIDTH));
+        assert_eq!(main["minHeight"].as_f64(), Some(MAIN_MIN_LOGICAL_HEIGHT));
+    }
 
     #[test]
     fn collapsed_main_window_is_clamped_to_configured_minimum() {
