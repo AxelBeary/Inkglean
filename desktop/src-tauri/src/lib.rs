@@ -69,11 +69,21 @@ pub fn run() {
         .setup(|app| {
             // 托盘常驻：启动即建，图标随 bundle.icon 单一事实源
             tray::setup_tray(app.handle())?;
+            // Windows 从独占全屏应用返回时可能把无边框主窗还原成标题栏高度；
+            // 启动时先挂原生最小尺寸约束，后续事件再由同一修复函数兜底。
+            if let Some(main) = app.get_webview_window("main") {
+                if let Err(err) = bridge::window::configure_main_window_size(&main) {
+                    eprintln!("主窗口尺寸约束初始化失败：{err}");
+                }
+            }
             Ok(())
         })
         // 关闭到托盘拦截：主窗口关窗请求时按偏好改「隐藏驻留」；
         // 覆盖自绘关闭按钮/标题栏右键/Alt+F4 全部路径（悬浮三件不在此列，照常销毁）
         .on_window_event(|window, event| {
+            if let Err(err) = bridge::window::repair_main_window_event(window, event) {
+                eprintln!("主窗口尺寸恢复失败：{err}");
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 if window.label() == "main" {
                     let app = window.app_handle();
