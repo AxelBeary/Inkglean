@@ -4,6 +4,7 @@
 // ⑤ RFC 5545 文本转义；⑥ 输出绝不包含私密查单 token 或联系方式。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { canGenerateBuyerIcs, buildBuyerOrderIcs, downloadBuyerOrderIcs } from '../buyerCalendarIcs'
+import { orderCalendarDay } from '../orderCalendarDay'
 
 const validInput = {
   orderNo: 'INK-20261224-001',
@@ -13,6 +14,13 @@ const validInput = {
 }
 
 describe('canGenerateBuyerIcs / buildBuyerOrderIcs 的拒生成边界', () => {
+  it('固定偏移不是命名时区，不能计算订单日或生成日历', () => {
+    for (const orderTimezone of ['+08', '-04:00']) {
+      expect(orderCalendarDay(validInput.calendarDate, orderTimezone)).toBeNull()
+      expect(buildBuyerOrderIcs({ ...validInput, orderTimezone })).toEqual({ ok: false, reason: 'invalid_timezone' })
+    }
+  })
+
   it('时区缺失或空串拒生成（missing_timezone），不从设备时区推断', () => {
     expect(canGenerateBuyerIcs({ ...validInput, orderTimezone: undefined })).toBe(false)
     expect(canGenerateBuyerIcs({ ...validInput, orderTimezone: null })).toBe(false)

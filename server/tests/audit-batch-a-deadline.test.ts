@@ -1,4 +1,6 @@
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi } from 'vitest'
+import * as orderRead from '../src/features/order/order-read.js'
+import { listOrderDateEvents } from '../src/features/order/order-date-events.service.js'
 import { db, cleanDb, seedArtist } from './setup.js'
 import type { ArtistRow } from './setup.js'
 import * as orderService from '../src/features/order/order.service.js'
@@ -23,6 +25,9 @@ describe('audit-a P2-2 截稿日交叉校验', () => {
     cleanDb()
     artist = seedArtist()
     order = orderService.createOrder({ artistId: artist.id, clientQq: '111' })
+    // 本组使用运行机日历日构造输入，同时把对应时区明确记入测试订单。
+    db.prepare('UPDATE orders SET order_timezone = ? WHERE id = ?')
+      .run(Intl.DateTimeFormat().resolvedOptions().timeZone, order.id)
   })
 
   it('TC-P22-01: 本地明日凌晨截稿日对本地今日开工日通过（修复 UTC 前缀误拒）', () => {
@@ -62,6 +67,48 @@ describe('audit-a P2-2 截稿日交叉校验', () => {
     const twoDaysLater = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 2)
 
     expect(() => orderService.updateStartDate(order.id, localDateStr(twoDaysLater))).toThrow('INVALID_START_DATE')
+  })
+
+  it.each([null, 'Mars/Olympus'])('时区 %s 不可确认时不把 UTC 时刻按服务器日历日交叉校验', timezone => {
+    db.prepare('UPDATE orders SET order_timezone = ?, start_date = ? WHERE id = ?')
+      .run(timezone, '2026-09-02', order.id)
+    const updated = orderService.updateDeadline(order.id, '2026-09-01T12:00:00Z')
+    expect(updated.deadline).toBe('2026-09-01 12:00:00')
+    expect(orderService.updateStartDate(order.id, '2026-09-02').start_date).toBe('2026-09-02')
+    // 两个纯日期可直接比较。明确时区后，也必须重新校验时间戳。
+    expect(() => orderService.updateDeadline(order.id, '2026-09-01')).toThrow('INVALID_DEADLINE')
+    expect(() => orderService.updateDeadline(order.id, '2026-09-01T12:00:00Z', undefined, {
+      orderTimezone: 'UTC'
+    })).toThrow('INVALID_DEADLINE')
+  })
+
+  it('清洗后为空的附言不产生空历史', () => {
+    const options = { dateNote: ' \u0001\u007f ' }
+    orderService.updateDeadline(order.id, null, undefined, options)
+    orderService.updateStartDate(order.id, null, undefined, options)
+    expect(listOrderDateEvents(db, order.id)).toEqual([])
+  })
+
+  it('未传版本时只在事务内取旧值，日期历史记录最新快照', () => {
+    const current = orderRead.getOrder
+    const stale = current(order.id)
+    db.prepare('UPDATE orders SET start_date = ?, deadline = ?, order_timezone = ?, version = version + 1 WHERE id = ?')
+      .run('2026-09-01', '2026-09-03', 'UTC', order.id)
+    // 模拟事务开始前读到的是在另一笔修改提交之前的快照。
+    const read = vi.spyOn(orderRead, 'getOrder').mockImplementation(id => db.inTransaction ? current(id) : stale)
+    try {
+      orderService.updateDeadline(order.id, '2026-09-04', undefined, { orderTimezone: 'Asia/Tokyo' })
+      orderService.updateStartDate(order.id, '2026-09-02')
+      expect(listOrderDateEvents(db, order.id)).toMatchObject([
+        { field: 'deadline', oldValue: '2026-09-03' },
+        { field: 'order_timezone', oldValue: 'UTC' },
+        { field: 'start_date', oldValue: '2026-09-01' }
+      ])
+      expect(() => orderService.updateDeadline(order.id, '2026-09-01')).toThrow('INVALID_DEADLINE')
+      expect(() => orderService.updateStartDate(order.id, '2026-09-05')).toThrow('INVALID_START_DATE')
+    } finally {
+      read.mockRestore()
+    }
   })
 
   it('TC-P22-05: d3 P2——updateDeadline 拒绝越界 ISO 日与非 ISO 串（不再静默归一化）', () => {

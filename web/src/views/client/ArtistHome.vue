@@ -171,7 +171,7 @@ const bannerEl = ref<HTMLElement | null>(null)
 let bannerRo: ResizeObserver | null = null
 
 function syncBannerHeight() {
-  rootEl.value?.style.setProperty('--showcase-header-h', headerEl.value?.offsetHeight + 'px')
+  rootEl.value?.style.setProperty('--showcase-header-h', `${headerEl.value?.offsetHeight ?? 0}px`)
   rootEl.value?.style.setProperty('--preview-banner-h', `${bannerEl.value?.offsetHeight ?? 0}px`)
 }
 

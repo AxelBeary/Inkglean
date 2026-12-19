@@ -46,10 +46,9 @@ export function todayStart(): Date {
 // 每个订单时区只创建一份格式化器，月历同一行会跨多个日期格。
 const dateFormats = new Map<string, Intl.DateTimeFormat>()
 
-/** 纯日期按订单日历日保留，SQLite UTC 时间戳先转到订单时区。 */
-function deadlineCalendar(deadline: string | null, timezone: string | null | undefined) {
+function orderDayFormatter(timezone: string | null | undefined) {
   const timeZone = timezone?.trim()
-  if (!timeZone || !deadline) return null
+  if (!timeZone || !/^[A-Za-z]/.test(timeZone)) return null
   let format = dateFormats.get(timeZone)
   if (!format) {
     try {
@@ -59,19 +58,40 @@ function deadlineCalendar(deadline: string | null, timezone: string | null | und
       return null
     }
   }
-  const raw = deadline.trim()
-  const parsed = parseDate(raw)
-  if (!parsed) return null
-  const day = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : format.format(parsed)
-  return { day, format }
+  return format
+}
+
+export function orderToday(o: SchedOrder): string | undefined {
+  return orderDayFormatter(o.orderTimezone)?.format(new Date())
+}
+
+/** 纯日期按订单日历日保留，SQLite UTC 时间戳先转到订单时区。 */
+function cloudCalendar(value: string | null, timezone: string | null | undefined) {
+  if (!value) return null
+  const raw = value.trim()
+  const date = raw.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !parseDate(date)) return null
+  const format = orderDayFormatter(timezone)
+  if (!format) return null
+  if (raw === date) return { day: date, format }
+  // 云端 SQLite 空格串为 UTC。ISO 时刻必须有偏移，不能让 Date 隐式套用设备时区。
+  const instant = raw[10] === ' ' ? raw.replace(' ', 'T') + 'Z' : raw
+  if (!/^T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(instant.slice(10))) return null
+  const parsed = parseDate(instant)
+  return parsed ? { day: format.format(parsed), format } : null
+}
+
+/** 月历、列表共用日期事实。云单无法换算时只显示原始日期，不据此计算剩余日数。 */
+export function orderCalendarDay(o: SchedOrder, value: string | null): string | null {
+  if (o.key.startsWith('local-')) {
+    const date = parseDate(value)
+    return date && dateKey(date)
+  }
+  return cloudCalendar(value, o.orderTimezone)?.day ?? value?.trim().slice(0, 10) ?? null
 }
 
 export function orderDeadlineDay(o: SchedOrder): string | null {
-  if (o.key.startsWith('local-')) {
-    const date = parseDate(o.deadline)
-    return date && dateKey(date)
-  }
-  return deadlineCalendar(o.deadline, o.orderTimezone)?.day ?? o.deadline?.slice(0, 10) ?? null
+  return orderCalendarDay(o, o.deadline)
 }
 
 export function daysLeftInTimezone(
@@ -79,7 +99,7 @@ export function daysLeftInTimezone(
   timezone: string | null | undefined,
   now = new Date()
 ): number | null {
-  const calendar = deadlineCalendar(deadline, timezone)
+  const calendar = cloudCalendar(deadline, timezone)
   if (!calendar) return null
   return (Date.parse(calendar.day) - Date.parse(calendar.format.format(now))) / 86400000
 }

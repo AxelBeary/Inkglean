@@ -126,6 +126,18 @@ beforeEach(() => {
 })
 
 describe('OrderDateCard（REQ-045 W7B · I20 日期卡）', () => {
+  it('带时刻历史按订单时区显示日历日', async () => {
+    const history: OrderDateEventDTO[] = [{
+      id: 10, orderId: 1, field: 'deadline', actorRole: 'artist',
+      oldValue: '2026-12-24T02:00:00.000Z', newValue: '2026-12-25T02:00:00.000Z', note: null,
+      orderTimezone: 'America/Los_Angeles', createdAt: '2026-12-02T08:00:00.000Z'
+    }]
+    const w = mountCard({ dateHistory: history, orderTimezone: 'America/Los_Angeles' })
+    expect(w.find('.date-history-change').text()).toContain('2026-12-23 → 2026-12-24')
+    await w.setProps({ orderTimezone: null })
+    expect(w.find('.date-history-change').text()).toContain('2026-12-24 → 2026-12-25')
+  })
+
   it('渲染开工日/预计交付日/双方确认日（只读）与剩余天数 chip，导出脱敏摘要按钮点击 emit open-summary', () => {
     const w = mountCard({
       deadlineChip: { type: 'doing', text: 'orderDetail.daysLeft:{"n":5}' },
@@ -180,10 +192,10 @@ describe('OrderDateCard（REQ-045 W7B · I20 日期卡）', () => {
     expect((w.find('input.input-stub').element as HTMLInputElement).value).toBe('')
   })
 
-  it('自填非法 IANA 时区：保存被拦截并提示，不 emit save-deadline', async () => {
+  it.each(['Mars/Phobos', '+08'])('自填非法 IANA 时区 %s：保存被拦截并提示，不 emit save-deadline', async (zone) => {
     const w = mountCard({ orderTimezone: 'Asia/Shanghai' })
     // HTML <select> 不允许设置未列出的 option，allow-create 自填走组件 update:modelValue 契约
-    w.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', 'Mars/Phobos')
+    w.findComponent({ name: 'ElSelect' }).vm.$emit('update:modelValue', zone)
     await w.vm.$nextTick()
     await findBtn(w, 'orderDetail.saveDeadlineBtn').trigger('click')
     expect(w.emitted('save-deadline')).toBeUndefined()

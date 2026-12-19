@@ -12,12 +12,13 @@ import { ref, computed, watch, nextTick, onMounted, onBeforeUnmount, inject } fr
 import { queuePositionKey } from './useWorkbenchContext'
 import type { Ref } from 'vue'
 import { artistApi } from '../api/index'
-import { deadlineForWrite } from '../components/artist/queue/queue-band'
+import { orderCalendarDay } from '../utils/orderCalendarDay'
+import { boardDay, deadlineForWrite, QUEUE_TERMINAL_STATUSES as TL_TERMINAL_STATUSES } from '../components/artist/queue/queue-band'
 import type { ApiError } from '../api/index'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { workbenchContext, workbenchPreference } from '../utils/workbenchContext'
-import type { VersionedOptions } from '../api/types'
+import type { EnrichedOrderDetail } from '../api/types'
 
 /** 缩放档位键 */
 type TlZoomKey = '2w' | '1m' | '3m' | '6m' | '1y'
@@ -30,6 +31,8 @@ interface TlCalOrder {
   created_at?: string | null
   confirmed_at?: string | null
   deadline?: string | null
+  orderTimezone?: string | null
+  order_timezone?: string | null
   version?: number | null
 }
 
@@ -48,6 +51,7 @@ interface TlRow {
 /** 拖拽状态（null = 未在拖拽） */
 interface TlDragState {
   orderId: number
+  today: Date
   edge: 'start' | 'deadline' | 'move'
   startDate: Date
   endDate: Date
@@ -129,7 +133,6 @@ function startOfDay(d: Date) { return new Date(d.getFullYear(), d.getMonth(), d.
 // ─── oimimo 吸纳批二：「仅进行中/全部」过滤（默认仅进行中）───
 // 对标其甘特图 filterActive：已完成/已交付/已取消的老横条会把可视区挤空，
 // 默认只看在做的单，一键切全部。终态口径与拖拽守卫 TL_TERMINAL_STATUSES 同源
-const TL_TERMINAL_STATUSES = ['done', 'delivered', 'cancelled']
 const tlFilterActive = ref(board?.position.activeOnly ?? true)
 /** el-radio-group emit 为宽类型，只认严格 true（与宿主页 changeTlZoom 包装同口径） */
 function setTlFilter(active: string | number | boolean | undefined) { tlFilterActive.value = active === true }
@@ -169,17 +172,20 @@ const tlDayWidth = computed(() => {
 /** 画布余量（天）与宽度上限（防极端数据：超上限部分截断属预期保护） */
 const TL_CANVAS_PAD_DAYS = 7
 const TL_CANVAS_MAX_PX = 120000
+function rowStart(order: TlCalOrder) {
+  return parseDate(order.startDate) || parseDate(boardDay(order, order.created_at)) || parseDate(boardDay(order, order.confirmed_at))
+}
 /** 订单实际日期范围（过滤后订单最早/最晚的开工日/截稿日，startOfDay 归一） */
 const tlOrderRange = computed(() => {
   let min: Date | null = null, max: Date | null = null
   for (const order of tlFilteredOrders.value) {
-    const rawStart = parseDate(order.startDate) || parseDate(order.created_at) || parseDate(order.confirmed_at)
+    const rawStart = rowStart(order)
     if (rawStart) {
       const d = startOfDay(rawStart)
       if (!min || d < min) min = d
       if (!max || d > max) max = d
     }
-    const rawEnd = parseDate(order.deadline)
+    const rawEnd = parseDate(boardDay(order, order.deadline))
     if (rawEnd) {
       const d = startOfDay(rawEnd)
       if (!min || d < min) min = d
@@ -296,10 +302,10 @@ const tlRows = computed(() => {
   const winEnd = tlCanvasEnd.value
   return tlFilteredOrders.value
     .map((order): TlRow | null => {
-      const rawStart = parseDate(order.startDate) || parseDate(order.created_at) || parseDate(order.confirmed_at)
+      const rawStart = rowStart(order)
       if (!rawStart) return null
       const start = startOfDay(rawStart)
-      const rawEnd = parseDate(order.deadline)
+      const rawEnd = parseDate(boardDay(order, order.deadline))
       const noDeadline = !rawEnd
       const end = rawEnd ? startOfDay(rawEnd) : winEnd // 未设截稿：画满到画布末端
       if (end < winStart || start > winEnd) return null // 与画布无交集
@@ -319,11 +325,7 @@ const tlRows = computed(() => {
       }
     })
     .filter((row): row is TlRow => row !== null)
-    .sort((a, b) => {
-      const sa = parseDate(a.order.startDate) || parseDate(a.order.created_at) || parseDate(a.order.confirmed_at)
-      const sb = parseDate(b.order.startDate) || parseDate(b.order.created_at) || parseDate(b.order.confirmed_at)
-      return (sa?.getTime() || 0) - (sb?.getTime() || 0)
-    })
+    .sort((a, b) => a.startDate.getTime() - b.startDate.getTime())
 })
 
 // 隐藏的时间条也在挂载。等页签可见、队列已回、画布按实际宽度渲染后只定位一次。
@@ -559,8 +561,12 @@ const tlDragLabelText = computed(() => {
 
 /** v0.36 波1: 构造拖拽状态——拖拽前记录 oldStartDate/oldDeadline，供撤销恢复 */
 function tlMakeDrag(row: TlRow, edge: TlDragState['edge'], e: PointerEvent): TlDragState {
+  const now = new Date()
+  const zone = (row.order.orderTimezone ?? row.order.order_timezone)?.trim()
   return {
     orderId: row.order.id,
+    // 拖动开始时固定下限。未确认时区沿用本地视窗当天，不据此判断逾期。
+    today: parseDate(orderCalendarDay(now.toISOString(), zone)) ?? startOfDay(now),
     edge,
     startDate: row.startDate,
     endDate: row.endDate,
@@ -601,8 +607,7 @@ function onTlHandleMove(e: PointerEvent) {
   else if (d.edge === 'start' && !d.noDeadline) delta = Math.min(delta, spanDays)
   // REQ-019: 整体平移——开工日不早于今天（触达边界停止，不弹错误）
   else if (d.edge === 'move') {
-    const today = startOfDay(new Date())
-    const minDelta = calendarDayDiff(today, d.startDate)
+    const minDelta = calendarDayDiff(d.today, d.startDate)
     // BUG-6 修复：恒执行钳制（原版 if (minDelta > 0) 只在开工日已在过去时生效，
     // 开工日在未来时左拖可把开工日拖进过去，错误排期静默持久化）
     delta = Math.max(delta, minDelta)
@@ -709,7 +714,9 @@ async function onTlHandleUp() {
   }
 
   try {
-    let newVersion: number | undefined
+    const src = findOrder(d.orderId)
+    const version = src?.version ?? undefined
+    let saved: EnrichedOrderDetail
     if (d.edge === 'move') {
       // REQ-019: 整体平移——一次性更新开工日+截稿日
       const newStart = dateKey(shiftDay(d.startDate, d.dayDelta))
@@ -718,51 +725,43 @@ async function onTlHandleUp() {
       // 往左拖（提前）：先更新开工日再更新截稿日，避免 newEnd < 旧 startDate
       // D-1: 两步 PUT 带乐观锁——第一步用行内 version，第一步响应（getOrder）带回新 version 供第二步；
       // 双标签页先改过则第一步 409，走下方 catch 提示冲突并刷新队列
-      const src = findOrder(d.orderId)
-      const baseVersion = src?.version
       // F0246: 两步 PUT 非事务——第二步失败时第一步已生效，会留下半截日期；用拖拽原始值补偿回滚第一步
       if (d.dayDelta > 0) {
-        const first = await artistApi.updateDeadline(d.orderId, deadlineForWrite(newEnd), { version: baseVersion } as VersionedOptions)
+        const first = await artistApi.updateDeadline(d.orderId, newEnd, { version })
         if (!sameSession()) return
         try {
-          const second = await artistApi.updateStartDate(d.orderId, newStart, { version: first?.version })
-          newVersion = second?.version ?? first?.version
+          saved = await artistApi.updateStartDate(d.orderId, newStart, { version: first.version })
         } catch (err) {
           if (!sameSession()) return
           // F0246: 回滚已写入的截稿日（best-effort；失败也不掩盖原始错误）
-          try { await artistApi.updateDeadline(d.orderId, d.oldDeadline, { version: first?.version } as VersionedOptions) } catch { /* 补偿失败交由 onRefreshAll 拉回真相 */ }
+          try { await artistApi.updateDeadline(d.orderId, d.oldDeadline, { version: first.version }) } catch { /* 补偿失败交由 onRefreshAll 拉回真相 */ }
           throw err
         }
       } else {
-        const first = await artistApi.updateStartDate(d.orderId, newStart, { version: baseVersion } as VersionedOptions)
+        const first = await artistApi.updateStartDate(d.orderId, newStart, { version })
         if (!sameSession()) return
         try {
-          const second = await artistApi.updateDeadline(d.orderId, deadlineForWrite(newEnd), { version: first?.version })
-          newVersion = second?.version ?? first?.version
+          saved = await artistApi.updateDeadline(d.orderId, newEnd, { version: first.version })
         } catch (err) {
           if (!sameSession()) return
           // F0246: 回滚已写入的开工日（best-effort）
-          try { await artistApi.updateStartDate(d.orderId, d.oldStartDate, { version: first?.version } as VersionedOptions) } catch { /* 同上 */ }
+          try { await artistApi.updateStartDate(d.orderId, d.oldStartDate, { version: first.version }) } catch { /* 同上 */ }
           throw err
         }
       }
-      if (!sameSession()) return
-      if (src) { src.startDate = newStart; src.deadline = newEnd; src.version = newVersion }
     } else if (d.edge === 'deadline') {
-      const src = findOrder(d.orderId)
-      const res = await artistApi.updateDeadline(d.orderId, deadlineForWrite(dateStr), { version: src?.version } as VersionedOptions)
-      if (!sameSession()) return
-      if (src) { src.deadline = dateStr; src.version = res?.version }
-      newVersion = res?.version
+      saved = await artistApi.updateDeadline(d.orderId, dateStr, { version })
     } else {
-      const src = findOrder(d.orderId)
-      const res = await artistApi.updateStartDate(d.orderId, dateStr, { version: src?.version } as VersionedOptions)
-      if (!sameSession()) return
-      if (src) { src.startDate = dateStr; src.version = res?.version }
-      newVersion = res?.version
+      saved = await artistApi.updateStartDate(d.orderId, dateStr, { version })
+    }
+    if (!sameSession()) return
+    if (src) {
+      src.startDate = saved.startDate
+      src.deadline = saved.deadline
+      src.version = saved.version
     }
     // v0.36 波1: 成功不再弹 ElMessage.success，改带「撤销」按钮的 toast（API 失败走 catch，不弹）
-    showTlUndoToast(d, newVersion)
+    showTlUndoToast(d, saved.version)
   } catch (err) {
     if (!sameSession()) return
     // D-1: 旧快照写入被拒（双标签页/撤销重放）→ 明确冲突提示 + 重拉队列恢复服务端真相

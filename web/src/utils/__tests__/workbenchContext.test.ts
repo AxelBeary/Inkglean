@@ -329,6 +329,7 @@ describe('工作台页面卸载再进入', () => {
     let finish!: () => void
     api.updateDeadline.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve({ version: 2 }) }))
     timeline.tlDrag.value = {
+      today: new Date(2030, 1, 1),
       edge: 'move', orderId: row.id, startDate: new Date(2030, 1, 1), endDate: new Date(2030, 1, 4),
       oldStartDate: '2030-02-01', oldDeadline: '2030-02-04', noDeadline: false,
       startX: 0, pointerX: 0, pointerY: 0, dayDelta: 1

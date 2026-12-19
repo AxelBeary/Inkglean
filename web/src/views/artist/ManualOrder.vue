@@ -530,18 +530,24 @@ function applyDraft(draft: ManualDraftShape) {
 // 契约：QQ/昵称无条件带上；描述/款式尺寸/备注按勾选；deadline/startDate/priority/收款/节点
 // 一律不带（新单从零）；参考图勾选时走路径引用复用（不重复上传），数量受 MAX_IMAGE_COUNT
 // 约束。预填即新草稿起点，清除旧草稿避免恢复弹窗覆盖本次回填。
-async function applyReorderPrefill(): Promise<boolean> {
+async function applyReorderPrefill(previousDraft: string | null) {
   const fromId = Number(route.query.from)
-  if (!Number.isInteger(fromId) || fromId <= 0) return false
+  if (!Number.isInteger(fromId) || fromId <= 0) return
   const fillSet = parseReorderFill(route.query.fill as string | undefined)
   let source
   try {
     source = await artistApi.getOrder(fromId)
   } catch (err) {
     ElMessage.error(t('manualOrder.reorderSourceFailed', { message: err instanceof Error ? err.message : String(err) }))
-    return false
+    return
   }
-  if (!source) return false
+  if (!source || pageLeft || draftConsumed || submitting.value) return
+  // 新稿出现时连表单也不回填，否则后续防抖和离页保存仍会覆盖新稿。
+  const key = draftKey()
+  if (userModified || (key && safeGetItem(key) !== previousDraft)) {
+    ElMessage.warning(t('manualOrder.reorderDraftChanged'))
+    return
+  }
   // 源单运行时形状与 ReorderSourceOrder（未导出）字段重合度不足，经 unknown 中转断言，运行时引用不变
   const reorderSource = source as unknown as Parameters<typeof buildReorderTextPrefill>[0]
   const text = buildReorderTextPrefill(reorderSource, fillSet)
@@ -578,9 +584,9 @@ async function applyReorderPrefill(): Promise<boolean> {
       ElMessage.info(t('manualOrder.reorderNoRefs'))
     }
   }
+  if (key && previousDraft !== null && safeGetItem(key) === previousDraft) clearDraft()
   markRemoteApply()
   ElMessage.success(t('manualOrder.reorderPrefilled', { no: source.order_no || String(fromId) }))
-  return true
 }
 
 /** 恢复提示：mounted 且画风/档位数据就绪后调用；确认回填，取消/关闭清空草稿键 */
@@ -652,6 +658,8 @@ async function init() {
   try {
     const profile = await artistApi.getProfile()
     subdomain.value = profile.subdomain
+    const key = draftKey()
+    const previousDraft = key && route.query.from != null ? safeGetItem(key) : null
     // 三路并行；任一路失败各自置位（错误横幅统一展示 + 重试入口）
     await Promise.all([
       // 加载价格元数据（分期比例/折扣开关）——右栏使用
@@ -670,9 +678,7 @@ async function init() {
     // 818-D: 有再来一单预填时优先走预填（预填即新草稿起点，不再弹旧草稿恢复）；
     // 否则按 F6 原逻辑检查本地草稿（恢复回填需要 styles 已加载才能匹配画风/尺寸）
     if (route.query.from != null) {
-      const prefilled = await applyReorderPrefill()
-      // 仅预填真正成功时清旧草稿；预填接口报错时保留本地草稿不误删
-      if (prefilled) clearDraft()
+      await applyReorderPrefill(previousDraft)
     } else {
       await restoreDraft()
     }
@@ -689,7 +695,9 @@ onMounted(() => {
   init()
 })
 
+let pageLeft = false
 onBeforeUnmount(() => {
+  pageLeft = true
   // issue #53-1: 路由切走也要落防抖窗口内最后一笔。必须 onBeforeUnmount——那时右栏子组件仍在，
   // getDraftState() 取得到内容；放 onUnmounted 会报「无内容」，反向把草稿 removeItem 抹掉。
   // 清空最后一个字段也是一次修改，离页时同步删除本页的旧版本。

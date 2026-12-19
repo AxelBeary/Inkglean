@@ -27,7 +27,10 @@ onMounted(() => {
   window.addEventListener('online', load)
   void load()
 })
-onUnmounted(() => window.removeEventListener('online', load))
+onUnmounted(() => {
+  ++loadSeq
+  window.removeEventListener('online', load)
+})
 // F0009: mode prop 变化重新取数，云端/本地切换不留上一模式的旧待办
 watch(() => props.mode, load)
 </script>

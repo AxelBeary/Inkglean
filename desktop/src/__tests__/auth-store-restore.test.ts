@@ -62,6 +62,104 @@ it('悬浮窗收到主窗切换通知后跟随本地模式，并可恢复新会�
   store.$dispose()
 })
 
+describe('跨窗换号与旧登出响应', () => {
+  const changed = () => window.dispatchEvent(new StorageEvent('storage', { key: 'shihui-desktop-auth-changed' }))
+  const newArtist = { id: 2, name: '小满' }
+
+  beforeEach(() => {
+    h.desktopLogin.mockReset().mockResolvedValue({ token: 'next', artist: newArtist })
+    h.desktopLogout.mockReset().mockResolvedValue(undefined)
+    h.deleteSecret.mockReset().mockImplementation(async (key: string) => {
+      if (key === 'session-token') h.token = null
+      else if (key === 'session-artist') h.artist = null
+    })
+    h.saveSecret.mockReset().mockImplementation(async (key: string, value: string) => {
+      if (key === 'session-token') h.token = value
+      else if (key === 'session-artist') h.artist = value
+    })
+  })
+
+  it('换号通知读取保险箱期间保持有效模式，读完再切换账号', async () => {
+    const store = useAuthStore()
+    await store.restore()
+    h.artist = JSON.stringify(newArtist)
+    h.token = 'next'
+    changed()
+    expect(store.loggedIn).toBe(true)
+    expect(store.artist?.id).toBe(1)
+    await vi.waitFor(() => expect(store.artist?.id).toBe(2))
+    expect(store.token).toBe(h.token)
+    store.$dispose()
+  })
+
+  it('换号后若保险箱不可读，本窗口退回本地且不改其他窗口的偏好', async () => {
+    const store = useAuthStore()
+    await store.restore()
+    h.loadError = new Error('vault unavailable')
+    changed()
+    await vi.waitFor(() => expect(store.loggedIn).toBe(false))
+    expect(store.localMode).toBe(true)
+    expect(store.artist).toBeNull()
+    expect(localStorage.getItem('shihui-desktop-local-mode-v1')).toBeNull()
+    store.$dispose()
+  })
+
+  it('旧登出响应晚于重新登录，内存和重启都保留新账号', async () => {
+    let finish!: () => void
+    h.desktopLogout.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    const store = useAuthStore()
+    await store.restore()
+    const pending = store.logout()
+    await store.login('20002', '123456')
+    finish()
+    await pending
+    expect(store.artist?.id).toBe(2)
+    expect(h.deleteSecret).not.toHaveBeenCalledWith('session-token')
+    store.$dispose()
+    const restarted = useAuthStore(createPinia())
+    await restarted.restore()
+    expect(restarted.artist?.id).toBe(2)
+    restarted.$dispose()
+  })
+
+  it('另一窗口已登录但 storage 通知尚未到达，旧响应不能删除新账号', async () => {
+    let finish!: () => void
+    h.desktopLogout.mockReturnValueOnce(new Promise<void>(resolve => { finish = resolve }))
+    const oldWindow = useAuthStore()
+    await oldWindow.restore()
+    const pending = oldWindow.logout()
+    const other = useAuthStore(createPinia())
+    await other.login('20002', '123456')
+    finish()
+    await pending
+    expect(h.deleteSecret).not.toHaveBeenCalledWith('session-token')
+    expect(localStorage.getItem('shihui-desktop-local-mode-v1')).toBeNull()
+    changed()
+    await vi.waitFor(() => expect(oldWindow.artist?.id).toBe(2))
+    oldWindow.$dispose()
+    other.$dispose()
+  })
+
+  it('旧保险箱删除尚未结束时发起登录，新写入不会被旧删除覆盖', async () => {
+    let finish!: () => void
+    h.deleteSecret.mockImplementationOnce(() => new Promise<void>(resolve => {
+      finish = () => { h.token = null; resolve() }
+    }))
+    const store = useAuthStore()
+    await store.restore()
+    const pending = store.logout()
+    await vi.waitFor(() => expect(h.deleteSecret).toHaveBeenCalledWith('session-token'))
+    const login = store.login('20002', '123456')
+    await vi.waitFor(() => expect(h.desktopLogin).toHaveBeenCalledOnce())
+    finish()
+    await Promise.all([pending, login])
+    expect(store.artist?.id).toBe(2)
+    expect(h.token).toBeTruthy()
+    expect(store.token).toBe(h.token)
+    store.$dispose()
+  })
+})
+
 describe('logout() 切出后不可恢复旧会话', () => {
   const localModeKey = 'shihui-desktop-local-mode-v1'
 

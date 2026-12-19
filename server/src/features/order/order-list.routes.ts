@@ -1,4 +1,5 @@
 import { ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
+import { resolvePriceCents } from '../../utils/price.js'
 import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import * as orderService from './order.service.js'
 import * as orderStatsService from './order-stats.service.js'
@@ -151,7 +152,8 @@ export async function orderListRoutes(fastify: FastifyInstance) {
       createdAt: order.created_at,
       updatedAt: order.updated_at,
       currentStageName: stageRow?.name ?? null,
-      finalPriceCents: order.final_price_cents ?? null,
+      // 已记录的分值交给摘要严格校验，只有旧单的元快照需要取整到分。
+      finalPriceCents: order.final_price_cents ?? order.total_price_cents ?? resolvePriceCents(order),
       paidTotalCents: order.paid_total_cents ?? null,
       extraItems: (order.extraItems ?? []).map(item => ({ name: item.name, priceCents: item.price_cents })),
       rawDeadline: order.deadline ?? null,

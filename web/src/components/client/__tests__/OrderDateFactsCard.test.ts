@@ -66,6 +66,16 @@ beforeEach(() => {
 })
 
 describe('OrderDateFactsCard 交付日期事实卡', () => {
+  it('买家历史带时刻值按订单时区显示日期', () => {
+    const wrapper = mountCard({
+      ...BASE,
+      orderTimezone: 'America/Los_Angeles',
+      dateHistory: [event(3, 'deadline', '2026-12-24T02:00:00Z', '2026-12-25T02:00:00Z', null, '2026-12-02T08:00:00Z')]
+    })
+    expect(wrapper.find('.date-history-old').text()).toBe('2026-12-23')
+    expect(wrapper.find('.date-history-new').text()).toBe('2026-12-24')
+  })
+
   it('合法时区 + 非终态：三轨日期、时区标签与 .ics 按钮齐出，点击调用 downloadBuyerOrderIcs', async () => {
     const wrapper = mountCard({ ...BASE, confirmedDeliveryDate: '2026-12-25' })
     expect(wrapper.find('.date-facts-block').exists()).toBe(true)

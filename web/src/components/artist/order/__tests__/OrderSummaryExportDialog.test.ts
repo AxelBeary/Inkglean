@@ -138,6 +138,17 @@ afterEach(() => {
 })
 
 describe('OrderSummaryExportDialog（I24 脱敏摘要弹窗）', () => {
+  it('负数增项在页面与复制文本中使用货币符号前置负号', async () => {
+    const summary = buildSummary()
+    summary.order.pricing.extraItems[0] = { name: '减价抵扣', priceCents: -5000 }
+    const w = mountDialog(summary)
+    expect(w.text()).toContain('-¥50.00')
+    expect(w.text()).not.toContain('¥-50.00')
+    const copyBtn = w.findAll('button.ose-btn').find(b => b.text().includes('orderSummaryExport.copyBtn'))
+    await copyBtn!.trigger('click')
+    expect(clipboardWriteText.mock.calls[0]?.[0]).toContain('：-¥50.00')
+  })
+
   it('渲染站点名、记录来源、生成时间与固定免责声明', () => {
     const w = mountDialog(buildSummary())
     const text = w.text()
@@ -163,6 +174,17 @@ describe('OrderSummaryExportDialog（I24 脱敏摘要弹窗）', () => {
     expect(text).toContain('orderSummaryExport.freeOrderTag')
     expect(text).toContain('orderSummaryExport.freeOrderNote')
     expect(text).not.toContain('¥0.00')
+  })
+
+  it('非无偿单缺少报价时，弹窗与导出文本均显示未记录', async () => {
+    const summary = buildSummary()
+    summary.order.pricing.finalPriceCents = null
+    const w = mountDialog(summary)
+    expect(w.text()).not.toContain('¥0.00')
+    expect(w.text()).toContain('orderSummaryExport.finalPriceLabelorderSummaryExport.notRecorded')
+    const copyBtn = w.findAll('button.ose-btn').find(b => b.text().includes('orderSummaryExport.copyBtn'))
+    await copyBtn!.trigger('click')
+    expect(clipboardWriteText.mock.calls[0]?.[0]).toContain('orderSummaryExport.finalPriceLabel：orderSummaryExport.notRecorded')
   })
 
   it('有偿单显示已记录金额；附加项计价与未计价分别呈现', () => {

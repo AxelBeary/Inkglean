@@ -134,13 +134,6 @@ function dayGap(a: string, b: string): number {
   return Math.round((y - x) / 86_400_000)
 }
 
-/** 纯日期会按 UTC 零点入库，负时区改发所选日的本地零点。已带时刻的撤销值保持原样。 */
-export function deadlineForWrite(value: string): string {
-  if (value.length !== 10) return value
-  const local = parseDate(value)
-  return local && local.getTimezoneOffset() > 0 ? local.toISOString() : value
-}
-
 export type WriteField = 'startDate' | 'deadline'
 export interface WriteStep {
   field: WriteField
@@ -148,7 +141,8 @@ export interface WriteStep {
 }
 
 /** 把拖前/拖后区间拆成写步骤，并钉死**顺序**：
- *  两端都要改时，截稿日后移（增量 ≥ 0）→ 先写 deadline 再写 startDate；否则对称先 startDate。
+ *  两端都改只发生在整条平移和撤销。按纯日期开工日判方向，避免把原截稿时刻投到设备时区。
+ *  后移先写 deadline 再写 startDate；前移对称先写 startDate。
  *  原因是后端交叉校验 deadline ≥ startDate——先动被另一端旧值挡住的那一步会被 400 拒。
  *  （照 web useQueueTimeline.ts 的 dayDelta 正负分支口径，桌面不另立规则。） */
 export function planWrites(
@@ -161,8 +155,7 @@ export function planWrites(
   if (!startChanged && !deadlineChanged) return []
   // 撤销时可能拿到原始 SQLite UTC 时刻，写接口要求带时区的 ISO 或纯日期。
   const deadline = after.deadline.includes(' ') ? parseDate(after.deadline)?.toISOString() ?? after.deadline : after.deadline
-  const deadlineLater = !deadlineChanged || dayGap(before.deadline, after.deadline) >= 0
-  if (startChanged && deadlineChanged && !deadlineLater) {
+  if (startChanged && deadlineChanged && after.startDate < before.startDate) {
     steps.push({ field: 'startDate', value: after.startDate })
     steps.push({ field: 'deadline', value: deadline })
   } else {

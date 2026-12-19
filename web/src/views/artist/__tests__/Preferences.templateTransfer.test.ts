@@ -159,6 +159,25 @@ describe('Preferences 布局模板分享面板挂接（W6）', () => {
     expect(h.putDashboardPrefs).not.toHaveBeenCalled()
   })
 
+  it('首页已保存而橱窗更新失败时，明确告知部分生效并保留已存布局', async () => {
+    const wrapper = mountPreferences()
+    await flushPromises()
+    h.updateProfile.mockRejectedValueOnce(new Error('failed'))
+    const panel = wrapper.findComponent(TemplateTransferPanel)
+    panel.vm.$emit('apply', {
+      format: TEMPLATE_SHARE_FORMAT,
+      dashboard: { pageAlign: 'left' },
+      showcase: { templateId: 'gallery' }
+    })
+    await flushPromises()
+    expect(h.putDashboardPrefs).toHaveBeenCalledTimes(1)
+    expect(panel.props('dashboardPrefs')).toMatchObject({ pageAlign: 'left' })
+    expect(panel.props('showcaseConfig')).toMatchObject({ templateId: 'classic' })
+    expect(h.msgSuccess).not.toHaveBeenCalled()
+    expect(h.msgError).toHaveBeenCalledWith('preferences.templatePartial')
+    wrapper.unmount()
+  })
+
   it('@apply 为空 → 零 PUT 零弹窗（取消/空包零副作用）', async () => {
     const wrapper = mountPreferences()
     await flushPromises()

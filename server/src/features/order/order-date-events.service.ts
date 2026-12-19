@@ -1,11 +1,11 @@
 // ============================================
 // REQ-045（W7A · v90）：订单日期变更历史服务
-// - isValidIanaTimezone：与 order-summary.serializer.ts 100% 同口径的严格 IANA 校验
+// - isValidIanaTimezone：排除偏移量，校验明确记录的 IANA 时区
 // - recordOrderDateEvent：向 order_date_events 写一条**真实**日期变更记录
 // - listOrderDateEvents：按单返回全部历史（id ASC，camelCase DTO）
 //
 // 设计口径（拍板，勿扩）：
-//   1) 只记真实发生的变更——调用方先比对旧值/新值，确实变化才调用本服务；
+//   1) 只记真实发生的变更或非空附言，剥除控制字符后再判断；
 //      迁移 v90 不回填历史，老单 NULL 即 NULL。
 //   2) note 是变更附言（如「买家要求延后一周」）：入参后剥除控制字符并截断 200 字，
 //      只承载中性记录事实，序列化器（白名单）会再做一层防御。
@@ -14,6 +14,7 @@
 // ============================================
 
 import type Database from 'better-sqlite3'
+import { isValidLocalDateString, parseSqliteUtcDate } from '../../utils/date.js'
 
 /** 可记录的日期字段（三轨日期 + 时区；CHECK 不进库层，由本服务类型层约束） */
 export type OrderDateField =
@@ -27,19 +28,55 @@ export type OrderDateField =
 export type DateEventActorRole = 'artist' | 'client' | 'system'
 
 /**
- * 严格 IANA 时区校验——与 order-summary.serializer.ts 的 normalizeTimezone
- * 100% 同口径：非空、长度 ≤64、安全字符集（字母/数字/_/+/-），且必须能被
- * Intl.DateTimeFormat 真正解析。'UTC+8' / 'Mars/Olympus' / 空串一律 false。
+ * 非空、长度 ≤64、以字母起始，排除新版 Intl 可解析的纯偏移（例如 +08）。
+ * Intl.DateTimeFormat 校验命名时区，'UTC+8' / 'Mars/Olympus' 均不合法。
  */
 export function isValidIanaTimezone(timezone: string): boolean {
   if (typeof timezone !== 'string') return false
   const tz = timezone.trim()
-  if (tz === '' || tz.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(tz)) return false
+  if (tz.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(tz)) return false
   try {
     new Intl.DateTimeFormat(undefined, { timeZone: tz })
     return true
   } catch {
     return false
+  }
+}
+
+/** 纯日期可以直接展示和比较。UTC 时刻须先确认订单时区，禁止回退到服务器本地日。 */
+function calendarDay(raw: string | null, format: Intl.DateTimeFormat | null): string | null {
+  if (!raw || !isValidLocalDateString(raw.slice(0, 10))) return null
+  if (raw.length === 10) return raw
+  if (!format) return null
+  const date = /(?:Z|[+-]\d{2}:\d{2})$/.test(raw) ? new Date(raw) : parseSqliteUtcDate(raw)
+  return Number.isFinite(date.getTime()) ? format.format(date) : null
+}
+
+function dayFormatter(timeZone: string): Intl.DateTimeFormat {
+  return new Intl.DateTimeFormat('en-CA', { timeZone, year: 'numeric', month: '2-digit', day: '2-digit' })
+}
+
+export function toOrderCalendarDate(raw: string | null, orderTimezone: string | null | undefined): string | null {
+  const tz = orderTimezone?.trim()
+  return calendarDay(raw, tz && isValidIanaTimezone(tz) ? dayFormatter(tz) : null)
+}
+
+/** 每次查询固定同一个当前时间，每个订单时区只创建一次格式化器。 */
+export function createDeadlineCounter(now = new Date()) {
+  const zones = new Map<string, { format: Intl.DateTimeFormat; today: number }>()
+  return (order: { deadline: string | null; order_timezone: string | null }): number | null => {
+    const tz = order.order_timezone?.trim()
+    if (!tz || !order.deadline) return null
+    let zone = zones.get(tz)
+    if (!zone) {
+      if (!isValidIanaTimezone(tz)) return null
+      const format = dayFormatter(tz)
+      zone = { format, today: Date.parse(format.format(now)) }
+      zones.set(tz, zone)
+    }
+    // 先转为订单日历日，再用 UTC 午夜差避开夏令时。
+    const day = calendarDay(order.deadline, zone.format)
+    return day ? (Date.parse(day) - zone.today) / 86_400_000 : null
   }
 }
 
@@ -82,6 +119,8 @@ export function recordOrderDateEvent(
   database: Database.Database,
   params: RecordOrderDateEventParams
 ): void {
+  const note = scrubNote(params.note)
+  if (params.oldValue === params.newValue && !note) return
   database.prepare(`
     INSERT INTO order_date_events (order_id, field, actor_role, old_value, new_value, note, order_timezone)
     VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -91,7 +130,7 @@ export function recordOrderDateEvent(
     params.actorRole,
     params.oldValue,
     params.newValue,
-    scrubNote(params.note),
+    note,
     params.orderTimezone ?? null
   )
 }

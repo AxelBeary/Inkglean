@@ -43,6 +43,15 @@ describe('buildTimelineRows（时间条行数据）', () => {
   const today = todayStart()
   const w14 = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 14)
 
+  it('同一 UTC 创建和截稿时刻按每笔订单时区落格，缺时区保留原日', () => {
+    const orders = ['Asia/Shanghai', 'America/Los_Angeles', null].map((orderTimezone, i) =>
+      sched({ key: 'cloud-' + i, orderTimezone, createdAt: '2099-12-03 17:00:00', deadline: '2099-12-05 01:00:00' })
+    )
+    const rows = buildTimelineRows(orders, new Date(2099, 11, 1), new Date(2099, 11, 11))
+    expect(rows.map(r => [r.leftPct, r.widthPct])).toEqual([[30, 20], [20, 20], [20, 30]])
+    expect(countUnscheduled(orders)).toBe(0)
+  })
+
   it('正常区间单出现在时间条内', () => {
     const orders = [sched({ startDate: iso(1), deadline: iso(5) })]
     const rows = buildTimelineRows(orders, today, w14)
@@ -240,22 +249,11 @@ describe('countUnscheduled（未排期单计数）', () => {
 // ─── timeline.ts: timelineWindow ───
 
 describe('timelineWindow（缩放窗口天数）', () => {
-  it('2w = 14 天', () => {
-    const w = timelineWindow('2w')
-    const diff = (w.end.getTime() - w.start.getTime()) / 86400000
-    expect(diff).toBe(14)
-  })
-
-  it('1m = 30 天', () => {
-    const w = timelineWindow('1m')
-    const diff = (w.end.getTime() - w.start.getTime()) / 86400000
-    expect(diff).toBe(30)
-  })
-
-  it('3m = 90 天', () => {
-    const w = timelineWindow('3m')
-    const diff = (w.end.getTime() - w.start.getTime()) / 86400000
-    expect(diff).toBe(90)
+  it.each([['2w', 14], ['1m', 30], ['3m', 90]] as const)('%s = %i 个日历日，跨夏令时仍停在零点', (zoom, days) => {
+    const today = todayStart()
+    const w = timelineWindow(zoom)
+    expect(w.start).toEqual(today)
+    expect(w.end).toEqual(new Date(today.getFullYear(), today.getMonth(), today.getDate() + days))
   })
 })
 

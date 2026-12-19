@@ -440,23 +440,23 @@ describe('2026-12-05 后端审计修复回归', () => {
 
   // ─── 10. A04-04：ICS 截稿日 UTC+8 提前 1 天真 Bug ───
 
-  it('TC-AUD-12 (A04-04): 经 updateDeadline 落库的 SQLite UTC 截稿日在 ICS 中按本地日历日输出（不再提前 1 天）', () => {
+  it('TC-AUD-12 (A04-04): 经 updateDeadline 落库的 SQLite UTC 截稿日在 ICS 中按订单日历日输出（不再提前 1 天）', () => {
     const artist = seedArtist({ qq_number: '91012', subdomain: 'aud-ics', name: '日历画师' })
 
     // 场景①：有 start_date 且截稿日与开工日同为本地 2026-09-01（UTC 存为 '2026-08-31 16:00:00'）
     const o1 = seedOrder(artist.id, { order_no: 'AUD-ICS-1', status: 'wip', client_name: '甲' })
-    orderService.updateDeadline(o1.id, '2026-09-01T00:00:00+08:00')
+    orderService.updateDeadline(o1.id, '2026-09-01T00:00:00+08:00', undefined, { orderTimezone: 'Asia/Shanghai' })
     orderService.updateStartDate(o1.id, '2026-09-01')
     expect(orderService.getOrder(o1.id)?.deadline).toBe('2026-08-31 16:00:00')
 
     // 场景②：仅截稿日 2026-09-10 00:00+08:00（UTC 存为 '2026-09-09 16:00:00'）
     const o2 = seedOrder(artist.id, { order_no: 'AUD-ICS-2', status: 'wip', client_name: '乙' })
-    orderService.updateDeadline(o2.id, '2026-09-10T00:00:00+08:00')
+    orderService.updateDeadline(o2.id, '2026-09-10T00:00:00+08:00', undefined, { orderTimezone: 'Asia/Shanghai' })
     expect(orderService.getOrder(o2.id)?.deadline).toBe('2026-09-09 16:00:00')
 
     // 场景③：存量纯日期 '2026-09-20' 原样兼容
     const o3 = seedOrder(artist.id, { order_no: 'AUD-ICS-3', status: 'wip', client_name: '丙' })
-    db.prepare("UPDATE orders SET deadline = '2026-09-20' WHERE id = ?").run(o3.id)
+    db.prepare("UPDATE orders SET deadline = '2026-09-20', order_timezone = 'Asia/Shanghai' WHERE id = ?").run(o3.id)
 
     const ics = buildIcs({
       id: artist.id,

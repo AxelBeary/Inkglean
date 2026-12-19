@@ -132,7 +132,7 @@ import { useI18n } from 'vue-i18n'
 import QueueTimelineView from './QueueTimelineView.vue'
 // 2026-08-20 二轮回胀拆分：订单带形状与纯函数移入 queue-band（月历与时间条共用）
 import type { CalOrder, BoardOrderLite } from './queue-band'
-import { bandClass } from './queue-band'
+import { bandClass, boardDay } from './queue-band'
 import { bandLabel as bandLabelBase, bandTooltip as bandTooltipBase, parseDate, dateKey } from './queue-band'
 
 const { t } = useI18n()
@@ -253,9 +253,9 @@ const calOrders = computed<CalOrder[]>(() => [
 
 /** 订单带区间：开工日(start_date)→确认日(created_at) → 截稿日(deadline)；未设截稿 → 画满到可见月末 */
 function bandRange(order: BoardOrderLite) {
-  const start = parseDate(order.startDate) || parseDate(order.created_at) || parseDate(order.confirmed_at)
+  const start = parseDate(order.startDate) || parseDate(boardDay(order, order.created_at)) || parseDate(boardDay(order, order.confirmed_at))
   if (!start) return null
-  let end = parseDate(order.deadline)
+  let end = parseDate(boardDay(order, order.deadline))
   const noDeadline = !end
   if (!end) {
     // 未设截稿：画满到当前可见月份末尾
@@ -355,7 +355,7 @@ function goOrder(order: BoardOrderLite) {
 }
 
 .cal-grid {
-  display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px;
+  display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px;
 }
 .cal-cell {
   min-height: 92px;

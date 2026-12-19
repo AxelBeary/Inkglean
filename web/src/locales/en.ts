@@ -2065,6 +2065,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // v0.38: merged date card (REQ-026 §四) — two fields in one card + "schedule synced" + days-left chip
     dateCardTitle: 'Dates',
     deadlineSavedSync: 'Deadline saved, schedule synced',
+    deadlineQueueFailed: 'Your later changes were not saved. Check the deadline, time zone and note, then save again.',
     startDateSavedSync: 'Start date saved, schedule synced',
     daysLeft: '{n} days left', daysOverdue: '{n} days overdue', daysToday: 'Due today',
     dateSyncNote: 'Date changes sync to the calendar and timeline views',
@@ -2258,6 +2259,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // 818-D: reorder prefill
     reorderSourceFailed: 'Failed to load source order: {message}',
     reorderPrefilled: 'Prefilled from order {no} — everything is editable',
+    reorderDraftChanged: 'Draft changed. The previous order was not copied.',
     // 819-J phase 2: reference image prefill fallback/truncation
     reorderNoRefs: 'The source order has no reference images',
     reorderRefsTruncated: 'Reference images exceed {count}; only the first {count} were carried over',
@@ -2501,6 +2503,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // REQ-045 W6: layout template sharing panel (export/import)
     groupTemplateTransfer: 'Layout template sharing',
     templateApplied: 'Imported layout template applied',
+    templatePartial: 'Dashboard saved. Showcase update failed. {reason}',
     groupFont: 'Font size',
     groupAppearance: 'Appearance',
     groupAnimation: 'Motion',

@@ -1,5 +1,5 @@
 // 图缓存层（本地核心环波7 · F5）：REQ-014 §F5 口径——平台图片首拉后存本地，下次打开免流量。
-// 流程：url 查登记表 → 命中即 convertFileSrc（asset 协议，scope 限 $APPDATA）；
+// 流程：按画师与资源地址查登记表 → 命中即 convertFileSrc（asset 协议，scope 限 $APPDATA）；
 // 未命中 → 网络拉 → 落盘 img-cache/<hash><ext> → 登记 → 返回 asset 地址。
 // 并发去重（同 url 只拉一次）；一切失败返 null（调用方退为无图占位，不炸不吵）。
 import { defineStore } from 'pinia'
@@ -9,9 +9,21 @@ import { openLocalDb } from '../bridge/db'
 import type { LocalDatabase } from '../bridge/db'
 import { cacheDir, deleteCacheFile, saveFile } from '../bridge/files'
 import { isDesktop } from '../bridge'
+import { useAuthStore } from './auth'
 
 /** 缓存条目上限（波15 淘汰口径）：超出按最旧淘汰，防缓存无限膨胀 */
 export const MAX_CACHE_ENTRIES = 200
+
+/** 签名随拉单刷新，不代表图片改变。保留来源、路径及资源版本等其他参数。 */
+function imageKey(url: string, artistId: number): string | null {
+  try {
+    const resource = new URL(url)
+    resource.searchParams.delete('sig')
+    return `${artistId}:${resource.href}`
+  } catch {
+    return null
+  }
+}
 
 /** url → 缓存文件名哈希（djb2，非加密用途，仅防重名） */
 export function hashUrl(url: string): string {
@@ -31,10 +43,11 @@ export function extOfUrl(url: string): string {
 }
 
 export const useImageCacheStore = defineStore('desktop-image-cache', () => {
-  /** url → 本地文件路径（登记表内存镜像） */
+  const auth = useAuthStore()
+  /** 资源键 → 本地文件路径（登记表内存镜像） */
   const registry = ref<Record<string, string>>({})
   const loaded = ref(false)
-  /** 并发去重：同 url 在途只拉一次 */
+  /** 并发去重：同一画师的同一资源在途只拉一次 */
   const inflight = new Map<string, Promise<string | null>>()
 
   /** F0035: 超限淘汰（文件+登记+内存镜像一起收口）。loadRegistry 与每次新落缓存后都调用，
@@ -83,41 +96,46 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
 
   /** 解析可渲染地址：命中缓存→asset 地址；未命中→拉取+落盘+登记；失败返 null */
   function resolve(url: string): Promise<string | null> {
-    if (!url || !isDesktop()) return Promise.resolve(null)
-    const hit = registry.value[url]
+    const artistId = auth.artist?.id
+    if (!url || !isDesktop() || !auth.loggedIn || artistId == null) return Promise.resolve(null)
+    const key = imageKey(url, artistId)
+    if (!key) return Promise.resolve(null)
+    const stillCurrent = () => auth.loggedIn && auth.artist?.id === artistId
+    const hit = registry.value[key]
     if (hit) return Promise.resolve(convertFileSrc(hit))
-    const pending = inflight.get(url)
+    const pending = inflight.get(key)
     if (pending) return pending
     const task = (async () => {
       try {
         await loadRegistry()
-        const rehit = registry.value[url]
+        if (!stillCurrent()) return null
+        const rehit = registry.value[key]
         if (rehit) return convertFileSrc(rehit)
         const res = await fetch(url)
         if (!res.ok) return null
         const bytes = new Uint8Array(await res.arrayBuffer())
-        if (bytes.length === 0) return null
+        if (bytes.length === 0 || !stillCurrent()) return null
         const dir = await cacheDir()
         const sep = dir.includes('\\') ? '\\' : '/'
-        const filePath = `${dir}${sep}${hashUrl(url)}${extOfUrl(url)}`
+        const filePath = `${dir}${sep}${artistId}-${hashUrl(key)}${extOfUrl(url)}`
         await saveFile(filePath, bytes)
         const db = await openLocalDb()
         await db.execute(
           `INSERT INTO local_img_cache (url, file_path, fetched_at) VALUES ($1, $2, $3)
            ON CONFLICT(url) DO UPDATE SET file_path=$2, fetched_at=$3`,
-          [url, filePath, new Date().toISOString()]
+          [key, filePath, new Date().toISOString()]
         )
-        registry.value = { ...registry.value, [url]: filePath }
+        registry.value = { ...registry.value, [key]: filePath }
         // F0035: 新条目落库后就淘汰最旧的超额项，长会话内缓存也不会无限膨胀
         await evictOverflow(db)
-        return convertFileSrc(filePath)
+        return stillCurrent() ? convertFileSrc(filePath) : null
       } catch {
         return null // 网络/落盘任何环节失败：无图占位，不吵
       } finally {
-        inflight.delete(url)
+        inflight.delete(key)
       }
     })()
-    inflight.set(url, task)
+    inflight.set(key, task)
     return task
   }
 

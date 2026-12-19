@@ -155,6 +155,17 @@ describe('ArtistHome 预览横幅层级挂钩（issue #57）', () => {
     wrapper.unmount()
   })
 
+  it('页头引用暂缺时，导航高度写入有效的零像素值', async () => {
+    fetchArtistPublicProfile.mockResolvedValue({ id: 1, name: 'Alice', subdomain: 'alice', status: 'hidden' })
+    const wrapper = mountHome()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { headerEl: HTMLElement | null; syncBannerHeight: () => void }
+    vm.headerEl = null
+    vm.syncBannerHeight()
+    expect((wrapper.element as HTMLElement).style.getPropertyValue('--showcase-header-h')).toBe('0px')
+    wrapper.unmount()
+  })
+
   it('横幅实测高度写回 --preview-banner-h（英文窄屏折行 ≠ 40px 硬编码）', async () => {
     routeState.query = { _tpl: 'folio' }
     fetchArtistPublicProfile.mockResolvedValue({

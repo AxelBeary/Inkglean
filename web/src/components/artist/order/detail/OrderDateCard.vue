@@ -106,6 +106,7 @@ import { useI18n } from 'vue-i18n'
 import CardHead from '../../visual/CardHead.vue'
 import StatusChip from '../../visual/StatusChip.vue'
 import type { OrderDateEventDTO } from '../../../../api/types'
+import { orderCalendarDay, orderDayFormatter } from '../../../../utils/orderCalendarDay'
 
 /** 常用 IANA 时区选项（可筛选；allow-create 支持自填其他合法 IANA 时区） */
 const COMMON_TIMEZONES = [
@@ -150,16 +151,7 @@ const deadlinePicker = defineModel<string | null>('deadlinePicker', { default: n
 const { t } = useI18n()
 
 /** 订单已记录的时区是否合法（未设置/非法都视为「未设置订单时区」） */
-function isValidIanaTimezone(tz: string | null | undefined): boolean {
-  if (!tz) return false
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone: tz })
-    return true
-  } catch {
-    return false
-  }
-}
-const orderTzValid = computed(() => isValidIanaTimezone(props.orderTimezone))
+const orderTzValid = computed(() => Boolean(orderDayFormatter(props.orderTimezone)))
 
 /** 时区选择（默认带出订单已记录值；可筛选/自填合法 IANA） */
 const timezoneChoice = ref<string | null>(props.orderTimezone ?? null)
@@ -183,7 +175,7 @@ function onDeadlineChange(v: string | null) {
 
 function onSave() {
   const tz = timezoneChoice.value?.trim() || null
-  if (tz && !isValidIanaTimezone(tz)) {
+  if (tz && !orderDayFormatter(tz)) {
     ElMessage.error(t('orderDetail.orderTimezoneInvalid'))
     return
   }
@@ -218,10 +210,11 @@ function actorLabel(role: OrderDateEventDTO['actorRole']): string {
   return map[role]
 }
 
-/** 日期类流水值切齐日历日 YYYY-MM-DD（剥除 00:00:00 尾巴），时区值原样展示 */
+/** 日期流水与主日期使用同一订单时区；无法换算时保留原始日期。 */
 function formatEventValue(field: OrderDateEventDTO['field'], value: string | null): string {
   if (!value) return '—'
-  return field !== 'order_timezone' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : value
+  if (field === 'order_timezone' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return value
+  return orderCalendarDay(value, props.orderTimezone) ?? value.slice(0, 10)
 }
 </script>
 

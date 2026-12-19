@@ -126,8 +126,12 @@ pub fn desktop_window_close(app: AppHandle) -> Result<(), String> {
 
 /// 用物理像素对齐工作区，避免跨屏缩放比例不同导致窗口落在屏幕外。
 fn keep_in_work_area(win: &tauri::WebviewWindow) -> tauri::Result<()> {
-    let Some(monitor) = win.current_monitor()?.or(win.primary_monitor()?) else {
-        return Ok(());
+    let monitor = match win.current_monitor()? {
+        Some(current) => current,
+        None => match win.primary_monitor()? {
+            Some(primary) => primary,
+            None => return Ok(()),
+        },
     };
     let area = monitor.work_area();
     let pos = win.outer_position()?;

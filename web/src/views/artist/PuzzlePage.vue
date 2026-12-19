@@ -261,12 +261,12 @@ interface LoadedSlice {
 }
 
 /**
- * 拼图绘制（副作用：重设 previewCanvas 宽高并绘制）。
+ * 拼图绘制（默认绘制预览，导出时传入独立画布）。
  * isStale：由调用方提供的「本轮是否已过期」判断。必须在**触碰画布之前**调用——本函数是 async，
  * 逐张 await 期间渲染序号可能已被新一轮自增；只在返回后由调用方比较序号只能挡住状态回写，
  * 挡不住旧像素覆盖新画布（issue #188-12）。
  */
-async function buildCanvas(imgs: PickImage[], isStale: () => boolean = () => false) {
+async function buildCanvas(imgs: PickImage[], isStale: () => boolean = () => false, target?: HTMLCanvasElement) {
   const loaded: LoadedSlice[] = []
   for (const img of imgs) {
     if (isUnmounted || isStale()) return null
@@ -304,7 +304,7 @@ async function buildCanvas(imgs: PickImage[], isStale: () => boolean = () => fal
 
   // 过期就到此为止：下面一碰画布（改宽高/清屏/绘制）就会用旧选图覆盖新画布
   if (isUnmounted || isStale()) return null
-  const canvas = previewCanvas.value
+  const canvas = target ?? previewCanvas.value
   if (!canvas) return null
   canvas.width = canvasW
   canvas.height = canvasH
@@ -363,10 +363,12 @@ async function doExport() {
   if (picked.value.length < 2 || exporting.value) return
   exporting.value = true
   exportError.value = ''
+  // 锁定选图顺序，允许后台续签刷新图片地址。只有切单或离页才使本次导出失效。
+  const seq = orderSeq
+  const output = document.createElement('canvas')
   try {
-    const seq = renderSeq
-    const canvas = await buildCanvas(picked.value, () => seq !== renderSeq)
-    if (seq !== renderSeq) return
+    const canvas = await buildCanvas(picked.value.slice(), () => seq !== orderSeq, output)
+    if (seq !== orderSeq) return
     if (!canvas) {
       // 手动导出失败后补刷，避免损坏的图片随预览重绘反复换签。
       refreshNow()
@@ -379,6 +381,7 @@ async function doExport() {
   } catch {
     exportError.value = t('puzzle.exportFailed')
   } finally {
+    output.width = output.height = 0
     exporting.value = false
   }
 }

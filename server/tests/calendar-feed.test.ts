@@ -54,10 +54,17 @@ describe('日历订阅 ICS (Calendar Feed)', () => {
   }
 
   /** seedOrder 不含 deadline/start_date 列，种子后 UPDATE 补齐 */
-  function seedScheduledOrder(overrides: { status?: string; start_date?: string | null; deadline: string; client_name?: string }) {
+  function seedScheduledOrder(overrides: {
+    status?: string
+    start_date?: string | null
+    deadline: string
+    client_name?: string
+    timezone?: string | null
+  }) {
     const order = seedOrder(artist.id, { status: overrides.status ?? 'wip', client_name: overrides.client_name ?? null })
-    db.prepare('UPDATE orders SET deadline = ?, start_date = ? WHERE id = ?')
-      .run(overrides.deadline, overrides.start_date ?? null, order.id)
+    const timezone = overrides.timezone === undefined ? 'Asia/Shanghai' : overrides.timezone
+    db.prepare('UPDATE orders SET deadline = ?, start_date = ?, order_timezone = ? WHERE id = ?')
+      .run(overrides.deadline, overrides.start_date ?? null, timezone, order.id)
     return order
   }
 
@@ -108,6 +115,28 @@ describe('日历订阅 ICS (Calendar Feed)', () => {
     expect(text).toContain('截稿｜')
     // 终态与无截稿日单不进历（共 2 个事件）
     expect(text.match(/BEGIN:VEVENT/g)?.length).toBe(2)
+  })
+
+  it('同一 UTC 时刻按不同订单时区生成全天事件，纯日期不跨日', async () => {
+    const deadline = '2026-09-01 02:00:00'
+    seedScheduledOrder({ deadline, timezone: 'Pacific/Honolulu' })
+    seedScheduledOrder({ deadline, timezone: 'Asia/Tokyo' })
+    seedScheduledOrder({ deadline: '2026-09-05', timezone: 'Pacific/Honolulu' })
+    const { url } = (await feedPut({ enabled: true })).json()
+    const text = (await publicIcs(url)).body
+    expect(text).toContain('DTSTART;VALUE=DATE:20260831\r\nDTEND;VALUE=DATE:20260901')
+    expect(text).toContain('DTSTART;VALUE=DATE:20260901\r\nDTEND;VALUE=DATE:20260902')
+    expect(text).toContain('DTSTART;VALUE=DATE:20260905\r\nDTEND;VALUE=DATE:20260906')
+  })
+
+  it('缺失或非法时区不进日历，不能用服务器时区代替', async () => {
+    seedScheduledOrder({ deadline: '2026-09-01', timezone: null })
+    seedScheduledOrder({ deadline: '2026-09-02 12:00:00', timezone: 'Mars/Olympus' })
+    seedScheduledOrder({ deadline: '2026-09-03', timezone: '+08' })
+    const { url } = (await feedPut({ enabled: true })).json()
+    const res = await publicIcs(url)
+    expect(res.statusCode).toBe(200)
+    expect(res.body).not.toContain('BEGIN:VEVENT')
   })
 
   it('TC-CF-04: 错误令牌/缺令牌/画师不存在/未启用一律 404（不泄露差异）', async () => {

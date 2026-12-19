@@ -226,6 +226,52 @@ describeWithFixedNow('2026-06-15T02:00:00Z', '订单时区跨日边界 (getTodoL
     artist = seedArtist()
   })
 
+  function schedule(orderNo: string, deadline: string, timezone: string | null, status: 'wip' | 'revision' | 'pending' = 'wip') {
+    const order = seedOrder(artist.id, { order_no: orderNo, status })
+    db.prepare('UPDATE orders SET deadline = ?, order_timezone = ? WHERE id = ?').run(deadline, timezone, order.id)
+  }
+
+  it('近期截稿按各单日历日筛选和排序，返回原值与明确时区，包含今日及第七日', async () => {
+    schedule('LA-TODAY', '2026-06-14 23:00:00', 'America/Los_Angeles')
+    schedule('TOKYO-PAST', '2026-06-14', 'Asia/Tokyo')
+    schedule('TOKYO-END', '2026-06-22', 'Asia/Tokyo')
+    schedule('LA-OUT', '2026-06-22', 'America/Los_Angeles')
+    schedule('UNKNOWN', '2026-06-16', null)
+    schedule('INVALID', '2026-06-16', 'Mars/Olympus')
+    schedule('TOKYO-TOMORROW', '2026-06-16', 'Asia/Tokyo')
+    const app = await buildApp({ logger: false })
+    try {
+      const headers = { Authorization: `Bearer ${createSession(artist.id, artist.token_version)}` }
+      const result = await app.inject({ url: '/api/artist/orders/upcoming-deadlines', headers })
+      expect(result.statusCode).toBe(200)
+      expect(result.json()).toMatchObject([
+        { order_no: 'LA-TODAY', deadline: '2026-06-14 23:00:00', order_timezone: 'America/Los_Angeles' },
+        { order_no: 'TOKYO-TOMORROW', deadline: '2026-06-16', order_timezone: 'Asia/Tokyo' },
+        { order_no: 'TOKYO-END', deadline: '2026-06-22', order_timezone: 'Asia/Tokyo' }
+      ])
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('今日待办按订单时区判截稿，待确认和修改中无论时区只计一次', async () => {
+    schedule('LA-TODAY', '2026-06-14 12:00:00', 'America/Los_Angeles')
+    schedule('TOKYO-TODAY', '2026-06-15', 'Asia/Tokyo')
+    schedule('LA-TOMORROW', '2026-06-15', 'America/Los_Angeles')
+    schedule('UNKNOWN', '2026-06-15 02:00:00', null)
+    schedule('PENDING', '2026-06-15', 'Asia/Tokyo', 'pending')
+    schedule('REVISION', '2026-06-15', null, 'revision')
+    const app = await buildApp({ logger: false })
+    try {
+      const headers = { Authorization: `Bearer ${createSession(artist.id, artist.token_version)}` }
+      const result = await app.inject({ url: '/api/artist/stats', headers })
+      expect(result.statusCode).toBe(200)
+      expect(result.json().todayTodoCount).toBe(4)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('TC-DASH-TZ-BOUNDARY: 同一截稿日在 America/Los_Angeles 判今日截稿、在 Asia/Tokyo 判逾期', () => {
     const la = seedOrder(artist.id, { order_no: 'TZ-LA', status: 'wip' })
     db.prepare("UPDATE orders SET deadline = '2026-06-14 12:00:00', order_timezone = 'America/Los_Angeles' WHERE id = ?").run(la.id)

@@ -41,8 +41,8 @@ async function pasteBack() {
       <button type="button" class="mt-back" @click="pasteBack">贴回</button>
     </div>
     <FloatTimer v-if="kind === 'timer'" />
-    <FloatTodayTodo v-else-if="kind === 'today-todo'" :mode="auth.mode" />
-    <FloatDeadline v-else :mode="auth.mode" />
+    <FloatTodayTodo v-else-if="kind === 'today-todo'" :key="`todo-${auth.artist?.id}`" :mode="auth.mode" />
+    <FloatDeadline v-else :key="`deadline-${auth.artist?.id}`" :mode="auth.mode" />
   </div>
 </template>
 

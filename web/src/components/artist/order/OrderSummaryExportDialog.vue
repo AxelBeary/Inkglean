@@ -45,7 +45,7 @@
         </dl>
       </section>
 
-      <!-- 报价与无偿标识：finalPriceCents 为 null = 无偿单，绝不显示 0 元 -->
+      <!-- 报价与无偿标识：无偿单按明确标识展示，缺失报价不折算为 0 元 -->
       <section class="ose-section">
         <h4 class="ose-section-title">{{ t('orderSummaryExport.sectionPricing') }}</h4>
         <dl class="ose-facts">
@@ -56,7 +56,7 @@
                 <el-tag type="success" size="small">{{ t('orderSummaryExport.freeOrderTag') }}</el-tag>
                 <span class="ose-free-note">{{ t('orderSummaryExport.freeOrderNote') }}</span>
               </template>
-              <template v-else>{{ formatCents(summary.order.pricing.finalPriceCents ?? 0) }}</template>
+              <template v-else>{{ formatCentsOrUnrecorded(summary.order.pricing.finalPriceCents) }}</template>
             </dd>
           </div>
           <div class="ose-fact-row">
@@ -138,11 +138,12 @@
  * server 类型，此处按该白名单结构逐字段声明本地类型；多余敏感键在类型与运行时
  * 两侧均无渲染通路。纯展示 + 客户端复制/下载，不发任何请求。
  * 时区未确认（timezoneConfirmed === false）仅呈现原始日期并醒目标注，
- * 绝不做倒计/逾期判断；无偿单（finalPriceCents === null）不显示 0 元。
+ * 绝不做倒计/逾期判断；无偿单与缺失报价均不显示 0 元。
  */
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { copyText as copyToClipboard } from '../../../utils/clipboard'
+import { formatYuan } from '../../../utils/money'
 
 /** 与 I23 DesensitizedOrderSummaryV1 严格对齐的本地结构类型 */
 interface DesensitizedOrderSummaryV1 {
@@ -196,7 +197,7 @@ function actorLabel(actor: string) {
 
 /** 分 → 「¥xx.xx」（与站内留痕口径一致，仅已记录金额调用） */
 function formatCents(cents: number): string {
-  return `¥${(cents / 100).toFixed(2)}`
+  return cents < 0 ? '-' + formatYuan(-cents) : formatYuan(cents)
 }
 
 /** 金额未记录：呈现「未记录」，绝不折算为 0 元 */
@@ -227,7 +228,7 @@ function buildPlainText(s: DesensitizedOrderSummaryV1): string {
     `── ${t('orderSummaryExport.sectionPricing')} ──`,
     o.pricing.isFreeOrder
       ? `${t('orderSummaryExport.finalPriceLabel')}：${t('orderSummaryExport.freeOrderNote')}`
-      : `${t('orderSummaryExport.finalPriceLabel')}：${formatCents(o.pricing.finalPriceCents ?? 0)}`,
+      : `${t('orderSummaryExport.finalPriceLabel')}：${formatCentsOrUnrecorded(o.pricing.finalPriceCents)}`,
     `${t('orderSummaryExport.paidLabel')}：${formatCentsOrUnrecorded(o.pricing.paidTotalCents)}`
   ]
   if (o.pricing.extraItems.length === 0) {

@@ -80,7 +80,7 @@ export function buildScheduleWindow(now: Date): WindowDay[] {
  * 未开工（待确认/已确认）→ 浅花青；其余（制作中/修改中）→ 花青。
  */
 export function barTone(bar: ScheduleBar, now: Date): ScheduleTone {
-  if (bar.status === 'done' || bar.status === 'delivered') return 'done'
+  if (['done', 'delivered', 'cancelled'].includes(bar.status)) return 'done'
   const due = orderCalendarDay(bar.deadline, bar.orderTimezone)
   const today = due && orderCalendarDay(now.toISOString(), bar.orderTimezone)
   if (due && today) {
@@ -99,7 +99,7 @@ export function barDaySpan(bar: ScheduleBar): { start: number; end: number } | n
   if (bar.startDate) start = localDayKey(new Date(`${bar.startDate}T00:00:00`))
   if (bar.deadline) {
     const day = orderCalendarDay(bar.deadline, bar.orderTimezone)
-    end = localDayKey(parseDeadlineDate(day ?? bar.deadline))
+    end = localDayKey(parseDeadlineDate(day ?? bar.deadline.slice(0, 10)))
   }
   if (start == null && end == null) return null
   // 单端缺失时以另一端为准

@@ -2085,6 +2085,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // v0.38: 日期卡二合一（REQ-026 §四）——两字段一卡 + 即时保存「排期已同步」+ 剩余天数 chip
     dateCardTitle: '日期',
     deadlineSavedSync: '截稿日已保存，排期已同步',
+    deadlineQueueFailed: '后续修改尚未保存，请核对截稿日、时区和说明后重新保存。',
     startDateSavedSync: '开工日已保存，排期已同步',
     daysLeft: '剩 {n} 天', daysOverdue: '逾期 {n} 天', daysToday: '今天截稿',
     dateSyncNote: '改期会自动同步到月历与时间条视图',
@@ -2278,6 +2279,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // 818-D: 再来一单预填
     reorderSourceFailed: '读取原订单失败：{message}',
     reorderPrefilled: '已带入订单 {no} 的信息，可修改',
+    reorderDraftChanged: '草稿已变更，本次未带入原订单信息。',
     // 819-J 二期: 参考图预填降级/截断
     reorderNoRefs: '源单没有参考图',
     reorderRefsTruncated: '参考图超过 {count} 张，仅带入前 {count} 张',
@@ -2521,6 +2523,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // REQ-045 W6：布局模板分享面板（导出/导入）
     groupTemplateTransfer: '布局模板分享',
     templateApplied: '已应用导入的布局模板',
+    templatePartial: '首页布局已保存，橱窗更新失败。{reason}',
     groupFont: '字号',
     groupAppearance: '外观',
     groupAnimation: '动画',

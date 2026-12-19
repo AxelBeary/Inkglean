@@ -2,7 +2,7 @@
 // 三条纯函数供 ScheduleTimeline.vue 消费，无副作用、可单测。
 // 窗口口径：今天零点起 N 天（2 周=14 天、1 月=30 天、3 月=90 天）。
 // 区间口径：startDate || createdAt → deadline；缺任一端该单不进时间条（诚实缺席）。
-import { bandTone, orderDaysLeft, parseDate, todayStart } from '../../schedule/band'
+import { bandTone, orderCalendarDay, orderDaysLeft, orderDeadlineDay, parseDate, todayStart } from '../../schedule/band'
 import type { BandTone } from '../../schedule/band'
 import type { SchedOrder } from '../../schedule/types'
 
@@ -42,6 +42,12 @@ export function timelineWindow(zoom: ZoomLevel): { start: Date; end: Date } {
   return { start, end }
 }
 
+function timelineRange(o: SchedOrder) {
+  const start = parseDate(orderCalendarDay(o, o.startDate)) ?? parseDate(orderCalendarDay(o, o.createdAt))
+  const end = parseDate(orderDeadlineDay(o))
+  return start && end ? { start, end } : null
+}
+
 /** 构建时间条行数据。
  *  区间口径：startDate || createdAt → deadline；缺任一端该单不进时间条。
  *  越界裁到窗口；完全在窗口外的单不出现——**例外：逾期未完成的单不许消失**（见下）。
@@ -61,10 +67,9 @@ export function buildTimelineRows(
   const rows: TimelineRow[] = []
   for (const o of list) {
     if (opts?.onlyActive && o.done) continue
-    const start = parseDate(o.startDate) ?? parseDate(o.createdAt)
-    const end = parseDate(o.deadline)
-    // 缺任一端 → 不进时间条（诚实缺席）
-    if (!start || !end) continue
+    const range = timelineRange(o)
+    if (!range) continue
+    const { start, end } = range
 
     // 归一到日起点（只比日期不比时分秒）
     let s = new Date(start.getFullYear(), start.getMonth(), start.getDate()).getTime()
@@ -162,9 +167,7 @@ export function countUnscheduled(orders: SchedOrder[], onlyActive?: boolean): nu
   let n = 0
   for (const o of list) {
     if (onlyActive && o.done) continue
-    const start = parseDate(o.startDate) ?? parseDate(o.createdAt)
-    const end = parseDate(o.deadline)
-    if (!start || !end) n++
+    if (!timelineRange(o)) n++
   }
   return n
 }

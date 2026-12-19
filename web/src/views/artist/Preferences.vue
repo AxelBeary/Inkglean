@@ -326,7 +326,8 @@ async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV
       await artistApi.updateProfile({ ...showcase })
       profileShowcase.value = { ...profileShowcase.value, ...showcase }
     } catch (err) {
-      ElMessage.error(err instanceof Error ? err.message : String(err))
+      const reason = err instanceof Error ? err.message : String(err)
+      ElMessage.error(d ? t('preferences.templatePartial', { reason }) : reason)
       return
     }
   }

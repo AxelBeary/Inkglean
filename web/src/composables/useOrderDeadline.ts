@@ -95,9 +95,9 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
     return day
   }
 
-  // 串行保存，连续选日期时只排最后一次，用前次回执的版本继续写。
+  // 串行保存，日期取最后一次，时区与说明按字段合并，用前次回执的版本继续写。
   async function changeDeadline(day: string | null, extra?: DeadlineExtra) {
-    pending = { day, extra: extra ?? pending?.extra }
+    pending = { day, extra: extra ? { ...pending?.extra, ...extra } : pending?.extra }
     if (savingDate.value) return
     savingDate.value = true
     let version = versionOpt()
@@ -120,6 +120,8 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
         ElMessage.error(e.message)
       }
     } finally {
+      // 请求失败或冲突重拉期间仍可能有新编辑。避免用旧版本自动覆盖，提示用户核对后重新保存。
+      if (pending) ElMessage.warning(t('orderDetail.deadlineQueueFailed'))
       pending = null
       savingDate.value = false
       deadlinePicker.value = displayDay.value

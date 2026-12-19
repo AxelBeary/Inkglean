@@ -259,6 +259,7 @@ export interface DeadlineRow {
   order_no: string
   client_name: string | null
   deadline: string
+  order_timezone: string
   status: string
 }
 

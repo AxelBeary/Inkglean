@@ -6,12 +6,13 @@
 // 平台规则（已拍板，REQ-045 订单时区）：
 //   1) 每笔订单按该单明确记录的时区计算和显示日历日；缺失或无法确认时只呈现原始
 //      日期事实并标明时区未确认，不做倒计/逾期判断、不生成日历提醒，
-//      不得从服务器/设备时区推断（orders 表当前也无 order_timezone 列）。
+//      不得从服务器/设备时区推断。
 //   2) 订单摘要绝不泄露 track_token、client_qq、artist_note、私密交付直链，
 //      或任何官方背书/违约/欠款/责任判词。
 // ============================================
 
 import { AppError, E } from '../../shared/errors.js'
+import { isValidIanaTimezone } from './order-date-events.service.js'
 
 /** 摘要格式标识（消费端按此识别结构版本） */
 export const ORDER_SUMMARY_FORMAT = 'inkglean-order-summary-v1'
@@ -186,12 +187,15 @@ function normalizeOptionalText(value: string | null | undefined): string | null 
 
 /**
  * 金额防御：null/undefined → null（未记录，不代表 0 元）；
- * 数字必须是非负安全整数，NaN/Infinity/小数/负数一律 VALIDATION——
+ * 数字必须是安全整数，仅附加工作项允许负数（减价）；
  * 核心金额字段损坏应响亮失败，绝不静默改写成 null 或 0。
  */
-function normalizeCents(value: number | null | undefined, field: string): number | null {
+function normalizeCents(
+  value: number | null | undefined,
+  field: 'finalPriceCents' | 'paidTotalCents' | 'extraItems.priceCents'
+): number | null {
   if (value === null || value === undefined) return null
-  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value < 0) {
+  if (!Number.isSafeInteger(value) || (value < 0 && field !== 'extraItems.priceCents')) {
     throw new AppError(E.VALIDATION, 400, { field, value: String(value) })
   }
   return value
@@ -204,13 +208,7 @@ function normalizeCents(value: number | null | undefined, field: string): number
 function normalizeTimezone(value: string | null | undefined): string | null {
   if (typeof value !== 'string') return null
   const tz = value.trim()
-  if (tz === '' || tz.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(tz)) return null
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone: tz })
-    return tz
-  } catch {
-    return null
-  }
+  return isValidIanaTimezone(tz) ? tz : null
 }
 
 /** 语句防御：剥除控制字符（保留换行/制表），其余原样（中性记录由调用方保证） */
@@ -246,7 +244,7 @@ export function buildDesensitizedOrderSummary(
   const createdAt = requireText(input.createdAt, 'createdAt')
   const updatedAt = requireText(input.updatedAt, 'updatedAt')
 
-  // 金额：null = 无偿单（产品拍板：final_price_cents NULL 即无偿），不落 0 元
+  // 金额：旧单价格回退后仍为 null 的无偿单不落 0 元
   const finalPriceCents = normalizeCents(input.finalPriceCents, 'finalPriceCents')
   const paidTotalCents = normalizeCents(input.paidTotalCents, 'paidTotalCents')
 
@@ -308,9 +306,9 @@ export function buildDesensitizedOrderSummary(
 
 // ─── 纯文本渲染（可直接供用户查看/下载） ───
 
-/** 分 → 「¥xx.xx」（与站内 ¥200.00 留痕口径一致） */
+/** 分 → 「¥xx.xx」，减价项的负号在货币符号前。 */
 function formatCents(cents: number): string {
-  return `¥${(cents / 100).toFixed(2)}`
+  return `${cents < 0 ? '-' : ''}¥${(Math.abs(cents) / 100).toFixed(2)}`
 }
 
 /**

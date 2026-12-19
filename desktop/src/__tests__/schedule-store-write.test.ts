@@ -11,7 +11,7 @@
 // （写序错了 / version 接力断了会直接吃 400/409，不是我在测试里自己算一遍）。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
-import { dateKey, parseDate } from '../schedule/band'
+import { dateKey, orderDeadlineDay, parseDate } from '../schedule/band'
 import { useScheduleStore } from '../stores/schedule'
 import type { ScheduleUndoSnapshot } from '../stores/schedule'
 import { useAuthStore } from '../stores/auth'
@@ -32,14 +32,10 @@ function iso(daysFromNow: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }
 
-/** 纯日期在 UTC 零点落库后仍是所选日就保持原请求，否则应发所选日的本地零点。 */
-function expectedDeadline(day: string): string {
-  return dateKey(new Date(day)) === day ? day : new Date(day + 'T00:00:00').toISOString()
-}
-
 // ─── 迷你服务端（GET 的数据源 + PUT 的校验方） ───
 
 interface DbRow {
+  orderTimezone?: string
   id: number
   status: OrderStatus
   zone: 'formal' | 'buffer'
@@ -84,6 +80,7 @@ function activeRows(zone: 'formal' | 'buffer'): QueueRow[] {
       queue_zone: r.zone,
       queue_position: r.pos,
       deadline: r.deadline,
+      order_timezone: r.orderTimezone,
       start_date: r.startDate,
       startDate: r.startDate,
       created_at: '2099-01-01T00:00:00',
@@ -262,6 +259,7 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   vi.unstubAllGlobals()
   localStorage.clear()
 })
@@ -320,18 +318,35 @@ describe('写可用性域（canWriteList / canWriteTimeline / formalIds / writin
 // ══════════════════════════════════════════════════════════════
 
 describe('moveScheduleRange 成功（写序、version 接力、成功后不重拉）', () => {
-  it('拖至 10/14 后按服务端 UTC 落库重载仍为 10/14，撤销恢复原时刻', async () => {
-    const original = new Date(2099, 9, 13, 10, 30).toISOString()
-    DB[1].deadline = original.slice(0, 19).replace('T', ' ')
+  it.each([
+    ['Asia/Shanghai', '2099-10-12 17:30:00'],
+    ['America/Los_Angeles', '2099-10-14 02:30:00']
+  ])('%s 订单拖至 10/14，重载保留纯日期，撤销恢复原时刻', async (timezone, original) => {
+    DB[1].orderTimezone = timezone
+    DB[1].deadline = original
     const { store } = await bootCloud()
     const move = await store.moveScheduleRange(1, 'end', 1)
     expect(move.ok).toBe(true)
-    const sent = String(puts()[0].body?.deadline)
-    DB[1].deadline = new Date(sent).toISOString().slice(0, 19).replace('T', ' ')
+    expect(puts()[0].body).toEqual({ deadline: '2099-10-14', version: 3 })
+    expect(rowOf(store, 1)?.deadline).toBe('2099-10-14')
     await store.load(true)
-    expect(dateKey(parseDate(rowOf(store, 1)?.deadline)!)).toBe('2099-10-14')
+    expect(orderDeadlineDay(rowOf(store, 1)!)).toBe('2099-10-14')
     expect((await store.undoScheduleRange(move.undo!)).ok).toBe(true)
-    expect(puts()[1].body).toEqual({ deadline: original, version: 4 })
+    expect(puts()[1].body).toEqual({ deadline: original.replace(' ', 'T') + '.000Z', version: 4 })
+    expect(orderDeadlineDay(rowOf(store, 1)!)).toBe('2099-10-13')
+  })
+
+  it('只拖开工日钳到订单截稿日，不写回或替换原截稿时刻', async () => {
+    DB[1].orderTimezone = 'America/Los_Angeles'
+    DB[1].deadline = '2099-05-13 02:00:00'
+    const { store } = await bootCloud()
+    const move = await store.moveScheduleRange(1, 'start', 9)
+    expect(move.ok).toBe(true)
+    expect(puts().map(p => p.body)).toEqual([{ startDate: '2099-05-12', version: 3 }])
+    expect(rowOf(store, 1)?.deadline).toBe('2099-05-13 02:00:00')
+    expect((await store.undoScheduleRange(move.undo!)).ok).toBe(true)
+    expect(puts()).toHaveLength(2)
+    expect(puts()[1].body).toEqual({ startDate: '2099-05-05', version: 4 })
   })
 
   it('只拖截稿日 → 单步 PUT，带当前 version，本地行即时回写新值与新 version，**不再发 GET**', async () => {
@@ -351,7 +366,7 @@ describe('moveScheduleRange 成功（写序、version 接力、成功后不重�
     expect(puts()).toHaveLength(1)
     expect(puts()[0].path).toBe('/api/artist/orders/1/deadline')
     expect(puts()[0].url).toBe(`${API_BASE}/api/artist/orders/1/deadline`)
-    expect(puts()[0].body).toEqual({ deadline: expectedDeadline('2099-05-15'), version: 3 })
+    expect(puts()[0].body).toEqual({ deadline: '2099-05-15', version: 3 })
     // 口径 9：成功路径整段只有「3 发读 + 1 发写」，没有第二次读（拖拽反馈要即时）
     expect(callLog()).toEqual([
       `GET ${G_QUEUE}`, `GET ${G_BUFFER}`, `GET ${G_PROFILE}`,
@@ -372,7 +387,7 @@ describe('moveScheduleRange 成功（写序、version 接力、成功后不重�
       '/api/artist/orders/1/deadline',
       '/api/artist/orders/1/start-date'
     ])
-    expect(puts()[0].body).toEqual({ deadline: expectedDeadline('2099-05-22'), version: 3 })
+    expect(puts()[0].body).toEqual({ deadline: '2099-05-22', version: 3 })
     // version 接力：第二步带的是第一步响应里的 4，不是原始 3
     expect(puts()[1].body).toEqual({ startDate: '2099-05-15', version: 4 })
     const row = rowOf(store, 1)
@@ -391,7 +406,7 @@ describe('moveScheduleRange 成功（写序、version 接力、成功后不重�
       '/api/artist/orders/2/deadline'
     ])
     expect(puts()[0].body).toEqual({ startDate: '2099-05-22', version: 4 })
-    expect(puts()[1].body).toEqual({ deadline: expectedDeadline('2099-05-31'), version: 5 })
+    expect(puts()[1].body).toEqual({ deadline: '2099-05-31', version: 5 })
     const row = rowOf(store, 2)
     expect(row?.startDate).toBe('2099-05-22')
     expect(row?.deadline).toBe('2099-05-31')
@@ -426,6 +441,21 @@ describe('moveScheduleRange 成功（写序、version 接力、成功后不重�
 // ══════════════════════════════════════════════════════════════
 
 describe('钳制在 store 侧的语义（开工日不得拖进过去）', () => {
+  it.each([
+    ['Asia/Tokyo', '2026-06-10', '2026-06-14'],
+    ['America/New_York', '2026-06-09', '2026-06-13']
+  ])('%s 订单整体向前拖，按订单今天钳制并保持跨度', async (timezone, startDate, deadline) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-10T01:00:00Z'))
+    DB[1].orderTimezone = timezone
+    DB[1].startDate = '2026-06-11'
+    DB[1].deadline = '2026-06-15'
+    const { store } = await bootCloud()
+    const res = await store.moveScheduleRange(1, 'move', -3)
+    expect(res).toMatchObject({ ok: true, clamped: true })
+    expect(puts().map(p => p.body)).toEqual([{ startDate, version: 3 }, { deadline, version: 4 }])
+  })
+
   it('拖进过去 → 写出去的是「今天」，结果带 clamped:true（页面据此说真话）', async () => {
     DB[1].startDate = iso(2)
     DB[1].deadline = iso(9)
@@ -483,7 +513,7 @@ describe('拖不动的单：零请求（canDragBar 与写路径共用一份守�
     expect(res.ok).toBe(true)
     expect(puts()).toHaveLength(1)
     expect(puts()[0].path).toBe('/api/artist/orders/3/deadline')
-    expect(puts()[0].body).toEqual({ deadline: expectedDeadline('2099-07-08'), version: 5 })
+    expect(puts()[0].body).toEqual({ deadline: '2099-07-08', version: 5 })
     expect(rowOf(store, 3)?.deadline).toBe('2099-07-08')
     // 但拖排只认整段正式区：把缓冲区 id 交上来一律拒发
     expect(await store.reorderFormal([3, 1, 2, 4])).toEqual({ ok: false, skipped: true })
@@ -793,7 +823,7 @@ describe('undoScheduleRange（以拖后拿到的新 version 起步写回旧值�
       '/api/artist/orders/1/deadline'
     ])
     expect(puts()[0].body).toEqual({ startDate: '2099-05-05', version: 5 }) // 带 newVersion 起步，不是拖前旧 version
-    expect(puts()[1].body).toEqual({ deadline: expectedDeadline('2099-05-12'), version: 6 }) // 第二步接力
+    expect(puts()[1].body).toEqual({ deadline: '2099-05-12', version: 6 }) // 第二步接力
     expect(callLog()).toEqual([
       `GET ${G_QUEUE}`, `GET ${G_BUFFER}`, `GET ${G_PROFILE}`,
       'PUT /api/artist/orders/1/start-date',
@@ -822,7 +852,7 @@ describe('undoScheduleRange（以拖后拿到的新 version 起步写回旧值�
     expect(res).toEqual({ ok: true })
     expect(puts()).toHaveLength(1)
     expect(puts()[0].path).toBe('/api/artist/orders/1/deadline')
-    expect(puts()[0].body).toEqual({ deadline: expectedDeadline('2099-05-12'), version: 4 })
+    expect(puts()[0].body).toEqual({ deadline: '2099-05-12', version: 4 })
     expect(getLoads()).toBe(2)
     expect(dateKey(parseDate(rowOf(store, 1)?.deadline)!)).toBe('2099-05-12')
   })

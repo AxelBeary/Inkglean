@@ -152,10 +152,11 @@ function fieldLabel(field: OrderDateEventDTO['field']): string {
   return t(FIELD_LABEL_KEYS[field])
 }
 
-/** 日期类流水值切齐日历日 YYYY-MM-DD（剥除后端 00:00:00 尾巴），时区值原样展示 */
+/** 日期流水与主日期使用同一订单时区；无法换算时保留原始日期。 */
 function formatEventValue(field: OrderDateEventDTO['field'], value: string | null): string {
   if (!value) return ''
-  return field !== 'order_timezone' && /^\d{4}-\d{2}-\d{2}/.test(value) ? value.slice(0, 10) : value
+  if (field === 'order_timezone' || !/^\d{4}-\d{2}-\d{2}/.test(value)) return value
+  return orderCalendarDay(value, props.order.orderTimezone) ?? value.slice(0, 10)
 }
 
 /** 点击生成并下载单次 .ics（入口出现前已过三重校验，此处再按 buildBuyerOrderIcs 结果兜底） */

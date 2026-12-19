@@ -153,6 +153,12 @@ describe('REQ-045 I23 脱敏订单摘要序列化器', () => {
     expect(summary.order.dateFact.timezoneConfirmed).toBe(false)
   })
 
+  it('新版 Intl 可识别的固定偏移也不能代替命名时区', () => {
+    const summary = buildDesensitizedOrderSummary({ ...baseInput(), orderTimezone: '+08' })
+    expect(summary.order.dateFact.orderTimezone).toBeNull()
+    expect(summary.order.dateFact.timezoneConfirmed).toBe(false)
+  })
+
   it('TC-I23-05: 时区确认时正常附带该单时区', () => {
     const summary = buildDesensitizedOrderSummary(baseInput())
     expect(summary.order.dateFact.orderTimezone).toBe('Asia/Shanghai')
@@ -232,6 +238,28 @@ describe('REQ-045 I23 脱敏订单摘要序列化器', () => {
     const input = baseInput()
     input.paidTotalCents = Number.POSITIVE_INFINITY
     expect(() => buildDesensitizedOrderSummary(input)).toThrow('VALIDATION')
+  })
+
+  it('减价项保留有符号整数分，中英文文本都将负号放在货币符号前', () => {
+    const extraItems = [{ name: '抵扣', priceCents: -5000 }, { name: '抹零', priceCents: -1 }]
+    const summary = buildDesensitizedOrderSummary({ ...baseInput(), extraItems })
+    expect(summary.order.pricing.extraItems).toEqual(extraItems)
+    for (const locale of ['zh-CN', 'en'] as const) {
+      const text = formatOrderSummaryText(summary, { locale })
+      expect(text).toContain('抵扣 · -¥50.00')
+      expect(text).toContain('抹零 · -¥0.01')
+    }
+  })
+
+  it('减价只允许安全整数分，最终价和已收金额仍拒绝负数', () => {
+    const invalid = expect.objectContaining({ code: 'VALIDATION', statusCode: 400 })
+    for (const priceCents of [NaN, Infinity, -0.5, Number.MIN_SAFE_INTEGER - 1]) {
+      const extraItems = [{ name: '抵扣', priceCents }]
+      expect(() => buildDesensitizedOrderSummary({ ...baseInput(), extraItems })).toThrow(invalid)
+    }
+    for (const field of ['finalPriceCents', 'paidTotalCents']) {
+      expect(() => buildDesensitizedOrderSummary({ ...baseInput(), [field]: -1 })).toThrow(invalid)
+    }
   })
 
   it('TC-I23-11: 必填字段缺失/空白 → VALIDATION，不捏造占位值', () => {

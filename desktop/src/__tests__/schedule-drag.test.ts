@@ -255,6 +255,15 @@ describe('planDragRange · 坏数据自卫（不猜、不动）', () => {
 // ─── 两步写顺序（口径 1） ───
 
 describe('planWrites（两端都变时的写序，钉死顺序＝后端交叉校验不被 400 拒）', () => {
+  it('撤销向右平移时先恢复开工日，避免设备时区把旧截稿时刻算成新日', () => {
+    expect(planWrites(
+      { startDate: '2026-10-13', deadline: '2026-10-13' },
+      { startDate: '2026-10-12', deadline: '2026-10-13 02:00:00' }
+    )).toEqual([
+      { field: 'startDate', value: '2026-10-12' },
+      { field: 'deadline', value: '2026-10-13T02:00:00.000Z' }
+    ])
+  })
   it('两端都变 + 截稿日**后移** → 先 deadline 再 startDate', () => {
     expect(planWrites(
       { startDate: '2026-10-05', deadline: '2026-10-12' },

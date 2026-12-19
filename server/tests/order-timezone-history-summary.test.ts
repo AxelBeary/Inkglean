@@ -233,4 +233,55 @@ describe('REQ-045 W7A: 订单时区 + 日期变更历史 + 脱敏摘要真路由
     expect(String(dateFact.calendarDayNote)).toContain('未确认')
     expect((o.statements as unknown[])).toHaveLength(0)
   })
+
+  it('画师添加减价项后仍可导出摘要，保留抵扣金额且不泄露说明', async () => {
+    const artist = seedArtist()
+    const order = seedOrder(artist.id)
+    db.prepare('UPDATE orders SET final_price_cents = 15000 WHERE id = ?').run(order.id)
+    const headers = { authorization: `Bearer ${tokenFor(artist)}` }
+    const added = await app.inject({
+      method: 'POST',
+      url: `/api/artist/orders/${order.id}/extra-items`,
+      headers,
+      payload: { name: '抵扣', priceCents: -5000, description: '内部说明' }
+    })
+    expect(added.statusCode).toBe(200)
+    const res = await app.inject({ method: 'GET', url: `/api/artist/orders/${order.id}/summary`, headers })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().order.pricing).toMatchObject({ isFreeOrder: false, finalPriceCents: 10000 })
+    expect(res.json().order.pricing.extraItems).toEqual([{ name: '抵扣', priceCents: -5000 }])
+    expect(res.body).not.toContain('内部说明')
+  })
+
+  it('摘要拒绝小数分的最终价，不能被旧单回退逻辑静默取整', async () => {
+    const artist = seedArtist()
+    const order = seedOrder(artist.id)
+    db.prepare('UPDATE orders SET final_price_cents = 12.5, total_price_cents = 500 WHERE id = ?').run(order.id)
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/artist/orders/${order.id}/summary`,
+      headers: { authorization: `Bearer ${tokenFor(artist)}` }
+    })
+    expect(res.statusCode).toBe(400)
+    expect(res.json().code).toBe('VALIDATION')
+  })
+
+  it.each([
+    { total: 2400, snapshot: 20, expected: 2400 },
+    { total: null, snapshot: 18.35, expected: 1835 },
+    { total: 0, snapshot: 25, expected: 0 },
+    { total: null, snapshot: null, expected: null }
+  ])('摘要缺最终价时按订单记录取价，总价 $total 分，快照 $snapshot 元', async ({ total, snapshot, expected }) => {
+    const artist = seedArtist()
+    const order = seedOrder(artist.id)
+    db.prepare('UPDATE orders SET final_price_cents = NULL, total_price_cents = ?, price_snapshot = ? WHERE id = ?')
+      .run(total, snapshot, order.id)
+    const res = await app.inject({
+      method: 'GET',
+      url: `/api/artist/orders/${order.id}/summary`,
+      headers: { authorization: `Bearer ${tokenFor(artist)}` }
+    })
+    expect(res.statusCode).toBe(200)
+    expect(res.json().order.pricing).toMatchObject({ finalPriceCents: expected, isFreeOrder: expected === null })
+  })
 })

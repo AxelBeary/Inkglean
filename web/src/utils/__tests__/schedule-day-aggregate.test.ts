@@ -52,6 +52,9 @@ describe('buildScheduleWindow', () => {
 })
 
 describe('barTone 状态色语义', () => {
+  it('取消单不显示逾期或临期', () => {
+    expect(barTone(mkBar({ status: 'cancelled', deadline: '2026-08-18' }), NOW)).toBe('done')
+  })
   it('按订单日历日判色，缺少有效时区不判临期或逾期', () => {
     const now = new Date('2026-08-22T02:00:00Z')
     const bar = mkBar({ deadline: '2026-08-21', orderTimezone: 'America/New_York' })

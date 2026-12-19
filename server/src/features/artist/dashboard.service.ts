@@ -2,7 +2,7 @@ import db from '../../db/connection.js'
 import { PRICE_FALLBACK_SQL } from '../../utils/price.js'
 import { COMPLETED_ORDER_SQL, ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
 import { toSqliteDate, localDateRangeToUtc, toLocalDateString, parseSqliteUtcDate } from '../../utils/date.js'
-import { isValidIanaTimezone } from '../order/order-date-events.service.js'
+import { createDeadlineCounter } from '../order/order-date-events.service.js'
 import { getIncomeSummary } from './tools.service.js'
 
 // ============================================
@@ -206,34 +206,6 @@ interface TodoOrder {
   current_stage_id: number | null
   /** 815 审计 P1-2: 下一节点 id（已是末节点/无流程时为 null，前端推进用） */
   next_stage_id: number | null
-}
-
-/** 每次查询固定同一个当前时间，每个订单时区只创建一次格式化器。 */
-function createDeadlineCounter() {
-  const now = new Date()
-  const zones = new Map<string, { format: Intl.DateTimeFormat; today: number }>()
-  return (order: Pick<TodoOrder, 'deadline' | 'order_timezone'>): number | null => {
-    const tz = order.order_timezone?.trim()
-    if (!tz || !order.deadline) return null
-    let zone = zones.get(tz)
-    if (!zone) {
-      if (!isValidIanaTimezone(tz)) return null
-      const format = new Intl.DateTimeFormat('en-CA', {
-        timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'
-      })
-      zone = { format, today: Date.parse(format.format(now)) }
-      zones.set(tz, zone)
-    }
-    // 纯日期保留原日历日。时间戳先转为该单日历日，再用 UTC 午夜差避开夏令时。
-    let day = order.deadline
-    if (day.length !== 10) {
-      const instant = /(?:Z|[+-]\d{2}:\d{2})$/.test(day) ? new Date(day) : parseSqliteUtcDate(day)
-      if (!Number.isFinite(instant.getTime())) return null
-      day = zone.format.format(instant)
-    }
-    const deadline = Date.parse(day)
-    return Number.isFinite(deadline) ? (deadline - zone.today) / 86_400_000 : null
-  }
 }
 
 /**

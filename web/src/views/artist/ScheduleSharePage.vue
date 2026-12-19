@@ -28,7 +28,9 @@
           <div class="schedule-card-divider"></div>
           <div class="schedule-card-dl-title">{{ $t('schedule.deadlineSoon') }}</div>
           <div v-if="topDeadlines.length" class="schedule-card-dl">
-            <div v-for="d in topDeadlines" :key="d.id" class="schedule-card-dl-row">· #{{ d.order_no }} {{ fmtDate(d.deadline) }}</div>
+            <div v-for="d in topDeadlines" :key="d.id" class="schedule-card-dl-row">
+              <template v-for="(part, index) in d.text.split('/')" :key="index"><template v-if="index">/<wbr></template>{{ part }}</template>
+            </div>
           </div>
           <div v-else class="schedule-card-dl">{{ $t('schedule.noDeadline') }}</div>
           <div class="schedule-card-footer">{{ $t('schedule.brandFooter') }}</div>
@@ -64,6 +66,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { artistApi } from '../../api/index'
 import { todayStr } from '../../utils/datetime'
+import { orderCalendarDay } from '../../utils/orderCalendarDay'
 import { INK_PALETTE } from '../../utils/ink-palette'
 // 波3-2: 剪贴板抽公共（clipboard 优先 + execCommand 回退，失败返回 false 不抛）
 import { copyText as copyToClipboard } from '../../utils/clipboard'
@@ -105,7 +108,18 @@ const artistName = computed(() => (profile.value && profile.value.name) || '')
 const formalCount = computed(() => formalQueue.value.length)
 const bufferCount = computed(() => bufferQueue.value.length)
 const totalCount = computed(() => formalCount.value + bufferCount.value)
-const topDeadlines = computed(() => deadlines.value.slice(0, 3))
+// 预览、复制和导出共用同一行文。时区未确认的订单不能当作近期提醒。
+const topDeadlines = computed(() => {
+  const rows: { id: number; text: string }[] = []
+  for (const row of deadlines.value) {
+    const zone = row.order_timezone
+    const day = orderCalendarDay(row.deadline, zone)
+    if (!day) continue
+    rows.push({ id: row.id, text: `· #${row.order_no} ${day} (${zone})` })
+    if (rows.length === 3) break
+  }
+  return rows
+})
 
 /** 档期状态：≥10 单「排期较满」/ 3-9 单「档期正常」/ <3 单「档期宽松」 */
 const statusKey = computed(() => {
@@ -119,11 +133,6 @@ function capitalize(s: string) {
   return s.charAt(0).toUpperCase() + s.slice(1)
 }
 
-function fmtDate(v: unknown) {
-  const s = String(v || '')
-  return s.slice(0, 10)
-}
-
 // ─── 排期文本（复制用） ───
 const previewText = computed(() => {
   const lines: string[] = []
@@ -134,7 +143,7 @@ const previewText = computed(() => {
   lines.push(t('schedule.deadlineSoon'))
   if (topDeadlines.value.length) {
     for (const d of topDeadlines.value) {
-      lines.push('· #' + d.order_no + ' ' + fmtDate(d.deadline))
+      lines.push(d.text)
     }
   } else {
     lines.push('· ' + t('schedule.noDeadline'))
@@ -272,7 +281,7 @@ async function drawCard() {
   ctx.fillStyle = INK_PALETTE.ink2
   if (topDeadlines.value.length) {
     for (const d of topDeadlines.value) {
-      ctx.fillText('· #' + d.order_no + '  ' + fmtDate(d.deadline), pad, y)
+      ctx.fillText(d.text, pad, y, W - 2 * pad)
       y += 26
     }
   } else {

@@ -39,7 +39,9 @@
             plain
             data-testid="remove-not-found-link"
             @click="removeNotFoundSavedLink"
-          >{{ $t('track.removeFromHistory') }}</el-button>
+          >
+            {{ $t('track.removeFromHistory') }}
+          </el-button>
         </div>
       </div>
       <div v-else-if="searchErrorKind === 'error'" class="search-error" role="alert">

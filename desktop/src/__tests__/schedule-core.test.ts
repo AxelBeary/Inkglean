@@ -80,7 +80,40 @@ describe('bandTone（六态判定顺序，照网页端 queue-band 平移）', ()
 })
 
 describe('订单时区的日历日', () => {
-  afterEach(() => { vi.useRealTimers() })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs() })
+
+  it.each(['America/Los_Angeles', 'Asia/Shanghai'])('%s 设备上的云单按订单日历日落格，缺时区保留原始日期', zone => {
+    vi.stubEnv('TZ', zone)
+    const values = { createdAt: '2026-12-13 17:00:00', deadline: '2026-12-15T17:00:00Z' }
+    const covered = (orderTimezone: string | null) => buildCalCells({
+      cursor: new Date(2026, 11, 1), canAccept: false, orders: [sched({ ...values, orderTimezone })]
+    }).filter(c => c.bands.length).map(c => c.day)
+    expect(covered('Asia/Shanghai')).toEqual([14, 15, 16])
+    expect(covered('America/Los_Angeles')).toEqual([13, 14, 15])
+    expect(covered(null)).toEqual([13, 14, 15])
+    expect(covered('Not/AZone')).toEqual([13, 14, 15])
+  })
+
+  it('同色带按订单所在时区的剩余日数排序', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date('2026-12-16T23:30:00Z'))
+    const dates = { startDate: '2026-12-16', deadline: '2026-12-17' }
+    const orders = [
+      sched({ ...dates, key: 'cloud-2', orderTimezone: 'America/Los_Angeles' }),
+      sched({ ...dates, key: 'cloud-1', orderTimezone: 'Asia/Shanghai' })
+    ]
+    const cells = buildCalCells({ cursor: new Date(2026, 11, 1), orders, canAccept: false })
+    expect(cells.find(c => c.day === 17)?.bands.map(b => b.order.key)).toEqual(['cloud-1', 'cloud-2'])
+  })
+
+  it('无时区的 ISO 时刻不推断云单倒计时，本地账目仍按设备日', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(new Date(2026, 11, 16, 12))
+    const deadline = '2026-12-14T00:00:00'
+    expect(daysLeftInTimezone(deadline, 'Asia/Shanghai')).toBeNull()
+    expect(bandTone(sched({ deadline }))).toBe('formal')
+    expect(bandTone(sched({ deadline, key: 'local-1' }))).toBe('over')
+  })
 
   it('同一时刻使用订单时区，纯日期保持原值，UTC 时间戳换算到当地', () => {
     vi.useFakeTimers()
@@ -89,15 +122,18 @@ describe('订单时区的日历日', () => {
     expect(bandTone(sched({ deadline: '2026-12-16', orderTimezone: 'America/Los_Angeles' }))).toBe('soon')
     expect(daysLeftInTimezone('2026-12-16 16:30:00', 'Asia/Shanghai')).toBe(0)
     expect(daysLeftInTimezone('2026-02-31', 'Asia/Shanghai')).toBeNull()
+    expect(daysLeftInTimezone('2026-12-16', '+08')).toBeNull()
   })
 })
 
 describe('daysLeft / parseDate / bandLabel', () => {
-  it('云端无开工日时按 UTC 创建时刻回退，截稿同口径，纯日期保留本地零点', () => {
+  it('SQLite 时间串解析为 UTC 时刻，云单缺时区时月历只显示原始日期', () => {
     const [order] = fromQueueRows([queueRow({ created_at: '2026-12-12 17:30:00', deadline: '2026-12-17 16:00:00' })], [])
     const span = orderSpan(order, new Date(2026, 11, 31))
-    expect(span?.start).toEqual(new Date('2026-12-12T17:30:00Z'))
-    expect(span?.end).toEqual(new Date('2026-12-17T16:00:00Z'))
+    expect(parseDate(order.createdAt)).toEqual(new Date('2026-12-12T17:30:00Z'))
+    expect(parseDate(order.deadline)).toEqual(new Date('2026-12-17T16:00:00Z'))
+    expect(span?.start).toEqual(new Date(2026, 11, 12))
+    expect(span?.end).toEqual(new Date(2026, 11, 17))
     expect(parseDate('2026-12-13')).toEqual(new Date(2026, 11, 13))
     expect(parseDate('2026-12-13T01:30:00+08:00')).toEqual(new Date('2026-12-12T17:30:00Z'))
   })

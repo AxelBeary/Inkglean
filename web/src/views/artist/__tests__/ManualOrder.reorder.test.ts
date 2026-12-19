@@ -193,6 +193,26 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
     vi.restoreAllMocks()
   })
 
+  it('源单加载期间另一标签写入新草稿，不清除或用预填内容覆盖新稿', async () => {
+    const key = 'huiyue_manual_order_draft_alice'
+    const fresh = JSON.stringify({ form: { clientName: '新稿' } })
+    localStorage.setItem(key, JSON.stringify({ form: { clientName: '旧稿' } }))
+    let finish!: (order: SourceOrder) => void
+    h.getOrder.mockReturnValueOnce(new Promise<SourceOrder>(resolve => { finish = resolve }))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(h.getOrder).toHaveBeenCalledOnce()
+    localStorage.setItem(key, fresh)
+    finish(SOURCE_ORDER)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1000)
+    wrapper.unmount()
+    expect(localStorage.getItem(key)).toBe(fresh)
+    expect(h.msgWarning).toHaveBeenCalledWith('manualOrder.reorderDraftChanged')
+    expect(h.msgSuccess).not.toHaveBeenCalled()
+    localStorage.removeItem(key)
+  })
+
   it('QQ/昵称必带 + 描述/备注/款式尺寸按勾选回填；完成后轻提示', async () => {
     const wrapper = mountPage()
     await flushPromises()

@@ -1,4 +1,4 @@
-import { orderCalendarDay } from './orderCalendarDay'
+import { orderCalendarDay, orderDayFormatter } from './orderCalendarDay'
 
 /**
  * REQ-045 · I21：买家单次交付日历提醒文件（.ics）生成器
@@ -35,16 +35,6 @@ export type BuyerIcsResult =
 const CRLF = '\r\n'
 /** 每行（含首个字节）不超过 75 个八位组；折叠以 CRLF + 单空格接续 */
 const MAX_LINE_OCTETS = 75
-
-/** 校验是否为 Intl 认可的 IANA 时区（空串/伪值会抛 RangeError） */
-function isValidIanaTimezone(timeZone: string): boolean {
-  try {
-    new Intl.DateTimeFormat(undefined, { timeZone })
-    return true
-  } catch {
-    return false
-  }
-}
 
 /** RFC 5545 §3.3.11 文本转义：反斜杠、分号、逗号、换行 */
 function escapeIcsText(text: string): string {
@@ -99,7 +89,6 @@ function foldIcsLine(line: string): string {
 export function canGenerateBuyerIcs(input: BuyerOrderIcsInput): boolean {
   const timezone = (input.orderTimezone ?? '').trim()
   if (!timezone) return false
-  if (!isValidIanaTimezone(timezone)) return false
   const rawDate = (input.calendarDate ?? '').trim()
   if (!rawDate || !orderCalendarDay(rawDate, timezone)) return false
   return input.orderStatus !== 'cancelled' && input.orderStatus !== 'delivered'
@@ -112,7 +101,7 @@ export function canGenerateBuyerIcs(input: BuyerOrderIcsInput): boolean {
 export function buildBuyerOrderIcs(input: BuyerOrderIcsInput): BuyerIcsResult {
   const timezone = (input.orderTimezone ?? '').trim()
   if (!timezone) return { ok: false, reason: 'missing_timezone' }
-  if (!isValidIanaTimezone(timezone)) return { ok: false, reason: 'invalid_timezone' }
+  if (!orderDayFormatter(timezone)) return { ok: false, reason: 'invalid_timezone' }
   const rawDate = (input.calendarDate ?? '').trim()
   const date = rawDate ? orderCalendarDay(rawDate, timezone) : null
   if (!date) return { ok: false, reason: 'invalid_date' }

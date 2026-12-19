@@ -115,13 +115,32 @@ describe('QueueBoardCalendar 可接单/逾期判定（a1-6/a1-7）', () => {
     const utc = (day: number) => new Date(2026, 7, day, 1, 30).toISOString().slice(0, 19).replace('T', ' ')
     const wrapper = mountCal([{
       id: 1, status: 'wip', order_no: 'A', client_name: 'x', tier_name: 't', _zone: 'formal',
-      created_at: utc(17), deadline: utc(18)
+      created_at: utc(17), deadline: utc(18), order_timezone
     }])
     const cells = (wrapper.vm as unknown as CalVm).calCells
     expect(cells.filter(c => c.inMonth && c.day >= 15 && !c.free).map(c => c.day)).toEqual([17, 18])
   })
 
   const order_timezone = Intl.DateTimeFormat().resolvedOptions().timeZone
+
+  it('跨午夜时间戳按订单时区占格，未知时区只保留原日', () => {
+    const order = {
+      id: 1, status: 'wip', order_no: 'A', client_name: 'x', tier_name: 't', _zone: 'formal',
+      startDate: '2026-08-17', deadline: '2026-08-19 06:00:00'
+    }
+    const busy = (zone?: string) => {
+      const { calCells } = mountCal([{ ...order, order_timezone: zone }]).vm as unknown as CalVm
+      return calCells.filter(c => c.inMonth && c.day >= 15 && !c.free).map(c => c.day)
+    }
+    expect(busy('Pacific/Honolulu')).toEqual([17, 18])
+    expect(busy('Asia/Shanghai')).toEqual([17, 18, 19])
+    expect(busy()).toEqual([17, 18, 19])
+  })
+
+  it('没有偏移的 ISO 时间不以设备时区推断逾期', () => {
+    const order = { id: 1, status: 'wip', order_timezone: 'UTC', deadline: '2026-08-10T00:00:00', order_no: 'A', client_name: 'x', tier_name: 't', _zone: 'formal' }
+    expect((mountCal().vm as unknown as CalVm).bandClass(order)).toContain('band-doing')
+  })
 
   it('同一时刻按每笔订单的日历日判逾期，未知时区保留常规色带', () => {
     vi.setSystemTime(new Date('2026-08-15T02:00:00Z'))

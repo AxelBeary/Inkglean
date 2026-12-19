@@ -57,6 +57,81 @@ fn selected_template_from_materials_drive_is_copied_and_can_be_reselected() {
 }
 
 #[test]
+fn copy_rejects_same_file_without_changing_master() {
+    let tree = TempTree::new("self-copy");
+    let master = tree.root.join("master.clip");
+    fs::write(&master, b"artwork").unwrap();
+    let path = master.to_string_lossy();
+    let error = copy_file_within_roots(&path, &path, &tree.roots()).unwrap_err();
+    assert!(error.contains("同一文件"), "{error}");
+    assert_eq!(fs::read(&master).unwrap(), b"artwork");
+    tree.cleanup();
+}
+
+#[test]
+fn copy_replaces_only_the_selected_file_and_creates_missing_parents() {
+    let tree = TempTree::new("copy");
+    let master = tree.root.join("master.clip");
+    let order = tree.root.join("orders").join("copy.clip");
+    let sibling = tree.root.join("sibling.clip");
+    fs::write(&master, b"first").unwrap();
+    let copy = || {
+        copy_file_within_roots(&master.to_string_lossy(), &order.to_string_lossy(), &tree.roots())
+    };
+    copy().unwrap();
+    assert_eq!(fs::read(&order).unwrap(), b"first");
+    fs::hard_link(&order, &sibling).unwrap();
+    fs::write(&master, b"updated").unwrap();
+    copy().unwrap();
+    assert_eq!(fs::read(&order).unwrap(), b"updated");
+    assert_eq!(fs::read(&sibling).unwrap(), b"first");
+    tree.cleanup();
+}
+
+#[cfg(any(windows, unix))]
+#[test]
+fn copy_rejects_dangling_destination_link() {
+    #[cfg(unix)]
+    use std::os::unix::fs::symlink as symlink_file;
+    #[cfg(windows)]
+    use std::os::windows::fs::symlink_file;
+
+    let tree = TempTree::new("copy-link");
+    let master = tree.root.join("master.clip");
+    let link = tree.root.join("order.clip");
+    let missing = tree.outside.join("missing.clip");
+    fs::write(&master, b"artwork").unwrap();
+    if let Err(err) = symlink_file(&missing, &link) {
+        #[cfg(windows)]
+        if err.raw_os_error() == Some(1314) {
+            // 普通 Windows 账户可能没有创建文件符号链接的权限。用悬空的目录联接
+            // 覆盖同一「拒绝非普通文件」分支，仍要求由应用主动拒绝而非系统写入失败。
+            eprintln!("缺少文件符号链接权限，改测悬空目录联接：{err}");
+            fs::create_dir(&missing).unwrap();
+            let junction = std::process::Command::new("cmd")
+                .current_dir(&tree.root)
+                .args(["/D", "/C", "mklink", "/J", "order.clip"])
+                .arg(dunce::canonicalize(&missing).unwrap())
+                .output()
+                .unwrap();
+            assert!(junction.status.success(), "{junction:?}");
+            fs::remove_dir(&missing).unwrap();
+        } else {
+            panic!("创建测试链接失败：{err}");
+        }
+        #[cfg(unix)]
+        panic!("创建测试链接失败：{err}");
+    }
+    let err =
+        copy_file_within_roots(&master.to_string_lossy(), &link.to_string_lossy(), &tree.roots())
+            .expect_err("禁止复制到悬空链接");
+    assert!(err.contains("普通文件"), "{err}");
+    assert!(!missing.exists());
+    assert!(!fs::symlink_metadata(&link).unwrap().is_file());
+    tree.cleanup();
+}
+
+#[test]
 fn inside_root_allowed_and_read_back() {
     let tree = TempTree::new("inside");
     let roots = tree.roots();

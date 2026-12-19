@@ -244,12 +244,31 @@ fn read_file_b64_within_roots(
 fn copy_file_within_roots(src: &str, dst: &str, roots: &[PathBuf]) -> Result<(), String> {
     let source = resolve_within_roots(src, roots)?;
     let target = resolve_within_roots(dst, roots)?;
-    if let Some(parent) = target.parent() {
-        if !parent.as_os_str().is_empty() {
-            fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-        }
+    if source == target {
+        return Err("源文件与目标不能是同一文件".into());
     }
-    fs::copy(source, target).map(|_| ()).map_err(|e| e.to_string())
+    // 检查原始末段：规范化可能已解析链接，悬空链接则会按新文件处理。
+    match fs::symlink_metadata(dst) {
+        Ok(meta) if !meta.is_file() => return Err("复制目标必须是普通文件".into()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+        _ => {}
+    }
+    copy_atomic(&source, &target).map_err(|e| format!("复制文件失败：{e}"))
+}
+
+/// 同目录写完再替换，避免直接写入链接指向的文件。模板重选也可安全覆盖母版本身。
+fn copy_atomic(source: &Path, target: &Path) -> std::io::Result<()> {
+    let dir = target.parent().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::InvalidInput, "目标路径缺少父目录")
+    })?;
+    let mut input = fs::File::open(source)?;
+    fs::create_dir_all(dir)?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
+    std::io::copy(&mut input, &mut temp)?;
+    temp.as_file().sync_all()?;
+    drop(input);
+    temp.persist(target)?;
+    Ok(())
 }
 
 #[tauri::command]
@@ -503,25 +522,14 @@ pub async fn desktop_pick_template(window: Window, title: String) -> Result<Opti
     };
     let source = file.into_path().map_err(|_| "请选择本机文件".to_string())?;
     let docs = window.path().document_dir().map_err(|e| e.to_string())?;
-    store_template_master(&source, &docs).map(Some)
+    file_task(move || store_template_master(&source, &docs).map(Some)).await
 }
 
 fn store_template_master(source: &Path, docs: &Path) -> Result<PathBuf, String> {
     let name = source.file_name().ok_or("无法取得模板文件名")?;
     let dir = resolve_within_dir(&docs.join("拾绘").join("templates").to_string_lossy(), docs)?;
     let target = dir.join(name);
-    // 临时文件与母版同目录，复制成功才替换。同名重选或选中母版本身也不会截断源文件。
-    let copy = || -> std::io::Result<()> {
-        fs::create_dir_all(&dir)?;
-        let mut input = fs::File::open(source)?;
-        let mut temp = tempfile::NamedTempFile::new_in(&dir)?;
-        std::io::copy(&mut input, &mut temp)?;
-        temp.as_file().sync_all()?;
-        drop(input);
-        temp.persist(&target)?;
-        Ok(())
-    };
-    copy().map_err(|e| format!("模板复制到库内失败：{e}"))?;
+    copy_atomic(source, &target).map_err(|e| format!("模板复制到库内失败：{e}"))?;
     Ok(target)
 }
 

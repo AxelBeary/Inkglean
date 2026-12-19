@@ -157,6 +157,21 @@ interface SchemaMigrationRow {
  */
 const MIGRATION_LOCK_TIMEOUT_MS = 30_000
 
+function beginMigrationLock(database: Database.Database) {
+  try {
+    database.exec('BEGIN IMMEDIATE')
+  } catch (err) {
+    if (err instanceof Database.SqliteError && (err.code === 'SQLITE_BUSY' || err.code === 'SQLITE_LOCKED')) {
+      throw new Error(
+        `数据库迁移互斥锁获取失败（等待上限 ${MIGRATION_LOCK_TIMEOUT_MS / 1000} 秒）。` +
+        '请确保不同时启动多个实例执行迁移，或等待另一进程完成后重试。',
+        { cause: err }
+      )
+    }
+    throw err
+  }
+}
+
 /**
  * 在给定数据库实例上执行建库 + 版本化迁移
  *
@@ -174,8 +189,10 @@ export function initDatabase(database: Database.Database) {
   // 防止另一实例把正在迁移的 _new 表判作残留。进程退出即释放，锁文件可复用。
   const lock = new Database(`${database.name}.migrate.lock`, { timeout: MIGRATION_LOCK_TIMEOUT_MS })
   try {
-    lock.transaction(() => applyMigrations(database)).immediate()
+    beginMigrationLock(lock)
+    applyMigrations(database)
   } finally {
+    // 锁库只用于互斥，不写数据。关闭连接会自动回滚并释放写锁。
     lock.close()
   }
 }
@@ -189,16 +206,9 @@ function applyMigrations(database: Database.Database) {
   database.pragma(`busy_timeout = ${MIGRATION_LOCK_TIMEOUT_MS}`)
 
   try {
-    database.exec('BEGIN IMMEDIATE')
-  } catch (err: unknown) {
+    beginMigrationLock(database)
+  } catch (err) {
     database.pragma(`busy_timeout = ${originalTimeout}`)
-    const code = (err as { code?: string }).code
-    if (code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED') {
-      throw new Error(
-        `数据库迁移互斥锁获取失败（另一进程正在执行迁移，已等待 ${MIGRATION_LOCK_TIMEOUT_MS / 1000} 秒）。` +
-        '请确保不同时启动多个实例执行迁移，或等待另一进程完成后重试。'
-      )
-    }
     throw err
   }
 
@@ -238,7 +248,7 @@ function applyMigrations(database: Database.Database) {
         migration.up(database)
         database.prepare('INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (?, ?)')
           .run(migration.version, migration.name)
-        database.exec('BEGIN IMMEDIATE')
+        beginMigrationLock(database)
         // 锁内重新读取 applied（另一进程可能在间隙完成了后续迁移）
         applied = new Set(
           (database.prepare('SELECT version FROM schema_migrations').all() as SchemaMigrationRow[]).map(r => r.version)
