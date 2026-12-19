@@ -94,10 +94,10 @@ const ACTION_OPTIONS = [
   // B7-F0111：更换管理员留痕动作（对齐后端白名单新登记项）
   'admin_transfer',
   // R-2：导出动作自身的留痕（对齐后端白名单；不列出来就筛不到「谁导出过」）
-  'admin_actions_export'
+  'admin_actions_export', 'site_capabilities_set'
 ] as const
 /** 对象类型取值（后端 writeAdminAction 实际写入的 target_type） */
-const TARGET_TYPE_OPTIONS = ['report', 'artwork', 'message', 'artist', 'deliverable', 'admin_action'] as const
+const TARGET_TYPE_OPTIONS = ['report', 'artwork', 'message', 'artist', 'deliverable', 'admin_action', 'site'] as const
 const LIMIT_OPTIONS = [50, 100, 200, 500] as const
 
 const rows = ref<AdminActionItem[]>([])
@@ -233,16 +233,11 @@ onMounted(load)
   box-shadow: var(--sh-1);
 }
 .row {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: center;
+  display: flex; flex-wrap: wrap; gap: 16px; align-items: center;
   padding: 12px 0; border-top: 1px solid var(--line);
 }
 .lab { font-size: 15px; color: var(--ink); }
 .desc { font-size: 13px; color: var(--ink3); margin-top: 4px; max-width: 520px; }
-.filter-text { min-width: 0; }
-.filter-controls { display: flex; align-items: center; gap: var(--sp-2, 8px); flex-wrap: wrap; justify-content: flex-end; }
-
-@media (max-width: 720px) {
-  .row { grid-template-columns: 1fr; }
-  .filter-controls { justify-content: flex-start; }
-}
+.filter-text { flex: 1 1 240px; min-width: 0; }
+.filter-controls { display: flex; align-items: center; gap: var(--sp-2, 8px); flex-wrap: wrap; min-width: 0; }
 </style>

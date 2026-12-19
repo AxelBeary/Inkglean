@@ -99,7 +99,7 @@
               maxlength="30"
               show-word-limit
               @update:model-value="$emit('update:newTag', $event)"
-              @keyup.enter="$emit('add-tag')"
+              @keydown.enter="!$event.isComposing && $emit('add-tag')"
             />
           </div>
         </div>

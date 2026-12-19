@@ -10,13 +10,27 @@ import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 // ============================================
 // 价格公开路由（SPEC-PRICE-2 后：公开报价 + 折扣码）
-// 旧倍率 CRUD / 旧档位算价已随 v50 迁移清退；唯一算价入口 = POST /api/public/calculate-style-price（style.routes）
+// 旧倍率 CRUD / 旧档位算价已随 v50 迁移清退；公开试算和本人录单共用 style.routes 的计价引擎。
 // ============================================
 
 /** audit-a P2-4: 折扣码过期时间——仅接受 YYYY-MM-DD 或 ISO 8601 日期时间 */
 const EXPIRES_AT_PATTERN = '^(?:\\d{4}-\\d{2}-\\d{2}|\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{3})?Z?)$'
 
+function getPricing(artistId: number) {
+  return {
+    styles: styleService.getPublicStyles(artistId),
+    installments: workflowService.getPaymentPlan(artistId),
+    discountEnabled: discountService.getDiscountEnabled(artistId)
+  }
+}
+
 export default async function pricingRoutes(fastify: FastifyInstance) {
+
+  // 手动录单只读本人配置。主页隐藏时依然可以管理自己的订单。
+  fastify.get('/api/artist/manual-pricing', { preHandler: requireAuth }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return getPricing(request.artist.id)
+  })
 
   // ─── 客户端：公开报价（新模型：画风/尺寸/增项 + 分期比例 + 折扣开关） ───
 
@@ -32,12 +46,7 @@ export default async function pricingRoutes(fastify: FastifyInstance) {
     // `!artist ||` 只为 TS 窄化（isArtistHomeInvisible(undefined) 已返回 true），运行时等价
     if (!artist || isArtistHomeInvisible(artist)) throw new AppError(E.ARTIST_NOT_FOUND, 404)
 
-    return {
-      styles: styleService.getPublicStyles(artist.id),
-      installments: workflowService.getPaymentPlan(artist.id),
-      // v0.31 F3: 客户端据此决定是否显示折扣码输入框
-      discountEnabled: discountService.getDiscountEnabled(artist.id)
-    }
+    return getPricing(artist.id)
   })
 
   // ─── v0.31 F3: 折扣码管理（画师端） ───

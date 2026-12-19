@@ -56,10 +56,10 @@ function ordTitle(o: ArtistOrderItem): string {
   return `${name}${style} · ${STATUS_TEXT[o.status] ?? o.status}`
 }
 
-/** 焦点图完整 URL（波7）：API_BASE 未配置时返空串，缩略图不渲染（不留死图） */
+/** 服务端返回的签名路径携带查询参数，原始文件路径不能直接访问。 */
 function focusUrl(o: ArtistOrderItem): string {
-  if (!API_BASE || !o.focus_image_path) return ''
-  return `${API_BASE}/uploads/${o.focus_image_path}`
+  if (!API_BASE || !o.focusImageUrl) return ''
+  return `${API_BASE.replace(/\/+$/, '')}${o.focusImageUrl}`
 }
 
 /** 截稿倒计时最多 3 枚（按截稿日升序由数据源保证） */

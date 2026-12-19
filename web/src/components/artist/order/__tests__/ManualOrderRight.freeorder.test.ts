@@ -279,6 +279,18 @@ describe('ManualOrderRight 无偿单（#188-9）', () => {
     wrapper.unmount()
   })
 
+  it('临时勾选无偿再取消，保留手输价并按该价格提交', async () => {
+    const wrapper = mountComp()
+    await flushPromises()
+    await priceComp(wrapper).vm.$emit('update:modelValue', 256)
+    await setFree(wrapper, true)
+    await setFree(wrapper, false)
+    expect(priceComp(wrapper).props('modelValue')).toBe(256)
+    await submit(wrapper)
+    expect(h.updateCalls).toBe(1)
+    wrapper.unmount()
+  })
+
   it('取消勾选后恢复：预览 / chip / 增项录入区重新出现，状态标记消失', async () => {
     const wrapper = mountComp()
     await flushPromises()

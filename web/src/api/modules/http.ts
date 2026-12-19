@@ -10,6 +10,7 @@
 
 import { safeRemoveItem, safeSessionSetItem } from '../../utils/storage'
 import { TOTP_BIND_REQUIRED_NOTICE_KEY } from '../../constants/auth'
+import { captureSession, pendingIdentity } from './session-ownership'
 
 // ============================================
 // API 请求封装
@@ -45,8 +46,8 @@ export interface RequestConfig {
   headers?: Record<string, string>
   /** 单次请求超时（毫秒），缺省 15s；上传类走 120s */
   timeout?: number
-  /** 由调用方处理 401（例如未确认登出），不自动跳登录页 */
-  redirectOnUnauthorized?: boolean
+  /** false 由调用方处理 401。传函数时在清理会话前最后核对请求归属。 */
+  redirectOnUnauthorized?: boolean | (() => boolean)
   /** 外部中止信号（调用方主动取消时一并中止内部计时器控制的请求） */
   signal?: AbortSignal
 }
@@ -101,7 +102,7 @@ async function readErrorBody(res: Response): Promise<ApiErrorBody | undefined> {
 // ─── 错误归一化（原 axios 响应拦截器的错误分支，逐字搬移） ───
 
 /** 统一抛出带 status/code/detail 的 ApiError；网络错误与超时（status 未知）走 i18n 兜底文案 */
-async function fail(status?: number, data?: ApiErrorBody, redirectOnUnauthorized = true): Promise<never> {
+async function fail(status?: number, data?: ApiErrorBody, redirectOnUnauthorized: RequestConfig['redirectOnUnauthorized'] = true): Promise<never> {
   const code = data?.code
   let msg = data?.error || ''
 
@@ -170,26 +171,32 @@ async function fail(status?: number, data?: ApiErrorBody, redirectOnUnauthorized
     // 跳登录页前写非敏感会话旗标，Login.vue 挂载时消费并以醒目样式展示后清除；
     // 已在登录页（如 Passkey 入口）时不写旗标，由调用方就地展示同一文案，避免重复噪音。
     const bindRequired = code === 'TOTP_BIND_REQUIRED'
+    const current = () => typeof redirectOnUnauthorized !== 'function' || redirectOnUnauthorized()
+    let clearing = false
     // 动态导入以避免循环依赖（store/router 依赖本模块）
     try {
       const { useArtistStore } = await import('../../stores/artist')
       const { default: router } = await import('../../router/index')
-      const store = useArtistStore()
-      // #52-2: 走会话清理动作而非 $reset——resetSession 递增 sessionSeq，在途 fetchProfile 才拦得住回写
-      store.resetSession()
-      if (router.currentRoute.value.name !== 'ArtistLogin') {
-        if (bindRequired) safeSessionSetItem(TOTP_BIND_REQUIRED_NOTICE_KEY, '1')
-        router.push({ name: 'ArtistLogin' })
+      // 动态导入也会让出执行权。过期请求仍抛原错误，但不得清理新会话。
+      if (current()) {
+        clearing = true
+        useArtistStore().resetSession()
+        if (router.currentRoute.value.name !== 'ArtistLogin') {
+          if (bindRequired) safeSessionSetItem(TOTP_BIND_REQUIRED_NOTICE_KEY, '1')
+          router.push({ name: 'ArtistLogin' })
+        }
       }
     } catch (err) {
       // L1: 兜底硬跳转（保留原行为，补 console.warn 避免静默吞错）
       // 清理动作本身失败（如 store 模块加载失败）时兜底清标记，防旧标记残留过守卫
-      safeRemoveItem('artist_logged_in')
-      safeRemoveItem('artist_is_admin')
-      if (bindRequired) safeSessionSetItem(TOTP_BIND_REQUIRED_NOTICE_KEY, '1')
-      // eslint-disable-next-line no-console -- 错误处理兜底日志：避免 401 软跳转失败静默吞错
-      console.warn('[api] 401 soft-redirect failed, falling back to hard redirect', err)
-      window.location.href = '/login'
+      if (clearing || current()) {
+        safeRemoveItem('artist_logged_in')
+        safeRemoveItem('artist_is_admin')
+        if (bindRequired) safeSessionSetItem(TOTP_BIND_REQUIRED_NOTICE_KEY, '1')
+        // eslint-disable-next-line no-console -- 错误处理兜底日志：避免 401 软跳转失败静默吞错
+        console.warn('[api] 401 soft-redirect failed, falling back to hard redirect', err)
+        window.location.href = '/login'
+      }
     }
   }
   // 05D-I1/E1: 错误对象附加 status/code（调用方可特判 404 等场景），不改变既有错误消息行为
@@ -206,6 +213,17 @@ async function fail(status?: number, data?: ApiErrorBody, redirectOnUnauthorized
 
 /** 发一次请求：成功解包响应体，失败（非 2xx / 网络错误 / 超时）一律经 fail 抛出 ApiError */
 async function request<T>(method: string, url: string, data?: unknown, config: RequestConfig = {}): Promise<T> {
+  // 核验自身和退出不能排在复核之后。公开页请求不依赖画师工作台。
+  const redirect = config.redirectOnUnauthorized
+  const verifyingProfile = method === 'GET' && url === '/artist/profile' && redirect === false
+  const workbench = !verifyingProfile && (url.startsWith('/artist/') || url.startsWith('/upload/') ||
+    (url.startsWith('/auth/') && url !== '/auth/me' && url !== '/auth/logout'))
+  const owner = captureSession()
+  while (workbench && pendingIdentity) {
+    if (!await pendingIdentity || !owner.sameWorkbench()) throw new DOMException('Session changed', 'AbortError')
+  }
+  const mayLogout = redirect === false ? false : () =>
+    owner.current() && (typeof redirect !== 'function' || redirect())
   const { body, contentType } = buildBody(data)
   // 超时用 AbortController + setTimeout 自持（不用 AbortSignal.timeout：测试环境的 happy-dom 不保证有该静态方法，
   // 且 finally 清计时器可避免遗留定时器）
@@ -226,9 +244,9 @@ async function request<T>(method: string, url: string, data?: unknown, config: R
 
   // 计时器覆盖到响应体读完：fetch 一 resolve（收到响应头）就清计时器的话，
   // 服务端发完头后卡住 body 会让 res.text() 永不 settle（loading 永久转圈、无错误可报）。
-  let res: Response | undefined
+  let result: T
   try {
-    res = await fetch(buildUrl(url, config.params), {
+    const res = await fetch(buildUrl(url, config.params), {
       method,
       headers,
       // 等价原 withCredentials: true —— httpOnly cookie 必须随请求发出
@@ -236,8 +254,8 @@ async function request<T>(method: string, url: string, data?: unknown, config: R
       body,
       signal: controller.signal
     })
-    if (!res.ok) return await fail(res.status, await readErrorBody(res), config.redirectOnUnauthorized)
-    return await readSuccess<T>(res)
+    if (!res.ok) return await fail(res.status, await readErrorBody(res), mayLogout)
+    result = await readSuccess<T>(res)
   } catch (err) {
     // fail() 抛出的 ApiError 原样上抛，避免被当成网络错误二次包装
     if ((err as ApiError)?.status !== undefined) throw err
@@ -247,6 +265,9 @@ async function request<T>(method: string, url: string, data?: unknown, config: R
     clearTimeout(timer)
     config.signal?.removeEventListener('abort', onExternalAbort)
   }
+  // 旧页可能在读取成功后自动提交（如偏好迁移），不能把旧结果交给新会话。
+  if (workbench && !owner.sameWorkbench()) throw new DOMException('Session changed', 'AbortError')
+  return result
 }
 
 // ─── 类型化请求 helper（模块私有，供 ./modules/* 复用） ───

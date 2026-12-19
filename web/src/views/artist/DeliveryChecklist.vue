@@ -44,7 +44,7 @@
             <input
               v-model="newText" type="text" class="field cl-input"
               :placeholder="$t('deliveryChecklist.addPlaceholder')" maxlength="80"
-              @keyup.enter="addItem"
+              @keydown.enter="!$event.isComposing && addItem()"
             />
             <button type="button" class="btn-primary cl-btn" :disabled="!newText.trim()" @click="addItem">
               {{ $t('deliveryChecklist.add') }}

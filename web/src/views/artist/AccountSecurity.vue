@@ -118,7 +118,7 @@
               maxlength="6"
               class="code-input"
               :disabled="!!registering"
-              @keyup.enter="registerPasskey('platform')"
+              @keyup.enter="onEnter($event, () => registerPasskey('platform'))"
             />
             <el-button type="primary" :loading="registering === 'platform'" :disabled="!canRegisterLocal" @click="registerPasskey('platform')">
               {{ registering === 'platform' ? t('account.passkeyRegistering') : t('account.passkeyRegister') }}
@@ -139,7 +139,7 @@
       <el-table v-if="credentials.length > 0" :data="credentials" class="cred-table" size="small">
         <el-table-column :label="t('account.passkeyDeviceName')" min-width="140">
           <template #default="{ row }">
-            <el-input v-if="editingId === row.id" v-model="editName" size="small" class="edit-name-input" @keyup.enter="saveName(row.id)" />
+            <el-input v-if="editingId === row.id" v-model="editName" size="small" class="edit-name-input" @keyup.enter="onEnter($event, () => saveName(row.id))" />
             <span v-else>{{ row.device_name || '-' }}</span>
           </template>
         </el-table-column>
@@ -319,6 +319,8 @@ function rejectIfRpIdProblem(rpId: string | undefined): boolean {
   ElMessage.error(t(rpIdProblemKey(problem), { rpId, host: location.hostname }))
   return true
 }
+
+function onEnter(e: Event, fn: () => unknown) { if (!(e as KeyboardEvent).isComposing && (e as KeyboardEvent).keyCode !== 229) fn() }
 
 async function registerPasskey(attachment: AuthenticatorAttachment) {
   if (attachment === 'platform' ? !canRegisterLocal.value : !canRegisterPasskey.value) return
@@ -547,8 +549,8 @@ async function verifyWithCode() {
   if (currentCode.value.length !== 6) return
   rebindLoading.value = true
   try {
-    // 战役审计修复：Step1「验证」真实校验当前码（原虚实现直接进步骤，错码要到 confirm 才暴露）
-    await totpRebindApi.verifyCurrent(currentCode.value)
+    // 先关联本次重绑，扫码期间当前验证码可能过期。
+    await totpRebindApi.verifyCurrent(currentCode.value, rebindTempKey.value || undefined)
     rebindStep.value = 'scan'
   } catch (err) {
     ElMessage.error((err as Error).message)

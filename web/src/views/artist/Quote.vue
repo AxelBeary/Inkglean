@@ -65,9 +65,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { onBeforeRouteLeave } from 'vue-router'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { formatYuan, yuanToCents } from '../../utils/money'
 import { todayStr } from '../../utils/datetime'
 import { quoteTotalCents, buildQuoteText, renderQuoteCanvas } from '../../utils/quote'
@@ -89,6 +90,31 @@ type QuoteItemShape = { name: string; cents: number }
 const clientName = ref('')
 const note = ref('')
 const items = ref<QuoteDraftItem[]>([newItem()])
+// 只比较填写内容，客户资料不持久化到共用浏览器。
+const draft = computed(() => {
+  const rows = items.value.filter(it => it.name.trim() || it.amountText.trim())
+  if (!rows.length && !clientName.value.trim() && !note.value.trim()) return ''
+  return JSON.stringify([clientName.value, note.value, rows])
+})
+const exported = ref('')
+const dirty = computed(() => !!draft.value && draft.value !== exported.value)
+
+onBeforeRouteLeave(async () => {
+  if (!dirty.value) return
+  try {
+    await ElMessageBox.confirm(t('settings.unsavedLeaveTip'), t('settings.unsavedLeaveTitle'))
+  } catch {
+    return false
+  }
+})
+
+function onBeforeUnload(e: BeforeUnloadEvent) {
+  if (!dirty.value) return
+  e.preventDefault()
+  e.returnValue = ''
+}
+onMounted(() => window.addEventListener('beforeunload', onBeforeUnload))
+onUnmounted(() => window.removeEventListener('beforeunload', onBeforeUnload))
 
 function newItem(): QuoteDraftItem {
   return { id: Date.now() + Math.random(), name: '', amountText: '', cents: 0 }
@@ -159,6 +185,7 @@ function exportPng() {
     document.body.appendChild(a)
     a.click()
     a.remove()
+    exported.value = draft.value
     ElMessage.success(t('quote.imageGenerated'))
   } catch {
     ElMessage.error(t('quote.imageFailed'))
@@ -174,7 +201,9 @@ async function copyText() {
     note: note.value,
     labels: textLabels()
   })
+  const snapshot = draft.value
   if (await copyToClipboard(text)) {
+    exported.value = snapshot
     ElMessage.success(t('quote.copied'))
   } else {
     ElMessage.error(t('quote.copyFailed'))

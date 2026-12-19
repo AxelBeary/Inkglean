@@ -112,6 +112,47 @@ describe('订单写路径带乐观锁 version', () => {
     expect(h.updateDeadline).toHaveBeenCalledWith(1, '2026-11-01', { version: 7 })
   })
 
+  it('首笔保存期间合并时区、说明与最后一次改期，沿用响应版本', async () => {
+    h.updateDeadline.mockResolvedValueOnce({ ...ORDER, version: 8 })
+    const api = runDeadline(ref({ ...ORDER }))
+    const first = api.changeDeadline('2026-11-01')
+    void api.changeDeadline('2026-11-02', { orderTimezone: 'Asia/Tokyo' })
+    void api.changeDeadline('2026-11-02', { dateNote: '已协商' })
+    void api.changeDeadline(null)
+    await first
+    expect(h.updateDeadline).toHaveBeenCalledTimes(2)
+    expect(h.updateDeadline).toHaveBeenLastCalledWith(1, null, {
+      version: 8, orderTimezone: 'Asia/Tokyo', dateNote: '已协商'
+    })
+    expect(api.deadlineSaveSeq.value).toBe(1)
+  })
+
+  it('首笔失败时提示后续修改未保存，不自动重试或偷偷附到下一次改期', async () => {
+    h.updateDeadline.mockRejectedValueOnce(new Error('offline'))
+    const api = runDeadline(ref({ ...ORDER }))
+    const first = api.changeDeadline('2026-11-01')
+    void api.changeDeadline('2026-11-02', { dateNote: '未保存的说明' })
+    await first
+    expect(ElMessage.error).toHaveBeenCalledWith('offline')
+    expect(ElMessage.warning).toHaveBeenCalledWith('orderDetail.deadlineQueueFailed')
+    expect(ElMessage.success).not.toHaveBeenCalled()
+    expect(h.updateDeadline).toHaveBeenCalledTimes(1)
+    expect(api.deadlineSaveSeq.value).toBe(0)
+    await api.changeDeadline('2026-11-03')
+    expect(h.updateDeadline).toHaveBeenLastCalledWith(1, '2026-11-03', { version: 7 })
+  })
+
+  it('冲突重拉期间的修改同样提示未保存，不能覆盖其他人的新版本', async () => {
+    h.updateDeadline.mockRejectedValueOnce(conflict())
+    const api = runDeadline(ref({ ...ORDER }), () => {
+      void api.changeDeadline('2026-11-02', { orderTimezone: 'Asia/Tokyo' })
+    })
+    await api.changeDeadline('2026-11-01')
+    expect(ElMessage.warning).toHaveBeenCalledWith('common.orderConflict')
+    expect(ElMessage.warning).toHaveBeenCalledWith('orderDetail.deadlineQueueFailed')
+    expect(h.updateDeadline).toHaveBeenCalledTimes(1)
+  })
+
   it('改开工日带 version', async () => {
     const api = runDeadline(ref({ ...ORDER }))
     await api.changeStartDate('2026-10-30')

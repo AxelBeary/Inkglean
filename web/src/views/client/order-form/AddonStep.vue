@@ -103,7 +103,7 @@
           :placeholder="t('orderForm.discountPlaceholder')"
           maxlength="20"
           size="small" class="discount-input"
-          @keyup.enter="emit('validateDiscount')"
+          @keydown.enter="!$event.isComposing && emit('validateDiscount')"
         />
         <el-button
           size="small" type="primary" plain

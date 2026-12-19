@@ -88,6 +88,7 @@ interface PuzzleVM {
   order: { id: number } | null
   picked: PickLike[]
   previewReady: boolean
+  doExport: () => Promise<void>
   onOrderChange: (id: number) => Promise<void>
 }
 
@@ -133,6 +134,47 @@ describe('PuzzlePage 渲染竞态（#188-12）', () => {
   afterEach(() => {
     vi.restoreAllMocks()
     vi.unstubAllGlobals()
+  })
+
+  it('导出中途换签重绘预览，仍用独立画布按点击时的选图下载一次', async () => {
+    const urls = ['/a.png', '/b.png']
+    const { wrapper, vm } = await mountOrder(urls)
+    vm.picked = pickItems(urls)
+    await nextTick()
+    await drainPending()
+    const encode = vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AA==')
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const exporting = vm.doExport()
+    vm.picked[0].url = '/new-a.png'
+    await nextTick()
+    await resolveLatest('/new-a.png')
+    await resolveLatest('/b.png')
+    const preview = canvasEl(wrapper)
+    expect(preview.width).toBe(2 * TARGET_H + GAP)
+    await drainPending()
+    await exporting
+    expect(download).toHaveBeenCalledTimes(1)
+    expect(encode.mock.contexts[0]).not.toBe(preview)
+    expect(preview.width).toBe(2 * TARGET_H + GAP)
+    wrapper.unmount()
+  })
+
+  it('预览成功后若导出时有一张加载失败，提示失败且不下载残图', async () => {
+    const urls = ['/a.png', '/b.png']
+    const { wrapper, vm } = await mountOrder(urls)
+    vm.picked = pickItems(urls)
+    await nextTick()
+    await drainPending()
+    expect(vm.previewReady).toBe(true)
+
+    const download = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    const exporting = vm.doExport()
+    await resolveLatest(urls[0])
+    pending.shift()!.onerror?.()
+    await exporting
+    expect(h.msgError).toHaveBeenCalledWith('puzzle.exportImagesFailed')
+    expect(download).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 
   it('6 张先选、快速减到 2 张：旧轮晚到不得改写画布（宽高与绘制次数保持第二轮结果）', async () => {

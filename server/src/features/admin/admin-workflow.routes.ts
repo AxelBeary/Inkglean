@@ -26,7 +26,7 @@ export async function adminWorkflowRoutes(fastify: FastifyInstance) {
         type: 'object', required: ['nodes'], additionalProperties: false,
         properties: {
           nodes: {
-            type: 'array', minItems: 1, maxItems: 30,
+            type: 'array', minItems: workflowService.MIN_WORKFLOW_STAGES, maxItems: 30,
             items: {
               type: 'object', required: ['name'], additionalProperties: false,
               properties: {

@@ -1,7 +1,8 @@
 import db from '../../db/connection.js'
 import { PRICE_FALLBACK_SQL } from '../../utils/price.js'
 import { ACTIVE_ORDER_SQL, COMPLETED_ORDER_SQL } from '../../utils/order-status.js'
-import { toSqliteDate, localDayStartSqlite, localDayEndSqlite, localMonthStartSqlite } from '../../utils/date.js'
+import { localDayStartSqlite, localMonthStartSqlite } from '../../utils/date.js'
+import { createDeadlineCounter } from './order-date-events.service.js'
 
 // ============================================
 // 订单统计服务（从 order.service.js 拆出，v0.16）
@@ -14,29 +15,32 @@ interface DeadlineRow {
   order_no: string
   client_name: string | null
   deadline: string
+  order_timezone: string
   status: string
 }
 
 /**
  * 获取即将到期的订单列表（v0.15 R51）
- * deadline 在未来 7 天内 + 状态非终态，按 deadline 升序
+ * 按该单的日历日筛选今日至第七日，时区未确认的订单不进提醒。
  */
 export function getUpcomingDeadlines(artistId: number): DeadlineRow[] {
-  const now = new Date()
-  const sevenDaysLater = new Date(now.getTime() + 7 * 24 * 60 * 60 * 1000)
-  const nowUTC = toSqliteDate(now)
-  const laterUTC = toSqliteDate(sevenDaysLater)
-
-  return db.prepare(`
-    SELECT o.id, o.order_no, o.client_name, o.deadline, o.status
+  const countDays = createDeadlineCounter()
+  const rows = db.prepare(`
+    SELECT o.id, o.order_no, o.client_name, o.deadline, o.order_timezone, o.status
     FROM orders o
     WHERE o.artist_id = ?
       AND o.deadline IS NOT NULL
-      AND o.deadline >= ?
-      AND o.deadline <= ?
+      AND o.order_timezone IS NOT NULL
       AND o.${ACTIVE_ORDER_SQL}
     ORDER BY o.deadline ASC
-  `).all(artistId, nowUTC, laterUTC) as DeadlineRow[]
+  `).all(artistId) as DeadlineRow[]
+
+  const upcoming: Array<{ row: DeadlineRow; daysLeft: number }> = []
+  for (const row of rows) {
+    const daysLeft = countDays(row)
+    if (daysLeft !== null && daysLeft >= 0 && daysLeft <= 7) upcoming.push({ row, daysLeft })
+  }
+  return upcoming.sort((a, b) => a.daysLeft - b.daysLeft).map(item => item.row)
 }
 
 /**
@@ -105,16 +109,16 @@ export function getArtistStats(artistId: number): {
   const todayRevenueCount = todayRevenueRow.cnt
 
   // R51: 今日待办 — 今天截稿 + status='pending' + status='revision'（C62 已拍板）
-  const dayEndUTC = localDayEndSqlite(now)
-  const todayTodoCount = (db.prepare(`
-    SELECT COUNT(*) as c FROM orders
+  const countDays = createDeadlineCounter(now)
+  const todos = db.prepare(`
+    SELECT status, deadline, order_timezone FROM orders
     WHERE artist_id = ?
       AND ${ACTIVE_ORDER_SQL}
-      AND (
-        status IN ('pending', 'revision')
-        OR (deadline IS NOT NULL AND deadline >= ? AND deadline < ?)
-      )
-  `).get(artistId, dayStartUTC, dayEndUTC) as { c: number }).c
+      AND (status IN ('pending', 'revision') OR (deadline IS NOT NULL AND order_timezone IS NOT NULL))
+  `).all(artistId) as Array<{ status: string; deadline: string | null; order_timezone: string | null }>
+  const todayTodoCount = todos.filter(row =>
+    row.status === 'pending' || row.status === 'revision' || countDays(row) === 0
+  ).length
 
   return {
     pendingCount,

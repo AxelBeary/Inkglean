@@ -22,6 +22,7 @@ export const ORDER_QUEUE_COLUMNS = `o.id, o.order_no, o.style_size_id, o.client_
            o.focus_image_path, o.focus_image_mode, o.current_stage_id, o.deadline,
            o.start_date, o.queue_zone, o.paid_total_cents, o.discount_code_id,
            o.discount_amount_cents, o.created_at, o.updated_at, o.version,
+           o.order_timezone, o.buyer_expected_date, o.confirmed_delivery_date,
            st.name as current_stage_name,
            (ast.name || ' / ' || ss.name) as tier_name, ss.base_price as tier_price`
 

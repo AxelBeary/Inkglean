@@ -1,24 +1,8 @@
-// WEB-13: 客户查单令牌 TTL + 删除入口 + logout 清理测试
-// 覆盖：30 天未用自动清、手动删除单条、清空全部、失效令牌移除条目、logout 清 key
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-
-const SAVED_LINKS_KEY = 'huiyue_track_links'
-const TRACK_LINK_TTL_MS = 30 * 24 * 60 * 60 * 1000
-
-interface SavedLink {
-  orderNo: string
-  token: string
-  savedAt: number
-  lastUsedAt?: number
-  invalid: boolean
-}
-
-/** 模拟 loadSavedLinks 的 TTL 过滤逻辑（与 TrackOrder.vue 同口径） */
-function loadSavedLinksWithTTL(raw: string | null): SavedLink[] {
-  const all: SavedLink[] = raw ? JSON.parse(raw) : []
-  const now = Date.now()
-  return all.filter(item => now - (item.lastUsedAt ?? item.savedAt) < TRACK_LINK_TTL_MS)
-}
+import {
+  SAVED_LINKS_KEY, type SavedLink, loadStoredTrackLinks, persistStoredTrackLinks,
+  markStoredTrackLinkInvalid, removeStoredTrackLink
+} from '../../utils/trackLinkHelper'
 
 describe('WEB-13 客户查单令牌 TTL 过滤', () => {
   beforeEach(() => { window.localStorage.clear() })
@@ -30,7 +14,7 @@ describe('WEB-13 客户查单令牌 TTL 过滤', () => {
       { orderNo: 'ORD001', token: 'tok1', savedAt: now - 10 * 24 * 3600_000, lastUsedAt: now - 5 * 24 * 3600_000, invalid: false }
     ]
     window.localStorage.setItem(SAVED_LINKS_KEY, JSON.stringify(links))
-    const result = loadSavedLinksWithTTL(window.localStorage.getItem(SAVED_LINKS_KEY))
+    const result = loadStoredTrackLinks()
     expect(result).toHaveLength(1)
     expect(result[0].orderNo).toBe('ORD001')
   })
@@ -42,7 +26,7 @@ describe('WEB-13 客户查单令牌 TTL 过滤', () => {
       { orderNo: 'ORD002', token: 'tok2', savedAt: now - 10 * 24 * 3600_000, lastUsedAt: now - 2 * 24 * 3600_000, invalid: false }
     ]
     window.localStorage.setItem(SAVED_LINKS_KEY, JSON.stringify(links))
-    const result = loadSavedLinksWithTTL(window.localStorage.getItem(SAVED_LINKS_KEY))
+    const result = loadStoredTrackLinks()
     expect(result).toHaveLength(1)
     expect(result[0].orderNo).toBe('ORD002')
   })
@@ -54,7 +38,7 @@ describe('WEB-13 客户查单令牌 TTL 过滤', () => {
       { orderNo: 'ORD002', token: 'tok2', savedAt: now - 5 * 24 * 3600_000, invalid: false }
     ]
     window.localStorage.setItem(SAVED_LINKS_KEY, JSON.stringify(links))
-    const result = loadSavedLinksWithTTL(window.localStorage.getItem(SAVED_LINKS_KEY))
+    const result = loadStoredTrackLinks()
     expect(result).toHaveLength(1)
     expect(result[0].orderNo).toBe('ORD002')
   })
@@ -65,8 +49,8 @@ describe('WEB-13 客户查单令牌 TTL 过滤', () => {
       { orderNo: 'ORD001', token: 'tok1', savedAt: now, lastUsedAt: now, invalid: false },
       { orderNo: 'ORD002', token: 'tok2', savedAt: now, lastUsedAt: now, invalid: false }
     ]
-    // 模拟 removeSavedLink
-    const afterRemove = links.filter(i => i.orderNo !== 'ORD001')
+    removeStoredTrackLink(links, 'ORD001')
+    const afterRemove = loadStoredTrackLinks()
     expect(afterRemove).toHaveLength(1)
     expect(afterRemove[0].orderNo).toBe('ORD002')
   })
@@ -78,31 +62,32 @@ describe('WEB-13 客户查单令牌 TTL 过滤', () => {
     ]
     expect(links).toHaveLength(1)
 
-    const afterClear: SavedLink[] = []
+    persistStoredTrackLinks(links)
+    persistStoredTrackLinks([])
+    const afterClear = loadStoredTrackLinks()
     expect(afterClear).toHaveLength(0)
   })
 
-  it('令牌失效时移除条目（不再仅标 invalid 留存明文 token）', () => {
+  it('过期链接不影响新链接，失效记录保留单号并清除旧凭据', () => {
     const now = Date.now()
     const links: SavedLink[] = [
       { orderNo: 'ORD001', token: 'tok1', savedAt: now, lastUsedAt: now, invalid: false },
       { orderNo: 'ORD002', token: 'tok2', savedAt: now, lastUsedAt: now, invalid: false }
     ]
-    // 模拟 querySaved 失败路径：移除失效条目
-    const failedOrderNo = 'ORD001'
-    const afterFail = links.filter(i => i.orderNo !== failedOrderNo)
-    expect(afterFail).toHaveLength(1)
-    expect(afterFail[0].orderNo).toBe('ORD002')
-    // 确认失效条目的明文 token 不再驻留
-    expect(afterFail.find(i => i.orderNo === 'ORD001')).toBeUndefined()
+    expect(markStoredTrackLinkInvalid(links, 'ORD001', 'obsolete')).toEqual(links)
+    markStoredTrackLinkInvalid(links, 'ORD001', links[0].token)
+    const afterFail = loadStoredTrackLinks()
+    expect(afterFail).toHaveLength(2)
+    expect(afterFail[0]).toMatchObject({ orderNo: 'ORD001', invalid: true, token: '' })
+    expect(afterFail[1]).toEqual(links[1])
   })
 })
 
-describe('WEB-13 logout 清理 track_links（stores/artist.ts）', () => {
+describe('画师退出与买家查单历史隔离', () => {
   beforeEach(() => { window.localStorage.clear() })
   afterEach(() => { window.localStorage.clear() })
 
-  it('logout 时 huiyue_track_links 被清除', async () => {
+  it('logout 时保留买家查单记录', async () => {
     // 预置 track_links
     const now = Date.now()
     window.localStorage.setItem(SAVED_LINKS_KEY, JSON.stringify([
@@ -127,7 +112,7 @@ describe('WEB-13 logout 清理 track_links（stores/artist.ts）', () => {
 
     await store.logout()
 
-    // WEB-13 验收：logout 后 track_links 被清除
-    expect(window.localStorage.getItem(SAVED_LINKS_KEY)).toBeNull()
+    expect(store.loggedIn).toBe(false)
+    expect(loadStoredTrackLinks().map(item => item.orderNo)).toEqual(['ORD001'])
   })
 })

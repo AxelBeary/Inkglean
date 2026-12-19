@@ -676,6 +676,25 @@ CREATE TABLE IF NOT EXISTS artist_exposure_daily (
   PRIMARY KEY (artist_id, day, kind, surface),
   FOREIGN KEY (artist_id) REFERENCES artists(id) ON DELETE CASCADE
 );
+
+-- 业务埋点表 + 匿名凭证表（v44；补齐进完整 schema 以便 schemaIndexes 归口建 created_at 索引且保持双事实源一致）
+CREATE TABLE IF NOT EXISTS events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  name TEXT NOT NULL,
+  ts INTEGER NOT NULL,
+  version INTEGER NOT NULL DEFAULT 1,
+  artist_id INTEGER,
+  anon_id INTEGER,
+  payload_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS anon_tokens (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  token TEXT NOT NULL UNIQUE,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
 `
 
 /**
@@ -733,4 +752,11 @@ CREATE UNIQUE INDEX IF NOT EXISTS artist_showcase_sort_order_uniq ON artist_show
 --   ② TTL 按 day 文本范围删 90 天前的行 → 需要以 day 打头的索引。
 -- 索引只登记本段（F0101 归口口径）：initDatabase 每次启动在迁移之后 exec，老库升级与新装同径拿到。
 CREATE INDEX IF NOT EXISTS idx_exposure_daily_day ON artist_exposure_daily(day);
+-- F0101 归口补建查询与 TTL 清理索引（老库升级与新装同径拿到，避免全表扫描）：
+--   ① order_payment_installments 按 order_id 频繁查询（富订单/分期校验）；
+--   ② events / anon_tokens / reference_uploads 均在 gc-database-ttl.ts 按 created_at 做范围 DELETE。
+CREATE INDEX IF NOT EXISTS idx_installments_order ON order_payment_installments(order_id);
+CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
+CREATE INDEX IF NOT EXISTS idx_anon_tokens_created ON anon_tokens(created_at);
+CREATE INDEX IF NOT EXISTS idx_reference_uploads_created ON reference_uploads(created_at);
 `

@@ -1,7 +1,7 @@
 /* eslint-disable no-console -- 迁移脚本按约定豁免（CLI 输出是脚本本职，源头防屎门禁豁免项） */
 import { existsSync, unlinkSync, readdirSync } from 'fs'
 import { resolve } from 'path'
-import type Database from 'better-sqlite3'
+import Database from 'better-sqlite3'
 import { REPO_ROOT } from './connection.js'
 import { schema, schemaIndexes } from './schema.js'
 import { MIGRATIONS } from './migrations/index.js'
@@ -157,6 +157,21 @@ interface SchemaMigrationRow {
  */
 const MIGRATION_LOCK_TIMEOUT_MS = 30_000
 
+function beginMigrationLock(database: Database.Database) {
+  try {
+    database.exec('BEGIN IMMEDIATE')
+  } catch (err) {
+    if (err instanceof Database.SqliteError && (err.code === 'SQLITE_BUSY' || err.code === 'SQLITE_LOCKED')) {
+      throw new Error(
+        `数据库迁移互斥锁获取失败（等待上限 ${MIGRATION_LOCK_TIMEOUT_MS / 1000} 秒）。` +
+        '请确保不同时启动多个实例执行迁移，或等待另一进程完成后重试。',
+        { cause: err }
+      )
+    }
+    throw err
+  }
+}
+
 /**
  * 在给定数据库实例上执行建库 + 版本化迁移
  *
@@ -168,6 +183,21 @@ const MIGRATION_LOCK_TIMEOUT_MS = 30_000
  * - INSERT schema_migrations 改 INSERT OR IGNORE 兜底极端并发窗口
  */
 export function initDatabase(database: Database.Database) {
+  if (database.memory || !database.name) return applyMigrations(database)
+
+  // 重建表时要短暂提交主库事务。用独立 SQLite 文件把互斥范围延伸到建表和残留恢复，
+  // 防止另一实例把正在迁移的 _new 表判作残留。进程退出即释放，锁文件可复用。
+  const lock = new Database(`${database.name}.migrate.lock`, { timeout: MIGRATION_LOCK_TIMEOUT_MS })
+  try {
+    beginMigrationLock(lock)
+    applyMigrations(database)
+  } finally {
+    // 锁库只用于互斥，不写数据。关闭连接会自动回滚并释放写锁。
+    lock.close()
+  }
+}
+
+function applyMigrations(database: Database.Database) {
   database.exec(schema)
 
   // ─── SRV-06: 跨进程迁移互斥 ───
@@ -176,16 +206,9 @@ export function initDatabase(database: Database.Database) {
   database.pragma(`busy_timeout = ${MIGRATION_LOCK_TIMEOUT_MS}`)
 
   try {
-    database.exec('BEGIN IMMEDIATE')
-  } catch (err: unknown) {
+    beginMigrationLock(database)
+  } catch (err) {
     database.pragma(`busy_timeout = ${originalTimeout}`)
-    const code = (err as { code?: string }).code
-    if (code === 'SQLITE_BUSY' || code === 'SQLITE_LOCKED') {
-      throw new Error(
-        `数据库迁移互斥锁获取失败（另一进程正在执行迁移，已等待 ${MIGRATION_LOCK_TIMEOUT_MS / 1000} 秒）。` +
-        '请确保不同时启动多个实例执行迁移，或等待另一进程完成后重试。'
-      )
-    }
     throw err
   }
 
@@ -225,7 +248,7 @@ export function initDatabase(database: Database.Database) {
         migration.up(database)
         database.prepare('INSERT OR IGNORE INTO schema_migrations (version, name) VALUES (?, ?)')
           .run(migration.version, migration.name)
-        database.exec('BEGIN IMMEDIATE')
+        beginMigrationLock(database)
         // 锁内重新读取 applied（另一进程可能在间隙完成了后续迁移）
         applied = new Set(
           (database.prepare('SELECT version FROM schema_migrations').all() as SchemaMigrationRow[]).map(r => r.version)

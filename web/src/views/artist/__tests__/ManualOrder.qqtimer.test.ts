@@ -50,6 +50,14 @@ vi.mock('element-plus', async () => {
   }
 })
 
+vi.mock('../../../api/modules/manual-pricing', () => ({
+  manualPricingApi: {
+    getPricing: () => Promise.resolve({ styles: [], installments: [], discountEnabled: false }),
+    getStyles: () => Promise.resolve([]),
+    calculateStylePrice: () => Promise.resolve(null)
+  }
+}))
+
 vi.mock('../../../api/index.js', () => ({
   artistApi: {
     getProfile: () => Promise.resolve(h.profile),
@@ -63,11 +71,6 @@ vi.mock('../../../api/index.js', () => ({
     updateStartDate: () => Promise.resolve({}),
     advanceStage: () => Promise.resolve({}),
     updateStatus: () => Promise.resolve({})
-  },
-  artistPublicApi: {
-    getPricing: () => Promise.resolve({ styles: [], installments: [], discountEnabled: false }),
-    getPublicStyles: () => Promise.resolve([]),
-    calculateStylePrice: () => Promise.resolve(null)
   },
   uploadApi: { reference: () => Promise.resolve({ filePath: 'references/t.png', url: '/uploads/references/t.png' }) }
 }))

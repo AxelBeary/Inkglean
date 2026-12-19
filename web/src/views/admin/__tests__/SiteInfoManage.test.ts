@@ -8,6 +8,8 @@ import zhCN from '../../../locales/zh-CN'
 
 const h = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), error: vi.fn(), success: vi.fn() }))
 
+const directory = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), confirm: vi.fn() }))
+vi.mock('../../../api/modules/site-capabilities', () => ({ siteCapabilitiesApi: directory }))
 vi.mock('../../../api/index.js', () => ({
   adminSiteInfoApi: { get: h.get, update: h.update },
   legalApi: { getInfo: vi.fn(), getVersion: vi.fn() }
@@ -17,6 +19,7 @@ vi.mock('element-plus', async (importOriginal) => {
   const actual = await importOriginal<Record<string, unknown>>()
   return {
     ...actual,
+    ElMessageBox: { confirm: directory.confirm },
     ElMessage: { error: h.error, success: h.success, warning: vi.fn(), info: vi.fn() }
   }
 })
@@ -48,6 +51,7 @@ function inputs(wrapper: ReturnType<typeof mountPage>) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  directory.get.mockResolvedValue({ directoryEnabled: true })
   h.get.mockResolvedValue(FULL)
   h.update.mockImplementation((data: unknown) => Promise.resolve(data))
 })
@@ -102,4 +106,42 @@ describe('站方信息编辑页', () => {
     expect((save!.element as HTMLButtonElement).disabled).toBe(true)
     wrapper.unmount()
   })
+})
+
+it('独立开关先说明影响，取消不写，确认后只提交布尔值并清除目录记忆', async () => {
+  const w = mountPage()
+  await flushPromises()
+  sessionStorage.setItem('ig:list', '/artists?q=ink')
+  const toggle = w.get('.directory-settings .el-switch')
+  expect(toggle.classes()).toContain('is-checked')
+  directory.confirm.mockRejectedValueOnce('cancel').mockResolvedValueOnce('confirm')
+  directory.update.mockResolvedValue({ directoryEnabled: false })
+  await toggle.trigger('click')
+  await flushPromises()
+  expect(directory.confirm).toHaveBeenCalledWith(zhCN.showcaseNav.impact, zhCN.showcaseNav.disable)
+  expect(directory.update).not.toHaveBeenCalled()
+  expect(toggle.classes()).toContain('is-checked')
+  await toggle.trigger('click')
+  await flushPromises()
+  expect(directory.update).toHaveBeenCalledWith(false)
+  expect(toggle.classes()).not.toContain('is-checked')
+  expect(sessionStorage.getItem('ig:list')).toBeNull()
+  expect(h.update).not.toHaveBeenCalled()
+  w.unmount()
+})
+
+it('目录读取失败时只能重试，重新读取后可开启', async () => {
+  directory.get.mockRejectedValueOnce(new Error()).mockResolvedValueOnce({ directoryEnabled: false })
+  directory.confirm.mockResolvedValueOnce('confirm')
+  directory.update.mockResolvedValueOnce({ directoryEnabled: true })
+  const w = mountPage()
+  await flushPromises()
+  expect(w.find('.el-switch').exists()).toBe(false)
+  await w.get('.directory-settings button').trigger('click')
+  await flushPromises()
+  await w.get('.el-switch').trigger('click')
+  await flushPromises()
+  expect(directory.update).toHaveBeenCalledWith(true)
+  expect(w.get('.el-switch').classes()).toContain('is-checked')
+  w.unmount()
 })

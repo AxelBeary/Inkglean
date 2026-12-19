@@ -1,9 +1,9 @@
 <template>
   <div ref="landingRef" class="landing portal-scope">
-    <PortalFloatingNav />
+    <PortalFloatingNav :directory-enabled="enabled" />
 
-    <!-- 首屏先显示静态文案和渐变卡，展示位返回后再补画师数量与封面。 -->
-    <PortalSplit :cards="heroCards" @enter="onEnter" @open="openArtist">
+    <!-- 首屏先显示静态文案和渐变卡，展示位返回后再补画师数量与封面（探测期间不回退单栏造成首屏跳动）。 -->
+    <PortalSplit v-if="showSplitHero" :cards="heroCards" @enter="onEnter" @open="openArtist">
       <template #preferences>
         <ClientFloatingActions docked />
       </template>
@@ -18,9 +18,15 @@
         />
       </template>
     </PortalSplit>
+    <section v-else class="single-hero">
+      <ClientFloatingActions docked />
+      <SplitPaneArtist @enter="onEnter('artist')" @login="go('/login')" />
+      <button v-if="state === 'error'" type="button" @click="refresh">{{ $t('showcaseNav.retry') }}</button>
+    </section>
 
     <main class="landing-main">
       <PortalShowcaseWall
+        v-if="enabled"
         :items="showcase.items.value"
         :loading="showcase.loading.value"
         :error="showcase.error.value"
@@ -48,7 +54,8 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { useDirectoryCapability } from '../../composables/useDirectoryCapability'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { usePortalShowcase, useGithubVersion } from '../../composables/usePortalShowcase'
 import { usePortalReveal } from '../../composables/usePortalReveal'
@@ -67,6 +74,9 @@ import SplitPaneClient from '../../components/portal/SplitPaneClient.vue'
 import { PORTAL_MEMORY_KEY, type PortalSide } from '../../components/portal/types'
 import { safeSetItem } from '../../utils/storage'
 
+const { enabled, state, refresh } = useDirectoryCapability()
+/** 探测期间保持双栏首屏骨架（静态文案+渐变卡），仅明确关闭目录或出错才切单栏，消除首屏串行闪烁 */
+const showSplitHero = computed(() => state.value === 'enabled' || state.value === 'checking')
 const landingRef = ref<HTMLElement | null>(null)
 usePortalReveal(landingRef)
 
@@ -112,14 +122,38 @@ function scrollToShowcase() {
   el.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' })
 }
 
+watch(enabled, allowed => {
+  if (allowed) void showcase.load()
+  else showcase.clear()
+})
 onMounted(() => {
-  // 两路并发、各自结算：任一失败都只影响自己那一块
-  void showcase.load()
   void githubVersion.load()
 })
 </script>
 
 <style scoped>
+.single-hero {
+  display: grid;
+  --pt-ink: var(--portal-text);
+  --pt-ink-soft: var(--portal-text-dim);
+  --pt-paper: var(--portal-bg);
+  --pt-seal: var(--portal-seal);
+  --pt-line: var(--portal-line);
+  justify-items: center;
+  gap: 16px;
+  padding: 24px 20px 48px;
+  background: var(--portal-bg);
+  overflow: clip;
+}
+.single-hero .pane-artist {
+  max-width: 640px;
+  min-height: 64svh;
+}
+.single-hero button {
+  min-height: 44px;
+  color: var(--portal-text);
+  cursor: pointer;
+}
 .landing {
   min-height: 100vh;
   display: flex;

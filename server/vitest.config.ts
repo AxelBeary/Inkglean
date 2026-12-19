@@ -17,6 +17,9 @@ export default defineConfig({
     //   全仓仅两处 app.listen 均用 port:0 临时端口，不存在固定端口争用。
     // 回滚：单次 `npx vitest run --no-file-parallelism`，或把本行改回 false。
     fileParallelism: true,
+    // 防止 28 核 Windows 下 Vitest forks 池偶发异常退出（worker 崩溃 -> 整文件假红），
+    // Windows 限制 4 个 worker；非 Win 平台不受限（undefined = Vitest 默认）。
+    maxWorkers: process.platform === 'win32' ? 4 : undefined,
     setupFiles: ['./tests/vitest-worker-setup.ts'],
     env: {
       UPLOAD_DIR_ROOT: testUploadRoot,

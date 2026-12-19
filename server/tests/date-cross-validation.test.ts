@@ -26,7 +26,8 @@ describe('#35 开工日/截稿日交叉校验', () => {
   it('TC-35-01: startDate > deadline → 400', async () => {
     const artist = seedArtist({ qq_number: '35001', subdomain: 'x35a' })
     const order = seedOrder(artist.id, { status: 'pending' })
-    db.prepare('UPDATE orders SET deadline = ? WHERE id = ?').run('2026-08-10 00:00:00', order.id)
+    db.prepare('UPDATE orders SET deadline = ?, order_timezone = ? WHERE id = ?')
+      .run('2026-08-10 00:00:00', 'Asia/Shanghai', order.id)
 
     const res = await app.inject({
       method: 'PUT',
@@ -41,7 +42,8 @@ describe('#35 开工日/截稿日交叉校验', () => {
   it('TC-35-02: startDate <= deadline → 200', async () => {
     const artist = seedArtist({ qq_number: '35002', subdomain: 'x35b' })
     const order = seedOrder(artist.id, { status: 'pending' })
-    db.prepare('UPDATE orders SET deadline = ? WHERE id = ?').run('2026-08-10 00:00:00', order.id)
+    db.prepare('UPDATE orders SET deadline = ?, order_timezone = ? WHERE id = ?')
+      .run('2026-08-10 00:00:00', 'Asia/Shanghai', order.id)
 
     const res = await app.inject({
       method: 'PUT',

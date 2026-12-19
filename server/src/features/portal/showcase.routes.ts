@@ -1,6 +1,6 @@
 import * as showcaseService from './showcase.service.js'
-import { rateLimit } from '../../shared/middleware/rate-limit.js'
-import { AppError, E } from '../../shared/errors.js'
+import { getSiteCapabilities } from './site-capabilities.service.js'
+import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import type { FastifyInstance } from 'fastify'
 
 // ============================================
@@ -13,11 +13,19 @@ import type { FastifyInstance } from 'fastify'
 //   两者过滤口径相同但语义不同；合并会让目录端点带上排序位概念，
 //   而目录页（/artists）并不需要、也不该被展示位编排影响。
 //
-// 限流：与其余公开读端点同档（30 次/分钟/IP，对齐 artist.routes.guardRateLimit 口径）。
+// 精选列表沿用公开读端点的 30 次/分钟/IP。
 // 本端点无任何写路径（管理端编排在 admin-showcase.routes.ts，那里受 requireAdmin + step-up）。
 // ============================================
 
+// 导航需实时核验单个布尔值。共享出口六人每十秒各查一次需 36 次/分钟，另留 24 次给切页和恢复标签页。
+const CAPABILITIES_RATE_LIMIT_PER_MINUTE = 60
+
 export default async function showcaseRoutes(fastify: FastifyInstance) {
+  fastify.get('/api/public/capabilities', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    guardRateLimit(`public-capabilities:${request.ip}`, CAPABILITIES_RATE_LIMIT_PER_MINUTE, 60_000)
+    return getSiteCapabilities()
+  })
 
   /**
    * GET /api/public/showcase
@@ -26,9 +34,7 @@ export default async function showcaseRoutes(fastify: FastifyInstance) {
    * 上限 SHOWCASE_MAX（12）。
    */
   fastify.get('/api/public/showcase', async (request) => {
-    if (!rateLimit(`public-showcase:${request.ip}`, 30, 60_000)) {
-      throw new AppError(E.RATE_LIMITED, 429)
-    }
+    guardRateLimit(`public-showcase:${request.ip}`, 30, 60_000)
     return { items: showcaseService.listPublicShowcase() }
   })
 }

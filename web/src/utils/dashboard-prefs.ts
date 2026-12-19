@@ -10,11 +10,13 @@
 //   1. 打开时拉取；
 //   2. 任何改动 → 本地 mutate → PUT 完整对象；失败 ElMessage 报错并回滚本地快照；
 //   3. 恢复默认 → PUT {} 后重新拉取。
+// I11（T18 第一阶段）：新增轻量内存撤销栈——成功落库的变更把变更前快照压栈（上限 15 步），
+// undo 弹栈走同一条 PUT 全量路径回写；同样遵守 F0264 saving 在途守卫与 #188-8 prefsEpoch 世代守卫。
 // 纯函数（reorderModules / toggleModuleHidden / clampPageMax / clonePrefs）
 // 与组件解耦，走单测兜底。
 // ============================================
-import { ref } from 'vue'
-import type { InjectionKey, Ref } from 'vue'
+import { ref, computed } from 'vue'
+import type { ComputedRef, InjectionKey, Ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { artistApi } from '../api/index'
@@ -168,16 +170,23 @@ export function clonePrefs(prefs: DashboardPrefs): DashboardPrefs {
 
 // ─── 共享读写 composable（抽屉与偏好页宽度控件共用同一实例，provide/inject 传递） ───
 
+/** I11：内存撤销栈步数上限（轻量栈：不写后端新表、不改 API 契约） */
+export const DASHBOARD_PREFS_UNDO_LIMIT = 15
+
 export interface DashboardPrefsController {
   prefs: Ref<DashboardPrefs | null>
   loading: Ref<boolean>
   loadFailed: Ref<boolean>
   saving: Ref<boolean>
+  /** I11：撤销栈非空时为 true；按钮侧随 saving 禁用，undo 内部同样拒绝在途并发 */
+  canUndo: ComputedRef<boolean>
   /** 拉取服务端归一化 prefs（失败置 loadFailed，保留旧值供重试） */
   load: () => Promise<void>
-  /** 本地 mutate + PUT 全量对象；失败回滚快照并 ElMessage 报错，返回是否成功 */
+  /** 本地 mutate + PUT 全量对象；失败回滚快照并 ElMessage 报错，返回是否成功；成功留撤销点 */
   mutate: (mutator: (draft: DashboardPrefs) => void) => Promise<boolean>
-  /** 恢复默认：PUT {} 后重新拉取 */
+  /** I11：撤销上一步——弹栈上一份已确认快照，走与 mutate 相同的 PUT 全量路径回写（自身不压栈） */
+  undo: () => Promise<boolean>
+  /** 恢复默认：PUT {} 后重新拉取（成功同样留撤销点） */
   resetDefaults: () => Promise<boolean>
 }
 
@@ -189,6 +198,18 @@ export function useDashboardPrefs(): DashboardPrefsController {
   const loading = ref(false)
   const loadFailed = ref(false)
   const saving = ref(false)
+
+  // ─── I11：轻量内存撤销栈（上限 DASHBOARD_PREFS_UNDO_LIMIT 步）───
+  // 每次布局变更（重排/切宽/显隐/款式/行数/恢复默认）成功落库后，把「变更前的已确认快照」压栈；
+  // undo 弹栈并走与 mutate 相同的 PUT 全量路径回写（同样刷新 prefsEpoch 作废在途旧 GET）。
+  // 纯内存实现：不写后端新表、不改 API 契约；undo 自身不压栈（轻量栈，无 redo）。
+  const undoStack = ref<DashboardPrefs[]>([])
+  const canUndo = computed(() => undoStack.value.length > 0)
+
+  function pushUndo(snapshot: DashboardPrefs): void {
+    undoStack.value.push(snapshot)
+    if (undoStack.value.length > DASHBOARD_PREFS_UNDO_LIMIT) undoStack.value.shift()
+  }
 
   // #188-8：load 只有在途守卫的一半——mutate 的 F0264 挡住了并发 PUT，但旧 GET 仍会在
   // PUT 成功后落地并覆盖新状态（抽屉重开/偏好页重进都会触发 load）。两个计数器分工：
@@ -226,6 +247,8 @@ export function useDashboardPrefs(): DashboardPrefsController {
       // #188-8：PUT 成功即刷新世代——此前发出的 GET 返回的是旧值，不得覆盖刚落库的结果
       prefsEpoch += 1
       prefs.value = saved
+      // I11：成功落库后把变更前快照留作撤销点
+      pushUndo(snapshot)
       return true
     } catch {
       prefs.value = snapshot
@@ -236,13 +259,38 @@ export function useDashboardPrefs(): DashboardPrefsController {
     }
   }
 
+  async function undo(): Promise<boolean> {
+    // F0264 同款在途守卫：saving 中不并发 PUT；空栈 / prefs 未加载无从撤销
+    if (saving.value || !prefs.value || undoStack.value.length === 0) return false
+    const target = undoStack.value.pop()
+    if (!target) return false
+    saving.value = true
+    try {
+      // 回写上一份已确认快照；PUT 成功即刷新世代——此前在途的旧 GET 不得覆盖（#188-8 同口径）
+      const saved = await artistApi.putDashboardPrefs(clonePrefs(target))
+      prefsEpoch += 1
+      prefs.value = saved
+      return true
+    } catch {
+      // 失败：本地状态不动，快照放回栈顶供重试（报错口径与 mutate 一致）
+      undoStack.value.push(target)
+      ElMessage.error(t('dashboardPrefs.saveFailed'))
+      return false
+    } finally {
+      saving.value = false
+    }
+  }
+
   async function resetDefaults(): Promise<boolean> {
     // F0264: 同一共享 controller 的恢复默认也要避让在途 PUT，避免并发回滚互相覆盖
     if (saving.value) return false
+    // I11：恢复默认前留一份快照（整体成功后压栈，可撤销回旧布局）
+    const snapshot = prefs.value ? clonePrefs(prefs.value) : null
     saving.value = true
     try {
       await artistApi.putDashboardPrefs({})
       await load()
+      if (snapshot && !loadFailed.value) pushUndo(snapshot)
       return !loadFailed.value
     } catch {
       ElMessage.error(t('dashboardPrefs.saveFailed'))
@@ -252,5 +300,5 @@ export function useDashboardPrefs(): DashboardPrefsController {
     }
   }
 
-  return { prefs, loading, loadFailed, saving, load, mutate, resetDefaults }
+  return { prefs, loading, loadFailed, saving, canUndo, load, mutate, undo, resetDefaults }
 }

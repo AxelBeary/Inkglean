@@ -139,9 +139,9 @@ describe('ScheduleList 拖排：可拖态才给可供性', () => {
     expect(root.querySelector('.grip')).toBeNull()
   })
 
-  it('带 UTC 时间的截稿日按本地日期读屏', async () => {
-    const deadline = new Date(2026, 8, 20, 1).toISOString().slice(0, 19).replace('T', ' ')
-    const { root } = await mountList({ orders: [cloud({ deadline })], reorderable: false })
+  it('带 UTC 时间的云端截稿日按订单时区读屏', async () => {
+    const deadline = '2026-09-19 17:00:00'
+    const { root } = await mountList({ orders: [cloud({ deadline, orderTimezone: 'Asia/Shanghai' })], reorderable: false })
     expect(rowsOfZone(root, '正式区')[0].getAttribute('aria-label')).toBe('第 1 位，桃桃·OC立绘，截稿 2026-09-20')
   })
 

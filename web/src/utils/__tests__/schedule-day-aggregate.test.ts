@@ -28,6 +28,7 @@ function mkBar(over: Partial<ScheduleBar> = {}): ScheduleBar {
     status: 'wip',
     startDate: null,
     deadline: null,
+    orderTimezone: 'UTC',
     stageName: null,
     styleName: null,
     sizeName: null,
@@ -51,15 +52,26 @@ describe('buildScheduleWindow', () => {
 })
 
 describe('barTone 状态色语义', () => {
+  it('取消单不显示逾期或临期', () => {
+    expect(barTone(mkBar({ status: 'cancelled', deadline: '2026-08-18' }), NOW)).toBe('done')
+  })
+  it('按订单日历日判色，缺少有效时区不判临期或逾期', () => {
+    const now = new Date('2026-08-22T02:00:00Z')
+    const bar = mkBar({ deadline: '2026-08-21', orderTimezone: 'America/New_York' })
+    expect(barTone(bar, now)).toBe('soon')
+    expect(barTone({ ...bar, deadline: '2026-08-21 03:00:00' }, now)).toBe('overdue')
+    expect(barTone({ ...bar, orderTimezone: null }, now)).toBe('wip')
+    expect(barTone({ ...bar, orderTimezone: 'bad' }, now)).toBe('wip')
+  })
   it('完成 → 石绿（done/delivered，哪怕逾期也算完成）', () => {
     expect(barTone(mkBar({ status: 'done', deadline: '2026-08-19T18:00:00' }), NOW)).toBe('done')
     expect(barTone(mkBar({ status: 'delivered' }), NOW)).toBe('done')
   })
   it('逾期 → 朱砂；临期（今/明截稿）→ 藤黄', () => {
-    expect(barTone(mkBar({ deadline: '2026-08-20T18:00:00' }), NOW)).toBe('overdue')
-    expect(barTone(mkBar({ deadline: '2026-08-21T23:59:00' }), NOW)).toBe('soon')
-    expect(barTone(mkBar({ deadline: '2026-08-22T12:00:00' }), NOW)).toBe('soon')
-    expect(barTone(mkBar({ deadline: '2026-08-23T12:00:00' }), NOW)).toBe('wip')
+    expect(barTone(mkBar({ deadline: '2026-08-20T18:00:00Z' }), new Date('2026-08-21T15:30:00Z'))).toBe('overdue')
+    expect(barTone(mkBar({ deadline: '2026-08-21T23:59:00Z' }), new Date('2026-08-21T15:30:00Z'))).toBe('soon')
+    expect(barTone(mkBar({ deadline: '2026-08-22T12:00:00Z' }), new Date('2026-08-21T15:30:00Z'))).toBe('soon')
+    expect(barTone(mkBar({ deadline: '2026-08-23T12:00:00Z' }), new Date('2026-08-21T15:30:00Z'))).toBe('wip')
   })
   it('未开工（pending/confirmed）→ 浅花青；进行中（wip/revision）→ 花青', () => {
     expect(barTone(mkBar({ status: 'pending' }), NOW)).toBe('unstarted')

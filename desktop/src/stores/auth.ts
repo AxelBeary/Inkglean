@@ -1,8 +1,8 @@
 // 认证状态（825 波0 地基批）：会话恢复走凭证保险箱（v73 记账式会话，过期权威在服务器设备账本，
 // 桌面端不自己算过期）；登录成功把 token/画师信息/设备标识全存 DPAPI 保险箱，禁止明文存储。
 import { defineStore } from 'pinia'
-import { ref, computed } from 'vue'
-import { desktopLogin, desktopLogout, type DesktopArtist } from '../api/desktop'
+import { ref, computed, onScopeDispose } from 'vue'
+import { desktopLogin, desktopLogout, type DesktopArtist, type DesktopLoginResult } from '../api/desktop'
 import { saveSecret, loadSecret, deleteSecret } from '../bridge/secureStore'
 import { isDesktop } from '../bridge/env'
 
@@ -18,17 +18,38 @@ const FORCE_REAUTH_TOMBSTONE = 'FORCE_REAUTH_REQUIRED__v1'
 // 827 用户终验整改：本地模式标记落盘（原纯内存，撕出的悬浮小窗是独立页认不出本地态被拦回登录页；
 // 重开会话也按上次选择直接进本地，不再逼回登录页重选）。归一同款纪律：读失败当非本地。
 const LOCAL_MODE_KEY = 'shihui-desktop-local-mode-v1'
-function readLocalModePref(): boolean {
-  try {
-    return localStorage.getItem(LOCAL_MODE_KEY) === '1'
-  } catch {
-    return false
+// 只广播会话已变化，其他窗口从系统保险箱重新读取。
+const AUTH_CHANGED = 'shihui-desktop-auth-changed'
+
+// 保险箱两把键必须成组读写。WebView2 用同源锁协调各窗，缺少 Web Locks 时串行处理本窗操作。
+let vaultQueue = Promise.resolve()
+async function withSessionLock(task: () => Promise<void>): Promise<void> {
+  if (navigator.locks) {
+    await navigator.locks.request('shihui-desktop-session', task)
+    return
   }
+  const next = vaultQueue.then(task)
+  vaultQueue = next.catch(() => {})
+  return next
+}
+
+function readMarker(key: string): string | null {
+  try {
+    return localStorage.getItem(key)
+  } catch {
+    return null
+  }
+}
+function readLocalModePref(): boolean {
+  return readMarker(LOCAL_MODE_KEY) === '1'
 }
 function writeLocalModePref(on: boolean): void {
   try {
     if (on) localStorage.setItem(LOCAL_MODE_KEY, '1')
-    else localStorage.removeItem(LOCAL_MODE_KEY)
+    else {
+      localStorage.removeItem(LOCAL_MODE_KEY)
+      localStorage.setItem(AUTH_CHANGED, crypto.randomUUID())
+    }
   } catch {
     /* 非关键路径 */
   }
@@ -52,6 +73,8 @@ async function invalidateSecret(key: string): Promise<boolean> {
 export const useAuthStore = defineStore('auth', () => {
   const token = ref<string | null>(null)
   const artist = ref<DesktopArtist | null>(null)
+  let revision = 0
+  let sessionMarker = readMarker(AUTH_CHANGED)
   const loggedIn = computed(() => !!token.value)
 
   // 双模式（§4.3 审计整包）：loggedIn 即 cloud；未登录时由登录页「暂不登录」进入 local。
@@ -60,9 +83,16 @@ export const useAuthStore = defineStore('auth', () => {
   /** 运行模式：云端（已登录）/ 本地（未登录脱网） */
   const mode = computed<'cloud' | 'local'>(() => loggedIn.value ? 'cloud' : 'local')
 
+  function useLocalSession() {
+    revision++
+    localMode.value = true
+    token.value = null
+    artist.value = null
+  }
+
   /** 登录页「暂不登录 · 本地模式」入口：放行路由守卫进首页 */
   function enterLocalMode() {
-    localMode.value = true
+    useLocalSession()
     writeLocalModePref(true)
   }
 
@@ -76,37 +106,51 @@ export const useAuthStore = defineStore('auth', () => {
     return uuid
   }
 
-  /** 启动会话恢复（路由守卫调一次）；纯浏览器环境/保险箱读取失败一律按未登录处理 */
   async function restore(): Promise<void> {
-    if (!isDesktop() || loggedIn.value) return
+    if (!isDesktop() || loggedIn.value || readLocalModePref()) return
+    await readSession(false)
+  }
+
+  async function readSession(fromOtherWindow: boolean): Promise<void> {
+    const current = ++revision
     try {
-      // XEND-04: 先看强制重登标记——登录回滚 delete 失败时两把被覆盖成 tombstone，
-      // 此时磁盘可能是 token=B/artist=A 的错配，必须一律拒绝恢复，进入未登录态
-      // （调用方路由守卫据此走重新登录 / 本地模式），绝不拼出一个错账号会话。
-      const t = await loadSecret(KEY_TOKEN)
-      const a = await loadSecret(KEY_ARTIST)
-      // 读取当前落盘选择，避免另一窗口在读取保险箱期间切到本地模式后又恢复旧会话。
-      if (readLocalModePref()) {
-        localMode.value = true
-        return
-      }
-      if (t === FORCE_REAUTH_TOMBSTONE || a === FORCE_REAUTH_TOMBSTONE) return
-      if (t && a) {
-        // F0031（B6）: 档案先解析成功再落 token+artist——若先写 token 再 parse，
-        // 密文损坏抛错被外层 catch 吞掉后会留下「loggedIn 但 artist 为空」半态。
+      await withSessionLock(async () => {
+        const [t, a] = await Promise.all([loadSecret(KEY_TOKEN), loadSecret(KEY_ARTIST)])
+        if (revision !== current || readLocalModePref()) return
+        if (!t || !a || t === FORCE_REAUTH_TOMBSTONE || a === FORCE_REAUTH_TOMBSTONE) return
         const restored = JSON.parse(a) as DesktopArtist
-        token.value = t
+        if (!Number.isSafeInteger(restored?.id)) return
         artist.value = restored
-      }
+        token.value = t
+        localMode.value = false
+        sessionMarker = readMarker(AUTH_CHANGED)
+        revision++
+      })
     } catch {
-      // 保险箱不可用或密文损坏：按未登录处理，重新登录即可
+      // 启动时保持未登录。换号读取失败时不再展示旧账号，也不改其他窗口的选择。
     }
+    if (fromOtherWindow && revision === current) useLocalSession()
+  }
+
+  function onStorage(event: StorageEvent): void {
+    if (event.key !== AUTH_CHANGED && !(event.key === LOCAL_MODE_KEY && event.newValue === '1')) return
+    if (readLocalModePref()) useLocalSession()
+    else void readSession(true)
+  }
+
+  if (isDesktop()) {
+    window.addEventListener('storage', onStorage)
+    onScopeDispose(() => window.removeEventListener('storage', onStorage))
   }
 
   /** 桌面登录（首发仅 TOTP）；401 错误由调用方按 api.error 文案展示 */
   async function login(qqNumber: string, code: string): Promise<void> {
     const deviceUuid = await ensureDeviceUuid()
     const result = await desktopLogin({ qqNumber, code, deviceUuid })
+    await withSessionLock(() => commitLogin(result))
+  }
+
+  async function commitLogin(result: DesktopLoginResult): Promise<void> {
     // DTK-01（debug-swarm 11-24）：先完成全部落盘，再原子写内存态。
     // 原实现先置 token/loggedIn 再存 DPAPI：落盘失败会留下「界面报失败但 loggedIn=true、
     // 凭证未落盘」半态（重启丢失且无法回本地模式）。现把内存提交放到两次 saveSecret 之后。
@@ -155,14 +199,17 @@ export const useAuthStore = defineStore('auth', () => {
       throw err
     }
     // 全部落盘成功后一次性提交内存态（loggedIn 由 token 派生，天然原子）
+    revision++
     token.value = result.token
     artist.value = result.artist
     localMode.value = false // 登录成功即切云端，本地模式会话语义终止（标记同步清）
     writeLocalModePref(false)
+    sessionMarker = readMarker(AUTH_CHANGED)
   }
 
   /** 登出（切出）：先撕服务端账本再清本地；827 用户终验口径：切出默认回本地模式（用户报障：切出能回本地但需重新选） */
   async function logout(): Promise<void> {
+    const current = ++revision
     // 260830 审计 H-2：切出必须先注销服务端会话（bumpTokenVersion → 撕光桌面设备账本），
     // 否则旧 token 在 90 天账本有效期内仍可通过门禁。口径同网页登出＝全端踢人；
     // 网络失败降级为纯本地清理（本地凭证已删，服务端会话由设备账本过期兑底）。
@@ -173,18 +220,21 @@ export const useAuthStore = defineStore('auth', () => {
         /* 离线/断网：继续本地清理 */
       }
     }
-    const [tokenInvalidated, artistInvalidated] = await Promise.all([
-      invalidateSecret(KEY_TOKEN),
-      invalidateSecret(KEY_ARTIST)
-    ])
-    // 服务端注销也无法阻止离线恢复；没有任何持久化保护时，保留当前会话供用户重试。
-    if (!tokenInvalidated && !artistInvalidated) {
-      throw new Error('无法清除本机登录状态，请重试切出。')
-    }
-    token.value = null
-    artist.value = null
-    localMode.value = true
-    writeLocalModePref(true)
+    await withSessionLock(async () => {
+      // 网络响应晚于换号，或在等待保险箱时已完成新登录，均不得删除新会话。
+      // 其他窗口可能刚提交成功，storage 事件尚在队列中，须同时核对广播标记。
+      if (current !== revision || sessionMarker !== readMarker(AUTH_CHANGED)) return
+      const [tokenInvalidated, artistInvalidated] = await Promise.all([
+        invalidateSecret(KEY_TOKEN),
+        invalidateSecret(KEY_ARTIST)
+      ])
+      if (current !== revision) return
+      // 服务端注销也无法阻止离线恢复；没有任何持久化保护时，保留当前会话供用户重试。
+      if (!tokenInvalidated && !artistInvalidated) {
+        throw new Error('无法清除本机登录状态，请重试切出。')
+      }
+      enterLocalMode()
+    })
   }
 
   return { token, artist, loggedIn, localMode, mode, enterLocalMode, restore, login, logout }

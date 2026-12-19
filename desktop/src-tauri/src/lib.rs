@@ -50,14 +50,12 @@ pub fn run() {
     }
 
     builder
-        // 窗口几何记忆：只记主窗口，撕悬浮三件进 deny list（壳层不替悬浮窗记几何）
+        // 悬浮窗由用户手动撕出，只恢复位置，尺寸和可见性由建窗逻辑决定。
         .plugin(
             tauri_plugin_window_state::Builder::new()
-                .with_denylist(&[
-                    "floating-timer",
-                    "floating-today-todo",
-                    "floating-deadline",
-                ])
+                .skip_initial_state("floating-timer")
+                .skip_initial_state("floating-today-todo")
+                .skip_initial_state("floating-deadline")
                 .build(),
         )
         // 开机自启：Windows 注册表 / macOS LaunchAgent / Linux 桌面自启，插件默认机制

@@ -1,5 +1,6 @@
 import { verifyTotpLogin, createSession, checkTotpLocked, registerTotpFailure, clearTotpFailures, TOTP_MAX_ATTEMPTS } from './auth.service.js'
 import type { CreateSessionOptions } from './auth.service.js'
+import { verifyTotp, verifyTotpWithCounter, hashTotpCode } from './totp.js'
 import { registerDesktopDevice } from './devices.service.js'
 import { requireAuth, isAdminQq } from '../../shared/middleware/auth.js'
 import { bumpTokenVersion, recordLastLogin, getArtistById } from '../artist/artist.service.js'
@@ -47,6 +48,8 @@ interface TotpRebindEntry {
   newSecret: string
   artistId: number
   expiresAt: number
+  /** 仅本次重绑、当前登录版本可复用第一步的校验结果。 */
+  verifiedVersion?: number
 }
 
 /**
@@ -626,131 +629,94 @@ export default async function authRoutes(fastify: FastifyInstance) {
     }
   })
 
-  /**
-   * POST /api/auth/totp/verify-current
-   * 轻量校验当前 6 位码（重绑流程 Step1「验证」按钮用，前端质量战役审计修复：
-   * 原 verifyWithCode 虚实现直接进步骤，错码要到最终 confirm 才暴露）。
-   * 只验证不发放任何凭据；真实换绑仍由 rebind-confirm 强制复核。
-   */
+  function pendingRebind(tempKey: unknown, artistId: number) {
+    if (typeof tempKey !== 'string') return
+    const entry = totpRebindStore.get(tempKey)
+    if (entry && entry.artistId === artistId && entry.expiresAt > Date.now()) return entry
+  }
+
+  function consumeCurrentTotpCode(artist: Artist, code: unknown) {
+    if (typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new AppError(E.VALIDATION, 400, { field: 'code' })
+    const hitCounter = verifyTotpWithCounter(artist.totp_secret!, code, Date.now())
+    if (hitCounter === null) {
+      registerTotpFailure(artist.id)
+      throw new AppError(E.TOTP_INVALID, 401)
+    }
+    const codeHash = hashTotpCode(artist.id, code, hitCounter)
+    try {
+      db.prepare('INSERT INTO totp_used_codes (artist_id, code_hash) VALUES (?, ?)').run(artist.id, codeHash)
+    } catch {
+      throw new AppError(E.TOTP_INVALID, 401)
+    }
+    clearTotpFailures(artist.id)
+  }
+
+  // 老客户端仅校验，新客户端将结果绑定到本次重绑，扫码后不再重验过期的旧码。
   fastify.post('/api/auth/totp/verify-current', { preHandler: requireAuth }, async (request) => {
-    // P2-F6: 补限流（同 step-up 同款：10 次/5 分钟）
     guardRateLimit(`totp-verify-current:${request.ip}`, 10, 5 * 60_000)
 
     const artist = request.artist
     if (!artist.totp_secret || !artist.totp_verified) {
       throw new AppError(E.TOTP_NOT_BOUND, 400)
     }
-    // SRV-15 修复（2026-09-17）：复用账号级锁定（对齐登录路径 checkTotpLocked/registerTotpFailure 口径）——
-    // 此前仅有按 IP 粗限流，持会话者可换 IP 持续爆破当前 6 位码。
     checkTotpLocked(artist)
-    // 空 JSON body（字面 null）时 request.body 为 null：安全取值 + 严格判字符串，
-    // 否则 body.code 抛 TypeError → 500（畸形输入应为 400，不落全局错误处理器）
-    const code = (request.body as { code?: unknown } | null)?.code
+    const { code, tempKey } = (request.body ?? {}) as { code?: unknown; tempKey?: unknown }
+    if (tempKey !== undefined) {
+      const entry = pendingRebind(tempKey, artist.id)
+      if (!entry) throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
+      consumeCurrentTotpCode(artist, code)
+      entry.verifiedVersion = artist.token_version
+      return { ok: true }
+    }
     if (typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new AppError(E.VALIDATION, 400, { field: 'code' })
-    const { verifyTotp } = await import('./totp.js')
     if (!verifyTotp(artist.totp_secret, code, Date.now())) {
       registerTotpFailure(artist.id)
       throw new AppError(E.TOTP_INVALID, 401)
     }
-    // B7-F0125：校验成功清累计失败计数（对齐登录路径 verifyTotpLogin 成功清零语义）——
-    // 此前成功不清零，历史误输叠加一次新误输即触发账号锁定
     clearTotpFailures(artist.id)
     return { ok: true }
   })
 
   /**
    * POST /api/auth/totp/rebind-confirm
-   * TOTP 自助重绑确认
-   * 验证凭据 + 新码 → 生效 + bumpTokenVersion（踢其他设备）+ 重签本人会话 + 写冷却期
+   * TOTP 自助重绑确认：验证凭据 + 新码 → 生效 + bumpTokenVersion + 重签本人会话 + 写冷却期
    */
   fastify.post('/api/auth/totp/rebind-confirm', { preHandler: requireAuth }, async (request, reply) => {
-    // P2-F6: 补限流（同 step-up 同款：10 次/5 分钟）
     guardRateLimit(`totp-rebind-confirm:${request.ip}`, 10, 5 * 60_000)
 
     const artist = request.artist
-    // 空 JSON body（字面 null）归一为 {}：后续按字段缺失走 400，不抛 TypeError
     const body = (request.body ?? {}) as Record<string, unknown>
-
-    const { verifyTotp, verifyTotpWithCounter, hashTotpCode } = await import('./totp.js')
     const { hasPasskeyCredentials } = await import('./webauthn.js')
-
     const hasPasskey = hasPasskeyCredentials(artist.id)
 
-    let newSecret: string
+    const tempKey = typeof body.tempKey === 'string' ? body.tempKey : ''
 
     if (hasPasskey) {
-      // Passkey 路径：认证验证（复用 login-verify 同款 verifyLogin 链路，counter 递增与 challenge 校验一并完成）
       const credential = body.credential as Record<string, unknown> | undefined
       if (!credential) throw new AppError(E.VALIDATION, 400, { field: 'credential' })
-
       const { verifyLogin } = await import('./webauthn.js')
       try {
-        // d1-F2 猎杀修复：传 expectedArtistId 校验凭据归属——此前 undefined 导致任意 passkey
-        // 可冒充当前凭据完成重绑（受害 TOTP 被随机覆写+全端踢线，2FA 锁定 DoS）
         await verifyLogin(credential, reqHost(request), artist.id, reqScheme(request))
       } catch {
         throw new AppError(E.WEBAUTHN_AUTHENTICATION_FAILED, 401)
       }
-
-      // 815 审计 P1-1 修复：消费 init 阶段暂存的新 secret（与旧码路径同款校验）——
-      // 此前 confirm 才现场生成，前端无码可扫、任何新码都无法匹配
-      const tempKey = body.tempKey as string | undefined
-      const tempStore = getTotpRebindStore()
-      if (!tempKey || !tempStore.has(tempKey)) {
-        throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
-      }
-      const entry = tempStore.get(tempKey)
-      tempStore.delete(tempKey) // 一次性消费
-      if (!entry || entry.expiresAt <= Date.now() || entry.artistId !== artist.id) {
-        throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
-      }
-      newSecret = entry.newSecret
     } else {
-      // 旧码路径：验证当前 6 位码
       if (!artist.totp_secret) throw new AppError(E.TOTP_NOT_BOUND, 400)
-      // SRV-15 修复（2026-09-17）：复用账号级锁定（对齐登录路径口径）
       checkTotpLocked(artist)
-      const code = body.code as string | undefined
-      if (!code || !/^\d{6}$/.test(code)) throw new AppError(E.VALIDATION, 400, { field: 'code' })
-
-      // P2-F6: 旧码复用登录同款重放防护——验证通过即消费写 totp_used_codes，
-      // 唯一约束冲突 = 该码已被用过 = 拒绝（不再允许同一旧码反复重放重绑）
-      const hitCounter = verifyTotpWithCounter(artist.totp_secret, code, Date.now())
-      if (hitCounter === null) {
-        // SRV-15 修复：验证失败计数 + 达阈值锁定
-        registerTotpFailure(artist.id)
-        throw new AppError(E.TOTP_INVALID, 401)
+      if (pendingRebind(tempKey, artist.id)?.verifiedVersion !== artist.token_version) {
+        consumeCurrentTotpCode(artist, body.code)
       }
-      const codeHash = hashTotpCode(artist.id, code, hitCounter)
-      try {
-        db.prepare('INSERT INTO totp_used_codes (artist_id, code_hash) VALUES (?, ?)').run(artist.id, codeHash)
-      } catch {
-        throw new AppError(E.TOTP_INVALID, 401)
-      }
-
-      // 从 tempKey 获取新 secret
-      const tempKey = body.tempKey as string | undefined
-      const tempStore = getTotpRebindStore()
-      if (!tempKey || !tempStore.has(tempKey)) {
-        throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
-      }
-      const entry = tempStore.get(tempKey)
-      if (!entry) throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
-      tempStore.delete(tempKey) // 一次性消费
-
-      if (entry.expiresAt <= Date.now() || entry.artistId !== artist.id) {
-        throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
-      }
-      newSecret = entry.newSecret
     }
 
-    // 验证新 6 位码
-    const newCode = body.newCode as string | undefined
-    if (!newCode || !/^\d{6}$/.test(newCode)) throw new AppError(E.VALIDATION, 400, { field: 'newCode' })
-
+    const entry = pendingRebind(tempKey, artist.id)
+    if (!entry) throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
+    const { newSecret } = entry
+    const { newCode } = body
+    if (typeof newCode !== 'string' || !/^\d{6}$/.test(newCode)) throw new AppError(E.VALIDATION, 400, { field: 'newCode' })
     if (!verifyTotp(newSecret, newCode, Date.now())) {
       throw new AppError(E.TOTP_BIND_INVALID, 400)
     }
+    totpRebindStore.delete(tempKey)
 
     // 生效：写入新密钥 + totp_verified = 1
     db.prepare(`

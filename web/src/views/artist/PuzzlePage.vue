@@ -48,10 +48,10 @@
                 :aria-pressed="pickedIndex(img) >= 0"
                 :aria-label="img.name"
                 @click="togglePick(img)"
-                @keydown.enter.prevent="togglePick(img)"
+                @keydown.enter.prevent="onThumbEnter($event, img)"
                 @keydown.space.prevent="togglePick(img)"
               >
-                <img :src="img.url" :alt="img.name" loading="lazy" />
+                <img :src="img.url" :alt="img.name" loading="lazy" @error.once="img.filePath && refreshNow(img.filePath)" />
                 <span class="puzzle-thumb-badge" :class="img.kind">{{ img.kind === 'deliverable' ? $t('puzzle.kindDeliverable') : $t('puzzle.kindReference') }}</span>
                 <span v-if="pickedIndex(img) >= 0" class="puzzle-thumb-order">{{ pickedIndex(img) + 1 }}</span>
               </div>
@@ -110,11 +110,12 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, onMounted, onBeforeUnmount, onUnmounted } from 'vue'
+import { reactive, ref, computed, watch, onMounted, onBeforeUnmount, onUnmounted } from 'vue'
 import type { ArtistOrderItem, EnrichedOrderDetail } from '../../api/types'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { artistApi } from '../../api/index'
+import { useSignatureRefresh, uploadedPathFromUrl } from '../../composables/useSignatureRefresh'
 import { INK_PALETTE } from '../../utils/ink-palette'
 
 const { t } = useI18n()
@@ -161,16 +162,36 @@ async function onOrderChange(id: number | null) {
 }
 
 // ─── 图片集合（完稿图 + 参考图统一成可选卡片） ───
-/** 可选图片卡片（完稿/参考统一结构；url 运行时附带） */
+/** 可选图片卡片（完稿/参考统一结构；url 运行时附带，filePath 用于签名 URL 续签） */
 interface PickImage {
   key: string
   kind: 'deliverable' | 'reference'
   name: string
   url: string
+  filePath?: string
 }
 
 /** 详情行运行时附带 url（类型库未声明），局部收窄断言 */
 type DetailImageRow = { id?: number; url?: string; original_name?: string | null; file_path?: string }
+
+function pathOfRow(it: DetailImageRow): string | undefined {
+  return it.file_path || (it.url && uploadedPathFromUrl(it.url)) || undefined
+}
+
+const { refreshNow } = useSignatureRefresh({
+  collect: () => availableImages.value.flatMap(img => img.filePath ? [img.filePath] : []),
+  apply(urls) {
+    // 列表和已选图片共享对象，更新 URL 后预览会自动重绘。
+    for (const img of availableImages.value) {
+      if (img.filePath && urls[img.filePath]) img.url = urls[img.filePath]
+    }
+  }
+})
+
+function onThumbEnter(e: KeyboardEvent, img: PickImage) {
+  if (e.isComposing || e.keyCode === 229) return
+  togglePick(img)
+}
 
 const availableImages = computed((): PickImage[] => {
   if (!order.value) return []
@@ -178,12 +199,12 @@ const availableImages = computed((): PickImage[] => {
   const d = (order.value.deliverables || []) as DetailImageRow[]
   const r = (order.value.references || []) as DetailImageRow[]
   for (const it of d) {
-    if (it && it.url) list.push({ key: 'd-' + it.id, kind: 'deliverable', name: it.original_name || it.file_path || '', url: it.url })
+    if (it && it.url) list.push({ key: 'd-' + it.id, kind: 'deliverable', name: it.original_name || it.file_path || '', url: it.url, filePath: pathOfRow(it) })
   }
   for (const it of r) {
-    if (it && it.url) list.push({ key: 'r-' + it.id, kind: 'reference', name: it.original_name || it.file_path || '', url: it.url })
+    if (it && it.url) list.push({ key: 'r-' + it.id, kind: 'reference', name: it.original_name || it.file_path || '', url: it.url, filePath: pathOfRow(it) })
   }
-  return list
+  return reactive(list)
 })
 
 const picked = ref<PickImage[]>([])
@@ -240,21 +261,26 @@ interface LoadedSlice {
 }
 
 /**
- * 拼图绘制（副作用：重设 previewCanvas 宽高并绘制）。
+ * 拼图绘制（默认绘制预览，导出时传入独立画布）。
  * isStale：由调用方提供的「本轮是否已过期」判断。必须在**触碰画布之前**调用——本函数是 async，
  * 逐张 await 期间渲染序号可能已被新一轮自增；只在返回后由调用方比较序号只能挡住状态回写，
  * 挡不住旧像素覆盖新画布（issue #188-12）。
  */
-async function buildCanvas(imgs: PickImage[], isStale: () => boolean = () => false) {
+async function buildCanvas(imgs: PickImage[], isStale: () => boolean = () => false, target?: HTMLCanvasElement) {
   const loaded: LoadedSlice[] = []
   for (const img of imgs) {
-    try {
-      const el = await loadImage(img.url)
-      const w = TARGET_H * (el.naturalWidth / el.naturalHeight)
-      if (el.naturalWidth > 0 && el.naturalHeight > 0) loaded.push({ el, w })
-    } catch { /* 单张加载失败跳过，不阻塞整体 */ }
+    if (isUnmounted || isStale()) return null
+    const el = await loadImage(img.url).catch(() => null)
+    if (el && el.naturalWidth > 0 && el.naturalHeight > 0) {
+      loaded.push({ el, w: TARGET_H * (el.naturalWidth / el.naturalHeight) })
+    }
   }
-  if (!loaded.length) return null
+  // 选图必须全部加载成功，不能把缺图的画布当成成品。
+  if (isUnmounted || isStale() || !imgs.length) return null
+  if (loaded.length !== imgs.length) {
+    exportError.value = t('puzzle.exportImagesFailed', { count: imgs.length - loaded.length })
+    return null
+  }
 
   // 横向拼接，超宽换行成网格
   const rows: LoadedSlice[][] = []
@@ -278,7 +304,7 @@ async function buildCanvas(imgs: PickImage[], isStale: () => boolean = () => fal
 
   // 过期就到此为止：下面一碰画布（改宽高/清屏/绘制）就会用旧选图覆盖新画布
   if (isUnmounted || isStale()) return null
-  const canvas = previewCanvas.value
+  const canvas = target ?? previewCanvas.value
   if (!canvas) return null
   canvas.width = canvasW
   canvas.height = canvasH
@@ -337,10 +363,16 @@ async function doExport() {
   if (picked.value.length < 2 || exporting.value) return
   exporting.value = true
   exportError.value = ''
+  // 锁定选图顺序，允许后台续签刷新图片地址。只有切单或离页才使本次导出失效。
+  const seq = orderSeq
+  const output = document.createElement('canvas')
   try {
-    const canvas = await buildCanvas(picked.value)
+    const canvas = await buildCanvas(picked.value.slice(), () => seq !== orderSeq, output)
+    if (seq !== orderSeq) return
     if (!canvas) {
-      exportError.value = t('puzzle.needTwo')
+      // 手动导出失败后补刷，避免损坏的图片随预览重绘反复换签。
+      refreshNow()
+      ElMessage.error(exportError.value || t('puzzle.exportFailed'))
       return
     }
     const no = (order.value && order.value.order_no) || 'order'
@@ -349,6 +381,7 @@ async function doExport() {
   } catch {
     exportError.value = t('puzzle.exportFailed')
   } finally {
+    output.width = output.height = 0
     exporting.value = false
   }
 }

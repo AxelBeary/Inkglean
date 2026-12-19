@@ -4,7 +4,7 @@
 // 纪律：找不到窗口等场景返回 Result 静默语义，绝不 panic 拖垮壳；不碰保险箱/凭据。
 use serde::Deserialize;
 use std::sync::Mutex;
-use tauri::{AppHandle, LogicalPosition, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, PhysicalPosition, WebviewUrl, WebviewWindowBuilder};
 
 /// 主窗口 label（tauri.conf.json app.windows 首项，capabilities 按此匹配）
 const MAIN_WINDOW: &str = "main";
@@ -124,53 +124,69 @@ pub fn desktop_window_close(app: AppHandle) -> Result<(), String> {
     main_window(&app)?.close().map_err(|e| e.to_string())
 }
 
-/// 撕出悬浮窗：已存在且存活则聚焦/请求注意；残留旧句柄（贴回/被关后 label 注册表
-/// 清理延迟）先销毁再新建，防「撕出的窗口再也回不来」（826 终验报障根治）。
-/// 新建 = 置顶无框不可缩放。悬浮窗不参与 window-state 持久化（lib.rs deny list 同款三 label）。
+/// 用物理像素对齐工作区，避免跨屏缩放比例不同导致窗口落在屏幕外。
+fn keep_in_work_area(win: &tauri::WebviewWindow) -> tauri::Result<()> {
+    let monitor = match win.current_monitor()? {
+        Some(current) => current,
+        None => match win.primary_monitor()? {
+            Some(primary) => primary,
+            None => return Ok(()),
+        },
+    };
+    let area = monitor.work_area();
+    let pos = win.outer_position()?;
+    let size = win.outer_size()?;
+    let x = pos.x.clamp(
+        area.position.x,
+        area.position.x + area.size.width.saturating_sub(size.width) as i32,
+    );
+    let y = pos.y.clamp(
+        area.position.y,
+        area.position.y + area.size.height.saturating_sub(size.height) as i32,
+    );
+    if (x, y) != (pos.x, pos.y) {
+        win.set_position(PhysicalPosition::new(x, y))?;
+    }
+    Ok(())
+}
+
+/// 撕出悬浮窗。已存在的窗口仅在用户主动点开时聚焦。
 #[tauri::command]
 pub async fn desktop_floating_open(app: AppHandle, kind: FloatingKind) -> Result<(), String> {
+    use tauri_plugin_window_state::{StateFlags, WindowExt};
+
     let label = kind.label();
     if let Some(win) = app.get_webview_window(&label) {
         if win.is_visible().unwrap_or(false) {
-            win.set_focus().map_err(|e| e.to_string())?;
-            // 请求注意：焦点抢不回来（如最小化中）时闪任务栏提醒，失败静默
-            let _ = win.request_user_attention(None);
-            return Ok(());
+            let _ = keep_in_work_area(&win);
+            return win.set_focus().map_err(|e| e.to_string());
         }
-        // 不可见的残留旧窗（关闭流程中/隐藏态）：销毁后重建，绕过 label 注册表延迟释放
         win.destroy().map_err(|e| e.to_string())?;
     }
     let (width, height) = kind.size();
-    // url = index.html#/float/{kind}（前端路由由另一路提供，壳层只管建窗）
-    let url = WebviewUrl::App(format!("index.html#/float/{}", kind.as_str()).into());
-    // 首发落位：屏幕偏右上的逻辑坐标（无几何记忆，悬浮窗不持久化位置）
-    let position = LogicalPosition::new(940.0, 160.0);
-    let builder = WebviewWindowBuilder::new(&app, &label, url.clone())
-        .inner_size(width, height)
-        .position(position.x, position.y)
-        .always_on_top(true)
-        .decorations(false)
-        .resizable(false)
-        .visible(true);
-    match builder.build() {
-        Ok(_) => Ok(()),
-        // label 撞车兑底：同 label 残留一律销毁重试一次（仍败才向上报错）
-        Err(_) => {
-            if let Some(stale) = app.get_webview_window(&label) {
-                let _ = stale.destroy();
-            }
-            WebviewWindowBuilder::new(&app, &label, url)
-                .inner_size(width, height)
-                .position(position.x, position.y)
-                .always_on_top(true)
-                .decorations(false)
-                .resizable(false)
-                .visible(true)
-                .build()
-                .map(|_| ())
-                .map_err(|e| e.to_string())
-        }
-    }
+    let create = || {
+        let url = WebviewUrl::App(format!("index.html#/float/{}", kind.as_str()).into());
+        WebviewWindowBuilder::new(&app, &label, url)
+            .inner_size(width, height)
+            .position(940.0, 160.0)
+            .always_on_top(true)
+            .decorations(false)
+            .resizable(false)
+            .focused(false)
+            .visible(false)
+            .build()
+    };
+    let win = create()
+        .or_else(|err| {
+            // 贴回后旧窗口的标签有时尚未释放。
+            let stale = app.get_webview_window(&label).ok_or(err)?;
+            stale.destroy()?;
+            create()
+        })
+        .map_err(|e| e.to_string())?;
+    let _ = win.restore_state(StateFlags::POSITION);
+    let _ = keep_in_work_area(&win);
+    win.show().map_err(|e| e.to_string())
 }
 
 /// 贴回：关闭对应悬浮窗；不存在视为静默成功（不报错不 panic）。
@@ -196,7 +212,11 @@ mod tests {
             FloatingKind::TodayTodo,
             FloatingKind::Deadline,
         ] {
-            assert!(is_floating_label(&kind.label()), "{} 应被认作悬浮窗", kind.label());
+            assert!(
+                is_floating_label(&kind.label()),
+                "{} 应被认作悬浮窗",
+                kind.label()
+            );
         }
         assert!(!is_floating_label("main"));
         assert!(!is_floating_label("floating")); // 无连字符的裸前缀不算，防误伤

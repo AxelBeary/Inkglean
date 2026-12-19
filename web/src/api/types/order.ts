@@ -31,10 +31,58 @@ export interface Order {
   queue_zone: 'formal' | 'buffer'
   current_stage_id: number | null
   deadline: string | null
+  order_timezone?: string | null
+  buyer_expected_date?: string | null
+  confirmed_delivery_date?: string | null
   paid_total_cents: number
   version: number
   created_at: string
   updated_at: string
+}
+
+/** REQ-045 v90：订单日期变更历史行（order_date_events 事实流水） */
+export interface OrderDateEventDTO {
+  id: number
+  orderId: number
+  field: 'deadline' | 'start_date' | 'buyer_expected_date' | 'confirmed_delivery_date' | 'order_timezone'
+  actorRole: 'artist' | 'client' | 'system'
+  oldValue: string | null
+  newValue: string | null
+  note: string | null
+  orderTimezone: string | null
+  createdAt: string
+}
+
+/** REQ-045 I23/I24：脱敏订单摘要白名单结构（inkglean-order-summary-v1） */
+export interface DesensitizedOrderSummaryV1 {
+  format: string
+  siteName: string
+  recordSource: string
+  generatedAt: string
+  disclaimer: string
+  order: {
+    orderNo: string
+    status: string
+    tierName: string | null
+    artistName: string
+    createdAt: string
+    updatedAt: string
+    currentStageName: string | null
+    pricing: {
+      isFreeOrder: boolean
+      finalPriceCents: number | null
+      paidTotalCents: number | null
+      extraItems: Array<{ name: string; priceCents: number | null }>
+    }
+    dateFact: {
+      rawDeadline: string | null
+      rawStartDate: string | null
+      orderTimezone: string | null
+      timezoneConfirmed: boolean
+      calendarDayNote: string
+    }
+    statements: Array<{ actor: string; content: string; recordedAt: string }>
+  }
 }
 
 /** 订单详情（Order + 关联数组 + 画师字段；SPEC-PRICE-2 过渡字段名 tier_*） */
@@ -116,6 +164,10 @@ export type EnrichedOrderDetail = OrderDetail &
     remainingCents: number | null
     installments: OrderInstallment[]
     startDate: string | null
+    orderTimezone?: string | null
+    buyerExpectedDate?: string | null
+    confirmedDeliveryDate?: string | null
+    dateHistory?: OrderDateEventDTO[]
   }
 
 /** 交付端点响应（deliver / deliver-no-file） */
@@ -207,6 +259,7 @@ export interface DeadlineRow {
   order_no: string
   client_name: string | null
   deadline: string
+  order_timezone: string
   status: string
 }
 
@@ -303,6 +356,10 @@ export interface OrderTrackResult {
   nextDueCents?: number | null
   payments: ClientPayment[]
   deadline: string | null
+  orderTimezone?: string | null
+  buyerExpectedDate?: string | null
+  confirmedDeliveryDate?: string | null
+  dateHistory?: OrderDateEventDTO[]
   queueZone: string
   /** 缓冲队列状态键（buffer 订单为 'queued'，否则 null） */
   queueStatus: string | null
@@ -346,6 +403,12 @@ export interface OrderDeliveryDownloadStartResult {
 /** 订单写路径乐观锁附加字段（D-1/R-5） */
 export interface VersionedOptions {
   version?: number
+}
+
+/** REQ-045 W7A：修改预计交付日/开工日附带时区与买家可见说明 */
+export interface UpdateDateOptions extends VersionedOptions {
+  orderTimezone?: string | null
+  dateNote?: string | null
 }
 
 /** PUT /artist/orders/:id/status 附加字段（R-2 确认带款取消 + 乐观锁） */

@@ -149,6 +149,21 @@ describe('TrackOrder 客户侧过程稿（迁移 v81）', () => {
     wrapper.unmount()
   })
 
+  it('已保存的查单链接失效后，保留单号并允许用户自行移除', async () => {
+    saveSecondOrder()
+    h.track.mockResolvedValueOnce(buildTrack()).mockRejectedValueOnce({ status: 404 })
+    const wrapper = mountPage()
+    await flushPromises()
+    await selectSavedOrder(wrapper, 'ALICE-002')
+    await flushPromises()
+    expect(wrapper.get('[data-testid="track-not-found"]').text()).toContain('track.notFoundGuide')
+    expect(wrapper.get('.link-expired').text()).toBe('track.linkExpired')
+    await wrapper.get('[data-testid="remove-not-found-link"]').trigger('click')
+    expect(wrapper.text()).not.toContain('ALICE-002')
+    expect(wrapper.get('.result-order-number').text()).toContain('ALICE-001')
+    wrapper.unmount()
+  })
+
   it('已付款的受限订单沿用原令牌进入取件页', async () => {
     h.track.mockResolvedValue({ orderNo: 'ALICE-001', deliveryOnly: true })
     const wrapper = mountPage()

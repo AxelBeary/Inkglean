@@ -129,7 +129,8 @@
     <!-- WEB-07：传 enrichedArtworks（like_count 覆盖后）而非 filteredArtworks，
          灯箱内 ArtworkLikeButton 重建时读到的是最新计数，不再回退到 props 原值 -->
     <TplLightbox
-      v-model:visible="lightboxVisible"
+      :visible="lightboxVisible"
+      @update:visible="updateLightbox"
       v-model:index="lightboxIndex"
       :filtered-artworks="enrichedArtworks"
       :subdomain="subdomain"
@@ -144,8 +145,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch } from 'vue'
+import { ref, computed, watch, inject } from 'vue'
 import type { PropType } from 'vue'
+import { linkedWorkKey } from '../../composables/linkedWork'
 import { useRouter } from 'vue-router'
 import { useArtistData, buildGalleryFilters, filterArtworksBySize } from '../../composables/useArtistData'
 import ArtworkLikeButton from '../shared/ArtworkLikeButton.vue'
@@ -206,6 +208,8 @@ const props = defineProps({
 const { imgUrl } = useArtistData(props)
 const router = useRouter()
 
+const linkedWork = inject(linkedWorkKey, null)
+
 // ─── v0.35 联调：数据源优先级 gallery 端点 > artworks prop；封面去重保持现有展示规则（REQ-017 约束 2） ───
 const displayArtworks = computed(() => {
   const list = props.gallery?.artworks?.length ? props.gallery.artworks : props.artworks
@@ -229,7 +233,7 @@ const filteredArtworks = computed(() => filterArtworksBySize(displayArtworks.val
 const currentIndex = ref(0)
 
 // 筛选切换 → 翻页重置到第一张；列表变短（如数据刷新）→ 页码收敛回有效区间
-watch(activeSizeId, () => { currentIndex.value = 0 })
+watch(activeSizeId, () => { currentIndex.value = 0 }, { flush: 'sync' })
 watch(() => filteredArtworks.value.length, (len) => {
   if (currentIndex.value > len - 1) currentIndex.value = Math.max(0, len - 1)
 })
@@ -263,11 +267,40 @@ function orderByTag(tag: GalleryFilter) {
   })
 }
 
+// 封面仍从正文去重。只有明确打开封面深链时，灯箱才使用含封面的公开列表。
+const viewingLinkedCover = ref(false)
+const lightboxWorks = computed(() => viewingLinkedCover.value
+  ? props.gallery?.artworks ?? []
+  : filteredArtworks.value)
+
+if (linkedWork) {
+  watch(linkedWork, id => {
+    lightboxVisible.value = false
+    viewingLinkedCover.value = false
+    if (!id) return
+    activeSizeId.value = null
+    const page = filteredArtworks.value.findIndex(work => work.id === id)
+    if (page >= 0) currentIndex.value = page
+    else viewingLinkedCover.value = true
+    const index = lightboxWorks.value.findIndex(work => work.id === id)
+    if (index >= 0) openLightbox(index)
+  }, { immediate: true, flush: 'post' })
+}
+
+function updateLightbox(visible: boolean) {
+  lightboxVisible.value = visible
+  if (!visible && linkedWork?.value) {
+    viewingLinkedCover.value = false
+    const { path, query, hash } = router.currentRoute.value
+    void router.replace({ path, query: { ...query, work: undefined }, hash })
+  }
+}
+
 // F1/WEB-07：点赞状态（likedIds 响应式 + 计数覆盖 + enriched 传灯箱）
 // F-44 门禁消红批：逻辑拆至 composables/useGalleryLikes.ts，逐字搬移行为零变更
 const { isLiked, displayLikeCount, onLikeToggle, onLikeCount, enrichedArtworks } = useGalleryLikes(
   () => props.subdomain,
-  filteredArtworks
+  lightboxWorks
 )
 /** 瀑布流按钮的点赞记账回调（筛选切换会按 key 重建整列，回调在按钮卸载后仍有效；见 ArtworkLikeButton likeSync） */
 function onLikeSync(artworkId: number, liked: boolean, count: number) {

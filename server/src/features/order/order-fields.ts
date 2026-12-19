@@ -1,10 +1,11 @@
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import { logActivity } from './activity-log.service.js'
-import { toSqliteDate, toLocalDateString, isValidLocalDateString } from '../../utils/date.js'
+import { toSqliteDate, isValidLocalDateString } from '../../utils/date.js'
 import type { OrderDetail } from '../../types/entities.js'
 import { getOrder } from './order-read.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
+import { isValidIanaTimezone, recordOrderDateEvent, toOrderCalendarDate } from './order-date-events.service.js'
 
 // ============================================
 // 订单服务 - 单字段/备注更新子域（从 order.service.ts 拆出）
@@ -41,13 +42,29 @@ export function updateOrderChecked(
 }
 
 /**
+ * REQ-045（W7A · v90）：截稿日更新附带的可选时区与附言。
+ * orderTimezone 未传（undefined）= 不碰时区；显式传 null = 清除时区；
+ * 传非空字符串则须经 isValidIanaTimezone，否则 400 VALIDATION。
+ * dateNote 只作为日期变更历史的附言，不影响任何列值。
+ */
+export interface DeadlineUpdateOptions {
+  orderTimezone?: string | null
+  dateNote?: string | null
+}
+
+/**
  * 更新订单截稿日（v0.15 R51）
  * deadline: ISO 8601 字符串 或 null（清除）
+ * REQ-045：同事务可选更新 order_timezone，并在 deadline / order_timezone 确实变化
+ * 或附带非空买家可见说明时写入 order_date_events 真实历史；**绝不修改 confirmed_delivery_date**。
+ * 不传 options 时保留订单原时区，无法确认时不按服务器时区推断日历日。
  */
-export function updateDeadline(orderId: number, deadline: string | null, expectedVersion?: number): OrderDetail {
-  const order = getOrder(orderId)
-  if (!order) throw new AppError(E.ORDER_NOT_FOUND)
-
+export function updateDeadline(
+  orderId: number,
+  deadline: string | null,
+  expectedVersion?: number,
+  options?: DeadlineUpdateOptions
+): OrderDetail {
   let normalized: string | null = null
   if (deadline !== null) {
     // d3 P2: 校验 ISO 8601（含前端 date-only YYYY-MM-DD 形态）+ 组件回读，拒绝非 ISO/越界日
@@ -57,7 +74,7 @@ export function updateDeadline(orderId: number, deadline: string | null, expecte
       throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
     }
     if (iso) {
-      const [, hh, mm, ss] = deadline.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})/) || []
+      const [, , hh, mm, ss] = deadline.match(/^(\d{4}-\d{2}-\d{2})T(\d{2}):(\d{2}):(\d{2})/) || []
       if (Number(hh) > 23 || Number(mm) > 59 || Number(ss) > 59) {
         throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
       }
@@ -66,52 +83,98 @@ export function updateDeadline(orderId: number, deadline: string | null, expecte
     if (isNaN(d.getTime())) {
       throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
     }
-    // 统一存储为 SQLite 格式（YYYY-MM-DD HH:MM:SS UTC），与 SQL 比较格式一致
-    normalized = toSqliteDate(d)
-    // #35: 交叉校验——截稿日不得早于开工日
-    // audit-a P2-2: 比较口径统一为本地日期——用户传入的 deadline 按本地日历日解释，
-    // 而存储走 UTC；UTC+8 每日 00:00~08:00 的本地日会比 UTC 日早一天，直接比 UTC 前缀会误拒
-    if (order.start_date) {
-      const startStr = String(order.start_date).slice(0, 10)
-      if (toLocalDateString(d) < startStr) {
-        throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
-      }
-    }
+    // 纯日期没有时刻，不能先转成 UTC 零点，否则在西半球会提前一天。
+    normalized = dateOnly ? deadline : toSqliteDate(d)
   }
 
-  updateOrderChecked(orderId, expectedVersion, 'deadline = ?', normalized)
+  // REQ-045：时区校验——非空且不合法一律 400（在事务外先拒，不产生任何历史行）
+  const tzProvided = options !== undefined && options.orderTimezone !== undefined
+  let normalizedTz: string | null = null
+  if (tzProvided && options!.orderTimezone !== null) {
+    const raw = options!.orderTimezone
+    if (typeof raw !== 'string' || raw.trim() === '' || !isValidIanaTimezone(raw)) {
+      throw new AppError(E.VALIDATION, 400, { field: 'orderTimezone', value: String(raw) })
+    }
+    normalizedTz = raw.trim()
+  }
 
-  return getOrder(orderId)!
+  return db.transaction(() => {
+    const order = getOrder(orderId)
+    if (!order) throw new AppError(E.ORDER_NOT_FOUND)
+    const oldTz = order.order_timezone ?? null
+    const effectiveTz = tzProvided ? normalizedTz : oldTz
+    const oldDeadline = order.deadline
+    const day = toOrderCalendarDate(normalized, effectiveTz)
+    if (day && order.start_date && day < order.start_date) {
+      throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
+    }
+
+    if (tzProvided) {
+      updateOrderChecked(orderId, expectedVersion, 'deadline = ?, order_timezone = ?', normalized, normalizedTz)
+    } else {
+      updateOrderChecked(orderId, expectedVersion, 'deadline = ?', normalized)
+    }
+
+    const note = options?.dateNote
+    const tzChanged = tzProvided && normalizedTz !== oldTz
+
+    // 只改时区时附言记在时区事件上。其余情形由记录服务清洗附言、略过空历史。
+    if (normalized !== oldDeadline || !tzChanged) {
+      recordOrderDateEvent(db, {
+        orderId, field: 'deadline', actorRole: 'artist',
+        oldValue: oldDeadline, newValue: normalized,
+        note,
+        orderTimezone: effectiveTz
+      })
+    }
+    if (tzChanged) {
+      recordOrderDateEvent(db, {
+        orderId, field: 'order_timezone', actorRole: 'artist',
+        oldValue: oldTz, newValue: normalizedTz,
+        note,
+        orderTimezone: normalizedTz
+      })
+    }
+
+    return getOrder(orderId)!
+  })()
+}
+
+/** REQ-045：开工日更新附言（仅作日期变更历史 note，不影响列值） */
+export interface StartDateUpdateOptions {
+  dateNote?: string | null
 }
 
 /**
  * v0.26 B: 更新订单开工日
  * startDate: 'YYYY-MM-DD' 字符串 或 null（清除）
+ * REQ-045：值确实变化或附带非空说明时同事务写 order_date_events 真实历史。
  */
-export function updateStartDate(orderId: number, startDate: string | null, expectedVersion?: number): OrderDetail {
-  const order = getOrder(orderId)
-  if (!order) throw new AppError(E.ORDER_NOT_FOUND)
-
-  let normalized: string | null = null
-  if (startDate !== null) {
-    // d3 P2: 正则之外补历法回读（'2026-02-31' 不再被 JS 静默归一化落库）
-    if (!isValidLocalDateString(startDate)) {
-      throw new AppError(E.INVALID_DEADLINE, 400, { value: startDate })
-    }
-    normalized = startDate
-    // #35: 交叉校验——开工日不得晚于截稿日
-    // audit-a P2-2: 与 updateDeadline 对称——deadline 存 UTC，须换算成本地日历日再比
-    if (order.deadline) {
-      const deadlineLocal = toLocalDateString(new Date(String(order.deadline).replace(' ', 'T') + 'Z'))
-      if (normalized > deadlineLocal) {
-        throw new AppError(E.INVALID_START_DATE, 400, { value: startDate })
-      }
-    }
+export function updateStartDate(
+  orderId: number,
+  startDate: string | null,
+  expectedVersion?: number,
+  options?: StartDateUpdateOptions
+): OrderDetail {
+  if (startDate !== null && !isValidLocalDateString(startDate)) {
+    throw new AppError(E.INVALID_DEADLINE, 400, { value: startDate })
   }
-
-  updateOrderChecked(orderId, expectedVersion, 'start_date = ?', normalized)
-
-  return getOrder(orderId)!
+  return db.transaction(() => {
+    const order = getOrder(orderId)
+    if (!order) throw new AppError(E.ORDER_NOT_FOUND)
+    const day = toOrderCalendarDate(order.deadline, order.order_timezone)
+    if (startDate && day && startDate > day) {
+      throw new AppError(E.INVALID_START_DATE, 400, { value: startDate })
+    }
+    updateOrderChecked(orderId, expectedVersion, 'start_date = ?', startDate)
+    recordOrderDateEvent(db, {
+      orderId, field: 'start_date', actorRole: 'artist',
+      oldValue: order.start_date ?? null, newValue: startDate,
+      note: options?.dateNote,
+      orderTimezone: order.order_timezone
+    })
+    return getOrder(orderId)!
+  })()
 }
 
 /**

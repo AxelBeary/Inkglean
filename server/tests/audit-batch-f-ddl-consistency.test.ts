@@ -67,6 +67,10 @@ interface FkRow {
  * 这些都是 DDL 双事实源不该漂移的查询侧索引，存在性断言即可抓住「新装库漏建索引」类真实 bug。
  */
 const KEY_INDEXES: Array<{ table: string; index: string }> = [
+  { table: 'order_payment_installments', index: 'idx_installments_order' },
+  { table: 'events', index: 'idx_events_created' },
+  { table: 'anon_tokens', index: 'idx_anon_tokens_created' },
+  { table: 'reference_uploads', index: 'idx_reference_uploads_created' },
   { table: 'invite_codes', index: 'idx_invite_codes_status' }, // v58
   { table: 'discount_codes', index: 'idx_discount_codes_artist' }, // v32
   { table: 'greeting_templates', index: 'idx_greeting_artist' }, // v06
@@ -416,9 +420,10 @@ describe('审计批 F-6: DDL 双事实源一致性（完整 schema vs v1 起步 
     // 合规整改（legal-audit-20261128）的 v87（orders/artists 各 4 列同意记录）→ 87。
     // 门户展示位（B1）的 v88（artist_showcase）→ 88。
     // 画师悄悄话（B7）的 v89（artist_exposure_daily）→ 89。
-    // 三条已同批合入，故条数 = 链尾版本号 = 89。
+    // REQ-045 W7A 的 v90（order_timezone_and_date_events，订单时区+三轨日期+日期历史）→ 90。
+    // 四条已合入，故条数 = 链尾版本号 = 90。
     // 再加迁移时本条须同步重算——不要跳过、不要删，这条是真防线。
-    expect(MIGRATIONS.length).toBe(89)
+    expect(MIGRATIONS.length).toBe(90)
     database.close()
   })
 })

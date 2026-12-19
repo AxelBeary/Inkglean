@@ -87,7 +87,7 @@
             </div>
             <div v-if="popBar.deadline" class="tl-pop-row">
               <dt>{{ t('dashboard.scheduleSummaryDeadline') }}</dt>
-              <dd>{{ formatDateTime(popBar.deadline) }}</dd>
+              <dd>{{ orderCalendarDay(popBar.deadline, popBar.orderTimezone) ?? popBar.deadline }}</dd>
             </div>
             <div class="tl-pop-row">
               <dt>{{ t('dashboard.scheduleSummaryStatus') }}</dt>
@@ -106,8 +106,8 @@ import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { artistApi } from '../../../api/index'
-import { formatDateTime } from '../../../utils/datetime'
-import { barDaySpan, buildScheduleWindow, localDayKey, parseDeadlineDate } from '../../../utils/schedule-day-aggregate'
+import { orderCalendarDay } from '../../../utils/orderCalendarDay'
+import { barDaySpan, barTone, buildScheduleWindow } from '../../../utils/schedule-day-aggregate'
 import type { ScheduleBar } from '../../../api/types'
 import { useScrollLock } from '../../../composables/useScrollLock'
 
@@ -139,15 +139,8 @@ function computePlaced(bars: ScheduleBar[]): Placed[] {
 }
 const placed = ref<Placed[]>([])
 
-/** 逾期判定：deadline 早于本地今日零点 */
-function isOverdue(bar: ScheduleBar): boolean {
-  if (!bar.deadline) return false
-  // #145-10: 与落位同口径（UTC 存值）
-  return localDayKey(parseDeadlineDate(bar.deadline)) < localDayKey(new Date())
-}
-
 function barClass(bar: ScheduleBar) {
-  if (isOverdue(bar)) return 'tl-over'
+  if (barTone(bar, new Date()) === 'overdue') return 'tl-over'
   if (bar.status === 'pending') return 'tl-pend'
   if (bar.status === 'confirmed') return 'tl-wip2'
   return 'tl-wip'

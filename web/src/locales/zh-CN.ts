@@ -1,7 +1,67 @@
 import toolMessages from '@inkglean/shared/locales/zh-CN'
 
 export default {
+  showcaseNav: {
+    label: '橱窗导航',
+    workbench: '工作台',
+    mine: '我的橱窗',
+    browse: '逛逛',
+    owner: '这是你的公开橱窗',
+    hidden: '你的橱窗已隐藏，访客看不到橱窗内容。',
+    edit: '装修',
+    buyer: '像买家一样看',
+    exitBuyer: '退出访客视角',
+    copy: '复制公开链接',
+    viewShop: '查看橱窗',
+    unavailable: '这件作品已不可用。',
+    openWork: '查看第 {n} 件作品',
+    disabled: '本站未启用画师目录',
+    retry: '重试加载目录',
+    setting: '画师目录',
+    enable: '确认开启画师目录？',
+    disable: '确认关闭画师目录？',
+    impact: '关闭后，本站将隐藏画师目录、精选推荐和逛逛入口。公开橱窗仍可通过链接访问。',
+    saveFailed: '目录设置保存失败，请重试。'
+  },
+  sessionVerification: {
+    failed: '暂时无法确认登录状态，工作台内容已隐藏。请检查网络后重试。',
+    retry: '重新验证',
+    retrying: '正在验证…'
+  },
+  // REQ-045 I04：标准/完整工作台模式（切换入口 + 标准模式首屏薄纸条）
+  workbenchMode: {
+    toggleAria: '切换工作台模式（当前：{mode}）',
+    toggleHint: '标准模式只保留高频导航与精简首屏；完整模式展示全部功能。',
+    currentStandard: '标准模式',
+    currentFull: '完整模式',
+    labelStandard: '标准',
+    labelFull: '完整',
+    moreToggle: '展开更多',
+    stripTitle: '工作台首屏',
+    stripHere: '当前目的地：工作台',
+    stripPending: '有 {n} 单待确认，建议先去处理',
+    stripActive: '有 {n} 单进行中，看看接下来做什么',
+    viewOrders: '查看全部订单',
+    goQueue: '去看排期',
+    emptyHint: '还没有订单，从下面任选一步开始：',
+    manualOrder: '记一单',
+    viewShowcase: '查看我的橱窗',
+    share: '分享我的橱窗',
+    shareAria: '复制我的橱窗公开链接',
+    copied: '链接已复制',
+    // REQ-045 W6-Tools: 空态轻量次级直达入口
+    tryDemo: '演练一单'
+  },
+  // REQ-045 W6-Tools: 本地试样实验室页（骨架对比 + 积木试玩双页签）
+  showcaseLab: {
+    notice: '本地试样实验室：只用虚构样本预览，绝不改动你已发布的橱窗',
+    backToWorkbench: '返回工作台',
+    tabsLabel: '实验室功能切换',
+    tabSkeletons: '三种门面骨架对比',
+    tabBlocks: '键盘/触屏积木排布试玩'
+  },
   errors: {
+    LEGAL_UPDATED: '协议已更新，请阅读并重新同意后再提交。',
     // 认证
     NOT_LOGGED_IN: '未登录',
     SESSION_EXPIRED: '登录已过期，请重新登录',
@@ -48,11 +108,11 @@ export default {
     FINAL_CANNOT_DISABLE: '尾款节点的收款不可关闭',
     FINAL_CANNOT_DELETE: '尾款节点不可删除',
     TRACK_ALREADY_ON: '流程跟踪已开启，请刷新页面查看',
-    NO_WORKFLOW_TEMPLATE: '请先创建工作流模板（至少 1 个节点）',
+    NO_WORKFLOW_TEMPLATE: '请先创建工作流模板（至少 3 个节点）',
     FINAL_READONLY: '不能直接修改尾款比例',
     MAX_INSTALLMENTS: '最多 20 期',
     FINAL_TOO_LOW: '尾款比例不足，无法开启新收款节点',
-    MIN_STAGES: '至少保留 1 个流程节点',
+    MIN_STAGES: '至少保留 3 个流程节点',
     REORDER_LENGTH: '排序数组长度不匹配',
     REORDER_INVALID: '排序数组包含无效节点',
     REORDER_DUPLICATE: '排序数组有重复',
@@ -285,6 +345,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // REQ-028 过渡期：QQ 排队提醒未接通，客户下单页与画师录单页共用同一份说明（单键防两页文案漂移）
     notifyDevTag: '开发中',
     notifyDevHint: '这一项现在还用不了：平台的 QQ 通知通道还在开发中，就算勾上也不会发出任何提醒，所以先灰着、默认不勾。排队位次和订单进度在站内页面随时可看，不影响约稿。',
+    // REQ-045 W7B：订单侧诚实化呈现——只陈述事实（未自动推送），复制查单链接是真实可用的兜底
+    notifyOrderSavedHonesty: '订单已保存，自动通知通道开发中（未自动推送提醒），如需通知买家请复制查单链接发送',
     footer: '拾绘 · 画师约稿平台'
   },
   disclaimer: {
@@ -364,6 +426,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // 812-tools-a: 新工具波 A（报价单/压图改尺寸；改稿计数已随 v128 下架，订单详情改用真实修改记录）
     quote: '报价单',
     imageResize: '压图改尺寸',
+    // REQ-045 W6-Tools: 自助演练单 / 本地试样实验室（工具组菜单项）
+    demoOrder: '演练一单',
+    showcaseLab: '本地试样实验室',
     // REQ-016 C: 侧边栏分组标题
     groupWork: '工作', groupBiz: '经营', groupTools: '工具', groupFront: '门面',
     // 工具箱收纳（纸墨提案 §5.5：导航一个把手 + 四个分类格子）
@@ -695,6 +760,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   },
   // 812-tools-a: 压图改尺寸（工具页文案）
   imageResize: {
+    imageTooLarge: '图片过大，请先缩小尺寸或选择较小的文件。',
     title: '压图改尺寸',
     subtitle: '本地缩放压缩图片，按平台预设导出 WebP，图片不出浏览器',
     chooseFile: '拖入图片，或点击选择',
@@ -777,6 +843,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   },
   // REQ-035 批E: 进度对比拼图（工具页文案）
   puzzle: {
+    exportImagesFailed: '有 {count} 张图片加载失败，无法导出完整拼图。请刷新后重试。',
     title: '进度对比拼图',
     subtitle: '把同一订单的多张图片拼成一张对比图，方便向客户展示进度',
     groupSteps: '拼图设置',
@@ -1435,6 +1502,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     sectionLoadFailed: '部分内容加载失败'
   },
   orderForm: {
+    trackLinkManualCopyHint: '请选中下方的查单链接，手动复制并保存。',
+    trackCardLongPressHint: '长按图片保存查单卡，也可以截屏留存。',
+    preselectExpired: '原选的画风或尺寸已不可用，请重新选择。',
     backHome: '返回主页', title: '我要约稿',
     workflowLabel: '约稿流程',
     descLabel: '需求描述', descPlaceholder: '描述你想要的画面：角色特征、姿势、风格、背景等',
@@ -1467,8 +1537,11 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     refRestoreExpired: '有 {n} 张参考图已失效，请重新上传',
     // R58-6: QQ 跳转 + 复制
     artistQqLabel: '画师QQ', jumpQq: '跳转QQ', copyQq: '复制QQ', qqCopied: 'QQ号已复制', qqJumpHint: '正在唤起 QQ…若未打开，请复制 QQ 号手动添加好友',
-    // F1 围剿：成功态追踪链接（全文 + 复制 + 二维码）
-    saveTrackHint: '请私下保存专属查单链接；持有链接的人可查看订单，请勿公开分享。',
+    // REQ-045 T09：匿名回执持久保存，提醒查单凭证保持私密
+    saveTrackHint: '把查单卡或专属链接私下保存好。持有者可以查看订单，请勿公开分享。',
+    saveTrackCard: '保存查单卡', trackCardSaved: '查单卡已保存，请勿公开分享', trackCardSaveFailed: '查单卡保存失败，请复制查单链接后重试',
+    trackCardBrand: '拾绘 · 私密查单卡', trackCardTitle: '订单进度', trackCardOrderNo: '订单号',
+    trackCardArtist: '画师', trackCardScan: '扫码查看订单进度', trackCardPrivateNote: '此卡含私密查单凭证，请保存好，勿公开分享。',
     copyTrackLink: '复制查单链接', trackLinkCopied: '查单链接已复制', trackQrAlt: '追踪链接二维码',
     trackQrShow: '在其他设备查看', trackQrHide: '收起二维码',
     // R58-2: 分步引导
@@ -1542,6 +1615,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     }
   },
   track: {
+    removeFromHistory: '从查单记录中移除',
+    notFoundGuide: '查单链接可能已失效，请核对链接或向画师索取新链接。',
     backHome: '返回主页', title: '查询进度', search: '查询',
     // F1 围剿：粘贴完整追踪链接（令牌承载身份）
     linkLabel: '追踪链接', linkPlaceholder: '粘贴下单时保存的完整追踪链接',
@@ -1594,11 +1669,35 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     receiptTotal: '合计金额',
     receiptPaid: '已付',
     receiptRemaining: '待付',
-    receiptNote: '逐笔收款明细将在后续版本提供'
+    receiptNote: '逐笔收款明细将在后续版本提供',
+    // REQ-045 W7B（I19/I21）：三轨日期事实卡 + 变更时间线 + 终态中性提示 + 单次 .ics
+    dateFacts: {
+      title: '交付日期',
+      buyerExpected: '买家期望日期',
+      artistDeadline: '画师预计交付日',
+      confirmed: '双方确认交付日',
+      notRecorded: '未记录',
+      tzLabel: '订单时区',
+      icsBtn: '添加到日历 (.ics)',
+      icsRescheduleHint: '若后续改期，请回到查单页重新添加',
+      noTimezone: '未指定订单时区，仅显示原始日期，不提供倒计或日历提醒',
+      cancelledNotice: '本订单已取消，不再推进或提醒交付',
+      deliveredNotice: '本订单已完成交付',
+      historyTitle: '日期变更记录',
+      noteLabel: '附言',
+      fields: {
+        deadline: '画师预计交付日',
+        startDate: '开工日',
+        buyerExpectedDate: '买家期望日期',
+        confirmedDeliveryDate: '双方确认交付日',
+        orderTimezone: '订单时区'
+      }
+    }
   },
 
   // 迁移 v81: 过程稿（客户侧展示 + 画师侧管理；键前缀 preview.）
   preview: {
+    deleteConfirm: '确定删除这张过程稿吗？',
     title: '过程稿',
     alt: '过程稿',
     allowClient: '允许客户查看过程稿',
@@ -1986,9 +2085,25 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // v0.38: 日期卡二合一（REQ-026 §四）——两字段一卡 + 即时保存「排期已同步」+ 剩余天数 chip
     dateCardTitle: '日期',
     deadlineSavedSync: '截稿日已保存，排期已同步',
+    deadlineQueueFailed: '后续修改尚未保存，请核对截稿日、时区和说明后重新保存。',
     startDateSavedSync: '开工日已保存，排期已同步',
     daysLeft: '剩 {n} 天', daysOverdue: '逾期 {n} 天', daysToday: '今天截稿',
     dateSyncNote: '改期会自动同步到月历与时间条视图',
+    // REQ-045 W7B（I20）：日期卡——订单时区/买家可见说明/只读事实/变更流水；I24：导出脱敏摘要
+    exportSummaryBtn: '导出脱敏摘要',
+    orderTimezoneLabel: '订单时区',
+    orderTimezonePlaceholder: '选择或输入 IANA 时区',
+    orderTimezoneInvalid: '该时区不是合法 IANA 时区',
+    orderTimezoneUnsetNote: '未设置订单时区：仅记录原始日期，不做倒计/逾期判断',
+    dateNoteLabel: '买家可见变更说明',
+    dateNotePlaceholder: '可选，最多 200 字',
+    saveDeadlineBtn: '保存预计日期与说明',
+    buyerExpectedDateLabel: '买家期望日期',
+    confirmedDeliveryDateLabel: '双方确认交付日',
+    confirmedDateNote: '修改预计日期不会覆盖双方确认交付日',
+    dateHistoryTitle: '日期变更记录',
+    dateFieldDeadline: '预计交付日', dateFieldStartDate: '开工日', dateFieldBuyerExpected: '买家期望日期', dateFieldConfirmedDelivery: '双方确认交付日', dateFieldOrderTimezone: '订单时区',
+    dateHistoryActorArtist: '画师', dateHistoryActorClient: '买家', dateHistoryActorSystem: '系统',
     // R58-6: QQ 跳转 + 复制
     jumpQq: '跳转QQ', copyQq: '复制QQ', qqCopied: '客户QQ已复制',
     // F1 围剿：画师补发客户追踪链接（新令牌作废旧令牌，旧链接失效）
@@ -2082,6 +2197,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     reorderConfirm: '去录新单'
   },
   manualOrder: {
+    quotePending: '正在更新报价，请稍后再提交。',
     title: '手动录单', hint: '也可以直接粘贴客户的QQ消息，自动识别QQ号与金额、日期线索。',
     leftTitle: '客户信息', rightTitle: '价格信息',
     clientQq: '客户QQ号', clientQqPlaceholder: '5-15 位数字',
@@ -2090,6 +2206,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     usage: '用途', rush: '加急',
     totalPrice: '总价', finalPrice: '最终价格（元）', finalPriceHint: '可手动修改，留空则使用计算价',
     priceDetail: '明细',
+    enterPrice: '填金额或选无偿',
     desc: '需求描述', descPlaceholder: '从QQ聊天中复制客户的需求描述',
     // 818-D: 备注（再来一单回填源单备注；创建后写入新单）
     note: '备注（选填）', notePlaceholder: '需要跟单记录的备注信息（如沟通要点、线下约定）',
@@ -2136,6 +2253,14 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     freeOrder: '本单无偿',
     freeOrderHint: '勾选后不收款：不写价格与增项价，已选尺寸照常记录',
     freeOrderState: '本单无偿 · 不收款',
+    // I05 (REQ-045 T07): 高级报价折叠摘要（折叠时一眼核对生效中的加价因子）
+    pricingExpand: '展开高级报价选项', pricingCollapse: '收起高级报价选项',
+    pricingSummaryBase: '基础报价',
+    pricingSummaryPercent: '{name} +{percent}%',
+    pricingSummaryRegularCount: '增项 {n} 项',
+    pricingSummaryRegularAmount: '增项 {n} 项 {amount}',
+    pricingSummaryCustomCount: '自定义增项 {n} 项',
+    pricingSummaryCustomAmount: '自定义增项 {n} 项 {amount}',
     // F6: 录单草稿（localStorage 暂存 + 恢复提示）
     draftFound: '发现未提交的录单草稿，是否恢复？',
     draftRestored: '已恢复草稿',
@@ -2154,6 +2279,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // 818-D: 再来一单预填
     reorderSourceFailed: '读取原订单失败：{message}',
     reorderPrefilled: '已带入订单 {no} 的信息，可修改',
+    reorderDraftChanged: '草稿已变更，本次未带入原订单信息。',
     // 819-J 二期: 参考图预填降级/截断
     reorderNoRefs: '源单没有参考图',
     reorderRefsTruncated: '参考图超过 {count} 张，仅带入前 {count} 张',
@@ -2219,6 +2345,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   },
   // v0.32 REQ-023 Phase1: 画风管理 + 增项库
   styleManage: {
+    inactiveCannotBeDefault: '请先启用该画风，再设为默认。',
     tabTemplates: '增项库', confirmTitle: '确认',
     // 增项库（SPEC-PRICE-2：类别/控件/计价方式/数量上限全维度管理）
     tplIntro: '普通增项、用途、加急统一在这里维护，再到「画风与价格」页挂到各画风。',
@@ -2340,6 +2467,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     sizeSummaryLabel: '已配增项', sizeSummaryEmpty: '未启用增项（可拖入上方胶囊）'
   },
   artworks: {
+    uploadBatchFailedAll: '{failed} 张作品均未上传成功，请重试',
+    uploadBatchPartial: '已上传 {ok} 张，另有 {failed} 张上传失败',
+    uploadBatchDone: '已上传 {ok} 张作品',
     title: '作品管理', dragUpload: '拖拽图片到此处，或点击上传作品',
     tip: '支持 JPG / PNG / WebP / GIF，建议尺寸 ≥ 800px', empty: '暂无作品',
     emptyHint: '上传图片后，作品会展示在这里',
@@ -2390,6 +2520,10 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     tabDisplay: '显示与字号',
     groupNotify: '通知',
     groupDashboard: '仪表盘',
+    // REQ-045 W6：布局模板分享面板（导出/导入）
+    groupTemplateTransfer: '布局模板分享',
+    templateApplied: '已应用导入的布局模板',
+    templatePartial: '首页布局已保存，橱窗更新失败。{reason}',
     groupFont: '字号',
     groupAppearance: '外观',
     groupAnimation: '动画',
@@ -2485,7 +2619,12 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     pageAlignCenter: '居中',
     pageAlignFull: '撑满',
     pageMaxLabel: '最大宽度',
-    pageMaxDesc: '仅左置/居中档生效。'
+    pageMaxDesc: '仅左置/居中档生效。',
+    // I11：撤销上一步 + 键盘上移/下移（拖拽排序的可达替代）
+    undo: '撤销上一步',
+    undoAria: '撤销上一步改动',
+    moveUpAria: '上移{name}',
+    moveDownAria: '下移{name}'
   },
   settings: {
     title: '主页设置', tabProfile: '基本资料', tabShowcase: '主页展示', tabTemplate: '模板与风格',
@@ -2591,6 +2730,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     paletteMoss: '苔', paletteMossDesc: '深绿自然，温润',
   },
   workflow: {
+    minStagesHint: '流程至少保留 {min} 个节点。',
+    minStagesGuard: '至少需要 {min} 个流程节点才能保存。',
     stageList: '流程节点', paymentBar: '收款比例', overview: '流程全览',
     addPlaceholder: '新节点名称，如「细化确认」', final: '尾款', auto: '自动',
     deleteHint: '确定删除此节点？', deletePayHint: '此节点收款比例 {pct}% 将并入尾款，确定删除？',
@@ -2882,7 +3023,58 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       downloaded: '诊断包已下载', downloadFailed: '诊断包下载失败', downloadTimeout: '下载超时，请重试',
       diskNote: '仅供参考',
       statusOk: '正常', statusWarn: '警告', statusFail: '异常',
-      emptyHint: '点击「开始检查」运行 8 项系统检查'
+      statusUnknown: '未知', statusStale: '已过期',
+      emptyHint: '点击「开始检查」运行 8 项系统检查',
+      // REQ-045 I06: 检查时点与新鲜度标签（结果为时点快照，超过 5 分钟视为过期）
+      checkedAtLabel: '本次检查完成', checkedAtHint: '结果为检查时点的快照，超过 5 分钟视为过期，不代表当前状态',
+      freshTag: '刚检查', staleTag: '已过期，建议重新检测',
+      // REQ-045 I06: 分项卡元数据（来源 / 影响范围 / 建议动作）
+      sourceLabel: '检查来源', impactLabel: '影响范围', actionLabel: '建议动作',
+      sourceInternal: '站内实时自检', sourceUncovered: '未覆盖',
+      impact: {
+        db: '订单、留言与画师等全部业务数据的读写',
+        migration: '数据库结构版本，落后时新功能字段缺失',
+        uploads: '参考图与过程稿上传落盘',
+        disk: '上传与备份的剩余空间，低于水位时上传被拒',
+        integrity: '订单关联数据一致性，孤儿记录需人工修复',
+        backup: '灾难恢复能力，取决于备份是否最新',
+        secret: '会话令牌安全，弱密钥生产环境将拒绝启动',
+        node: '运行环境版本（信息项）',
+        fallback: '该项影响范围暂无说明'
+      },
+      action: {
+        db: '若异常：检查数据库文件与磁盘挂载后重试',
+        migration: '若落后：在服务器执行更新命令应用迁移',
+        uploads: '若不可访问：检查上传目录权限与挂载',
+        disk: '若低于水位：清理或扩容磁盘后再开放上传',
+        integrity: '若有孤儿记录：核对订单数据并人工修复',
+        backup: '若过期：运行备份脚本并确认定时任务',
+        secret: '若为弱值：更换强随机 SESSION_SECRET 后重启',
+        node: '信息项，无需处理',
+        fallback: '展开详情排查，或联系运维'
+      },
+      // REQ-045 I06: 未覆盖能力（如实占位，恒未知，不代表正常）
+      uncoveredTitle: '未覆盖能力',
+      uncoveredHint: '以下能力不在站内自检范围内，状态如实标为未知，不代表正常：',
+      uncovered: {
+        notify: {
+          name: '通知推送通道',
+          desc: '服务端推送通道开发中，尚未接入自检',
+          impact: '故障时不会主动通知到人，需主动查看本页',
+          action: '等待推送通道上线后自动纳入自检'
+        },
+        externalProbe: {
+          name: '站外站点探活',
+          desc: '未接入外部探针，站点对外可达性未知',
+          impact: '站点对公网不可达时此处不会告警',
+          action: '如需外部监测，接入探针后在此展示'
+        }
+      },
+      // REQ-045 I06: 总览页站点健康摘要
+      summaryTitle: '站点健康摘要', viewHealth: '前往系统自检',
+      summaryAt: '最近检查：{time}',
+      summaryLoading: '加载中…', summaryNotChecked: '尚未检查',
+      summaryUncovered: '另有 {n} 项未覆盖能力，状态未知'
     },
     // 0818 拍板方案 A：系统更新检查（只读面板）
     update: {
@@ -3382,7 +3574,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
         // B7-F0111：更换管理员留痕动作词条
         admin_transfer: '更换管理员',
         // R-2：导出动作自身的留痕词条
-        admin_actions_export: '导出留痕'
+        admin_actions_export: '导出留痕',
+        site_capabilities_set: '设置站点能力'
       },
       targetType: {
         report: '举报',
@@ -3391,7 +3584,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
         artist: '画师',
         deliverable: '交付文件',
         // R-2：导出动作留痕的对象类型
-        admin_action: '留痕账本'
+        admin_action: '留痕账本',
+        site: '站点'
       }
     }  },
 
@@ -3533,14 +3727,23 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
 
   // ═══ REQ-043 I2: 开张任务卡（后端标记隐藏，前端不靠 localStorage） ═══
   onboarding: {
-    title: '开张任务卡',
-    subtitle: '开张前先带你逛一遍后台，之后每天用得顺手',
-    tourBtn: '跟我逛一遍后台',
+    title: '{name}，这是你的工作室。想先做什么？',
+    record: '记一单',
+    subtitle: '整理已有订单，不必先开店或配置价目表。',
+    shop: '开个接稿小店',
+    showcase: '展示作品',
+    publicNotice: '上传的作品和保存的价格可能公开，是否展示取决于主页状态、站点目录开关和推荐条件。',
+    showcaseNotice: '只想展示作品？请先确认已暂停接稿。上传作品不会自动暂停接稿。',
+    confirmShop: '知道了，去设置价格',
+    confirmShowcase: '知道了，去管理作品',
+    tourBtn: '逛逛后台',
+    skip: '本次跳过',
     dismiss: '不再提示',
-    // 方案 A（2026-08-21）：首页目录开业门槛引导（口径与后端就绪判定一致）
+    dismissError: '未能关闭提示，请重试。',
+    loadError: '暂时无法读取开张进度。',
+    retry: '重试',
     taskArtwork: '上传至少 1 张作品',
-    taskTier: '设置价格（至少 1 个启用画风带尺寸）',
-    gateNote: '两项都完成后，你的小店会自动出现在平台首页'
+    taskTier: '设置价格（至少 1 个启用画风带尺寸）'
   },
 
   // ═══ 818-E: 后台分步高亮导览（tour） ═══
@@ -3654,5 +3857,282 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     copied: '链接已复制，请粘贴到系统浏览器打开',
     copyFailed: '自动复制失败，请手动复制地址栏链接',
     close: '我知道了'
+  },
+  // REQ-045 I10：橱窗积木编辑器（键盘与触屏等价入口原型，T15/T18）独立命名空间。
+  // zh/en 键路径必须一一对应（check-i18n L-14 拦截）；模板零硬编码中文。
+  editorControlsProto: {
+    label: '橱窗积木编辑器（原型）',
+    insertTypeLabel: '插入积木类型',
+    undo: '撤销',
+    redo: '重做',
+    blockCount: '共 {n} 块积木',
+    keyboardHint: '聚焦卡片后，可用 Alt+↑ / Alt+↓ 调整顺序，焦点会留在原卡片上。',
+    cardLabel: '第 {pos} 位：{title}',
+    moveUp: '上移',
+    moveDown: '下移',
+    toggleSpanToFull: '切换为全宽',
+    toggleSpanToHalf: '切换为半宽',
+    hide: '隐藏',
+    show: '显示',
+    insertBelow: '在下方插入',
+    remove: '移除',
+    hiddenBadge: '已隐藏',
+    spanHalf: '半宽',
+    spanFull: '全宽',
+    moveUpAria: '上移「{title}」',
+    moveDownAria: '下移「{title}」',
+    toggleSpanAriaToFull: '将「{title}」切换为全宽',
+    toggleSpanAriaToHalf: '将「{title}」切换为半宽',
+    hideAria: '隐藏「{title}」',
+    showAria: '显示「{title}」',
+    insertBelowAria: '在「{title}」下方插入{type}',
+    removeAria: '移除「{title}」',
+    announce: {
+      movedUp: '「{title}」已上移到第 {pos} 位',
+      movedDown: '「{title}」已下移到第 {pos} 位',
+      top: '「{title}」已在最上方',
+      bottom: '「{title}」已在最下方',
+      spanFull: '「{title}」已切换为全宽',
+      spanHalf: '「{title}」已切换为半宽',
+      hidden: '「{title}」已隐藏',
+      shown: '「{title}」已显示',
+      inserted: '「{type}」已插入到第 {pos} 位',
+      removed: '「{title}」已移除',
+      undo: '已撤销，当前共 {n} 块积木',
+      redo: '已重做，当前共 {n} 块积木'
+    },
+    blockTypes: {
+      intro: '门面简介',
+      gallery: '作品墙',
+      pricing: '价目表',
+      contact: '联系方式',
+      guestbook: '留言板'
+    }
+  },
+  // ═══ REQ-045 I08 / T14：门面骨架试样（三种骨架对比器 + 脱敏示例素材，独立命名空间） ═══
+  showcasePreview: {
+    label: '门面骨架对比器',
+    note: 'T14 结构原型：三种骨架消费同一份虚构示例素材，仅用于对比浏览路径，不接入任何真实数据。',
+    tablistLabel: '选择门面骨架',
+    tabs: {
+      gallery: '画廊骨架',
+      brand: '品牌骨架',
+      shop: '橱窗骨架'
+    },
+    motion: {
+      off: '减少动效',
+      on: '恢复动效'
+    },
+    shared: {
+      artworks: '示例作品',
+      viewQuote: '关联报价',
+      workDays: '工期约 {n} 天'
+    },
+    gallery: {
+      eyebrow: '独立艺术画廊',
+      heroLabel: '主视觉',
+      gridLabel: '画册网格',
+      quoteTitle: '报价一览',
+      linkedNote: '选中作品后，报价一览会高亮其关联套餐。'
+    },
+    brand: {
+      eyebrow: '品牌官网',
+      navLabel: '章节导航',
+      navWorks: '作品',
+      navPricing: '报价',
+      navProcess: '流程',
+      navRules: '规则',
+      serviceTitle: '服务说明',
+      serviceBody: '从需求沟通到交付验收全程一对一确认，每个阶段都有明确的沟通节点。',
+      worksTitle: '作品',
+      pricingTitle: '报价',
+      processTitle: '委托流程',
+      rulesTitle: '公开规则'
+    },
+    shop: {
+      eyebrow: '商品橱窗',
+      filterLabel: '分类筛选',
+      filterAll: '全部',
+      catPortrait: '人物',
+      catScene: '场景',
+      catEmote: '表情',
+      pick: '选这款',
+      entryPrice: '起价',
+      entrySchedule: '排期',
+      entryCta: '立即选款'
+    },
+    sample: {
+      nickname: '示例画师 · 阿墨（虚构素材）',
+      bio: '专注人物与场景插画的示例门面，喜欢安静的色调与留白。本页所有资料均为原型虚构内容。',
+      status: '营业中',
+      works: {
+        w1: '晨雾',
+        w2: '夜航',
+        w3: '小憩',
+        w4: '远行'
+      },
+      tiers: {
+        t1: '头像立绘',
+        t2: '场景插画',
+        t3: '表情包套组'
+      },
+      tierNotes: {
+        t1: '单人胸像，含简单底色。',
+        t2: '含人物与背景的场景构图。',
+        t3: '一组八枚聊天表情。'
+      },
+      steps: {
+        s1: '需求确认',
+        s2: '草稿沟通',
+        s3: '深入绘制',
+        s4: '交付验收'
+      },
+      stepNotes: {
+        s1: '确认题材、风格与用途',
+        s2: '草稿阶段确认构图',
+        s3: '按确认稿完成上色与细化',
+        s4: '交付终稿与约定文件'
+      },
+      rules: {
+        r1: '约稿前请先阅读本页规则说明。',
+        r2: '商用授权需在下单时注明。',
+        r3: '修改范围以所选套餐说明为准。'
+      },
+      schedule: '约两周内可排新单'
+    }
+  },
+  // ═══ REQ-045 I13: 画师工作台自助演练单（纯内存演示，不产生真实订单与通知） ═══
+  selfDemoOrder: {
+    title: '自助演练单',
+    subtitle: '一步步走通买家下单、画师接单、推进制作到买家查单的完整闭环，全程只是演练。',
+    modeBadge: '演练模式（不产生真实订单与通知）',
+    exit: '退出并清空演练',
+    exitDone: '已退出演练，所有演示状态已清空',
+    stepsLabel: '演练步骤',
+    stepSelect: '选款填需求',
+    stepSubmitted: '下单回执',
+    stepAccepted: '画师接单',
+    stepProgress: '推进制作',
+    stepTrack: '买家查单',
+    selectHint: '像买家一样：先选一个演示档位，再写点需求。这些只存在内存里，不会真的提交。',
+    sizeLabel: '演示档位',
+    sizeAvatar: '头像',
+    sizeHalf: '半身',
+    sizeFull: '全身',
+    priceDisplay: '¥{amount}',
+    briefLabel: '需求描述（可选）',
+    briefPlaceholder: '写下你想约的画面…',
+    sizeRequired: '请先选择一个演示档位',
+    submitBtn: '提交演示单',
+    receiptTitle: '下单回执',
+    receiptOrderNoLabel: '演示单号',
+    receiptSizeLabel: '档位',
+    receiptBriefLabel: '需求描述',
+    receiptDemoNote: '单号带 DEMO- 前缀：这是演示单，与真实订单完全隔离。',
+    boundary: '不占名额 · 不发通知 · 不计入真实订单、收入与统计',
+    acceptHint: '切回画师视角：确认需求后接下这单演练。',
+    acceptBtn: '接下这单演示单',
+    acceptedTitle: '已接单',
+    acceptedHint: '接下来像平时一样，按节点推进制作。',
+    startProgressBtn: '开始推进制作',
+    progressHint: '画师视角：点按钮把订单推进到下一个制作节点。',
+    stagesLabel: '制作节点',
+    stage: { draft: '草稿', line: '线稿', color: '上色', final: '完稿' },
+    progressBtn: '推进到下一节点',
+    progressDone: '已推进到最终节点「完稿」',
+    currentStage: '当前节点：{name}',
+    trackEntryBtn: '以买家视角查看演示进度',
+    trackTitle: '买家视角 · 演示进度',
+    trackOrderNo: '演示单号：{no}',
+    trackNotStarted: '订单已提交，等待画师推进制作节点。',
+    trackFinish: '演练走通了！你已经完整体验一次下单、接单、推进与查单的全流程。',
+    restartBtn: '再演练一次'
+  },
+  // REQ-045 I22：分享模板白名单导入预览与安全恢复面板
+  templateTransfer: {
+    title: '布局模板分享',
+    exportTitle: '导出纯净布局模板',
+    exportHint: '导出内容仅包含板块布局与配色设置，客户信息、联系方式、作品链接等敏感内容一律不会进入文件。',
+    exportBtn: '导出模板 JSON',
+    exportDone: '已生成纯净模板 JSON',
+    copyBtn: '复制 JSON',
+    copied: '已复制',
+    strippedList: '导出时已自动剔除字段：{keys}',
+    importTitle: '导入模板 JSON',
+    importHint: '粘贴他人分享的模板 JSON，先预览将要应用的布局与配色，确认后才会生效。',
+    importPlaceholder: '粘贴模板 JSON…',
+    previewBtn: '预览模板',
+    previewTitle: '导入预览（尚未应用）',
+    changesTitle: '将应用的设置',
+    droppedTitle: '已安全剔除的未知字段',
+    unknownPanelsTitle: '已忽略的未知板块',
+    noChanges: '模板中没有可应用的设置。',
+    confirmBtn: '确认应用',
+    cancelBtn: '取消预览',
+    fieldOrder: '板块顺序',
+    fieldHidden: '隐藏板块',
+    fieldWidth: '板块宽度',
+    fieldDensity: '显示行数',
+    fieldScheduleStyle: '排期款式',
+    fieldGreetStyle: '问候卡款式',
+    fieldPageAlign: '页面位置',
+    fieldPageMax: '页面宽度',
+    fieldTemplate: '主页模板',
+    fieldPalette: '主页配色',
+    fieldAccent: '强调色',
+    valueNone: '无',
+    valueHalf: '半行',
+    valueFull: '整行',
+    valueAll: '全部',
+    valueRows: '{n} 行',
+    errorTooLarge: '内容超过 64KB 上限，已拒绝解析。',
+    errorInvalidJson: '不是合法的 JSON 文本，请检查后重试。',
+    errorNotObject: '顶层必须是 JSON 对象，已拒绝。',
+    errorFormatMismatch: '格式标识不匹配，这不是有效的布局模板包。',
+    errorProto: '检测到危险字段（原型污染），已整包拒绝。'
+  },
+  orderSummaryExport: {
+    title: '订单记录摘要（脱敏）',
+    siteLabel: '站点',
+    recordSourceLabel: '记录来源',
+    recordSourceValue: '仅本站留存记录',
+    generatedAtLabel: '生成时间',
+    disclaimerLabel: '免责声明',
+    sectionOrderFacts: '订单事实',
+    orderNoLabel: '订单号',
+    statusLabel: '状态',
+    tierLabel: '档位',
+    artistLabel: '画师',
+    createdAtLabel: '创建时间',
+    updatedAtLabel: '最后更新',
+    stageLabel: '当前节点',
+    sectionPricing: '金额记录',
+    finalPriceLabel: '最终价格',
+    freeOrderTag: '无偿单',
+    freeOrderNote: '未记录价格，无偿单不代表 0 元',
+    paidLabel: '已收金额',
+    extraItemLabel: '附加工作项 {n}（{name}）',
+    extraPriceUnrecorded: '未计价',
+    noExtraItems: '附加工作项：无记录',
+    sectionDateFacts: '日期事实',
+    deadlineLabel: '截稿日（原始记录）',
+    startDateLabel: '开工日（原始记录）',
+    timezoneLabel: '订单时区',
+    timezoneUnconfirmed: '未确认',
+    timezoneUnconfirmedNote: '时区未确认，仅显示原始记录日期，不做倒计/逾期判断。',
+    calendarNoteLabel: '日历日说明',
+    sectionStatements: '单方记录说明',
+    statementMeta: '{actor} · {time}',
+    noStatements: '无',
+    notRecorded: '未记录',
+    empty: '暂无摘要数据',
+    closeBtn: '关闭',
+    copyBtn: '复制纯文本摘要',
+    downloadBtn: '下载摘要 (.txt)'
+  },
+  styleSort: {
+    reorderLabel: '调整画风顺序',
+    moveUp: '上移画风',
+    moveDown: '下移画风'
   }
 }

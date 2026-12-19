@@ -14,6 +14,7 @@
 // ============================================
 import { resolve, join, relative } from 'path'
 import { existsSync, readdirSync, statSync, renameSync, rmdirSync, mkdirSync, rmSync } from 'fs'
+import { readdir } from 'fs/promises'
 import type { FastifyBaseLogger } from 'fastify'
 import db from './connection.js'
 
@@ -85,7 +86,6 @@ export function createOrphanUploadGc(log: FastifyBaseLogger): () => Promise<void
         }
         return refs
       })
-      let refs = collectDbRefs()
 
       // R-6（审计批E）：孤儿回收窗口 24h → 72h。
       // 复合炸弹：手工恢复旧 DB 备份后，备份时点之后新上传且已关联订单的文件在新 DB 里「无引用」，
@@ -94,16 +94,20 @@ export function createOrphanUploadGc(log: FastifyBaseLogger): () => Promise<void
       const now = Date.now()
       let recycled = 0, freed = 0
 
-      const walk = (dir: string) => {
-        const files: string[] = []
-        for (const e of readdirSync(dir, { withFileTypes: true })) {
+      // 异步递归遍历上传目录（fs/promises.readdir），避免大目录同步阻塞主线程
+      const files: string[] = []
+      const directories: string[] = []
+      const walk = async (dir: string): Promise<void> => {
+        const entries = await readdir(dir, { withFileTypes: true })
+        for (const e of entries) {
           // 跳过回收站目录，不参与 GC 扫描
           if (e.name === RECYCLE_BIN) continue
           const full = join(dir, e.name)
-          if (e.isDirectory()) files.push(...walk(full))
-          else files.push(full)
+          if (e.isDirectory()) {
+            await walk(full)
+            directories.push(full)
+          } else files.push(full)
         }
-        return files
       }
 
       // 回收站日期子目录：.recycle-bin/YYYY-MM-DD/
@@ -131,22 +135,28 @@ export function createOrphanUploadGc(log: FastifyBaseLogger): () => Promise<void
         }
       }
 
+      await walk(UPLOAD_ROOT)
+      let refs = collectDbRefs()
+      let refsStale = false
       let skippedFiles = 0
       let processed = 0
-      for (const absPath of walk(UPLOAD_ROOT)) {
+      for (const absPath of files) {
         const rel = relative(UPLOAD_ROOT, absPath).replace(/\\/g, '/')
-        // F0066: 每 200 个文件让出一次事件循环，避免长尾同步 rename/stats 独占主线程。
-        // 让出期间业务写入可能落库新引用，旧快照随之失效——重取 refs 后再判当前文件，
-        // 否则「仍无引用」的结论可能是让出前（甚至整轮开始前）的旧账。
+        // 让出后可能有新引用，只在准备回收候选文件时重新取快照。
         if (++processed % 200 === 0) {
-          await new Promise<void>(resolve => setImmediate(resolve))
-          refs = collectDbRefs()
+          await new Promise<void>(resolveImmediate => setImmediate(resolveImmediate))
+          refsStale = true
         }
         if (refs.has(rel)) continue
         try {
           // d3 P2: 单文件瞬时错误（walk 期间被外部删除/权限）跳过并计数，不中止整轮回收
           const st = statSync(absPath)
           if (now - st.mtimeMs < MIN_AGE_MS) continue
+          if (refsStale) {
+            refs = collectDbRefs()
+            refsStale = false
+            if (refs.has(rel)) continue
+          }
           const size = st.size
           // 移入回收站，保留原始相对路径结构
           const dest = join(recycleBinDay, rel)
@@ -162,16 +172,10 @@ export function createOrphanUploadGc(log: FastifyBaseLogger): () => Promise<void
         log.warn(`孤儿文件回收: ${skippedFiles} 个文件因瞬时错误跳过，下轮重试`)
       }
 
-      const removeEmptyDirs = (dir: string) => {
-        for (const e of readdirSync(dir, { withFileTypes: true })) {
-          if (e.isDirectory() && e.name !== RECYCLE_BIN) {
-            const full = join(dir, e.name)
-            removeEmptyDirs(full)
-            try { rmdirSync(full) } catch { /* not empty */ }
-          }
-        }
+      // 使用遍历时记录的子目录优先顺序，避免同步再扫整棵目录树。
+      for (const dir of directories) {
+        try { rmdirSync(dir) } catch { /* not empty */ }
       }
-      removeEmptyDirs(UPLOAD_ROOT)
 
       if (recycled > 0) log.info(`孤儿文件回收: 移入回收站 ${recycled} 个，释放 ${(freed / 1024 / 1024).toFixed(1)} MB`)
     } catch (err) {

@@ -62,6 +62,20 @@ afterEach(() => {
 })
 
 describe('OrderList 复合筛选与请求切换', () => {
+  it('复合筛选正确选中，切换时保留旧行直到请求完成', async () => {
+    const list = mountList()
+    await flushPromises()
+    expect(list.wrapper.get<HTMLInputElement>('input[value="active"]').element.checked).toBe(true)
+    const request = pendingPage()
+    getOrders.mockReturnValueOnce(request.promise)
+    await list.select('pending')
+    expect(list.orderNos()).toEqual(['A01', 'B02'])
+    expect(list.wrapper.find('.order-skeleton-rows').exists()).toBe(false)
+    request.resolve({ items: [], total: 0 })
+    await flushPromises()
+    expect(list.wrapper.find('.ol-empty').exists()).toBe(true)
+  })
+
   it('清空后只发起一次查询，输入事件不会再次刷新', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
     const list = mountList()

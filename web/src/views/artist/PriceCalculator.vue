@@ -213,6 +213,15 @@ function initAddonDefaults() {
 
 function setAddon(id: number, patch: Partial<AddonSelState>) {
   if (!addonSel[id]) addonSel[id] = { toggled: false, quantity: 0 }
+  // 对齐其他报价入口：用途（usage）/ 加急（rush）同类别单选互斥
+  const target = availableAddons.value.find(a => a.id === id)
+  if (patch.toggled && target && (target.category === 'usage' || target.category === 'rush')) {
+    for (const other of availableAddons.value) {
+      if (other.id !== id && other.category === target.category && addonSel[other.id]?.toggled) {
+        addonSel[other.id].toggled = false
+      }
+    }
+  }
   Object.assign(addonSel[id], patch)
   scheduleCalc()
 }

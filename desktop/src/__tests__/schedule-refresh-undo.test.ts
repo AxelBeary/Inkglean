@@ -27,7 +27,6 @@ it.each(['正常提交', '响应缺版本', '切换账号'])('时间条改期中
   const startDate = dateKey(new Date())
   const row = { id: 1, client_name: 'C1', status: 'pending', startDate, deadline: shiftDate(startDate, 3), version: 1 }
   const newDeadline = shiftDate(startDate, 4)!
-  const sentDeadline = dateKey(new Date(newDeadline)) === newDeadline ? newDeadline : new Date(newDeadline + 'T00:00:00').toISOString()
   let commit!: () => void
   const gate = new Promise<void>(resolve => { commit = resolve })
   const snapshots: number[] = []
@@ -58,7 +57,7 @@ it.each(['正常提交', '响应缺版本', '切换账号'])('时间条改期中
     const width = () => root.querySelector<HTMLElement>('.tl-bar')!.style.width
     const before = width()
     root.querySelector('.tl-handle--end')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
-    expect(queue.updateDeadline).toHaveBeenCalledWith(1, sentDeadline, { version: 1 })
+    expect(queue.updateDeadline).toHaveBeenCalledWith(1, newDeadline, { version: 1 })
     const refresh = root.querySelector<HTMLButtonElement>('[aria-label="重载数据"]')!
     refresh.click()
     if (scenario === '响应缺版本') refresh.click()
@@ -75,7 +74,7 @@ it.each(['正常提交', '响应缺版本', '切换账号'])('时间条改期中
       expect(sched.orders[0]).toMatchObject({ who: 'C2', deadline: shiftDate(startDate, 3), version: 10 })
       expect(snapshots).toEqual([1, 10])
     } else {
-      expect(sched.orders[0]).toMatchObject({ deadline: sentDeadline, version: 2 })
+      expect(sched.orders[0]).toMatchObject({ deadline: newDeadline, version: 2 })
       expect(width()).not.toBe(before)
       expect(snapshots).toEqual([1, 2])
     }

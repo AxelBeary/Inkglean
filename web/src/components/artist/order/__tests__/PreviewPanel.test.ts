@@ -9,6 +9,7 @@ const h = vi.hoisted(() => ({
   addPreview: vi.fn(),
   updatePreview: vi.fn(),
   deletePreview: vi.fn(),
+  confirm: vi.fn(),
   updateSettings: vi.fn(),
   refresh: vi.fn(),
   upload: vi.fn(),
@@ -36,6 +37,7 @@ vi.mock('../../../../api/index.js', () => ({
 }))
 
 vi.mock('element-plus', () => ({
+  ElMessageBox: { confirm: h.confirm },
   ElMessage: { success: h.success, error: h.error, warning: h.warning, info: vi.fn() }
 }))
 
@@ -194,9 +196,14 @@ describe('PreviewPanel 过程稿管理（迁移 v81）', () => {
     wrapper.unmount()
   })
 
-  it('删除：调用 DELETE 并移除该行', async () => {
+  it('删除：取消时保留过程稿，确认才调用 DELETE 并移除该行', async () => {
     const wrapper = mountPanel()
     await flushPromises()
+
+    h.confirm.mockRejectedValueOnce('cancel').mockResolvedValueOnce('confirm')
+    await wrapper.find('.preview-item-del').trigger('click')
+    await flushPromises()
+    expect(h.deletePreview).not.toHaveBeenCalled()
 
     await wrapper.find('.preview-item-del').trigger('click')
     await flushPromises()

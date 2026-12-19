@@ -867,15 +867,15 @@ describe('订单服务 (Order Service)', () => {
 
     // o1: 3 天后到期（应出现）
     const d3 = new Date(Date.now() + 3 * 24 * 60 * 60 * 1000).toISOString()
-    orderService.updateDeadline(o1.id, d3)
+    orderService.updateDeadline(o1.id, d3, undefined, { orderTimezone: 'UTC' })
 
     // o2: 10 天后到期（超出 7 天，不出现）
     const d10 = new Date(Date.now() + 10 * 24 * 60 * 60 * 1000).toISOString()
-    orderService.updateDeadline(o2.id, d10)
+    orderService.updateDeadline(o2.id, d10, undefined, { orderTimezone: 'UTC' })
 
     // o3: 已取消（不出现）
     const d1 = new Date(Date.now() + 1 * 24 * 60 * 60 * 1000).toISOString()
-    orderService.updateDeadline(o3.id, d1)
+    orderService.updateDeadline(o3.id, d1, undefined, { orderTimezone: 'UTC' })
     orderService.updateOrderStatus(o3.id, 'cancelled')
 
     const upcoming = orderStatsService.getUpcomingDeadlines(artist.id)
@@ -900,7 +900,9 @@ describe('订单服务 (Order Service)', () => {
     orderService.updateOrderStatus(o3.id, 'wip')
     const today = new Date()
     today.setHours(12, 0, 0, 0)
-    orderService.updateDeadline(o3.id, today.toISOString())
+    orderService.updateDeadline(o3.id, today.toISOString(), undefined, {
+      orderTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone
+    })
 
     const stats = orderStatsService.getArtistStats(artist.id)
     // pending(1) + wip今天截稿(1) = 2

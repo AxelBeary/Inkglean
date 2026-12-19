@@ -44,6 +44,15 @@
       <el-descriptions-item :label="$t('orderDetail.colTime')" :span="narrow ? 1 : 2">{{ formatDate(order.created_at) }}</el-descriptions-item>
       <el-descriptions-item :label="$t('orderDetail.colDesc')" :span="narrow ? 1 : 2">{{ order.description || $t('common.none') }}</el-descriptions-item>
     </el-descriptions>
+    <!-- REQ-045 W7B：通知诚实状态条——只陈述事实（未自动推送），复制查单链接是真实可用兑底；
+         绝不伪造发送成功/失败/重试等假状态，不新增假 API -->
+    <div class="od-notify-honesty">
+      <el-tag type="info" size="small">{{ $t('common.notifyDevTag') }}</el-tag>
+      <span class="od-notify-honesty-text">{{ $t('common.notifyOrderSavedHonesty') }}</span>
+      <el-button size="small" text type="primary" :loading="regeneratingToken" @click="emit('regenerate-link')">
+        {{ $t('orderDetail.copyTrackLink') }}
+      </el-button>
+    </div>
     <!-- F9 客户快查卡（发布前待办清单第 6 项·网页端回流）：复用录单页 mo-client-card 同款视觉，
          有标记/汇总才显示；数据随 order.client_qq 变化查 getToolsClient，失败静默不吵
          （查数逻辑仍留在父组件 OrderDetail：clientProfile/clientSummary 经 props 下发） -->
@@ -136,4 +145,17 @@ onUnmounted(() => narrowQuery.removeEventListener('change', syncNarrow))
 /* R58-6: 客户 QQ 跳转 + 复制 */
 .client-qq-row { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; }
 .client-qq-row .el-button { padding: 2px 6px; height: auto; }
+
+/* REQ-045 W7B: 通知诚实状态条（克制纸墨视觉：灰标 + 事实文案 + 复制查单链接兑底） */
+.od-notify-honesty {
+  margin: 12px 0 0;
+  padding: 8px 12px;
+  display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
+  background: var(--paper2);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  font-size: calc(var(--font-scale, 1) * 12px);
+}
+.od-notify-honesty-text { color: var(--ink2); line-height: 1.5; }
+.od-notify-honesty .el-button { padding: 2px 6px; height: auto; }
 </style>

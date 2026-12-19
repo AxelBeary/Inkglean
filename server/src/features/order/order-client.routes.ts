@@ -16,6 +16,7 @@ import { withIdempotency, readIdempotencyKey } from '../../shared/idempotency.js
 import { assertConsent } from '../legal/consent.js'
 import { CONSENT_LOCALES } from '../../shared/legal-versions.js'
 import { resolveAnonToken } from '../tracking/tracking.service.js'
+import { listOrderDateEvents } from './order-date-events.service.js'
 import db from '../../db/connection.js'
 import type { OrderDetail } from '../../types/entities.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
@@ -299,6 +300,12 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
       payments: orderService.getOrderPayments(order.id),
       // 截稿日（无则 null）
       deadline: order.deadline ?? null,
+      // REQ-045（v90）：三轨日期 + 真实日期变更历史——只下发本单事实字段，
+      // artist_note / 内部隐私一律不进本响应（本对象是手写白名单，无 o.* 透传）
+      orderTimezone: order.order_timezone ?? null,
+      buyerExpectedDate: order.buyer_expected_date ?? null,
+      confirmedDeliveryDate: order.confirmed_delivery_date ?? null,
+      dateHistory: listOrderDateEvents(db, order.id),
       // SPEC-004: 排队分区信息
       queueZone: order.queue_zone || 'formal',
       // L-5（审计 七#1）: 后端不再硬编码「排队中」中文绕过 i18n——只下发状态键与位次，

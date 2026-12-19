@@ -58,6 +58,7 @@ describe('近 7 日排期 (getSchedule)', () => {
   it('TC-SCHED-02: 窗口内 start_date 入选并返回契约形状', () => {
     const o = seedOrder(artist.id, { order_no: 'SCH-001', status: 'wip', client_name: '客户A' })
     setDates(o, { startDate: localDateStr(0) })
+    db.prepare("UPDATE orders SET order_timezone = 'America/New_York' WHERE id = ?").run(o.id)
 
     const result = dashboard.getSchedule(artist.id) as ScheduleBar[]
     expect(result).toHaveLength(1)
@@ -68,6 +69,7 @@ describe('近 7 日排期 (getSchedule)', () => {
       status: 'wip',
       startDate: localDateStr(0),
       deadline: null,
+      orderTimezone: 'America/New_York',
       stageName: null,
       styleName: null,
       sizeName: null
@@ -212,6 +214,7 @@ describe('近 7 日排期接口（路由层）', () => {
         status: 'wip',
         startDate: localDateStr(0),
         deadline: null,
+        orderTimezone: null,
         stageName: null,
         styleName: null,
         sizeName: null

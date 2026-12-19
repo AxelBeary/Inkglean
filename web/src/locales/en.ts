@@ -1,5 +1,65 @@
 export default {
+  showcaseNav: {
+    label: 'Showcase navigation',
+    workbench: 'Workspace',
+    mine: 'My showcase',
+    browse: 'Explore',
+    owner: 'This is your public showcase',
+    hidden: 'Your showcase is hidden. Visitors cannot see its contents.',
+    edit: 'Customize',
+    buyer: 'View as a buyer',
+    exitBuyer: 'Exit buyer view',
+    copy: 'Copy public link',
+    viewShop: 'View showcase',
+    unavailable: 'This work is no longer available.',
+    openWork: 'View work {n}',
+    disabled: 'The artist directory is disabled on this site.',
+    retry: 'Retry directory',
+    setting: 'Artist directory',
+    enable: 'Enable the artist directory?',
+    disable: 'Disable the artist directory?',
+    impact: 'Turning this off hides the directory, featured artists and Explore links. Public showcases remain accessible by direct link.',
+    saveFailed: 'Could not save the directory setting. Please try again.'
+  },
+  sessionVerification: {
+    failed: 'Your sign-in could not be verified. Workspace content is hidden. Check your connection and try again.',
+    retry: 'Retry verification',
+    retrying: 'Verifying…'
+  },
+  // REQ-045 I04: standard/full workbench mode (toggle entry + standard-mode home strip)
+  workbenchMode: {
+    toggleAria: 'Switch workbench mode (current: {mode})',
+    toggleHint: 'Standard mode keeps only high-frequency navigation and a lighter home; full mode shows everything.',
+    currentStandard: 'Standard mode',
+    currentFull: 'Full mode',
+    labelStandard: 'Standard',
+    labelFull: 'Full',
+    moreToggle: 'Show more',
+    stripTitle: 'Workbench home',
+    stripHere: 'You are at: Workbench',
+    stripPending: '{n} order(s) awaiting confirmation — handle them first',
+    stripActive: '{n} active order(s) in progress — see what is next',
+    viewOrders: 'View all orders',
+    goQueue: 'Go to schedule',
+    emptyHint: 'No orders yet — pick a step below to start:',
+    manualOrder: 'Log an order',
+    viewShowcase: 'View my showcase',
+    share: 'Share my showcase',
+    shareAria: 'Copy my public showcase link',
+    copied: 'Link copied',
+    // REQ-045 W6-Tools: lightweight secondary entry in the empty state
+    tryDemo: 'Run a demo order'
+  },
+  // REQ-045 W6-Tools: local sample lab page (skeleton comparison + block editor sandbox tabs)
+  showcaseLab: {
+    notice: 'Local sample lab: previews fictional samples only and never touches your published showcase',
+    backToWorkbench: 'Back to workbench',
+    tabsLabel: 'Lab feature switch',
+    tabSkeletons: 'Compare three showcase skeletons',
+    tabBlocks: 'Keyboard/touch block layout playground'
+  },
   errors: {
+    LEGAL_UPDATED: 'The terms have changed. Please review and accept them again before submitting.',
     // Auth
     NOT_LOGGED_IN: 'Not logged in',
     SESSION_EXPIRED: 'Session expired, please log in again',
@@ -46,11 +106,11 @@ export default {
     FINAL_CANNOT_DISABLE: 'Cannot disable payment on final stage',
     FINAL_CANNOT_DELETE: 'Cannot delete final payment stage',
     TRACK_ALREADY_ON: 'Process tracking is already enabled. Please refresh the page to view it.',
-    NO_WORKFLOW_TEMPLATE: 'Please create a workflow template first (at least 1 stage)',
+    NO_WORKFLOW_TEMPLATE: 'Please create a workflow template first (at least 3 stages)',
     FINAL_READONLY: 'Cannot modify final payment ratio directly',
     MAX_INSTALLMENTS: 'Maximum 20 installments',
     FINAL_TOO_LOW: 'Final payment ratio too low to add new payment stage',
-    MIN_STAGES: 'At least 1 stage required',
+    MIN_STAGES: 'At least 3 stages required',
     REORDER_LENGTH: 'Reorder array length mismatch',
     REORDER_INVALID: 'Reorder array contains invalid stage',
     REORDER_DUPLICATE: 'Reorder array has duplicates',
@@ -283,6 +343,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // REQ-028 interim: the QQ queue-reminder channel is not wired up yet; one shared copy for both order pages
     notifyDevTag: 'In development',
     notifyDevHint: "This option isn't usable yet: the platform's QQ notification channel is still in development, so nothing would be sent even if it were checked — it is greyed out and unchecked by default. Your queue position and order progress are always visible on the site, so your commission is unaffected.",
+    // REQ-045 W7B: order-side honesty copy — states the fact only (nothing was auto-pushed); copying the tracking link is the real fallback
+    notifyOrderSavedHonesty: 'Order saved. The automatic notification channel is still in development (no reminder was auto-pushed) — to notify your client, copy the tracking link and send it to them.',
     footer: 'Inkglean · Artist Commission Platform'
   },
   disclaimer: {
@@ -362,6 +424,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // 812-tools-a: new tools wave A (quote / revision counter / image resize)
     quote: 'Quote',
     imageResize: 'Image Resize',
+    // REQ-045 W6-Tools: self demo order / local sample lab (tools group menu items)
+    demoOrder: 'Run a demo order',
+    showcaseLab: 'Local Sample Lab',
     // REQ-016 C: sidebar group titles
     groupWork: 'Work', groupBiz: 'Business', groupTools: 'Tools', groupFront: 'Storefront',
     // Toolbox reorganization (Paper-Ink proposal §5.5: one drawer handle + four category slots)
@@ -694,6 +759,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   // 812-tools-a: Image resize (tools page copy)
   imageResize: {
+    imageTooLarge: 'This image is too large. Reduce its dimensions or choose a smaller file.',
     title: 'Image Resize',
     subtitle: 'Resize and compress locally, export WebP with platform presets — images never leave the browser',
     chooseFile: 'Drop an image here, or click to choose',
@@ -776,6 +842,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   // REQ-035 batch E: Progress comparison puzzle (tool page copy)
   puzzle: {
+    exportImagesFailed: 'Could not load {count} images. Refresh the page and try exporting the full collage again.',
     title: 'Progress Comparison',
     subtitle: 'Combine multiple images of one order into a comparison sheet to show progress to clients',
     groupSteps: 'Puzzle Settings',
@@ -1415,6 +1482,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     sectionLoadFailed: 'Some content failed to load'
   },
   orderForm: {
+    trackLinkManualCopyHint: 'Select the tracking link below, then copy and save it.',
+    trackCardLongPressHint: 'Press and hold the image to save your tracking card, or take a screenshot.',
+    preselectExpired: 'The selected style or size is no longer available. Please choose again.',
     backHome: 'Back to page', title: 'Commission me',
     workflowLabel: 'Workflow',
     descLabel: 'Description', descPlaceholder: 'Describe what you want: character features, pose, style, background, etc.',
@@ -1447,8 +1517,11 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     refRestoreExpired: '{n} reference image(s) are no longer available, please upload again',
     // R58-6: QQ jump + copy
     artistQqLabel: 'Artist QQ', jumpQq: 'Open QQ', copyQq: 'Copy QQ', qqCopied: 'QQ number copied', qqJumpHint: 'Opening QQ… If nothing happens, copy the QQ number and add the artist manually',
-    // F1: success-page tracking link (full text + copy + QR)
-    saveTrackHint: 'Keep this tracking link private. Anyone holding it can view the order; do not share it publicly.',
+    // REQ-045 T09: persist the anonymous receipt and keep its tracking credential private
+    saveTrackHint: 'Save the tracking card or private link somewhere safe. Anyone holding it can view the order, so do not share it publicly.',
+    saveTrackCard: 'Save tracking card', trackCardSaved: 'Tracking card saved. Keep it somewhere safe.', trackCardSaveFailed: 'Could not save the tracking card. Copy the tracking link and try again.',
+    trackCardBrand: 'Inkglean · Private tracking card', trackCardTitle: 'Order progress', trackCardOrderNo: 'Order number',
+    trackCardArtist: 'Artist', trackCardScan: 'Scan to view order progress', trackCardPrivateNote: 'This card contains a private tracking credential. Keep it safe and do not share it publicly.',
     copyTrackLink: 'Copy tracking link', trackLinkCopied: 'Tracking link copied', trackQrAlt: 'QR code of the tracking link',
     trackQrShow: 'Open on another device', trackQrHide: 'Hide QR code',
     // R58-2: step-by-step guide
@@ -1522,6 +1595,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     }
   },
   track: {
+    removeFromHistory: 'Remove from history',
+    notFoundGuide: 'This tracking link may have expired. Check the link or ask the artist for a new one.',
     backHome: 'Back to page', title: 'Track order', search: 'Search',
     // F1: paste the full tracking link (the token is the identity)
     linkLabel: 'Tracking link', linkPlaceholder: 'Paste the full tracking link saved after ordering',
@@ -1574,11 +1649,35 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     receiptTotal: 'Total',
     receiptPaid: 'Paid',
     receiptRemaining: 'Remaining',
-    receiptNote: 'Per-payment details are coming soon.'
+    receiptNote: 'Per-payment details are coming soon.',
+    // REQ-045 W7B (I19/I21): three-track date facts + change history + final-state notice + one-shot .ics
+    dateFacts: {
+      title: 'Delivery dates',
+      buyerExpected: 'Buyer expected date',
+      artistDeadline: 'Artist estimated delivery',
+      confirmed: 'Agreed delivery date',
+      notRecorded: 'Not recorded',
+      tzLabel: 'Order timezone',
+      icsBtn: 'Add to calendar (.ics)',
+      icsRescheduleHint: 'If the date changes later, come back to this page and add it again',
+      noTimezone: 'No order timezone specified — only the raw date is shown, with no countdown or calendar reminder',
+      cancelledNotice: 'This order has been cancelled and will no longer progress or send delivery reminders',
+      deliveredNotice: 'This order has been delivered',
+      historyTitle: 'Date change history',
+      noteLabel: 'Note',
+      fields: {
+        deadline: 'Artist estimated delivery',
+        startDate: 'Start date',
+        buyerExpectedDate: 'Buyer expected date',
+        confirmedDeliveryDate: 'Agreed delivery date',
+        orderTimezone: 'Order timezone'
+      }
+    }
   },
 
   // v81: work-in-progress images (client display + artist management; key prefix preview.)
   preview: {
+    deleteConfirm: 'Delete this work-in-progress image?',
     title: 'Work in progress',
     alt: 'Work in progress image',
     allowClient: 'Let the client see work in progress',
@@ -1966,9 +2065,25 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // v0.38: merged date card (REQ-026 §四) — two fields in one card + "schedule synced" + days-left chip
     dateCardTitle: 'Dates',
     deadlineSavedSync: 'Deadline saved, schedule synced',
+    deadlineQueueFailed: 'Your later changes were not saved. Check the deadline, time zone and note, then save again.',
     startDateSavedSync: 'Start date saved, schedule synced',
     daysLeft: '{n} days left', daysOverdue: '{n} days overdue', daysToday: 'Due today',
     dateSyncNote: 'Date changes sync to the calendar and timeline views',
+    // REQ-045 W7B (I20): date card — order timezone / buyer-visible note / read-only facts / change history; I24: export desensitized summary
+    exportSummaryBtn: 'Export desensitized summary',
+    orderTimezoneLabel: 'Order timezone',
+    orderTimezonePlaceholder: 'Select or enter an IANA timezone',
+    orderTimezoneInvalid: 'Not a valid IANA timezone',
+    orderTimezoneUnsetNote: 'No order timezone set: only the raw date is recorded; no countdown or overdue judgement',
+    dateNoteLabel: 'Buyer-visible change note',
+    dateNotePlaceholder: 'Optional, up to 200 characters',
+    saveDeadlineBtn: 'Save expected date & note',
+    buyerExpectedDateLabel: 'Buyer expected date',
+    confirmedDeliveryDateLabel: 'Mutually confirmed delivery date',
+    confirmedDateNote: 'Changing the expected date will not overwrite the mutually confirmed delivery date',
+    dateHistoryTitle: 'Date change history',
+    dateFieldDeadline: 'Expected delivery date', dateFieldStartDate: 'Start date', dateFieldBuyerExpected: 'Buyer expected date', dateFieldConfirmedDelivery: 'Confirmed delivery date', dateFieldOrderTimezone: 'Order timezone',
+    dateHistoryActorArtist: 'Artist', dateHistoryActorClient: 'Buyer', dateHistoryActorSystem: 'System',
     // R58-6: QQ jump + copy
     jumpQq: 'Open QQ', copyQq: 'Copy QQ', qqCopied: 'Client QQ copied',
     // F1: artist resends the client tracking link (new token invalidates the old one)
@@ -2062,6 +2177,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     reorderConfirm: 'Create new order'
   },
   manualOrder: {
+    quotePending: 'The quote is updating. Please wait before submitting.',
     title: 'Manual Entry', hint: 'You can also paste the client\'s QQ message here — the QQ number and amount/date clues are recognized automatically.',
     leftTitle: 'Client info', rightTitle: 'Pricing',
     clientQq: 'Client QQ', clientQqPlaceholder: '5-15 digits',
@@ -2070,6 +2186,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     usage: 'Usage', rush: 'Rush',
     totalPrice: 'Total', finalPrice: 'Final price (CNY)', finalPriceHint: 'Editable; leave blank to use calculated price',
     priceDetail: 'Details',
+    enterPrice: 'Set price or mark free',
     desc: 'Description', descPlaceholder: "Paste the client's request from the QQ chat",
     // 818-D: notes (prefilled from the source order; written after creation)
     note: 'Notes (optional)', notePlaceholder: 'Notes to carry along (e.g. communication points, off-platform agreements)',
@@ -2116,6 +2233,14 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     freeOrder: 'Gratis order',
     freeOrderHint: 'No payment is collected: no price or add-on amounts are written; the selected size is still recorded',
     freeOrderState: 'Gratis order · No payment',
+    // I05 (REQ-045 T07): advanced pricing collapse summary (verify active surcharges at a glance when collapsed)
+    pricingExpand: 'Expand advanced pricing options', pricingCollapse: 'Collapse advanced pricing options',
+    pricingSummaryBase: 'Base price',
+    pricingSummaryPercent: '{name} +{percent}%',
+    pricingSummaryRegularCount: '{n} add-on(s)',
+    pricingSummaryRegularAmount: '{n} add-on(s) {amount}',
+    pricingSummaryCustomCount: '{n} custom add-on(s)',
+    pricingSummaryCustomAmount: '{n} custom add-on(s) {amount}',
     // F6: manual order draft (localStorage + restore prompt)
     draftFound: 'Found an unsaved manual order draft. Restore it?',
     draftRestored: 'Draft restored',
@@ -2134,6 +2259,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // 818-D: reorder prefill
     reorderSourceFailed: 'Failed to load source order: {message}',
     reorderPrefilled: 'Prefilled from order {no} — everything is editable',
+    reorderDraftChanged: 'Draft changed. The previous order was not copied.',
     // 819-J phase 2: reference image prefill fallback/truncation
     reorderNoRefs: 'The source order has no reference images',
     reorderRefsTruncated: 'Reference images exceed {count}; only the first {count} were carried over',
@@ -2199,6 +2325,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   },
   // v0.32 REQ-023 Phase1: art styles + addon templates
   styleManage: {
+    inactiveCannotBeDefault: 'Enable this style before setting it as the default.',
     tabTemplates: 'Addon Library', confirmTitle: 'Confirm',
     // Addon templates (SPEC-PRICE-2: full category/control/pricing/max-qty management)
     tplIntro: 'The addon library is the single place to manage all price items (regular addons, usage, rush); then attach them to styles on the Styles & Pricing page.',
@@ -2320,6 +2447,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     sizeSummaryLabel: 'Addons', sizeSummaryEmpty: 'No addons enabled (drag from pool above)'
   },
   artworks: {
+    uploadBatchFailedAll: 'All {failed} uploads failed. Please try again.',
+    uploadBatchPartial: 'Uploaded {ok} artworks. Failed to upload {failed}.',
+    uploadBatchDone: 'Uploaded {ok} artworks.',
     title: 'Portfolio', dragUpload: 'Drag images here, or click to upload',
     tip: 'JPG / PNG / WebP / GIF supported; ≥ 800px recommended', empty: 'No artworks yet',
     emptyHint: 'Uploaded images will appear here',
@@ -2370,6 +2500,10 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     tabDisplay: 'Display & Font',
     groupNotify: 'Notifications',
     groupDashboard: 'Dashboard',
+    // REQ-045 W6: layout template sharing panel (export/import)
+    groupTemplateTransfer: 'Layout template sharing',
+    templateApplied: 'Imported layout template applied',
+    templatePartial: 'Dashboard saved. Showcase update failed. {reason}',
     groupFont: 'Font size',
     groupAppearance: 'Appearance',
     groupAnimation: 'Motion',
@@ -2465,7 +2599,12 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     pageAlignCenter: 'Centered',
     pageAlignFull: 'Full',
     pageMaxLabel: 'Max width',
-    pageMaxDesc: 'Applies to left/centered modes only.'
+    pageMaxDesc: 'Applies to left/centered modes only.',
+    // I11: undo last change + keyboard move up/down (accessible alternative to drag reorder)
+    undo: 'Undo last change',
+    undoAria: 'Undo the last change',
+    moveUpAria: 'Move {name} up',
+    moveDownAria: 'Move {name} down'
   },
   settings: {
     title: 'Page Settings', tabProfile: 'Profile', tabShowcase: 'Public Page', tabTemplate: 'Template & Style',
@@ -2572,6 +2711,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     paletteMoss: 'Moss', paletteMossDesc: 'Deep green, natural, warm',
   },
   workflow: {
+    minStagesHint: 'Keep at least {min} stages in the workflow.',
+    minStagesGuard: 'Add at least {min} stages before saving.',
     stageList: 'Workflow Stages', paymentBar: 'Payment Split', overview: 'Full Workflow',
     addPlaceholder: 'New stage name, e.g. "Detailing"', final: 'Final', auto: 'Auto',
     deleteHint: 'Delete this stage?', deletePayHint: 'This stage\'s {pct}% payment will merge into the final payment. Delete?',
@@ -2864,7 +3005,58 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       downloaded: 'Diagnostic report downloaded', downloadFailed: 'Failed to download diagnostic report', downloadTimeout: 'Download timed out. Please retry.',
       diskNote: 'for reference only',
       statusOk: 'OK', statusWarn: 'Warning', statusFail: 'Failed',
-      emptyHint: 'Click “Run checks” to execute the 8 system checks'
+      statusUnknown: 'Unknown', statusStale: 'Stale',
+      emptyHint: 'Click “Run checks” to execute the 8 system checks',
+      // REQ-045 I06: check timestamp and freshness label (snapshot older than 5 minutes is stale)
+      checkedAtLabel: 'Last check completed', checkedAtHint: 'Results are a point-in-time snapshot; older than 5 minutes counts as stale and may not reflect the current state',
+      freshTag: 'Just checked', staleTag: 'Stale — rerun checks',
+      // REQ-045 I06: per-check card metadata (source / impact / suggested action)
+      sourceLabel: 'Check source', impactLabel: 'Impact scope', actionLabel: 'Suggested action',
+      sourceInternal: 'In-site live self-check', sourceUncovered: 'Not covered',
+      impact: {
+        db: 'Read/write of all business data (orders, messages, artists)',
+        migration: 'Database schema version; newer features may miss fields when behind',
+        uploads: 'Saving of reference images and drafts to disk',
+        disk: 'Free space for uploads and backups; uploads are rejected below the threshold',
+        integrity: 'Order data consistency; orphan records need manual fixes',
+        backup: 'Disaster recovery capability; depends on up-to-date backups',
+        secret: 'Session token security; weak secrets are rejected in production',
+        node: 'Runtime version (informational)',
+        fallback: 'No impact description for this item yet'
+      },
+      action: {
+        db: 'If failed: check the database file and disk mount, then retry',
+        migration: 'If behind: run the update command on the server to apply migrations',
+        uploads: 'If inaccessible: check upload directory permissions and mounts',
+        disk: 'If below the threshold: clean up or expand the disk before re-enabling uploads',
+        integrity: 'If orphan records exist: review order data and fix manually',
+        backup: 'If stale: run the backup script and verify the scheduled task',
+        secret: 'If weak: replace with a strong random SESSION_SECRET and restart',
+        node: 'Informational, no action needed',
+        fallback: 'Expand the details to investigate, or contact operations'
+      },
+      // REQ-045 I06: capabilities not covered (honest placeholders, always unknown, never OK)
+      uncoveredTitle: 'Capabilities not covered',
+      uncoveredHint: 'The capabilities below are outside the in-site self-check scope and are honestly marked unknown — not OK:',
+      uncovered: {
+        notify: {
+          name: 'Push notification channel',
+          desc: 'The server-side push channel is under development and not yet covered by self-checks',
+          impact: 'Failures will not proactively notify anyone; check this page manually',
+          action: 'It will be included automatically once the channel ships'
+        },
+        externalProbe: {
+          name: 'External site probe',
+          desc: 'No external probe connected; public reachability is unknown',
+          impact: 'No alert will appear here if the site becomes unreachable',
+          action: 'Connect an external probe to display it here'
+        }
+      },
+      // REQ-045 I06: dashboard site health summary
+      summaryTitle: 'Site health summary', viewHealth: 'Open system health',
+      summaryAt: 'Last checked: {time}',
+      summaryLoading: 'Loading…', summaryNotChecked: 'Not checked yet',
+      summaryUncovered: '{n} capabilities not covered, status unknown'
     },
     // 0818 Plan A: system update check (read-only panel)
     update: {
@@ -3362,7 +3554,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         // B7-F0111: admin transfer audit action label
         admin_transfer: 'Transfer admin',
         // R-2: label for the export action's own trail entry
-        admin_actions_export: 'Export trail'
+        admin_actions_export: 'Export trail',
+        site_capabilities_set: 'Update site capabilities'
       },
       targetType: {
         report: 'Report',
@@ -3371,7 +3564,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         artist: 'Artist',
         deliverable: 'Delivery file',
         // R-2: target type of the export action's own trail entry
-        admin_action: 'Action trail'
+        admin_action: 'Action trail',
+        site: 'Site'
       }
     }
   },
@@ -3514,14 +3708,23 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
 
   // ═══ REQ-043 I2: Onboarding card (hidden by backend markers, no localStorage) ═══
   onboarding: {
-    title: 'Getting Started',
-    subtitle: 'Before you open shop, let us walk you around — it will make every day easier',
-    tourBtn: 'Show me around the studio',
-    dismiss: 'Dismiss',
-    // Plan A (2026-08-21): home-directory readiness guidance (matches backend ready check)
+    title: 'Welcome to your studio, {name}. What would you like to do first?',
+    record: 'Log an order',
+    subtitle: 'Track an existing order without opening a shop or setting up a price list.',
+    shop: 'Open a shop',
+    showcase: 'Show my work',
+    publicNotice: 'Uploaded artwork and saved prices may be public. Visibility depends on your homepage status, the site directory setting, and recommendation criteria.',
+    showcaseNotice: 'Only showing your work? Make sure commissions are paused. Uploading artwork won’t pause them for you.',
+    confirmShop: 'Got it, set prices',
+    confirmShowcase: 'Got it, manage artwork',
+    tourBtn: 'Take a tour',
+    skip: 'Skip for now',
+    dismiss: 'Don’t show again',
+    dismissError: 'Couldn’t dismiss this card. Please try again.',
+    loadError: 'Couldn’t load your progress.',
+    retry: 'Retry',
     taskArtwork: 'Upload at least 1 artwork',
-    taskTier: 'Set your prices (at least 1 active style with a size)',
-    gateNote: 'Finish both and your shop will appear on the platform home page automatically'
+    taskTier: 'Set your prices (at least 1 active style with a size)'
   },
 
   // ═══ 818-E: Guided studio tour ═══
@@ -3744,5 +3947,282 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     copied: 'Link copied — paste it into your system browser',
     copyFailed: 'Could not copy automatically. Please copy the URL from the address bar',
     close: 'Got it'
+  },
+  // REQ-045 I10: showcase block editor (keyboard & touch parity prototype, T15/T18).
+  // Key paths must mirror zh-CN exactly (check-i18n L-14 guard).
+  editorControlsProto: {
+    label: 'Showcase Block Editor (Prototype)',
+    insertTypeLabel: 'Block type to insert',
+    undo: 'Undo',
+    redo: 'Redo',
+    blockCount: '{n} blocks',
+    keyboardHint: 'Focus a card, then use Alt+↑ / Alt+↓ to reorder. Focus stays on the card.',
+    cardLabel: 'Position {pos}: {title}',
+    moveUp: 'Move up',
+    moveDown: 'Move down',
+    toggleSpanToFull: 'Switch to full width',
+    toggleSpanToHalf: 'Switch to half width',
+    hide: 'Hide',
+    show: 'Show',
+    insertBelow: 'Insert below',
+    remove: 'Remove',
+    hiddenBadge: 'Hidden',
+    spanHalf: 'Half width',
+    spanFull: 'Full width',
+    moveUpAria: 'Move {title} up',
+    moveDownAria: 'Move {title} down',
+    toggleSpanAriaToFull: 'Switch {title} to full width',
+    toggleSpanAriaToHalf: 'Switch {title} to half width',
+    hideAria: 'Hide {title}',
+    showAria: 'Show {title}',
+    insertBelowAria: 'Insert {type} below {title}',
+    removeAria: 'Remove {title}',
+    announce: {
+      movedUp: '{title} moved up to position {pos}',
+      movedDown: '{title} moved down to position {pos}',
+      top: '{title} is already at the top',
+      bottom: '{title} is already at the bottom',
+      spanFull: '{title} switched to full width',
+      spanHalf: '{title} switched to half width',
+      hidden: '{title} hidden',
+      shown: '{title} shown',
+      inserted: '{type} inserted at position {pos}',
+      removed: '{title} removed',
+      undo: 'Undone. {n} blocks now',
+      redo: 'Redone. {n} blocks now'
+    },
+    blockTypes: {
+      intro: 'Intro',
+      gallery: 'Gallery Wall',
+      pricing: 'Price List',
+      contact: 'Contact',
+      guestbook: 'Guestbook'
+    }
+  },
+  // ═══ REQ-045 I08 / T14: storefront skeleton prototypes (three-skeleton comparator + fictional sample data) ═══
+  showcasePreview: {
+    label: 'Storefront skeleton comparator',
+    note: 'T14 structure prototype: three skeletons render the same fictional sample data, for comparing browsing paths only. No real data is connected.',
+    tablistLabel: 'Choose a storefront skeleton',
+    tabs: {
+      gallery: 'Gallery skeleton',
+      brand: 'Brand skeleton',
+      shop: 'Shop skeleton'
+    },
+    motion: {
+      off: 'Reduce motion',
+      on: 'Restore motion'
+    },
+    shared: {
+      artworks: 'Sample works',
+      viewQuote: 'Linked quote',
+      workDays: 'About {n} days'
+    },
+    gallery: {
+      eyebrow: 'Standalone art gallery',
+      heroLabel: 'Featured work',
+      gridLabel: 'Album grid',
+      quoteTitle: 'Quote list',
+      linkedNote: 'Select a work to highlight its linked package in the quote list.'
+    },
+    brand: {
+      eyebrow: 'Brand website',
+      navLabel: 'Section navigation',
+      navWorks: 'Works',
+      navPricing: 'Pricing',
+      navProcess: 'Process',
+      navRules: 'Rules',
+      serviceTitle: 'How I work',
+      serviceBody: 'One-on-one confirmation from brief to delivery, with a clear checkpoint at every stage.',
+      worksTitle: 'Works',
+      pricingTitle: 'Pricing',
+      processTitle: 'Commission process',
+      rulesTitle: 'Public rules'
+    },
+    shop: {
+      eyebrow: 'Product showcase',
+      filterLabel: 'Category filter',
+      filterAll: 'All',
+      catPortrait: 'Portrait',
+      catScene: 'Scene',
+      catEmote: 'Emotes',
+      pick: 'Pick this',
+      entryPrice: 'From',
+      entrySchedule: 'Queue',
+      entryCta: 'Pick a package now'
+    },
+    sample: {
+      nickname: 'Sample Artist · Inkling (fictional data)',
+      bio: 'A sample storefront focused on characters and scenery, with quiet palettes and generous whitespace. Everything on this page is fictional prototype content.',
+      status: 'Open for commissions',
+      works: {
+        w1: 'Morning Mist',
+        w2: 'Night Voyage',
+        w3: 'Catnap',
+        w4: 'Long Way'
+      },
+      tiers: {
+        t1: 'Headshot portrait',
+        t2: 'Scene illustration',
+        t3: 'Emote set'
+      },
+      tierNotes: {
+        t1: 'Single bust with a simple base color.',
+        t2: 'A scene with character and background.',
+        t3: 'A set of eight chat stickers.'
+      },
+      steps: {
+        s1: 'Brief & confirm',
+        s2: 'Sketch review',
+        s3: 'Full rendering',
+        s4: 'Delivery'
+      },
+      stepNotes: {
+        s1: 'Confirm subject, style and usage',
+        s2: 'Agree on composition at sketch stage',
+        s3: 'Color and detail per approved sketch',
+        s4: 'Deliver finals and agreed files'
+      },
+      rules: {
+        r1: 'Please read the rules on this page before commissioning.',
+        r2: 'Commercial use must be declared when ordering.',
+        r3: 'Revision scope follows the chosen package.'
+      },
+      schedule: 'New slots within about two weeks'
+    }
+  },
+  // ═══ REQ-045 I13: artist workbench self-serve demo order (in-memory only, no real orders or notifications) ═══
+  selfDemoOrder: {
+    title: 'Self-Serve Demo Order',
+    subtitle: 'Walk through the full loop of buyer ordering, artist acceptance, progress updates, and buyer tracking — all just a rehearsal.',
+    modeBadge: 'Rehearsal mode (no real orders or notifications)',
+    exit: 'Exit and clear rehearsal',
+    exitDone: 'Rehearsal exited, all demo state cleared',
+    stepsLabel: 'Rehearsal steps',
+    stepSelect: 'Pick & describe',
+    stepSubmitted: 'Order receipt',
+    stepAccepted: 'Artist accepts',
+    stepProgress: 'Progress work',
+    stepTrack: 'Buyer tracking',
+    selectHint: 'Like a buyer would: pick a demo tier first, then jot down your request. It all lives in memory only — nothing is really submitted.',
+    sizeLabel: 'Demo tier',
+    sizeAvatar: 'Avatar',
+    sizeHalf: 'Half-body',
+    sizeFull: 'Full-body',
+    priceDisplay: '¥{amount}',
+    briefLabel: 'Request notes (optional)',
+    briefPlaceholder: 'Describe what you want to commission…',
+    sizeRequired: 'Pick a demo tier first',
+    submitBtn: 'Submit demo order',
+    receiptTitle: 'Order receipt',
+    receiptOrderNoLabel: 'Demo order no.',
+    receiptSizeLabel: 'Tier',
+    receiptBriefLabel: 'Request notes',
+    receiptDemoNote: 'The order no. starts with DEMO-: this is a demo order, fully isolated from real ones.',
+    boundary: 'No queue slots · no notifications · not counted in real orders, income, or stats',
+    acceptHint: 'Switch back to artist view: review the request, then accept this demo order.',
+    acceptBtn: 'Accept this demo order',
+    acceptedTitle: 'Order accepted',
+    acceptedHint: 'Next, advance the work stage by stage, just like in real life.',
+    startProgressBtn: 'Start progressing work',
+    progressHint: 'Artist view: tap the button to move the order to the next work stage.',
+    stagesLabel: 'Work stages',
+    stage: { draft: 'Draft', line: 'Line art', color: 'Coloring', final: 'Final' },
+    progressBtn: 'Advance to next stage',
+    progressDone: 'Reached the final stage “Final”',
+    currentStage: 'Current stage: {name}',
+    trackEntryBtn: 'View demo progress as the buyer',
+    trackTitle: 'Buyer view · demo progress',
+    trackOrderNo: 'Demo order no.: {no}',
+    trackNotStarted: 'Order submitted — waiting for the artist to start work.',
+    trackFinish: 'Rehearsal complete! You just experienced the full flow of ordering, accepting, progressing, and tracking.',
+    restartBtn: 'Run another rehearsal'
+  },
+  // REQ-045 I22: layout template share panel (whitelist import preview & safe restore)
+  templateTransfer: {
+    title: 'Layout Template Sharing',
+    exportTitle: 'Export clean layout template',
+    exportHint: 'Export contains only panel layout and color settings. Customer info, contacts, artwork links and other sensitive data are never included.',
+    exportBtn: 'Export template JSON',
+    exportDone: 'Clean template JSON generated',
+    copyBtn: 'Copy JSON',
+    copied: 'Copied',
+    strippedList: 'Fields automatically stripped on export: {keys}',
+    importTitle: 'Import template JSON',
+    importHint: 'Paste a shared template JSON. You will preview the layout and color changes first — nothing is applied until you confirm.',
+    importPlaceholder: 'Paste template JSON…',
+    previewBtn: 'Preview template',
+    previewTitle: 'Import preview (not applied yet)',
+    changesTitle: 'Settings to apply',
+    droppedTitle: 'Unknown fields safely stripped',
+    unknownPanelsTitle: 'Unknown panels ignored',
+    noChanges: 'The template contains no applicable settings.',
+    confirmBtn: 'Confirm and apply',
+    cancelBtn: 'Cancel preview',
+    fieldOrder: 'Panel order',
+    fieldHidden: 'Hidden panels',
+    fieldWidth: 'Panel width',
+    fieldDensity: 'Rows shown',
+    fieldScheduleStyle: 'Schedule style',
+    fieldGreetStyle: 'Greeting style',
+    fieldPageAlign: 'Page alignment',
+    fieldPageMax: 'Page width',
+    fieldTemplate: 'Home template',
+    fieldPalette: 'Home palette',
+    fieldAccent: 'Accent color',
+    valueNone: 'None',
+    valueHalf: 'Half',
+    valueFull: 'Full',
+    valueAll: 'All',
+    valueRows: '{n} rows',
+    errorTooLarge: 'Content exceeds the 64KB limit; parsing refused.',
+    errorInvalidJson: 'Not valid JSON text. Please check and retry.',
+    errorNotObject: 'Top level must be a JSON object; refused.',
+    errorFormatMismatch: 'Format identifier mismatch — this is not a valid layout template package.',
+    errorProto: 'Dangerous keys detected (prototype pollution); the whole package was refused.'
+  },
+  orderSummaryExport: {
+    title: 'Order Record Summary (desensitized)',
+    siteLabel: 'Site',
+    recordSourceLabel: 'Record source',
+    recordSourceValue: 'Site-retained records only',
+    generatedAtLabel: 'Generated at',
+    disclaimerLabel: 'Disclaimer',
+    sectionOrderFacts: 'Order facts',
+    orderNoLabel: 'Order no.',
+    statusLabel: 'Status',
+    tierLabel: 'Tier',
+    artistLabel: 'Artist',
+    createdAtLabel: 'Created at',
+    updatedAtLabel: 'Last updated',
+    stageLabel: 'Current stage',
+    sectionPricing: 'Pricing record',
+    finalPriceLabel: 'Final price',
+    freeOrderTag: 'Free order',
+    freeOrderNote: 'Price unrecorded — a free order does not mean ¥0.00',
+    paidLabel: 'Paid total',
+    extraItemLabel: 'Extra item {n} ({name})',
+    extraPriceUnrecorded: 'Unpriced',
+    noExtraItems: 'Extra items: none recorded',
+    sectionDateFacts: 'Date facts',
+    deadlineLabel: 'Deadline (raw record)',
+    startDateLabel: 'Start date (raw record)',
+    timezoneLabel: 'Order timezone',
+    timezoneUnconfirmed: 'Unconfirmed',
+    timezoneUnconfirmedNote: 'Timezone unconfirmed — only raw recorded dates are shown; no overdue or countdown judgments.',
+    calendarNoteLabel: 'Calendar-day note',
+    sectionStatements: 'One-sided recorded statements',
+    statementMeta: '{actor} · {time}',
+    noStatements: 'None',
+    notRecorded: 'Unrecorded',
+    empty: 'No summary data',
+    closeBtn: 'Close',
+    copyBtn: 'Copy plain-text summary',
+    downloadBtn: 'Download summary (.txt)'
+  },
+  styleSort: {
+    reorderLabel: 'Reorder art styles',
+    moveUp: 'Move style up',
+    moveDown: 'Move style down'
   }
 }

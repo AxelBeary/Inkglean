@@ -6,6 +6,10 @@
     <!-- 展开明细（点价格区域切换） -->
     <transition name="mo-slide">
       <div v-show="mobileDetailOpen" class="mo-mobile-details">
+        <div class="mo-mobile-free">
+          <span>{{ $t('manualOrder.freeOrder') }}</span>
+          <el-switch v-model="freeOrder" :aria-label="$t('manualOrder.freeOrder')" :disabled="submitting" />
+        </div>
         <!-- #188-9 UI 收尾：无偿单不摆价目明细（不收款 → 预览只会误导） -->
         <MoPricePreview
           v-if="!freeOrder"
@@ -44,7 +48,7 @@
             v-else
             v-model="priceInput"
             :min="0" :max="999999.99" :precision="2" :step="10"
-            size="small" style="width: 150px"
+            :aria-label="$t('manualOrder.finalPrice')" size="large" style="width: 160px"
           />
         </div>
       </div>
@@ -57,7 +61,9 @@
         :aria-expanded="mobileDetailOpen"
         @click="mobileDetailOpen = !mobileDetailOpen"
       >
-        <span class="mo-mobile-total">{{ displayPrice ? formatYuanValue(displayPrice) : '—' }}</span>
+        <span class="mo-mobile-total" :class="{ 'is-label': !displayPrice || freeOrder }">
+          {{ freeOrder ? $t('manualOrder.freeOrder') : displayPrice ? formatYuanValue(displayPrice) : $t('manualOrder.enterPrice') }}
+        </span>
         <span class="mo-mobile-detail-link">
           {{ $t('manualOrder.priceDetail') }}
           <el-icon :size="12"><ArrowUp v-if="mobileDetailOpen" /><ArrowDown v-else /></el-icon>
@@ -88,8 +94,6 @@ defineProps({
   // 提交按钮上显示的价格文案（宿主 computed displayPrice）
   displayPrice: { type: String, default: '' },
   submitting: Boolean,
-  // #188-9: 本单无偿——移动端价格输入同步禁用
-  freeOrder: Boolean,
   // 元值格式化（宿主 utils/money.formatYuanValue，随卡传入避免重复实现）
   formatYuanValue: { type: Function as PropType<(v: number | string | null | undefined) => string>, required: true },
   // ─── 以下四项透传给 MoPricePreview / MoCustomAddonFields（与桌面面板共用同一批宿主状态） ───
@@ -102,6 +106,7 @@ const emit = defineEmits(['submit', 'add-addon', 'remove-addon'])
 
 // 宿主状态透传（v-model 双向：明细展开、增项开合与草稿、最终价手输）
 const mobileDetailOpen = defineModel<boolean>('mobileDetailOpen', { required: true })
+const freeOrder = defineModel<boolean>('freeOrder', { required: true })
 const customAddonOpen = defineModel<boolean>('customAddonOpen', { required: true })
 const customAddonName = defineModel<string>('customAddonName', { required: true })
 const customAddonPrice = defineModel<number | null | undefined>('customAddonPrice', { required: true })
@@ -109,7 +114,6 @@ const priceInput = defineModel<number | null>('priceInput', { required: true })
 </script>
 
 <style scoped>
-/* ─── 以下样式自 ManualOrderRight.vue 原样搬入（值/选择器零改动） ─── */
 /* ─── 移动端底部价格条（默认隐藏，<600px 显示） ─── */
 .mo-mobile-bar { display: none; }
 
@@ -128,10 +132,12 @@ const priceInput = defineModel<number | null>('priceInput', { required: true })
     border-bottom: 1px solid var(--line);
     max-height: 40vh; overflow-y: auto;
   }
-  .mo-mobile-final {
+  .mo-mobile-free, .mo-mobile-final {
     display: flex; align-items: center; justify-content: space-between;
-    gap: 8px; margin-top: 10px; font-size: calc(var(--font-scale, 1) * 13px); color: var(--ink);
+    gap: 8px; font-size: calc(var(--font-scale, 1) * 14px); color: var(--ink);
   }
+  .mo-mobile-free .el-switch { min-height: 44px; min-width: 44px; justify-content: center; }
+  .mo-mobile-final { margin-top: 12px; }
   /* #188-9 UI 收尾：「本单无偿 · 不收款」状态标记 */
   .mo-free-state {
     font-size: calc(var(--font-scale, 1) * 12px); font-weight: 600;
@@ -145,7 +151,7 @@ const priceInput = defineModel<number | null>('priceInput', { required: true })
   }
   .mo-mobile-price {
     flex: 1; cursor: pointer;
-    display: flex; flex-direction: column; gap: 2px;
+    display: flex; flex-direction: column; gap: 4px; min-height: 44px;
     font: inherit;
     color: inherit;
     text-align: inherit;
@@ -159,7 +165,8 @@ const priceInput = defineModel<number | null>('priceInput', { required: true })
     font-size: calc(var(--font-scale, 1) * 11px); color: var(--ink3);
     display: flex; align-items: center; gap: 2px;
   }
-  .mo-mobile-submit { min-width: 120px; }
+  .mo-mobile-total.is-label { font-size: calc(var(--font-scale, 1) * 16px); }
+  .mo-mobile-submit { min-width: 120px; min-height: 44px; }
 }
 
 /* ─── 明细展开动画 ─── */

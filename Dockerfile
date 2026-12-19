@@ -5,10 +5,9 @@
 # ─── Stage 1: 构建前端 ───
 FROM node:22-slim AS frontend-build
 WORKDIR /app/web
-# 构建期 V8 堆上限。实测（2026-12-03）：vite build 的 anon 峰值 1132MB / 进程树 RSS 1261MB，
-# 是整次重建的唯一硬瓶颈。896 是实测能过的最小档；调低只会更早 OOM（768 → exit 134）。
-# 小内存服务器必须走「先停旧容器」或「只 pull 预构建镜像」，见 docs/维护说明书.md。
-ARG NODE_OPTIONS=--max-old-space-size=896
+# 仅前端构建阶段。旧上限 896 MiB 已会触发 V8 堆耗尽，可用构建参数覆盖。
+# 小内存服务器优先拉取预构建镜像，见 docs/运维手册-日常与故障.md。
+ARG NODE_OPTIONS=--max-old-space-size=1152
 ENV NODE_OPTIONS=$NODE_OPTIONS
 # 825 修复：web 依赖 @inkglean/shared 走 file:../shared 直导源码——
 # npm ci 需 shared/package.json 可读才能解 file: 依赖

@@ -1,6 +1,7 @@
-// 818-E: OnboardingCard 导览入口卡测试——主按钮重启 tour / 首次进入自动启动 / 隐藏判定
+// REQ-045 开箱卡：真实路由、主动导览与关闭状态
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { shallowMount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises } from '@vue/test-utils'
+import { createRouter, createMemoryHistory } from 'vue-router'
 
 const h = vi.hoisted(() => ({
   getOnboarding: vi.fn(),
@@ -30,18 +31,26 @@ vi.mock('../../../../composables/useTour', () => ({
   })
 }))
 
+vi.mock('../../../../stores/artist', () => ({
+  useArtistStore: () => ({ artistName: '小白' })
+}))
+
 import OnboardingCard from '../OnboardingCard.vue'
 
 function mountCard() {
-  return shallowMount(OnboardingCard, {
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: ['/', '/orders/new', '/artworks', '/tiers'].map(path => ({ path, component: {} }))
+  })
+  return mount(OnboardingCard, {
     global: {
-      mocks: { $t: (key: string) => key, $tm: () => [] },
+      plugins: [router],
+      mocks: { $t: (key: string, params?: { name?: string }) => key + (params?.name || '') },
       stubs: {
         'el-card': { template: '<section><slot name="header" /><slot /></section>' },
-        'el-button': {
-          template: '<button type="button" @click="$emit(\'click\')"><slot /></button>',
-          inheritAttrs: false
-        }
+        'el-button': { template: '<button type="button"><slot /></button>' },
+        'el-icon': true,
+        CardHead: { template: '<div><slot name="extra" /></div>' }
       }
     }
   })
@@ -56,7 +65,7 @@ const OPEN_STATE = {
   ]
 }
 
-describe('OnboardingCard 导览入口（818-E）', () => {
+describe('OnboardingCard 开箱入口', () => {
   beforeEach(() => {
     h.getOnboarding.mockReset()
     h.dismissOnboarding.mockReset()
@@ -67,7 +76,7 @@ describe('OnboardingCard 导览入口（818-E）', () => {
     h.active.value = false
   })
 
-  it('卡片可见时渲染主按钮，点击即重启 tour（重置入口）', async () => {
+  it('主动点击导览，已看过也能重启', async () => {
     h.getOnboarding.mockResolvedValue(OPEN_STATE)
     const wrapper = mountCard()
     await flushPromises()
@@ -80,19 +89,76 @@ describe('OnboardingCard 导览入口（818-E）', () => {
     expect(h.track).toHaveBeenCalledWith('tour_start')
   })
 
-  it('首次进入且卡片可见 → 自动启动一次；已看过不重复弹', async () => {
+  it('首次进入不自动导览，带昵称欢迎，记一单直接到真实录单页', async () => {
     h.hasSeen.mockReturnValue(false)
     h.getOnboarding.mockResolvedValue(OPEN_STATE)
-    mountCard()
+    const wrapper = mountCard()
     await flushPromises()
-    expect(h.start).toHaveBeenCalledTimes(1)
-
-    h.start.mockClear()
-    h.hasSeen.mockReturnValue(true)
-    const wrapperSeen = mountCard()
-    await flushPromises()
-    expect(wrapperSeen.find('.ob-tour-btn').exists()).toBe(true)
     expect(h.start).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('小白')
+    expect(wrapper.findAll('a')).toHaveLength(1)
+    await wrapper.get('a[href="/orders/new"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$route.path).toBe('/orders/new')
+    expect(h.track).toHaveBeenCalledWith('onboarding_view', { page: '/dashboard' })
+  })
+
+  it.each([['shop', '/tiers'], ['showcase', '/artworks']])('选择 %s 先告知公开风险，确认后才跳转', async (intent, path) => {
+    h.getOnboarding.mockResolvedValue(OPEN_STATE)
+    const wrapper = mountCard()
+    await flushPromises()
+    const button = wrapper.get('.ob-' + intent)
+    await button.trigger('click')
+    expect(button.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.vm.$route.path).toBe('/')
+    expect(wrapper.get('.ob-notice').text()).toContain('onboarding.publicNotice')
+    await button.trigger('click')
+    expect(wrapper.find('.ob-notice').exists()).toBe(false)
+    await button.trigger('click')
+    await wrapper.get('a[href="' + path + '"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.vm.$route.path).toBe(path)
+    expect(h.dismissOnboarding).not.toHaveBeenCalled()
+  })
+
+  it('本次跳过不改变后端完成状态，重新进入仍能继续', async () => {
+    h.getOnboarding.mockResolvedValue(OPEN_STATE)
+    const wrapper = mountCard()
+    await flushPromises()
+    await wrapper.get('.ob-skip').trigger('click')
+    expect(wrapper.find('.onboarding-card').exists()).toBe(false)
+    expect(h.dismissOnboarding).not.toHaveBeenCalled()
+    wrapper.unmount()
+    const next = mountCard()
+    await flushPromises()
+    expect(next.find('.onboarding-card').exists()).toBe(true)
+  })
+
+  it('关闭失败保留卡片及选择，重试成功才隐藏并上报', async () => {
+    h.getOnboarding.mockResolvedValue(OPEN_STATE)
+    h.dismissOnboarding.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(undefined)
+    const wrapper = mountCard()
+    await flushPromises()
+    await wrapper.get('.ob-shop').trigger('click')
+    await wrapper.get('.ob-dismiss').trigger('click')
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('onboarding.dismissError')
+    expect(wrapper.find('a[href="/tiers"]').exists()).toBe(true)
+    expect(h.track).not.toHaveBeenCalledWith('onboarding_dismiss')
+    await wrapper.get('.ob-dismiss').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.onboarding-card').exists()).toBe(false)
+    expect(h.track).toHaveBeenCalledWith('onboarding_dismiss')
+  })
+
+  it('加载失败提示可重试', async () => {
+    h.getOnboarding.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce(OPEN_STATE)
+    const wrapper = mountCard()
+    await flushPromises()
+    expect(wrapper.get('[role="alert"]').text()).toContain('onboarding.loadError')
+    await wrapper.get('.ob-retry').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('a[href="/orders/new"]').exists()).toBe(true)
   })
 
   it('后端标记 dismissed / 必做项完成 → 卡片隐藏，不自动启动', async () => {
@@ -124,7 +190,7 @@ describe('#145-13 卸载与首请求竞态', () => {
     h.track.mockClear()
     h.start.mockClear()
     h.hasSeen.mockReset()
-    h.hasSeen.mockReturnValue(false) // 未看过 → 请求若真回来就会自动启动导览（判别力靠这条）
+    h.hasSeen.mockReturnValue(false)
     h.active.value = false
   })
 

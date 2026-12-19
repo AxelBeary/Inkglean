@@ -15,6 +15,7 @@
           <el-form-item :label="$t('track.linkLabel')">
             <el-input
               v-model="linkInput" :placeholder="$t('track.linkPlaceholder')" clearable
+              @keydown.enter="onTrackInputEnter"
             />
           </el-form-item>
           <p class="link-hint">{{ $t('track.pasteHint') }}</p>
@@ -26,8 +27,24 @@
         </el-form>
       </el-card>
 
-      <!-- 波 M：查询失败页内错误态 + 重试（不再只弹 toast） -->
-      <div v-if="searchError" class="search-error" role="alert">
+      <!-- 失效链接需更换，网络错误可重试。 -->
+      <div v-if="searchErrorKind === 'not_found'" class="search-error search-error--not-found" role="alert" data-testid="track-not-found">
+        <p>{{ $t('track.notFoundGuide') }}</p>
+        <div class="search-error-actions">
+          <el-button type="primary" size="small" @click="resetSearch">{{ $t('track.otherOrder') }}</el-button>
+          <el-button
+            v-if="hasNotFoundSavedLink"
+            size="small"
+            type="danger"
+            plain
+            data-testid="remove-not-found-link"
+            @click="removeNotFoundSavedLink"
+          >
+            {{ $t('track.removeFromHistory') }}
+          </el-button>
+        </div>
+      </div>
+      <div v-else-if="searchErrorKind === 'error'" class="search-error" role="alert">
         <p>{{ $t('track.searchFailed') }}</p>
         <el-button type="primary" size="small" :disabled="searching" @click="retryLastSearch">{{ $t('common.loadRetry') }}</el-button>
       </div>
@@ -48,8 +65,8 @@
             <div v-for="item in savedLinks" :key="item.orderNo" class="my-order-row">
               <button
                 type="button" class="my-order-item"
-                :disabled="searching"
-                @click="querySaved(item)"
+                :disabled="searching || item.invalid"
+                @click="search(item.orderNo, item.token)"
               >
                 <div class="my-order-no">{{ item.orderNo }}</div>
                 <span v-if="item.invalid" class="link-expired">{{ $t('track.linkExpired') }}</span>
@@ -138,6 +155,9 @@
             </div>
           </el-descriptions-item>
         </el-descriptions>
+
+        <!-- REQ-045 W7B：三轨日期/变更时间线/终态提示/单次 .ics 整卡独立（本页仅接线） -->
+        <OrderDateFactsCard :order="order" />
 
         <!-- 迁移 v81：免费修改次数（limit=0 = 不限 → 整块不渲染，存量订单零变化；
              剩余为 0 时只用中性灰提示，不做红色告警——客户没有发起修改的入口，警告无意义且吓人） -->
@@ -268,10 +288,22 @@ import { useI18n } from 'vue-i18n'
 import { formatDateTime } from '../../utils/datetime'
 import { formatCents, formatYuan } from '../../utils/money'
 import { safeGetItem, safeSetItem } from '../../utils/storage'
+import {
+  formatBeijingTime as formatBeijing,
+  loadStoredTrackLinks,
+  markStoredTrackLinkInvalid,
+  parseTrackLink,
+  persistStoredTrackLinks,
+  removeStoredTrackLink,
+  resolveTrackRefSrc as refSrc,
+  upsertStoredTrackLink,
+  type SavedLink
+} from '../../utils/trackLinkHelper'
 import { loadLegalInfo } from '../../composables/useLegalInfo'
 import TrackLegalNotice from '../../components/client/TrackLegalNotice.vue'
 // D2 拆卡：过程稿块独立成卡（模板/样式/排序口径随之搬走），本页只保留接线
 import TrackPreviewsCard from '../../components/client/TrackPreviewsCard.vue'
+import OrderDateFactsCard from '../../components/client/OrderDateFactsCard.vue'
 import { ORDER_STATUS_TYPE } from '../../constants/order'
 import { useTrackDownloads } from '../../composables/useTrackDownloads'
 import { useNextDueCents } from '../../composables/useNextDueCents'
@@ -295,14 +327,8 @@ const paletteId = computed(() => (artist.value as VisibleArtistProfile | null)?.
 usePalette(paletteId)
 useArtistAccent(computed(() => (artist.value as VisibleArtistProfile | null)?.accentColor))
 
-/** 参考图：类型口径为对象行，模板 `r.url || r` 另容忍旧版字符串行——
- * 交叉类型同时满足对象字段访问与 :src 的 string 赋值 */
+/** 参考图：类型口径为对象行，模板另容忍旧版字符串行 */
 type TrackReference = { url: string; originalName?: string | null } & string
-
-/** F0313: 对象型引用取 url，字符串型取自身；url 为空返回空串（不再退化成 [object Object] 破图） */
-function refSrc(r: string | { url?: string }): string {
-  return typeof r === 'string' ? r : (r?.url || '')
-}
 
 /** 查单数据：OrderTrackResult（排队字段已收进正式类型，不再本地重复声明）；
  * currentStageId 规范化为 undefined（OrderTimeline prop 不收 null，各处均为 == null 宽松比较，行为不变） */
@@ -316,26 +342,17 @@ const token = ref('')
 const linkInput = ref('')
 const order = ref<TrackOrderData | null>(null)
 const searching = ref(false)
-// 波 M：查询失败页内错误态（区别于 toast，提供重试入口）
-const searchError = ref(false)
+const searchErrorKind = ref<'not_found' | 'error' | null>(null)
+const notFoundOrderNo = ref<string | null>(null)
 /** 最近一次查询使用的凭证：身份只在成功后提交，重试要重放这次尝试而不是旧单。 */
 let lastAttempt: { no: string; tok: string } | null = null
 
-// F1 围剿：已保存的追踪链接清单（localStorage 多单可存多条，上限 20 条自动去重）
-const SAVED_LINKS_KEY = 'huiyue_track_links'
-// WEB-13: 30 天未使用自动清除（TTL），防止明文令牌永久驻留 localStorage
-const TRACK_LINK_TTL_MS = 30 * 24 * 60 * 60 * 1000
-interface SavedLink {
-  orderNo: string
-  token: string
-  savedAt: number
-  /** WEB-13: 最后使用时间（TTL 判定基准；兼容旧数据回退到 savedAt） */
-  lastUsedAt?: number
-  invalid: boolean
-}
 const savedLinks = ref<SavedLink[]>([])
 const showSavedLinks = ref(false)
 watch(order, () => { showSavedLinks.value = false })
+const hasNotFoundSavedLink = computed(() =>
+  savedLinks.value.some(item => item.orderNo === notFoundOrderNo.value && item.invalid)
+)
 
 // REQ-031 A2: 收据弹窗开关（delivered 只读凭证）
 const showReceipt = ref(false)
@@ -362,23 +379,6 @@ async function maybeShowLegalNotice() {
 
 // REQ-031 C4: 客户端时区（Intl 天然处理夏令时）
 const localTz = (Intl.DateTimeFormat().resolvedOptions().timeZone) || ''
-/** 北京时间格式化（后端存 UTC，需显式指定 timeZone=Asia/Shanghai） */
-function formatBeijing(str: string) {
-  if (!str) return ''
-  // F0312: 一律按 UTC 解析（后端契约全 UTC）——含 T 无时区的串原本被当本地时间，与空格分支口径不一致，故剥 Z/偏移后统一补 Z。
-  // 尾巴批 pr-review-20261123 如实注：带显式偏移串（+08:00）会先剥偏移再补 Z（墙钟被重读为 UTC），
-  // 与 F0277/F0287「含时区原样保留」口径确实不同；后端不出偏移串故无实害，不称「统一口径」。
-  // 真统一需连改 normalizeDeviceDate/parseDeadlineDate（有 zone 原样、无 zone 补 Z），不在本尾巴批最小改动面。
-  const trimmed = str.replace(/[zZ]$/, '').replace(/([+-]\d{2}:?\d{2})$/, '')
-  const normalized = trimmed.includes('T') ? trimmed + 'Z' : trimmed.replace(' ', 'T') + 'Z'
-  const date = new Date(normalized)
-  if (isNaN(date.getTime())) return str
-  return date.toLocaleString(undefined, {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric', month: '2-digit', day: '2-digit',
-    hour: '2-digit', minute: '2-digit'
-  })
-}
 
 const statusType = (s: string) => ORDER_STATUS_TYPE[s] || 'info'
 
@@ -441,55 +441,29 @@ const {
 
 // ─── F1 围剿：令牌链接解析 / 查询 / 本地清单 ───
 
-/** 从粘贴文本解析出 { orderNo, token }（支持完整链接或纯 URL 片段） */
+function onTrackInputEnter(e: Event | KeyboardEvent) {
+  if ('isComposing' in e && (e.isComposing || e.keyCode === 229)) {
+    e.preventDefault()
+  }
+}
+
 function parseLink(text: string) {
   const raw = (text || '').trim()
   if (!raw) return null
-  let url
-  try {
-    url = new URL(raw, window.location.origin)
-  } catch {
+  const parsed = parseTrackLink(raw)
+  if (!parsed) {
     ElMessage.warning(t('track.linkInvalid'))
     return null
   }
-  const no = url.searchParams.get('no')
-  const tok = url.searchParams.get('token')
-  if (!no || !tok) {
-    ElMessage.warning(t('track.linkInvalid'))
-    return null
-  }
-  return { orderNo: no, token: tok }
+  return parsed
 }
 
 function loadSavedLinks() {
-  try {
-    const raw = localStorage.getItem(SAVED_LINKS_KEY)
-    const all: SavedLink[] = raw ? JSON.parse(raw) : []
-    // WEB-13: TTL 过滤——30 天未使用的条目自动清除（lastUsedAt 兼容旧数据回退到 savedAt）
-    const now = Date.now()
-    const fresh = all.filter(item => now - (item.lastUsedAt ?? item.savedAt) < TRACK_LINK_TTL_MS)
-    savedLinks.value = fresh
-    // 有过期条目被清除时同步持久化（避免下次加载重复过滤）
-    if (fresh.length !== all.length) persistSavedLinks()
-  } catch {
-    savedLinks.value = []
-  }
-}
-
-function persistSavedLinks() {
-  try {
-    localStorage.setItem(SAVED_LINKS_KEY, JSON.stringify(savedLinks.value.slice(0, 20)))
-  } catch {
-    // localStorage 不可用时静默降级（本次会话仍可查询）
-  }
+  savedLinks.value = loadStoredTrackLinks()
 }
 
 function saveLink(orderNoToSave: string, tokenToSave: string) {
-  savedLinks.value = savedLinks.value.filter((i) => i.orderNo !== orderNoToSave)
-  const now = Date.now()
-  // WEB-13: savedAt 与 lastUsedAt 同时记录（TTL 以 lastUsedAt 为准）
-  savedLinks.value.unshift({ orderNo: orderNoToSave, token: tokenToSave, savedAt: now, lastUsedAt: now, invalid: false })
-  persistSavedLinks()
+  savedLinks.value = upsertStoredTrackLink(savedLinks.value, orderNoToSave, tokenToSave)
 }
 
 /** 核心查询：凭订单号 + 令牌；成功自动入本地清单 */
@@ -498,47 +472,55 @@ let searchSeq = 0
 function invalidateSearchForNavigation() {
   searchSeq++
   searching.value = false
-  searchError.value = false
+  searchErrorKind.value = null
+  notFoundOrderNo.value = null
 }
 onBeforeRouteLeave(invalidateSearchForNavigation)
 onBeforeRouteUpdate(invalidateSearchForNavigation)
-async function search(no = orderNo.value, tok = token.value): Promise<'ok' | 'invalid' | 'error' | null> {
+async function search(no: string, tok: string) {
   if (!(no || '').trim() || !(tok || '').trim()) {
     ElMessage.warning(t('track.enterLink'))
-    return 'error'
+    return
   }
-  lastAttempt = { no: no.trim(), tok: tok.trim() }
+  const trimmedNo = no.trim()
+  const trimmedTok = tok.trim()
+  lastAttempt = { no: trimmedNo, tok: trimmedTok }
   const mySeq = ++searchSeq
   searching.value = true
-  searchError.value = false
+  searchErrorKind.value = null
+  notFoundOrderNo.value = null
   try {
-    const data = await orderApi.track(no.trim(), tok.trim())
-    if (mySeq !== searchSeq) return null // 晚到旧响应：丢弃，不覆盖新查询结果
+    const data = await orderApi.track(trimmedNo, trimmedTok)
+    if (mySeq !== searchSeq) return // 晚到旧响应：丢弃，不覆盖新查询结果
     if ('deliveryOnly' in data) {
-      saveLink(data.orderNo, tok.trim())
+      saveLink(data.orderNo, trimmedTok)
       await router.replace({
         name: 'ClientDelivery',
         params: { subdomain, orderNo: data.orderNo },
-        query: { token: tok.trim() }
+        query: { token: trimmedTok }
       })
-      return null
+      return
     }
     order.value = {
       ...data,
       currentStageId: data.currentStageId ?? undefined,
       references: data.references as TrackReference[]
     }
-    showDownloadOrder({ orderNo: data.orderNo, token: tok.trim() })
-    orderNo.value = no.trim()
-    token.value = tok.trim()
-    saveLink(no.trim(), tok.trim())
-    return 'ok'
+    showDownloadOrder({ orderNo: data.orderNo, token: trimmedTok })
+    orderNo.value = trimmedNo
+    token.value = trimmedTok
+    saveLink(trimmedNo, trimmedTok)
   } catch (err) {
-    if (mySeq !== searchSeq) return null
+    if (mySeq !== searchSeq) return
+    const isNotFound = (err as { status?: number })?.status === 404
+    if (isNotFound) {
+      searchErrorKind.value = 'not_found'
+      notFoundOrderNo.value = trimmedNo
+      savedLinks.value = markStoredTrackLinkInvalid(savedLinks.value, trimmedNo, trimmedTok)
+      return
+    }
     ElMessage.error((err as Error).message)
-    searchError.value = true
-    // 只有「令牌确实失效」才允许上层删除本地凭据；网络/限流/5xx 一律保留
-    return (err as { status?: number })?.status === 404 ? 'invalid' : 'error'
+    searchErrorKind.value = 'error'
   } finally {
     if (mySeq === searchSeq) searching.value = false
   }
@@ -546,12 +528,7 @@ async function search(no = orderNo.value, tok = token.value): Promise<'ok' | 'in
 
 /** 重试最近一次查询（凭证可能来自粘贴，不依赖已提交的 orderNo/token） */
 function retryLastSearch() {
-  const attempt = lastAttempt
-  if (!attempt) {
-    search()
-    return
-  }
-  search(attempt.no, attempt.tok)
+  if (lastAttempt) search(lastAttempt.no, lastAttempt.tok)
 }
 
 /** 粘贴完整链接 → 解析 → 查询 */
@@ -563,40 +540,35 @@ function searchFromInput() {
   search(parsed.orderNo, parsed.token)
 }
 
-/** 已保存清单行：一键查询；令牌失效（404）时移除条目（WEB-13: 不再仅标 invalid 留存明文令牌） */
-async function querySaved(item: SavedLink) {
-  const result = await search(item.orderNo, item.token)
-  // null = 已被更新的查询取代（竞态晚到），不据此处理
-  if (result === null) return
-  if (result === 'ok') {
-    // WEB-13: 查询成功，刷新 lastUsedAt（TTL 续期）
-    item.lastUsedAt = Date.now()
-    item.invalid = false
-  } else if (result === 'invalid') {
-    // WEB-13: 令牌确已失效（404），移除条目而非仅标记——明文 token 不得继续驻留
-    savedLinks.value = savedLinks.value.filter(i => i.orderNo !== item.orderNo)
-  }
-  // 'error'（断网/429/5xx）：保留条目，避免一次网络抖动就永久丢凭据
-  persistSavedLinks()
-}
-
 /** WEB-13: 手动删除单条已保存链接 */
 function removeSavedLink(orderNoToRemove: string) {
-  savedLinks.value = savedLinks.value.filter(i => i.orderNo !== orderNoToRemove)
-  persistSavedLinks()
+  savedLinks.value = removeStoredTrackLink(savedLinks.value, orderNoToRemove)
+  if (notFoundOrderNo.value === orderNoToRemove) {
+    searchErrorKind.value = null
+    notFoundOrderNo.value = null
+  }
+}
+
+function removeNotFoundSavedLink() {
+  if (!notFoundOrderNo.value) return
+  removeSavedLink(notFoundOrderNo.value)
+  ElMessage.info(t('common.removed'))
 }
 
 /** WEB-13: 清空全部已保存链接 */
 function clearAllSavedLinks() {
   savedLinks.value = []
-  persistSavedLinks()
+  persistStoredTrackLinks([])
+  if (searchErrorKind.value === 'not_found') {
+    searchErrorKind.value = null
+    notFoundOrderNo.value = null
+  }
 }
 
 function resetSearch() {
   invalidateSearchForNavigation()
   showDownloadOrder()
   order.value = null
-  searchError.value = false
   linkInput.value = ''
 }
 
@@ -652,12 +624,13 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
 .search-error {
   margin-top: 16px; padding: 16px 20px; text-align: center;
   background: var(--bg-card); border: 1px solid var(--border-color);
-  border-radius: var(--el-border-radius-base);
+  border-radius: var(--r-m, var(--el-border-radius-base));
 }
-.search-error p { margin: 0 0 12px; color: var(--text-secondary); font-size: 13px; }
-.result-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
-.result-order-number { min-width: 0; overflow-wrap: anywhere; }
-.result-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.search-error p { margin: 0 0 12px; color: var(--text-secondary); font-size: 13px; line-height: 1.6; }
+.search-error-actions { display: flex; justify-content: center; align-items: center; gap: 8px; flex-wrap: wrap; }
+.result-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.result-order-number { flex: 1 1 160px; min-width: 0; overflow-wrap: anywhere; }
+.result-header-actions { display: flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; max-width: 100%; }
 .saved-order-switch {
   min-height: 44px; padding: 12px 8px; border: 0; border-radius: var(--el-border-radius-small);
   background: transparent; color: var(--color-primary, var(--el-color-primary)); font: inherit; font-size: 12px; cursor: pointer;
@@ -720,16 +693,16 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
 .my-orders-fade-enter-from,
 .my-orders-fade-leave-to { opacity: 0; }
 .my-order-item {
-  display: flex; justify-content: space-between; align-items: center;
-  padding: var(--sp-3, 12px); border-radius: var(--el-border-radius-base); cursor: pointer;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap;
+  padding: var(--sp-3, 12px); border-radius: var(--r-m, var(--el-border-radius-base)); cursor: pointer;
   width: 100%; border: none; background: none; font: inherit; color: inherit; text-align: inherit;
   transition: background var(--dur-fast);
 }
 .my-order-item:hover { background: var(--el-fill-color-light); }
-.my-order-no { font-weight: 600; color: var(--text-primary); }
-.my-order-meta { font-size: 12px; color: var(--text-secondary); }
+.my-order-no { font-weight: 600; color: var(--text-primary); min-width: 0; overflow-wrap: anywhere; }
+.my-order-meta { font-size: 12px; color: var(--text-secondary); flex-shrink: 0; }
 /* WEB-13: 已保存链接行（查询按钮 + 删除按钮并排） */
-.saved-header { display: flex; justify-content: space-between; align-items: center; }
+.saved-header { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
 .my-order-row { display: flex; align-items: center; gap: 4px; }
 .my-order-row .my-order-item { flex: 1; min-width: 0; }
 .link-delete-btn {
@@ -775,6 +748,12 @@ html:not(.dark) .track-page { --el-input-placeholder-color: #6c6e72; }
   background: var(--el-fill-color-light);
 }
 .tz-local { color: var(--text-secondary); font-size: 12px; }
-
-
+@media (max-width: 420px) {
+  .track-page { padding: 12px; }
+  .result-header { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .result-order-number { flex: 0 1 auto; width: 100%; }
+  .result-header-actions { width: 100%; justify-content: flex-start; }
+  .saved-order-switch { padding: 8px 4px; }
+  .search-error-actions { flex-direction: column; align-items: stretch; }
+}
 </style>

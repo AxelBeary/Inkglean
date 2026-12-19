@@ -21,7 +21,7 @@
           role="button"
           tabindex="0"
           @click="fileInput?.click()"
-          @keydown.enter="fileInput?.click()"
+          @keydown.enter="!$event.isComposing && fileInput?.click()"
           @dragover.prevent
           @drop.prevent="onDrop"
         >
@@ -534,7 +534,7 @@ async function renderPreview() {
       ElMessage.warning(t('watermark.textRequired'))
       return
     }
-    const dataUrl = await composeWatermarked(src.value, currentOptions(logo))
+    const dataUrl = await composeWatermarked(src.value, currentOptions(logo), 1200)
     if (mySeq !== previewSeq || myKey !== previewParamsKey()) return
     previewDataUrl.value = dataUrl
   } catch {
@@ -550,8 +550,6 @@ watch(
   [src, wmType, wmText, fontSize, logoScale, opacity, mode, position, margin, spacing, logoDataUrl],
   () => {
     clearTimeout(previewTimer ?? undefined)
-    // #145 条目 7：参数已在防抖窗口内变更，旧参数的在途合成由 renderPreview 里的参数快照 key 作废
-    // 源图被清空/切换时旧预览必须先失效，否则会显示上一单的成品
     if (!src.value) previewDataUrl.value = ''
     previewTimer = setTimeout(renderPreview, 300)
   }

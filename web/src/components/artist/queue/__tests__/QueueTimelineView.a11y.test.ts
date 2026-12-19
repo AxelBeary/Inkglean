@@ -19,7 +19,8 @@ vi.mock('../../../../api/index.js', () => ({
 }))
 
 import { artistApi } from '../../../../api/index'
-import { localDateKey, parseDate } from '../queue-band'
+import { parseDate } from '../queue-band'
+import { orderCalendarDay } from '../../../../utils/orderCalendarDay'
 import QueueTimelineView from '../QueueTimelineView.vue'
 
 const STUBS = {
@@ -69,7 +70,7 @@ describe('排期时间条的本地日', () => {
     const w = await mountTimeline()
     const instant = new Date(2026, 10, 1, 1, 30)
     const deadline = instant.toISOString().slice(0, 19).replace('T', ' ')
-    await w.setProps({ queue: [{ ...ORDER, startDate: '2026-10-20', deadline }] })
+    await w.setProps({ queue: [{ ...ORDER, startDate: '2026-10-20', deadline, orderTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone }] })
     const vm = w.vm as unknown as {
       tlRows: unknown[]
       tlDayWidth: number
@@ -78,15 +79,101 @@ describe('排期时间条的本地日', () => {
       onTlHandleUp(): Promise<void>
       onTlUndo(): Promise<void>
     }
+    vi.mocked(artistApi.updateDeadline, { partial: true }).mockResolvedValueOnce({
+      deadline: '2026-11-02', startDate: '2026-10-20', version: 2
+    })
     vm.onTlHandleDown({ clientX: 0, stopPropagation() {}, currentTarget: { setPointerCapture() {} } }, vm.tlRows[0], 'deadline')
     vm.onTlHandleMove({ clientX: vm.tlDayWidth })
     await vm.onTlHandleUp()
     const sent = vi.mocked(artistApi.updateDeadline).mock.calls[0][1]!
-    const stored = new Date(sent).toISOString().slice(0, 19).replace('T', ' ')
-    expect(localDateKey(stored)).toBe('2026-11-02')
-    if (new Date(2026, 10, 2).getTimezoneOffset() <= 0) expect(sent).toBe('2026-11-02')
+    expect(sent).toBe('2026-11-02')
+    expect(orderCalendarDay(sent, 'Pacific/Honolulu')).toBe('2026-11-02')
     await vm.onTlUndo()
     expect(artistApi.updateDeadline).toHaveBeenLastCalledWith(1, instant.toISOString(), expect.anything())
+    w.unmount()
+  })
+
+  it('跨时区改期提交纯日期，回写服务器结果，重载和改期框保持订单日', async () => {
+    const w = await mountTimeline()
+    const order = { ...ORDER, order_timezone: 'Pacific/Honolulu', version: 2, startDate: '2026-06-08', deadline: '2026-06-09' }
+    await w.setProps({ queue: [order] })
+    const vm = w.vm as unknown as {
+      tlRows: { endDate: Date }[]
+      tlDayWidth: number
+      onTlHandleDown(e: object, row: unknown, edge: string): void
+      onTlHandleMove(e: object): void
+      onTlHandleUp(): Promise<void>
+      dateEditDeadline: string
+      saveDateEdit(): Promise<void>
+    }
+    const response = { ...order, status: 'wip' as const, deadline: '2026-06-11 06:00:00', version: 3 }
+    vi.mocked(artistApi.updateDeadline, { partial: true }).mockResolvedValueOnce(response)
+    vm.onTlHandleDown({ clientX: 0, stopPropagation() {}, currentTarget: { setPointerCapture() {} } }, vm.tlRows[0], 'deadline')
+    vm.onTlHandleMove({ clientX: vm.tlDayWidth })
+    await vm.onTlHandleUp()
+    expect(artistApi.updateDeadline).toHaveBeenCalledWith(1, '2026-06-10', { version: 2 })
+    expect(order).toEqual(response)
+    await w.setProps({ queue: [{ ...response }] })
+    expect(vm.tlRows[0].endDate).toEqual(new Date(2026, 5, 10))
+    expect(w.get('.tl-bar').attributes('aria-label')).toContain('2026-06-10')
+    await w.get('.tl-edit-btn').trigger('click')
+    expect(vm.dateEditDeadline).toBe('2026-06-10')
+    await vm.saveDateEdit()
+    expect(artistApi.updateDeadline).toHaveBeenCalledTimes(1)
+    w.unmount()
+  })
+
+  it.each([
+    ['Asia/Tokyo', '2026-06-10', '2026-06-14'],
+    ['Pacific/Honolulu', '2026-06-09', '2026-06-13'],
+  ])('整条左拖按 %s 的今天限制开工日，并保留原跨度', async (orderTimezone, startDate, deadline) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-06-10T01:00:00Z'))
+    const w = await mountTimeline()
+    try {
+      const row = { ...ORDER, version: 1, orderTimezone, startDate: '2026-06-11', deadline: '2026-06-15' }
+      await w.setProps({ queue: [row] })
+      const vm = w.vm as unknown as {
+        tlRows: unknown[]
+        tlDayWidth: number
+        onTlBarDown(e: object, row: unknown): void
+        onTlHandleMove(e: object): void
+        onTlHandleUp(): Promise<void>
+      }
+      vi.mocked(artistApi.updateStartDate, { partial: true }).mockResolvedValueOnce({ startDate, version: 2 })
+      vi.mocked(artistApi.updateDeadline, { partial: true }).mockResolvedValueOnce({ startDate, deadline, version: 3 })
+      vm.onTlBarDown({ clientX: 0, stopPropagation() {}, currentTarget: { setPointerCapture() {} } }, vm.tlRows[0])
+      vm.onTlHandleMove({ clientX: -3 * vm.tlDayWidth })
+      await vm.onTlHandleUp()
+      expect(artistApi.updateStartDate).toHaveBeenCalledWith(1, startDate, { version: 1 })
+      expect(artistApi.updateDeadline).toHaveBeenCalledWith(1, deadline, { version: 2 })
+    } finally {
+      w.unmount()
+      vi.useRealTimers()
+    }
+  })
+
+  it('全部视图的取消单不警告缺少截稿，也不标示逾期', async () => {
+    const w = await mountTimeline()
+    const cancelled = { ...ORDER, status: 'cancelled', orderTimezone: 'UTC', startDate: '2025-06-01' }
+    await w.setProps({ queue: [{ ...cancelled, deadline: '2025-06-03' }, { ...cancelled, id: 2, deadline: null }] })
+    const vm = w.vm as unknown as { setTlFilter(active: boolean): void }
+    vm.setTlFilter(false)
+    await nextTick()
+    expect(w.findAll('.tl-bar')).toHaveLength(2)
+    expect(w.findAll('.band-over,.band-soon,.band-nd,.tl-edit-btn')).toHaveLength(0)
+    expect(w.text()).not.toContain('⚠')
+    w.unmount()
+  })
+
+  it('清空已保存的开工日会提交 null，截稿日保持不变', async () => {
+    const w = await mountTimeline()
+    await w.get('.tl-edit-btn').trigger('click')
+    const vm = w.vm as unknown as { dateEditStart: string; saveDateEdit(): Promise<void> }
+    vm.dateEditStart = ''
+    await vm.saveDateEdit()
+    expect(artistApi.updateStartDate).toHaveBeenCalledWith(1, null, expect.anything())
+    expect(artistApi.updateDeadline).not.toHaveBeenCalled()
     w.unmount()
   })
 
@@ -101,7 +188,8 @@ describe('排期时间条的本地日', () => {
     expect(artistApi.updateDeadline).toHaveBeenCalledBefore(vi.mocked(artistApi.updateStartDate))
     expect(artistApi.updateStartDate).toHaveBeenCalledWith(1, '2026-10-14', expect.anything())
     const sent = vi.mocked(artistApi.updateDeadline).mock.calls[0][1]!
-    expect(localDateKey(new Date(sent).toISOString())).toBe('2026-10-15')
+    expect(sent).toBe('2026-10-15')
+    expect(orderCalendarDay(sent, 'Asia/Tokyo')).toBe('2026-10-15')
     w.unmount()
   })
 
@@ -120,7 +208,7 @@ describe('排期时间条的本地日', () => {
   it.each(['created_at', 'confirmed_at'])('%s 兜底和截稿按本地日落位，读屏、改期与横条一致', async (field) => {
     const w = await mountTimeline()
     const raw = (day: number) => new Date(2026, 11, day, 1, 30).toISOString().slice(0, 19).replace('T', ' ')
-    await w.setProps({ queue: [{ ...ORDER, startDate: null, [field]: raw(13), deadline: raw(18) }] })
+    await w.setProps({ queue: [{ ...ORDER, orderTimezone: Intl.DateTimeFormat().resolvedOptions().timeZone, startDate: null, [field]: raw(13), deadline: raw(18) }] })
     const vm = w.vm as unknown as {
       tlRows: { startDate: Date; endDate: Date }[]
       dateEditStart: string

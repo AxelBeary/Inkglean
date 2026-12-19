@@ -89,9 +89,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted, watch, markRaw } from 'vue'
+import { ref, reactive, computed, onMounted, onUnmounted, watch, markRaw } from 'vue'
 import type { ArtistStatus, ArtworkWithTags, PlatformDTO, PublicArtistDTO, SensitiveWarning } from '../../api/types'
-import { useRoute } from 'vue-router'
+import { useRoute, onBeforeRouteLeave } from 'vue-router'
 import { artistApi, artistPublicApi, uploadApi } from '../../api/index'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -402,8 +402,11 @@ function isTabDirty(tab: SettingsTab) {
   if (snapshotTab(tab) !== tabBaseline[tab]) return true
   return rulesDirty
 }
-async function beforeTabLeave(_newName: string, oldName: string) {
-  if (!isTabDirty(oldName as SettingsTab)) return true
+const ALL_TABS: SettingsTab[] = ['profile', 'showcase', 'template']
+function hasUnsavedChanges(): boolean {
+  return ALL_TABS.some(tab => isTabDirty(tab))
+}
+async function confirmDiscardUnsaved(): Promise<boolean> {
   try {
     await ElMessageBox.confirm(t('settings.unsavedLeaveTip'), t('settings.unsavedLeaveTitle'), {
       type: 'warning',
@@ -414,6 +417,18 @@ async function beforeTabLeave(_newName: string, oldName: string) {
   } catch {
     return false
   }
+}
+async function beforeTabLeave(_newName: string, oldName: string) {
+  if (!isTabDirty(oldName as SettingsTab)) return true
+  return confirmDiscardUnsaved()
+}
+
+onBeforeRouteLeave(() => !hasUnsavedChanges() || confirmDiscardUnsaved())
+
+function handleBeforeUnload(e: BeforeUnloadEvent) {
+  if (!hasUnsavedChanges()) return
+  e.preventDefault()
+  e.returnValue = ''
 }
 
 const profileLoadFailed = ref(false)
@@ -487,6 +502,11 @@ async function loadPlatforms() {
 onMounted(() => {
   loadProfile()
   loadPlatforms()
+  window.addEventListener('beforeunload', handleBeforeUnload)
+})
+
+onUnmounted(() => {
+  window.removeEventListener('beforeunload', handleBeforeUnload)
 })
 </script>
 

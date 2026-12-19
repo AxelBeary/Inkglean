@@ -23,7 +23,8 @@ export const STATUS_TRANSITIONS: Record<string, string[]> = {
   // audit-a P1-1: pending → wip 合法——「定金(收款)→线稿(非收款)→交付」类工作流的
   // 第 2 节点非收款时 mapStageToStatus 返回 wip，未收款直接开工属合法语义（confirmed 非强制前置）
   pending:   ['confirmed', 'wip', 'cancelled'],
-  confirmed: ['wip', 'cancelled'],
+  // 允许 3 节点极简工作流「接单(pending) → 定金(confirmed) → 交付(done)」推进到末节点，
+  confirmed: ['wip', 'done', 'cancelled'],
   // delivered 本就是交付合法路径（wip/revision 可交付），显式化而非绕过
   wip:       ['revision', 'done', 'delivered', 'cancelled'],
   // v129（用户拍板）：revision → revision 合法——「需修改」可反复点击，每点一轮计一次修改（流水留痕）

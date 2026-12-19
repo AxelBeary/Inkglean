@@ -6,6 +6,7 @@ import { verifyTotpLogin } from '../auth/auth.service.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import db from '../../db/connection.js'
 import { savePlatformAnnouncement } from '../announcement/announcement.service.js'
+import { getSiteCapabilities, setDirectoryEnabled, type SiteCapabilities } from '../portal/site-capabilities.service.js'
 // 合规整改（legal-audit-20261128 · 契约 §0.1）: 站方信息四键（platform_config 复用，不建新表）
 import { getSiteInfo, saveSiteInfo, type SiteInfoPatch } from '../legal/site-info.service.js'
 // B7-F0111：更换管理员属高危管理动作，与移除画师/补发链接同款写 admin_actions 留痕
@@ -208,6 +209,32 @@ export async function adminSystemRoutes(fastify: FastifyInstance) {
     }
   }, async (request: FastifyRequest) => {
     return savePlatformAnnouncement((request.body || {}) as { title?: string | null; content?: string | null })
+  })
+
+  fastify.get('/api/admin/site-capabilities', { preHandler: requireAdmin }, async () => getSiteCapabilities())
+
+  fastify.put<{ Body: SiteCapabilities }>('/api/admin/site-capabilities', {
+    preHandler: requireAdmin,
+    schema: {
+      // 全局 Ajv 会转换类型和移除额外字段。用枚举校验原值，必填配合字段数上限拒绝多传。
+      body: {
+        type: 'object',
+        required: ['directoryEnabled'],
+        maxProperties: 1,
+        properties: { directoryEnabled: { enum: [true, false] } }
+      }
+    }
+  }, async request => {
+    const { directoryEnabled } = request.body
+    return db.transaction(() => {
+      const before = getSiteCapabilities()
+      setDirectoryEnabled(directoryEnabled)
+      writeAdminAction(
+        request.artist.id, 'site_capabilities_set', 'site', 0,
+        `directoryEnabled: ${before.directoryEnabled} → ${directoryEnabled}`
+      )
+      return { directoryEnabled }
+    })()
   })
 
   /**

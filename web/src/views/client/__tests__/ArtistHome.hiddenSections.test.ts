@@ -17,7 +17,11 @@ const getPlatforms = vi.fn()
 // #57: 预览横幅用例需要切换路由 query（预览参数决定 isPreview）
 const routeState = vi.hoisted(() => ({ query: {} as Record<string, string> }))
 
+vi.mock('../../../api/modules/site-capabilities', () => ({
+  siteCapabilitiesApi: { public: vi.fn().mockResolvedValue({ directoryEnabled: true }) }
+}))
 vi.mock('vue-router', () => ({
+  useRouter: () => ({ replace: vi.fn() }),
   useRoute: () => ({ params: { subdomain: 'alice' }, query: routeState.query })
 }))
 const fetchArtistPublicProfile = vi.fn()
@@ -25,6 +29,7 @@ vi.mock('../../../composables/useArtistPublicProfile', () => ({
   fetchArtistPublicProfile: (...args: unknown[]) => fetchArtistPublicProfile(...args)
 }))
 vi.mock('../../../api/index', () => ({
+  authApi: { me: vi.fn().mockRejectedValue({ status: 401 }) },
   artistPublicApi: {
     getWorkflow: (...a: unknown[]) => getWorkflow(...a),
     getPublicStyles: (...a: unknown[]) => getPublicStyles(...a),
@@ -52,6 +57,7 @@ function mountHome(pinia = createPinia()) {
       stubs: {
         // 四模板为 defineAsyncComponent 懒加载，本测试只关心 hidden 分支，统一打桩
         ArtistHomeClassic: true, ArtistHomeGallery: true, ArtistHomeFolio: true, ArtistHomeAtelier: true,
+        RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
         ClientFloatingActions: true
       }
     }
@@ -146,6 +152,17 @@ describe('ArtistHome 预览横幅层级挂钩（issue #57）', () => {
 
     expect(wrapper.find('.preview-banner').exists()).toBe(false)
     expect(wrapper.find('.artist-home').classes()).not.toContain('has-preview')
+    wrapper.unmount()
+  })
+
+  it('页头引用暂缺时，导航高度写入有效的零像素值', async () => {
+    fetchArtistPublicProfile.mockResolvedValue({ id: 1, name: 'Alice', subdomain: 'alice', status: 'hidden' })
+    const wrapper = mountHome()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { headerEl: HTMLElement | null; syncBannerHeight: () => void }
+    vm.headerEl = null
+    vm.syncBannerHeight()
+    expect((wrapper.element as HTMLElement).style.getPropertyValue('--showcase-header-h')).toBe('0px')
     wrapper.unmount()
   })
 

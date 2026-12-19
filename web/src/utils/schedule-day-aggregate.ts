@@ -10,6 +10,7 @@
  * 全部为纯函数（now 显式传入），方便单测。
  */
 import type { ScheduleBar } from '../api/types'
+import { orderCalendarDay } from './orderCalendarDay'
 
 /** 排期块四款式 */
 export type SchedulePanelKind = 'bars' | 'ledger' | 'ptags' | 'waybill'
@@ -53,6 +54,7 @@ export interface DaySchedule {
  * 已是 ISO T 格式（含 Z/偏移）的原样保留，兼容既有调用与单测口径。
  */
 export function parseDeadlineDate(value: string): Date {
+  if (value.length === 10) return new Date(`${value}T00:00:00`)
   const normalized = value.includes('T') ? value : value.replace(' ', 'T') + 'Z'
   return new Date(normalized)
 }
@@ -78,14 +80,13 @@ export function buildScheduleWindow(now: Date): WindowDay[] {
  * 未开工（待确认/已确认）→ 浅花青；其余（制作中/修改中）→ 花青。
  */
 export function barTone(bar: ScheduleBar, now: Date): ScheduleTone {
-  if (bar.status === 'done' || bar.status === 'delivered') return 'done'
-  const todayKey = localDayKey(now)
-  if (bar.deadline) {
-    const dlKey = localDayKey(parseDeadlineDate(bar.deadline)) // F0277: UTC 存储格式按 UTC 解析
-    if (dlKey < todayKey) return 'overdue'
-    // F0279: 用 Date 构造「明天本地零点」，固定 +86400000ms 在夏令时切换日会偏移一小时误判临期
-    const tomorrowKey = localDayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))
-    if (dlKey <= tomorrowKey) return 'soon'
+  if (['done', 'delivered', 'cancelled'].includes(bar.status)) return 'done'
+  const due = orderCalendarDay(bar.deadline, bar.orderTimezone)
+  const today = due && orderCalendarDay(now.toISOString(), bar.orderTimezone)
+  if (due && today) {
+    const diff = Date.parse(due) - Date.parse(today)
+    if (diff < 0) return 'overdue'
+    if (diff <= 86_400_000) return 'soon'
   }
   if (bar.status === 'pending' || bar.status === 'confirmed') return 'unstarted'
   return 'wip'
@@ -96,7 +97,10 @@ export function barDaySpan(bar: ScheduleBar): { start: number; end: number } | n
   let start: number | null = null
   let end: number | null = null
   if (bar.startDate) start = localDayKey(new Date(`${bar.startDate}T00:00:00`))
-  if (bar.deadline) end = localDayKey(parseDeadlineDate(bar.deadline)) // F0277
+  if (bar.deadline) {
+    const day = orderCalendarDay(bar.deadline, bar.orderTimezone)
+    end = localDayKey(parseDeadlineDate(day ?? bar.deadline.slice(0, 10)))
+  }
   if (start == null && end == null) return null
   // 单端缺失时以另一端为准
   const s = start ?? (end as number)

@@ -30,11 +30,17 @@ vi.mock('../../../i18n/index.js', () => ({
 const h = vi.hoisted(() => ({
   current: null as MockComposable | null,
   trackEvent: vi.fn(),
-  flushNow: vi.fn()
+  flushNow: vi.fn(),
+  createTrackCardPng: vi.fn(async () => new Blob(['png'], { type: 'image/png' })),
+  downloadTrackCardPng: vi.fn()
 }))
 
 vi.mock('../../../utils/track', () => ({ trackEvent: h.trackEvent, flushNow: h.flushNow }))
 vi.mock('../../../utils/track.js', () => ({ trackEvent: h.trackEvent, flushNow: h.flushNow }))
+vi.mock('../order-form/trackCard', () => ({
+  createTrackCardPng: h.createTrackCardPng,
+  downloadTrackCardPng: h.downloadTrackCardPng
+}))
 
 vi.mock('../../../composables/useOrderForm.js', () => ({
   useOrderForm: () => (h.current = buildMockComposable('single'))
@@ -86,7 +92,14 @@ describe('下单成功后锁定：再点提交重新打开成功弹窗（PR146 �
     expect(wrapper.find('.receipt--success').text()).toContain('¥128.00')
     expect(wrapper.html()).not.toContain('private-test-token')
     expect(wrapper.find('.success-track-qr').exists()).toBe(false)
-    await wrapper.find('.receipt-track-private .receipt-link-button').trigger('click')
+    await wrapper.find('[data-testid="save-track-card"]').trigger('click')
+    await flushPromises()
+    expect(h.createTrackCardPng).toHaveBeenCalledWith(expect.objectContaining({
+      orderNo: 'ALICE-001', artistName: 'Alice', qrDataUrl: 'data:image/png;base64,ZmFrZQ=='
+    }))
+    expect(h.downloadTrackCardPng).toHaveBeenCalledOnce()
+    expect(wrapper.html()).not.toContain('private-test-token')
+    await wrapper.find('.receipt-track-private [aria-controls="success-track-qr"]').trigger('click')
     expect(wrapper.find('.success-track-qr').exists()).toBe(true)
 
     // Esc 关闭成功弹窗

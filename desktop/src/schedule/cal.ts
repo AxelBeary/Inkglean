@@ -4,7 +4,7 @@
 // 桌面端差异：①带区间多一条回退——开工日与下单时刻都缺但有截稿时按截稿日单点落格
 //   （本地模式记账无开工日，拍板②：缺的诚实缺席，不拿记账日凑区间）；
 // ②格内带排序后再交组件截断（原型每格只露 2~3 条 + 「+N」，排序决定露出谁）。
-import { bandLabel, bandTone, dateKey, parseDate, todayStart } from './band'
+import { bandLabel, bandTone, dateKey, orderCalendarDay, orderDaysLeft, orderDeadlineDay, parseDate, todayStart } from './band'
 import type { BandTone } from './band'
 import type { SchedOrder } from './types'
 
@@ -42,8 +42,8 @@ interface Span { start: Date; end: Date }
 /** 订单在月历上占据的区间：开工日 → 下单时刻 → 截稿日（都缺则截稿日单点）；
  *  未设截稿 → 画满到 fallbackEnd（可见月末）。画不出位置返 null（既无起点又无截稿）。 */
 export function orderSpan(o: SchedOrder, fallbackEnd: Date): Span | null {
-  const deadline = parseDate(o.deadline)
-  const start = parseDate(o.startDate) ?? parseDate(o.createdAt) ?? deadline
+  const deadline = parseDate(orderDeadlineDay(o))
+  const start = parseDate(orderCalendarDay(o, o.startDate)) ?? parseDate(orderCalendarDay(o, o.createdAt)) ?? deadline
   if (!start) return null
   return { start, end: deadline ?? fallbackEnd }
 }
@@ -56,18 +56,6 @@ const TONE_RANK: Record<BandTone, number> = {
   buffer: 3,
   done: 4,
   nodeadline: 5
-}
-
-function compareBands(a: CalBand, b: CalBand): number {
-  const r = TONE_RANK[a.tone] - TONE_RANK[b.tone]
-  if (r !== 0) return r
-  return (daysLeftOf(a.order.deadline) ?? 9999) - (daysLeftOf(b.order.deadline) ?? 9999)
-}
-
-function daysLeftOf(deadline: string | null): number | null {
-  const d = parseDate(deadline)
-  if (!d) return null
-  return Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime() - todayStart().getTime()) / 86400000)
 }
 
 /** 生成 42 格月历（cursor 只需落在目标月内，函数自己归一到 1 号） */
@@ -89,6 +77,13 @@ export function buildCalCells(opts: { cursor: Date; orders: SchedOrder[]; canAcc
     .map(o => ({ o, span: orderSpan(o, monthEnd) }))
     .filter((x): x is { o: SchedOrder; span: Span } => x.span !== null)
     .filter(x => x.span.end >= gridStart && x.span.start <= gridEnd)
+    // 同一单会出现在多格，时区换算和优先级排序只做一次。
+    .map(({ o, span }) => ({
+      span,
+      band: { order: o, tone: bandTone(o), label: bandLabel(o) },
+      daysLeft: orderDaysLeft(o) ?? Number.MAX_SAFE_INTEGER
+    }))
+    .sort((a, b) => TONE_RANK[a.band.tone] - TONE_RANK[b.band.tone] || a.daysLeft - b.daysLeft)
 
   const cells: CalCell[] = []
   for (let i = 0; i < 42; i++) {
@@ -99,10 +94,9 @@ export function buildCalCells(opts: { cursor: Date; orders: SchedOrder[]; canAcc
     for (const x of spans) {
       // 区间相交：带覆盖该日
       if (x.span.start <= dayEnd && x.span.end >= dayStart) {
-        bands.push({ order: x.o, tone: bandTone(x.o), label: bandLabel(x.o) })
+        bands.push(x.band)
       }
     }
-    bands.sort(compareBands)
     cells.push({
       day: d.getDate(),
       date: d,

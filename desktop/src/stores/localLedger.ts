@@ -175,19 +175,20 @@ export const useLocalLedgerStore = defineStore('desktop-local-ledger', () => {
   }
 
   /** 状态推进一步（单向手动）；终点（已收款）不再推进 */
-  async function advanceStatus(id: number): Promise<void> {
+  async function advanceStatus(id: number): Promise<boolean> {
     const row = orders.value.find(o => o.id === id)
-    if (!row) return
+    if (!row) return false
     const next = nextStatus(row.status)
-    if (!next) return
+    if (!next) return false
     const ts = nowIso()
     try {
       const db = await openLocalDb()
       await db.execute('UPDATE local_orders SET status = $1, updated_at = $2 WHERE id = $3', [next, ts, id])
       orders.value = orders.value.map(o => (o.id === id ? { ...o, status: next, updated_at: ts } : o))
       await notifyLocalLedgerUpdated()
+      return true
     } catch {
-      // 写失败：界面态不动，下次重开自愈
+      return false
     }
   }
 

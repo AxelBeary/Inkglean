@@ -59,6 +59,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
     'artist_status_set', 'artist_remove',
     // GHSA-6pf3 S3：画师资料更新已写留痕，白名单漏它会让 ?action= 精确筛不到
     'artist_profile_update', 'delivery_link_reissue',
+    'site_capabilities_set',
     // B7-F0111：更换管理员（admin_qq）已写留痕，同步登记白名单
     'admin_transfer',
     // R-2：导出留痕自身也写一条 admin_action，若不登记白名单，

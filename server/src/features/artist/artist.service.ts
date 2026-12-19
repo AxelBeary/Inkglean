@@ -13,6 +13,7 @@ import { getAllArtists, getReadyArtistIds } from './artist-lookup.service.js'
 import { getFullArtistIds } from './artist-quota.service.js'
 import { getCustomLinks } from './artist-settings.service.js'
 import { isArtistHomeInvisible } from './artist-visibility.service.js'
+import { getSiteCapabilities } from '../portal/site-capabilities.service.js'
 
 export * from './artist-lookup.service.js'
 export * from './artist-account.service.js'
@@ -22,6 +23,9 @@ export * from './artist-quota.service.js'
 
 /** 先筛出就绪、可见的画师，再按精选次序截取，批量读取所需名额。 */
 export function listPublicArtistCards(selection?: { orderedIds: number[]; limit: number }) {
+  // 目录与门户精选共用此入口，开关不参与主页直访和接稿资格判定。
+  if (!getSiteCapabilities().directoryEnabled) return []
+
   const ready = getReadyArtistIds()
   let artists = getAllArtists().filter(a => ready.has(a.id) && !isArtistHomeInvisible(a))
   if (selection) {

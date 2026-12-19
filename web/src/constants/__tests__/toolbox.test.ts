@@ -11,7 +11,10 @@ function resolveKey(obj: unknown, key: string): unknown {
 describe('工具箱注册表（812-tools-a 新增工具；改稿计数随 v128 下架）', () => {
   const expected = [
     { index: '/tools/quote', cat: 'money', labelKey: 'menu.quote' },
-    { index: '/tools/image-resize', cat: 'delivery', labelKey: 'menu.imageResize' }
+    { index: '/tools/image-resize', cat: 'delivery', labelKey: 'menu.imageResize' },
+    // REQ-045 W6-Tools: 演练一单 / 本地试样实验室（效率分类）
+    { index: '/tools/demo-order', cat: 'efficiency', labelKey: 'menu.demoOrder' },
+    { index: '/tools/showcase-lab', cat: 'efficiency', labelKey: 'menu.showcaseLab' }
   ]
 
   it('新增工具已注册且分类正确；改稿计数已下架', () => {

@@ -17,13 +17,19 @@ const failed = ref(false)
 
 const rows = computed(() => items.value.map(it => ({ it, lv: deadlineLevel(it.daysLeft) })))
 
+let loadSeq = 0
+
 async function load(forceReload = false): Promise<void> {
+  const seq = ++loadSeq
   failed.value = false
   items.value = []
   if (props.mode === 'cloud') {
     try {
-      items.value = (await fetchDeadlineSoon(14, 6)).items
+      const result = await fetchDeadlineSoon(14, 6)
+      if (unmounted || seq !== loadSeq) return
+      items.value = result.items
     } catch {
+      if (unmounted || seq !== loadSeq) return
       failed.value = true // 静默降级：轻量提示一行，不弹错误框
     }
     return
@@ -32,6 +38,7 @@ async function load(forceReload = false): Promise<void> {
   try {
     // 截稿投影走固定原生命令，不打开 SQL 插件连接
     if (forceReload || !ledger.loaded) await ledger.loadAll(true)
+    if (unmounted || seq !== loadSeq) return
     // store 的 catch 吞异常只置 unavailable（不外抛），组件须自己说真话——含同窗重挂载的已加载态
     if (ledger.unavailable) {
       failed.value = true
@@ -45,6 +52,7 @@ async function load(forceReload = false): Promise<void> {
       daysLeft: r.daysLeft
     }))
   } catch {
+    if (unmounted || seq !== loadSeq) return
     failed.value = true
   }
 }
@@ -80,13 +88,21 @@ async function armLedgerSync(): Promise<void> {
   }
 }
 
+function onOnline(): void {
+  // 断网恢复后在云端模式自动重拉，不再永久卡在「暂时取不到截稿」；本地模式严守不联网纪律
+  if (unmounted || props.mode !== 'cloud') return
+  void load(true)
+}
+
 onMounted(() => {
+  window.addEventListener('online', onOnline)
   void load()
   void armLedgerSync()
 })
 
 onUnmounted(() => {
   unmounted = true
+  window.removeEventListener('online', onOnline)
   if (syncTimer !== null) {
     clearTimeout(syncTimer)
     syncTimer = null
@@ -103,7 +119,7 @@ watch(() => props.mode, () => {
     clearTimeout(syncTimer)
     syncTimer = null
   }
-  void load()
+  void load(true)
 })
 </script>
 

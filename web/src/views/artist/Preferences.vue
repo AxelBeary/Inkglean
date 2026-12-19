@@ -23,7 +23,11 @@
       <!-- ── Tab 通用：通知 / 仪表盘（保留现有数据流） ── -->
       <el-tab-pane :label="$t('preferences.tabGeneral')" name="general">
         <div class="pref-group">
-          <div class="pref-group-head">{{ $t('preferences.groupNotify') }}</div>
+          <div class="pref-group-head">
+            {{ $t('preferences.groupNotify') }}
+            <!-- REQ-045 W7B：通道开发中灰标 + 同源说明——开关绑定保留（兼容老数据读写），但不再让人误以为推送已接通 -->
+            <el-tag type="info" size="small">{{ $t('common.notifyDevTag') }}</el-tag>
+          </div>
           <div class="pref-row">
             <div class="pref-row-text">
               <div class="pref-row-label">{{ $t('preferences.notifyLabel') }}</div>
@@ -33,6 +37,8 @@
               <el-switch v-model="form.notifyEnabled" />
             </div>
           </div>
+          <!-- REQ-045 W7B：克制说明（同源键，防两页文案漂移）：平台自动推送仍在开发中，不会悄悄发出或假报成功 -->
+          <p class="pref-notify-dev-hint">{{ $t('common.notifyDevHint') }}</p>
         </div>
 
         <div class="pref-group">
@@ -96,6 +102,18 @@
               </el-checkbox-group>
             </div>
           </div>
+        </div>
+
+        <!-- REQ-045 W6：布局模板分享面板（挂接 I22 TemplateTransferPanel）。
+             导入确认后把净化后的白名单 dashboard 字段走既有 mutate 链路落盘；取消不发事件，零副作用。 -->
+        <div class="pref-group">
+          <div class="pref-group-head">{{ $t('preferences.groupTemplateTransfer') }}</div>
+          <TemplateTransferPanel
+            :dashboard-prefs="prefs"
+            :showcase-config="profileShowcase"
+            hide-heading
+            @apply="onTemplateApply"
+          />
         </div>
 
         <div class="pref-save-bar">
@@ -238,6 +256,8 @@ import { FONT_SIZE_MIN, FONT_SIZE_MAX, readFontSize, applyFontSize, writeFontSiz
 import { ANIM_SPEED_MIN, ANIM_SPEED_MAX, ANIM_SPEED_STEP, readAnimSpeed, applyAnimSpeed, writeAnimSpeed, readReduceMotion, applyReduceMotion, writeReduceMotion } from '../../utils/animSpeed'
 // 自定义首页批一（v70）：抽屉入口 + 页面宽度控件（与抽屉共用同一份 prefs 控制器）
 import DashboardPrefsDrawer from '../../components/artist/dashboard/DashboardPrefsDrawer.vue'
+import TemplateTransferPanel from '../../components/artist/dashboard/TemplateTransferPanel.vue'
+import type { TemplateSharePackageV1 } from '../../utils/templateTransfer'
 import { DASHBOARD_PREFS_KEY, useDashboardPrefs, PAGE_MAX_MIN, PAGE_MAX_MAX, PAGE_MAX_STEP, PAGE_MAX_DEFAULT, clampPageMax } from '../../utils/dashboard-prefs'
 
 const { t } = useI18n()
@@ -262,6 +282,8 @@ provide(DASHBOARD_PREFS_KEY, prefsCtrl)
 const { prefs } = prefsCtrl
 /** 「自定义我的首页」抽屉开关 */
 const drawerOpen = ref(false)
+/** REQ-045 W6：供模板导入与导出预览使用的门店样式 */
+const profileShowcase = ref<Record<string, unknown> | null>(null)
 /** 页面位置三档（读自 prefs；未加载时按服务端默认 center 展示，控件禁用） */
 const pageAlign = computed(() => prefs.value?.pageAlign ?? 'center')
 /** 最大宽度滑杆草稿：input 只更新此值（旁边数字同步），松手 change 才提交 */
@@ -281,6 +303,36 @@ function onPageMaxChange(value: number) {
   const next = clampPageMax(value)
   pageMaxDraft.value = next
   void prefsCtrl.mutate(d => { d.pageMax = next })
+}
+
+async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV1) {
+  if (!d && !showcase) return
+  if (d) {
+    const ok = await prefsCtrl.mutate(draft => {
+      if (d.order) draft.order = [...d.order]
+      if (d.hidden) draft.hidden = [...d.hidden]
+      if (d.width) draft.width = { ...draft.width, ...d.width }
+      if (d.density) draft.density = { ...draft.density, ...d.density }
+      if (d.scheduleStyle) draft.scheduleStyle = d.scheduleStyle
+      if (d.greetStyle) draft.greetStyle = d.greetStyle
+      if (d.pageAlign) draft.pageAlign = d.pageAlign
+      if (typeof d.pageMax === 'number') draft.pageMax = clampPageMax(d.pageMax)
+    })
+    if (!ok) return // 失败时 mutate 内部已报错并回滚快照，这里不继续半写也不重复弹
+  }
+
+  if (showcase) {
+    try {
+      await artistApi.updateProfile({ ...showcase })
+      profileShowcase.value = { ...profileShowcase.value, ...showcase }
+    } catch (err) {
+      const reason = err instanceof Error ? err.message : String(err)
+      ElMessage.error(d ? t('preferences.templatePartial', { reason }) : reason)
+      return
+    }
+  }
+
+  ElMessage.success(t('preferences.templateApplied'))
 }
 
 // ─── 818-A: 后台字号滑块（localStorage 持久化，watch 即时生效，默认 15px） ───
@@ -360,6 +412,12 @@ async function loadPreferences() {
   try {
     const profile = await artistApi.getProfile()
     form.notifyEnabled = !!profile.notify_enabled
+    // REQ-045 W6：从已拉取的资料摘出门店样式
+    profileShowcase.value = {
+      templateId: profile.template_id,
+      paletteId: profile.palette_id,
+      accentColor: profile.accent_color
+    }
     // 822 批：null/空 = 仪表盘（默认行为），不再回退 queue（旧口径下 queue 实为死值）
     form.dashboardDefaultPanel = profile.dashboard_default_panel || 'dashboard'
 
@@ -417,6 +475,13 @@ onMounted(() => {
 .pref-row-control { display: flex; align-items: center; }
 /* 822 批：上下堆叠行（快捷按钮：说明在上，预览+勾选格在下吃满宽） */
 .pref-row--stack { grid-template-columns: 1fr; align-items: start; }
+
+/* REQ-045 W7B：通知通道开发中同源说明（克制灰字，不吃视觉重心） */
+.pref-notify-dev-hint {
+  margin: 0; padding: 0 0 12px;
+  border-top: 1px solid var(--line);
+  font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); line-height: 1.6;
+}
 
 /* 822 批：快捷按钮微缩预览（首页快捷区 1:1 同款：三列网格 + 手剪不规则角 + 图标在上；
    点卡片 = 取消勾选，添加在下方勾选格做） */

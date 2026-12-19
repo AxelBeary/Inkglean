@@ -102,6 +102,8 @@ export function buildMockComposable(
     priceStatusText: ref(null as string | null),
     submittedTotalCents: ref(null as number | null),
     installmentPreview: ref([] as InstallmentItem[]),
+    legalUpdatedNeedsReconsent: ref(false),
+    preselectExpired: ref(false),
     queryPreselect: reactive({ styleId: null as number | null, sizeId: null as number | null }),
     preselectBannerText: computed(() => '')
   }

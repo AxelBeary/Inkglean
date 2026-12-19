@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mkdirSync, writeFileSync, existsSync, rmSync, utimesSync, readdirSync } from 'fs'
 import { join } from 'path'
 import { db, cleanDb, seedArtist, seedOrder } from './setup.js'
@@ -35,11 +35,23 @@ function findRecursive(dir: string, rel: string): boolean {
   return false
 }
 
-/**
- * U144：启动时的孤儿回收改为 setImmediate 延后执行，buildApp 返回时它可能还没跑。
- * setImmediate 队列 FIFO——这里排的回调必定排在启动回收之后，等它就等于等回收跑完。
- */
-const flushStartupGc = (): Promise<void> => new Promise((resolve) => setImmediate(resolve))
+// 启动回收先经 setImmediate 调度，再异步遍历目录。等待真实任务完成后才能断言磁盘状态。
+let startupGc: Promise<void> | undefined
+vi.mock('../src/db/gc-uploads.js', async (importOriginal) => {
+  const { createOrphanUploadGc } = await importOriginal<typeof import('../src/db/gc-uploads.js')>()
+  return {
+    createOrphanUploadGc(log: Parameters<typeof createOrphanUploadGc>[0]) {
+      const run = createOrphanUploadGc(log)
+      return () => (startupGc = run())
+    }
+  }
+})
+
+async function flushStartupGc(): Promise<void> {
+  await new Promise<void>(resolve => setImmediate(resolve))
+  expect(startupGc).toBeDefined()
+  await startupGc
+}
 
 /** buildApp + 等启动那一轮延后的孤儿回收跑完（旧用例默认「buildApp 返回时已回收」） */
 async function buildAppAndFlush(): Promise<void> {
@@ -49,6 +61,7 @@ async function buildAppAndFlush(): Promise<void> {
 
 describe('孤儿文件回收 GC（黑名单 + 回收站 TTL）', () => {
   beforeEach(() => {
+    startupGc = undefined
     cleanDb()
     rmSync(UPLOAD_DIR, { recursive: true, force: true })
     mkdirSync(UPLOAD_DIR, { recursive: true })

@@ -57,6 +57,23 @@
           <div class="d-row1">
             <span class="d-grip" aria-hidden="true">⠿</span>
             <span class="d-name">{{ t(nameKey(id)) }}</span>
+            <!-- I11：键盘可达的上移/下移（拖拽重排的键盘等价；边界禁用，走同一条 mutate 持久化） -->
+            <span class="d-moves">
+              <button
+                type="button" class="d-move"
+                :disabled="saving || isFirstVisible(id)"
+                :aria-label="t('dashboardPrefs.moveUpAria', { name: t(nameKey(id)) })"
+                :title="t('dashboardPrefs.moveUpAria', { name: t(nameKey(id)) })"
+                @click="moveItem(id, -1)"
+              >↑</button>
+              <button
+                type="button" class="d-move"
+                :disabled="saving || isLastVisible(id)"
+                :aria-label="t('dashboardPrefs.moveDownAria', { name: t(nameKey(id)) })"
+                :title="t('dashboardPrefs.moveDownAria', { name: t(nameKey(id)) })"
+                @click="moveItem(id, 1)"
+              >↓</button>
+            </span>
             <button
               type="button"
               class="ink-switch"
@@ -122,6 +139,15 @@
       </div>
 
       <div class="dp-foot">
+        <!-- I11：撤销上一步（绑定 canUndo/undo；saving 或空栈时禁用，不干扰重排/切宽/显隐/恢复默认） -->
+        <button
+          type="button" class="dp-btn dp-btn-undo"
+          :disabled="saving || !canUndo"
+          :aria-label="t('dashboardPrefs.undoAria')"
+          @click="onUndo"
+        >
+          {{ t('dashboardPrefs.undo') }}
+        </button>
         <button type="button" class="dp-btn" :disabled="saving" @click="onReset">{{ t('dashboardPrefs.reset') }}</button>
         <button type="button" class="dp-btn dp-btn-primary" @click="close">{{ t('dashboardPrefs.done') }}</button>
       </div>
@@ -153,7 +179,7 @@ const { t } = useI18n()
 // 与偏好页宽度控件共用同一份 prefs 拉取/保存控制器（provide/inject）；
 // 独立挂载（无 provider）时自建一份，保证组件可单独使用与测试。
 const ctrl = inject(DASHBOARD_PREFS_KEY) ?? useDashboardPrefs()
-const { prefs, loading, loadFailed, saving } = ctrl
+const { prefs, loading, loadFailed, saving, canUndo } = ctrl
 const load = ctrl.load
 
 // 打开时拉取服务端归一化 prefs（每次打开都取新鲜态）
@@ -211,6 +237,30 @@ function setWidth(id: string, w: 'half' | 'full') {
 }
 function setDensity(id: string, n: number) {
   void ctrl.mutate(d => { d.density = { ...d.density, [id]: n } })
+}
+
+// ─── I11：键盘可达重排（拖拽的键盘等价；沿主列表可见序换位，未知 id 保留不动） ───
+function isFirstVisible(id: string): boolean {
+  return visibleOrder.value[0] === id
+}
+function isLastVisible(id: string): boolean {
+  return visibleOrder.value[visibleOrder.value.length - 1] === id
+}
+function moveItem(id: string, dir: -1 | 1) {
+  const list = visibleOrder.value
+  const idx = list.indexOf(id)
+  const targetIdx = idx + dir
+  if (idx < 0 || targetIdx < 0 || targetIdx >= list.length || !prefs.value) return
+  const current = prefs.value.order
+  const next = reorderModules(current, id, list[targetIdx], dir === -1)
+  // 换位结果与现状相同（边界/未知 id）则不发空 PUT
+  if (next.every((x, i) => x === current[i])) return
+  void ctrl.mutate(d => { d.order = next })
+}
+
+// ─── I11：撤销上一步（把上一份已确认快照走同一条 PUT 路径回写） ───
+async function onUndo() {
+  await ctrl.undo()
 }
 
 /** 款式选择器（仅登记过的模块：排期块/问候卡）；未登记返回 undefined 不显款式行 */
@@ -417,6 +467,23 @@ function locateItem(id: string) {
 .d-item.drop-after { box-shadow: 0 4px 0 0 var(--hq); }
 
 .d-row1 { display: flex; align-items: center; gap: 8px; }
+/* I11：键盘重排的上移/下移小按钮（拖拽的可达替代；原生 button 天然键盘可达） */
+.d-moves { display: inline-flex; gap: 4px; flex: none; }
+.d-move {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line2);
+  border-radius: var(--r-s);
+  background: var(--paper);
+  color: var(--ink3);
+  font-size: 14px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0;
+  transition: border-color var(--dur-fast), color var(--dur-fast), background var(--dur-fast);
+}
+.d-move:hover:not(:disabled) { border-color: var(--hq); color: var(--hq); }
+.d-move:disabled { opacity: 0.35; cursor: not-allowed; }
 .d-row2 {
   display: flex;
   align-items: center;
@@ -549,6 +616,8 @@ function locateItem(id: string) {
 }
 .dp-btn:hover:not(:disabled) { box-shadow: var(--sh-2); }
 .dp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+/* I11：撤销按钮 ≥44px 触控友好（flex 拉伸使底部三键同高） */
+.dp-btn-undo { min-height: 44px; }
 .dp-btn-primary { background: var(--hq); border-color: var(--hq); color: #fff; }
 .dp-btn-primary:hover:not(:disabled) { background: #28425B; box-shadow: none; }
 

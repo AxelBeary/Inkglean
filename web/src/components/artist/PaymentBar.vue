@@ -11,13 +11,13 @@
           class="seg-pct" role="button" :tabindex="seg.isFinal ? -1 : 0"
           :aria-label="$t('workflow.editPercent', { name: seg.name })"
           @click="!seg.isFinal && startInput(seg)"
-          @keydown.enter.self.prevent="!seg.isFinal && startInput(seg)"
+          @keydown.enter.self.prevent="!$event.isComposing && !seg.isFinal && startInput(seg)"
           @keydown.space.self.prevent="!seg.isFinal && startInput(seg)"
         >
           <template v-if="inputId !== seg.id">{{ seg.pct }}%</template>
           <el-input-number
             v-else ref="inputRef" v-model="inputVal" :min="5" :max="95" :step="1" size="small"
-            style="width: 90px" @click.stop @keyup.enter="commitInput(seg)" @blur="commitInput(seg)"
+            style="width: 90px" @click.stop @keydown.enter="!$event.isComposing && commitInput(seg)" @blur="commitInput(seg)"
           />
         </span>
         <span v-if="seg.isFinal" class="final-badge">{{ $t('workflow.final') }}</span>
@@ -272,8 +272,8 @@ function commitInput(seg: { id: number; bp: number }) {
 }
 .bar-seg {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
-  gap: 2px;
-  position: relative; min-width: 0; overflow: hidden;
+  gap: 4px;
+  position: relative; min-width: 0; overflow: visible;
   background: hsl(var(--seg-hue, 210) 55% var(--seg-light));
   transition: width var(--dur-fast) var(--ease-out), opacity var(--dur-mid), background var(--dur-slow);
   border-right: 1px solid var(--line);
@@ -301,13 +301,14 @@ function commitInput(seg: { id: number; bp: number }) {
   line-height: 1; letter-spacing: 0.5px;
 }
 .bar-handle {
-  position: absolute; right: -6px; top: 4px; bottom: 4px; width: 12px;
+  position: absolute; right: -16px; top: 0; bottom: 0; width: 32px;
   cursor: col-resize; z-index: 2;
+  touch-action: none;
   display: flex; align-items: center; justify-content: center;
-  border-radius: 4px; transition: background var(--dur-fast);
+  border-radius: var(--r-s); transition: background var(--dur-fast);
 }
 .bar-handle .grip {
-  width: 3px; height: 20px; border-radius: 2px;
+  width: 3px; height: 20px; border-radius: var(--r-pill);
   background: var(--line2); transition: background var(--dur-fast), height var(--dur-fast);
 }
 .bar-handle:hover, .bar-handle:focus {
@@ -321,15 +322,12 @@ function commitInput(seg: { id: number; bp: number }) {
   font-size: calc(var(--font-scale, 1) * 10px); color: var(--ink3); margin-top: 4px; padding: 0 2px;
 }
 
-/* ===== 暗色适配（A5）=====
-   浅色 94% 亮度段底在暗色下刺眼 → 段底压暗至 22%，文字提亮至 72%。
-   色相/饱和度不变，保持分段辨识色。 */
-html.dark .payment-bar { --seg-light: 22%; --seg-text-light: 72%; }
-html.dark .bar-track { box-shadow: none; }
-html.dark .bar-handle:hover, html.dark .bar-handle:focus {
+html:is(.dark, [data-artist-theme="ink"]) .payment-bar { --seg-light: 22%; --seg-text-light: 72%; }
+html:is(.dark, [data-artist-theme="ink"]) .bar-track { box-shadow: none; }
+html:is(.dark, [data-artist-theme="ink"]) .bar-handle:is(:hover, :focus) {
   background: hsl(var(--seg-hue, 210) 50% 60% / 0.2);
 }
-html.dark .bar-handle:hover .grip, html.dark .bar-handle:focus .grip {
+html:is(.dark, [data-artist-theme="ink"]) .bar-handle:is(:hover, :focus) .grip {
   background: hsl(var(--seg-hue, 210) 50% 65%);
 }
 </style>

@@ -60,7 +60,7 @@
       @dragleave="onNoteDragLeave"
       @drop.prevent="handleNoteDrop"
     >
-      <el-input v-model="newNote" :placeholder="$t('orderDetail.notePlaceholder')" @keyup.enter="addNote" />
+      <el-input v-model="newNote" :placeholder="$t('orderDetail.notePlaceholder')" @keydown.enter="onNoteEnter" />
       <!-- R19: 附图按钮（上传/粘贴 1 张） -->
       <el-button
         :aria-label="$t('orderDetail.noteImageUpload')"
@@ -172,6 +172,12 @@ async function uploadNoteImage(file: File) {
   } catch (err) {
     ElMessage.error((err as Error).message)
   }
+}
+
+function onNoteEnter(e: Event) {
+  const ke = e as KeyboardEvent
+  if (ke.isComposing || ke.keyCode === 229) return
+  void addNote()
 }
 
 async function addNote() {

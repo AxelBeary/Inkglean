@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // 悬浮今日待办卡（撕悬浮三件之一）：云端模式重新 fetch；本地模式不调云端接口，走空态。
-import { onMounted, ref, watch } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { fetchTodos } from '../../api/artist'
 import type { TodoItem } from '../../api/types'
 
@@ -9,18 +9,28 @@ const props = defineProps<{ mode: 'cloud' | 'local' }>()
 const items = ref<TodoItem[]>([])
 const failed = ref(false)
 
+let loadSeq = 0
 async function load(): Promise<void> {
+  const seq = ++loadSeq
   failed.value = false
   items.value = []
   if (props.mode !== 'cloud') return
   try {
-    items.value = (await fetchTodos()).items
+    const result = await fetchTodos()
+    if (seq === loadSeq) items.value = result.items
   } catch {
-    failed.value = true // 静默降级：轻量提示一行，不弹错误框
+    if (seq === loadSeq) failed.value = true // 静默降级：轻量提示一行，不弹错误框
   }
 }
 
-onMounted(load)
+onMounted(() => {
+  window.addEventListener('online', load)
+  void load()
+})
+onUnmounted(() => {
+  ++loadSeq
+  window.removeEventListener('online', load)
+})
 // F0009: mode prop 变化重新取数，云端/本地切换不留上一模式的旧待办
 watch(() => props.mode, load)
 </script>

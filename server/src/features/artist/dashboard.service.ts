@@ -1,7 +1,8 @@
 import db from '../../db/connection.js'
 import { PRICE_FALLBACK_SQL } from '../../utils/price.js'
 import { COMPLETED_ORDER_SQL, ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
-import { toSqliteDate, localDayStartSqlite, localDayEndSqlite, localDateRangeToUtc, toLocalDateString, parseSqliteUtcDate } from '../../utils/date.js'
+import { toSqliteDate, localDateRangeToUtc, toLocalDateString, parseSqliteUtcDate } from '../../utils/date.js'
+import { createDeadlineCounter } from '../order/order-date-events.service.js'
 import { getIncomeSummary } from './tools.service.js'
 
 // ============================================
@@ -194,6 +195,7 @@ interface TodoOrder {
   client_name: string | null
   status: string
   deadline: string | null
+  order_timezone: string | null
   created_at: string
   updated_at: string
   /** 乐观锁版本：台账动词直调写接口须携带，缺则前端无法带锁（issue #48） */
@@ -210,17 +212,16 @@ interface TodoOrder {
  * "现在要干什么"合并列表
  * 6 级排序：逾期 → 今日截稿 → pending → revision → confirmed/wip 有 deadline → 无 deadline
  * done 不算终态（done 后还有交付流程）
+ * 缺失或无效时区仅展示原始日期。
  */
 export function getTodoList(artistId: number) {
-  const now = new Date()
-  const todayStart = localDayStartSqlite(now)
-  const todayEnd = localDayEndSqlite(now)
+  const countDays = createDeadlineCounter()
 
   // 一次查出所有非终态订单（done 不算终态，仍有交付待办）
   // E3: 增补 stage_name（当前工作流节点名，只增字段不改语义；无节点为 null）
   // 815 审计 P1-2: 增补 current_stage_id + next_stage_id（待办清单推进流程单需要下一节点 id）
   const orders = db.prepare(`
-    SELECT o.id, o.order_no, o.client_name, o.status, o.deadline,
+    SELECT o.id, o.order_no, o.client_name, o.status, o.deadline, o.order_timezone,
            o.created_at, o.updated_at, o.version,
            o.current_stage_id,
            ws.name AS stage_name,
@@ -237,17 +238,18 @@ export function getTodoList(artistId: number) {
   `).all(artistId) as TodoOrder[]
 
   // 分类 + 排序
-  const overdue: TodoOrder[] = []     // 逾期：deadline < 今天零点
-  const dueToday: TodoOrder[] = []    // 今日截稿：deadline >= 今天零点 AND < 明天零点
-  const pending: TodoOrder[] = []     // pending 新单
-  const revision: TodoOrder[] = []    // revision 修改中
-  const withDeadline: TodoOrder[] = [] // confirmed/wip 有 deadline
+  const overdue: TodoOrder[] = []      // 逾期：合法订单时区下 deadlineYmd < todayYmd
+  const dueToday: TodoOrder[] = []     // 今日截稿：合法订单时区下 deadlineYmd === todayYmd
+  const pending: TodoOrder[] = []      // pending 新单
+  const revision: TodoOrder[] = []     // revision 修改中
+  const withDeadline: TodoOrder[] = [] // confirmed/wip 有 deadline（含无时区/非法时区单，不判逾期）
   const noDeadline: TodoOrder[] = []   // confirmed/wip 无 deadline（含 done）
 
   for (const o of orders) {
-    if (o.deadline && o.deadline < todayStart) {
+    const daysLeft = countDays(o)
+    if (daysLeft !== null && daysLeft < 0) {
       overdue.push(o)
-    } else if (o.deadline && o.deadline >= todayStart && o.deadline < todayEnd) {
+    } else if (daysLeft === 0) {
       dueToday.push(o)
     } else if (o.status === 'pending') {
       pending.push(o)
@@ -268,6 +270,8 @@ export function getTodoList(artistId: number) {
   withDeadline.sort((a, b) => a.deadline!.localeCompare(b.deadline!))
 
   const sorted = [...overdue, ...dueToday, ...pending, ...revision, ...withDeadline, ...noDeadline]
+  const overdueIds = new Set(overdue.map(o => o.id))
+  const dueTodayIds = new Set(dueToday.map(o => o.id))
 
   // 映射标签
   const TAG_MAP: Record<string, string> = {
@@ -281,8 +285,8 @@ export function getTodoList(artistId: number) {
 
   return sorted.map(o => {
     let tag: string
-    if (overdue.includes(o)) tag = TAG_MAP.overdue
-    else if (dueToday.includes(o)) tag = TAG_MAP.dueToday
+    if (overdueIds.has(o.id)) tag = TAG_MAP.overdue
+    else if (dueTodayIds.has(o.id)) tag = TAG_MAP.dueToday
     else if (o.status === 'pending') tag = TAG_MAP.pending
     else if (o.status === 'revision') tag = TAG_MAP.revision
     // F0127: done 虽不算终态（尚有交付流程），但打「进行中」标签误导——单已完成制作，应为「待交付」
@@ -295,6 +299,7 @@ export function getTodoList(artistId: number) {
       clientName: o.client_name || null,
       status: o.status,
       deadline: o.deadline || null,
+      orderTimezone: o.order_timezone ?? null,
       tag,
       stageName: o.stage_name || null,
       currentStageId: o.current_stage_id ?? null,
@@ -313,6 +318,7 @@ interface ScheduleOrderRow {
   status: string
   start_date: string | null
   deadline: string | null
+  order_timezone: string | null
   stage_name: string | null
   style_name: string | null
   size_name: string | null
@@ -333,7 +339,7 @@ export function getSchedule(artistId: number) {
   const { startUtc, endUtcExclusive } = localDateRangeToUtc(from, to)
 
   const rows = db.prepare(`
-    SELECT o.id, o.order_no, o.client_name, o.status, o.start_date, o.deadline,
+    SELECT o.id, o.order_no, o.client_name, o.status, o.start_date, o.deadline, o.order_timezone,
            ws.name AS stage_name,
            ast.name AS style_name, ss.name AS size_name
     FROM orders o
@@ -347,9 +353,10 @@ export function getSchedule(artistId: number) {
         (o.start_date IS NOT NULL AND o.start_date >= ? AND o.start_date <= ?)
         OR
         -- deadline 存 UTC，用 localDateRangeToUtc 换算的 UTC 半开窗口 [startUtc, endUtcExclusive)
-        (o.deadline IS NOT NULL AND o.deadline >= ? AND o.deadline < ?)
+        (length(o.deadline) = 10 AND o.deadline BETWEEN ? AND ?)
+        OR (length(o.deadline) > 10 AND o.deadline >= ? AND o.deadline < ?)
       )
-  `).all(artistId, from, to, startUtc, endUtcExclusive) as ScheduleOrderRow[]
+  `).all(artistId, from, to, from, to, startUtc, endUtcExclusive) as ScheduleOrderRow[]
 
   // 排序：按 startDate（空则 deadline）升序
   rows.sort((a, b) =>
@@ -362,6 +369,7 @@ export function getSchedule(artistId: number) {
     clientName: o.client_name || null,
     status: o.status,
     startDate: o.start_date || null,
+    orderTimezone: o.order_timezone || null,
     deadline: o.deadline || null,
     stageName: o.stage_name || null,
     // E1 补全（清扫批）：画风/尺寸名只增字段，旧单无 style_size_id 时为 null（浮层缺项不展示）
@@ -511,38 +519,46 @@ export interface DeadlineSoonRow {
   id: number
   orderNo: string
   clientName: string | null
-  /** 截稿日（UTC 存储串，展示由前端本地化） */
+  /** 截稿日（UTC 存储串或 YYYY-MM-DD，展示由前端按订单时区呈现） */
   deadline: string
-  /** 按本地日界算的剩余天数；负数 = 已逾期 */
+  /** 倒计时使用的订单时区 */
+  orderTimezone: string
+  /** 按该单明确记录的订单时区日历日算的剩余天数；负数 = 已逾期 */
   daysLeft: number
 }
 
 /**
  * 截稿倒计时（可选板块 ddlSoon 数据源）：
- * 进行中且截稿日在窗口内（含已逾期——逾期更要盯）的订单，按截稿日升序。
+ * 仅对有合法时区的进行中订单按该时区计算。
  * 默认窗口 14 天 / 上限 8 条，可参数化（路由层钳制范围）。
  */
 export function getDeadlineSoon(artistId: number, days = 14, limit = 8): DeadlineSoonRow[] {
-  const now = new Date()
-  const horizon = toSqliteDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() + days, 23, 59, 59))
+  const countDays = createDeadlineCounter()
   const rows = db.prepare(`
-    SELECT id, order_no, client_name, deadline
+    SELECT id, order_no, client_name, deadline, order_timezone
     FROM orders
     WHERE artist_id = ? AND ${ACTIVE_ORDER_SQL}
-      AND deadline IS NOT NULL AND deadline <= ?
-    ORDER BY deadline ASC
-    LIMIT ?
-  `).all(artistId, horizon, limit) as Array<{ id: number; order_no: string; client_name: string | null; deadline: string }>
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate())
-  return rows.map(r => {
-    const d = toLocalDate(r.deadline)
-    const dayStart = new Date(d.getFullYear(), d.getMonth(), d.getDate())
-    return {
+      AND deadline IS NOT NULL
+      AND order_timezone IS NOT NULL
+  `).all(artistId) as Array<Pick<TodoOrder, 'id' | 'order_no' | 'client_name'> & {
+    deadline: string
+    order_timezone: string
+  }>
+
+  const result: DeadlineSoonRow[] = []
+  for (const r of rows) {
+    const daysLeft = countDays(r)
+    if (daysLeft === null || daysLeft > days) continue
+    result.push({
       id: r.id,
       orderNo: r.order_no,
       clientName: r.client_name,
       deadline: r.deadline,
-      daysLeft: Math.round((dayStart.getTime() - todayStart.getTime()) / 86_400_000)
-    }
-  })
+      orderTimezone: r.order_timezone.trim(),
+      daysLeft
+    })
+  }
+
+  result.sort((a, b) => a.daysLeft - b.daysLeft || a.deadline.localeCompare(b.deadline))
+  return result.slice(0, limit)
 }

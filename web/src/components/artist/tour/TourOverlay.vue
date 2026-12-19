@@ -206,7 +206,7 @@ onUnmounted(() => {
 .tour-btn--primary {
   background: var(--hq);
   border: 1px solid var(--hq);
-  color: #fff;
+  color: var(--paper);
 }
 .tour-btn--primary:hover {
   background: var(--hq-d);

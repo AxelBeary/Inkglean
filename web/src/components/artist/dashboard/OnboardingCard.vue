@@ -1,179 +1,164 @@
 <template>
-  <!-- 818-E: 开张任务卡改造为导览入口卡
-       保留简短欢迎 + 「跟我逛一遍后台」主按钮（随时重启 tour = 重置入口）；
-       方案 A（2026-08-21）：两项必做条件恢复为实时清单（口径=首页目录开业门槛），
-       让画师明白「补齐后小店自动上首页」；隐藏判定仍以后端标记为准。 -->
-  <el-card v-if="visible" class="onboarding-card">
-    <template #header>
-      <CardHead :title="$t('onboarding.title')">
-        <template #extra>
-          <el-button text size="small" class="ob-dismiss" @click="dismiss">{{ $t('onboarding.dismiss') }}</el-button>
-        </template>
-      </CardHead>
+  <section v-if="!skipped && (visible || loadError)" class="onboarding-card">
+    <template v-if="loadError">
+      <span role="alert">{{ $t('onboarding.loadError') }}</span>
+      <button type="button" class="ob-retry" @click="load">{{ $t('onboarding.retry') }}</button>
     </template>
-    <p class="ob-subtitle">{{ $t('onboarding.subtitle') }}</p>
-    <ul class="ob-tasks">
-      <li :class="{ done: artworkDone }">
-        <span class="ob-task-mark">{{ artworkDone ? '✓' : '○' }}</span>{{ $t('onboarding.taskArtwork') }}
-      </li>
-      <li :class="{ done: tierDone }">
-        <span class="ob-task-mark">{{ tierDone ? '✓' : '○' }}</span>{{ $t('onboarding.taskTier') }}
-      </li>
-    </ul>
-    <p class="ob-gate-note">{{ $t('onboarding.gateNote') }}</p>
-    <button type="button" class="ob-tour-btn" @click="startTour">
-      <el-icon class="ob-tour-icon"><Guide /></el-icon>
-      <span>{{ $t('onboarding.tourBtn') }}</span>
-    </button>
-  </el-card>
+    <template v-else>
+      <h2>{{ $t('onboarding.title', { name: store.artistName }) }}</h2>
+      <p class="ob-subtitle">{{ $t('onboarding.subtitle') }}</p>
+      <div class="ob-actions">
+        <router-link class="ob-record" to="/orders/new">
+          <EditPen aria-hidden="true" />{{ $t('onboarding.record') }}
+        </router-link>
+        <button type="button" class="ob-shop" :aria-expanded="intent === 'shop'" @click="toggle('shop')">
+          {{ $t('onboarding.shop') }}
+        </button>
+        <button type="button" class="ob-showcase" :aria-expanded="intent === 'showcase'" @click="toggle('showcase')">
+          {{ $t('onboarding.showcase') }}
+        </button>
+      </div>
+      <div aria-live="polite">
+        <div v-if="intent" class="ob-notice">
+          <p>{{ $t('onboarding.publicNotice') }}</p>
+          <p v-if="intent === 'showcase'">{{ $t('onboarding.showcaseNotice') }}</p>
+          <ul v-else>
+            <li>{{ artworkDone ? '✓' : '○' }} {{ $t('onboarding.taskArtwork') }}</li>
+            <li>{{ tierDone ? '✓' : '○' }} {{ $t('onboarding.taskTier') }}</li>
+          </ul>
+          <router-link v-if="intent === 'shop'" to="/tiers">{{ $t('onboarding.confirmShop') }}</router-link>
+          <router-link v-else to="/artworks">{{ $t('onboarding.confirmShowcase') }}</router-link>
+        </div>
+      </div>
+      <div class="ob-tools">
+        <button type="button" class="ob-tour-btn" @click="startTour">{{ $t('onboarding.tourBtn') }}</button>
+        <button type="button" class="ob-skip" :disabled="dismissing" @click="skipped = true">{{ $t('onboarding.skip') }}</button>
+        <button type="button" class="ob-dismiss" :disabled="dismissing" @click="dismiss">{{ $t('onboarding.dismiss') }}</button>
+      </div>
+      <p v-if="dismissError" role="alert">{{ $t('onboarding.dismissError') }}</p>
+    </template>
+  </section>
 </template>
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { Guide } from '@element-plus/icons-vue'
-import CardHead from '../visual/CardHead.vue'
+import { EditPen } from '@element-plus/icons-vue'
 import { artistApi } from '../../../api/index'
 import type { OnboardingState } from '../../../api/types'
+import { useArtistStore } from '../../../stores/artist'
 import { trackEvent } from '../../../utils/track'
 import { useTour } from '../../../composables/useTour'
 
+const store = useArtistStore()
 const tour = useTour()
 const state = ref<OnboardingState | null>(null)
+const skipped = ref(false)
+const dismissing = ref(false)
+const dismissError = ref(false)
+const loadError = ref(false)
+type Intent = 'shop' | 'showcase'
+const intent = ref<Intent | null>(null)
 
-/**
- * 隐藏判定：
- *  - dismissed（「不再提示」后端标记，换设备也不显示）
- *  - 必做项 artwork + tier 全完成（share 为建议项，不参与完成判定；后端已写 onboarded_at）
- */
+function toggle(choice: Intent) {
+  intent.value = intent.value === choice ? null : choice
+}
+
+// 沿用服务端关闭标记和两项完成条件。跳过只影响本次，分享、记单均不改变开张状态。
 const artworkDone = computed(() => state.value?.tasks.find(task => task.key === 'artwork')?.done ?? false)
 const tierDone = computed(() => state.value?.tasks.find(task => task.key === 'tier')?.done ?? false)
-const visible = computed(() => {
-  if (!state.value) return false
-  if (state.value.dismissed) return false
-  return !(artworkDone.value && tierDone.value)
-})
+const visible = computed(() => state.value && !state.value.dismissed && !(artworkDone.value && tierDone.value))
 
-// #145-13: 卸载标志——首请求未返回就离页时，续体不得再启动全局导览（会把用户拉回仪表盘）
 let disposed = false
-
 async function load() {
+  loadError.value = false
   try {
     const res = await artistApi.getOnboarding()
     if (disposed) return
     state.value = res
-    // REQ-033 埋点：展示（onboarding_view 已在 EVENT_WHITELIST 白名单内）
-    if (visible.value) {
-      trackEvent('onboarding_view', { page: '/dashboard' })
-      maybeAutoStartTour()
-    }
+    if (visible.value) trackEvent('onboarding_view', { page: '/dashboard' })
   } catch {
-    /* 失败静默：任务卡非关键路径 */
+    if (!disposed) loadError.value = true
   }
 }
 
-/** 首次进入仪表盘自动启动（localStorage 标记；已看过或正在播放时不重复弹） */
-function maybeAutoStartTour() {
-  if (!tour.hasSeen() && !tour.active.value) {
-    tour.start()
-  }
-}
-
-/** 主按钮 = 重置入口：已看过也能随时再看一遍 */
 function startTour() {
-  // REQ-033 埋点：导览手动启动（tour_start 已在 EVENT_WHITELIST 白名单内）
   trackEvent('tour_start')
   tour.start()
 }
 
 async function dismiss() {
+  if (dismissing.value || !state.value) return
+  dismissing.value = true
+  dismissError.value = false
   try {
     await artistApi.dismissOnboarding()
+    state.value = { ...state.value, dismissed: true }
+    trackEvent('onboarding_dismiss')
   } catch {
-    // F0211: 后端失败时既不埋点也不本地隐藏——统计与实际状态保持一致，下次进入仍展示
-    return
+    dismissError.value = true
+  } finally {
+    dismissing.value = false
   }
-  // REQ-033 埋点：关闭（onboarding_dismiss 已在 EVENT_WHITELIST 白名单内）——仅在后端确认后上报
-  trackEvent('onboarding_dismiss')
-  state.value = state.value ? { ...state.value, dismissed: true } : { dismissed: true, tasks: [] }
 }
 
 onMounted(load)
-// #145-13: 卸载后置 disposed，挡住仍在 await 的 load 续体
 onUnmounted(() => { disposed = true })
 </script>
 
 <style scoped>
 .onboarding-card {
-  /* 既有「手剪不规则角」设计收敛为组件级变量：取值与原卡一致，见 818-E 交付报告人工核验项 */
-  --ob-card-radius: 6px 14px 7px 15px / 13px 7px 15px 6px;
+  min-width: 0;
+  padding: 20px 24px 12px;
   background: var(--card);
-  border: none;
-  border-radius: var(--ob-card-radius);
+  border-radius: var(--r-paper);
   box-shadow: var(--sh-2);
-}
-.ob-subtitle {
-  margin: 0 0 12px;
-  font-size: calc(var(--font-scale, 1) * 12px);
-  color: var(--ink2);
+  color: var(--ink);
+  font-size: calc(var(--font-scale, 1) * 14px);
   line-height: 1.6;
+  overflow-wrap: anywhere;
 }
-/* 方案 A（2026-08-21）：开业两项必做清单（口径=首页目录门槛） */
-.ob-tasks {
-  list-style: none;
-  margin: 0 0 8px;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.ob-tasks li {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: calc(var(--font-scale, 1) * 12.5px);
-  color: var(--ink2);
-}
-.ob-tasks li.done { color: var(--ink); }
-.ob-tasks li.done .ob-task-mark { color: var(--hq); }
-.ob-gate-note {
-  margin: 0 0 12px;
-  font-size: calc(var(--font-scale, 1) * 11.5px);
-  color: var(--ink3);
-  line-height: 1.6;
-}
-.ob-tour-btn {
+h2 { margin: 0; font-size: 1.3em; }
+p { margin: 0; }
+.ob-subtitle { margin: 4px 0 16px; color: var(--ink2); }
+.ob-actions, .ob-tools { display: flex; flex-wrap: wrap; gap: 12px; }
+button, a {
   display: inline-flex;
+  justify-content: center;
   align-items: center;
-  gap: 8px;
-  padding: 12px 16px;
-  border: 1px solid var(--hq);
-  border-radius: var(--r-m);
-  background: var(--hq);
-  color: #fff;
-  font-family: var(--f-b);
-  font-size: calc(var(--font-scale, 1) * 13px);
+  min-height: 44px;
+  min-width: 0;
+  font: inherit;
+  color: var(--hq);
+  background: none;
   cursor: pointer;
-  transition: background-color var(--dur-fast), border-color var(--dur-fast), box-shadow var(--dur-fast);
-}
-.ob-tour-btn:hover {
-  background: var(--hq-d);
-  border-color: var(--hq-d);
-  box-shadow: var(--sh-1);
-}
-.ob-tour-btn:focus-visible {
-  outline: 2px solid var(--hq);
-  outline-offset: 2px;
-}
-.ob-tour-icon {
-  font-size: calc(var(--font-scale, 1) * 15px);
-}
-.ob-dismiss {
-  color: var(--ink3);
-  font-size: calc(var(--font-scale, 1) * 11.5px);
-  text-decoration: underline;
-  text-decoration-color: color-mix(in srgb, var(--ink3) 45%, transparent);
+  padding: 0;
+  border: 0;
   text-underline-offset: 3px;
-  transition: color var(--dur-fast);
 }
-.ob-dismiss:hover { color: var(--ink); }
+.ob-actions > * {
+  padding: 8px 16px;
+  border-radius: var(--r-m);
+  border: 1px solid var(--hq);
+  text-decoration: none;
+  font-weight: 600;
+}
+.ob-actions button:hover, .ob-actions button[aria-expanded="true"] { background: var(--hq-t); }
+.ob-record { background: var(--hq); color: var(--paper); gap: 8px; }
+.ob-record svg { width: 1.15em; height: 1.15em; }
+.ob-record:hover { background: var(--hq-d); }
+.ob-notice { margin-top: 12px; padding: 12px 16px 4px; background: var(--hq-t); border-radius: var(--r-m); }
+.ob-notice ul { margin: 8px 0 0; padding: 0; list-style: none; }
+.ob-notice a { font-weight: 600; text-decoration: underline; }
+.ob-tools { margin-top: 8px; column-gap: 16px; row-gap: 0; font-size: .93em; }
+.ob-tools button { color: var(--ink2); }
+.ob-tools button:hover, .ob-retry { text-decoration: underline; }
+.ob-retry { margin-inline-start: 12px; }
+button:disabled { opacity: .65; cursor: wait; }
+:is(button, a):focus-visible { outline: 2px solid var(--hq); outline-offset: 2px; }
+@media (max-width: 600px) {
+  .onboarding-card { padding: 16px 16px 8px; }
+  .ob-actions > * { flex: 1 1 40%; padding-inline: 8px; }
+  .ob-actions .ob-record { flex-basis: 100%; }
+  .ob-tools { justify-content: space-between; column-gap: 8px; }
+}
 </style>

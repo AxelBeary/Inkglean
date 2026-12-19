@@ -8,8 +8,9 @@
 //  ⑤ 「前往主页」先 rememberLeave 再 push（画师主页据此决定是否显示「返回全部画师」）；
 //  ⑥ 从列表返回不重复请求：60s 内复用列表缓存。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { mount, flushPromises } from '@vue/test-utils'
+import { mount, flushPromises, enableAutoUnmount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
+import { createPinia } from 'pinia'
 import { reactive } from 'vue'
 // 源码级断言用 ?raw（同 LandingPage.hero.test.ts 口径）
 import directorySource from '../ArtistDirectory.vue?raw'
@@ -32,15 +33,21 @@ const nav = vi.hoisted(() => ({
   replace: vi.fn<(t: NavTarget) => Promise<void>>(() => Promise.resolve()),
   back: vi.fn<() => Promise<void>>(() => Promise.resolve())
 }))
+const capability = vi.hoisted(() => vi.fn().mockResolvedValue({ directoryEnabled: true }))
+vi.mock('../../../api/modules/site-capabilities', () => ({
+  siteCapabilitiesApi: { public: capability }
+}))
 vi.mock('vue-router', () => ({
   useRoute: () => reactive(routeState),
   useRouter: () => ({ push: nav.push, replace: nav.replace, back: nav.back }),
   RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }
 }))
 
+enableAutoUnmount(afterEach)
 const getAll = vi.fn()
 const getPublicGallery = vi.fn()
 vi.mock('../../../api/index', () => ({
+  authApi: { me: vi.fn().mockRejectedValue({ status: 401 }) },
   artistPublicApi: {
     getAll: (...a: unknown[]) => getAll(...a),
     getPublicGallery: (...a: unknown[]) => getPublicGallery(...a)
@@ -69,7 +76,7 @@ const ARTISTS = [
 function mountDir(locale: 'zh-CN' | 'en' = 'zh-CN') {
   return mount(ArtistDirectory, {
     global: {
-      plugins: [realI18n(locale)],
+      plugins: [createPinia(), realI18n(locale)],
       stubs: {
         ClientFloatingActions: true,
         // RouterLink 在应用里由 app.use(router) 全局注册；本测试把 vue-router 整个 mock 掉了，
@@ -382,7 +389,7 @@ describe('筛选防抽搐（2026-12-08）：离场卡按 patch 前快照钉位�
     const w = mount(ArtistDirectory, {
       attachTo: document.body,
       global: {
-        plugins: [realI18n()],
+        plugins: [createPinia(), realI18n()],
         stubs: {
           ClientFloatingActions: true,
           RouterLink: { props: ['to'], template: '<a :href="String(to)"><slot /></a>' },
@@ -419,4 +426,81 @@ describe('筛选防抽搐（2026-12-08）：离场卡按 patch 前快照钉位�
     expect(grid).toContain('repeat(auto-fill,')
     expect(grid).not.toContain('auto-fit')
   })
+})
+
+it('带筛选和预览进入指定作品，保留滚动，返回同一预览', async () => {
+  resetRoute({ q: '墨', status: 'open', delivery: 'omit' }, '#peek=mobai')
+  const url = '/artists?q=%E5%A2%A8&status=open#peek=mobai'
+  getPublicGallery.mockResolvedValue({ artworks: [{ id: 38, image_path: 'art.png' }] })
+  const w = mountDir()
+  await flushPromises()
+  const button = w.get('button.peek-open-work')
+  expect(button.attributes('aria-label')).toContain('1')
+  vi.spyOn(window, 'scrollY', 'get').mockReturnValue(468)
+  window.dispatchEvent(new Event('scroll'))
+  await button.trigger('click')
+  expect(nav.push).toHaveBeenCalledWith('/artist/mobai?work=38')
+  expect(lastList()).toBe(url)
+  w.unmount()
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const back = mountDir()
+  await flushPromises()
+  expect(back.get('.peek-name').text()).toBe('墨白')
+  expect(scroll).toHaveBeenCalledWith({ top: 468, behavior: 'auto' })
+  back.unmount()
+})
+
+it('末端目录预览第二作品后返回，恢复滚动后的自动聚焦不请求再次滚动', async () => {
+  resetRoute({ status: 'open' }, '#peek=mobai')
+  getPublicGallery.mockResolvedValue({ artworks: [{ id: 38, image_path: 'one.png' }, { id: 39, image_path: 'two.png' }] })
+  const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+  vi.spyOn(window, 'scrollY', 'get').mockReturnValue(5657)
+  const first = mountDir()
+  await flushPromises()
+  window.dispatchEvent(new Event('scroll'))
+  await first.findAll('.peek-open-work')[1].trigger('click')
+  expect(nav.push).toHaveBeenLastCalledWith('/artist/mobai?work=39')
+  first.unmount()
+  const scroll = vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  const back = mountDir()
+  await flushPromises()
+  expect(back.get('.peek-name').text()).toBe('墨白')
+  expect(scroll).toHaveBeenCalledWith({ top: 5657, behavior: 'auto' })
+  const closeCall = focus.mock.contexts.reduce<number>((last, element, index) => element === back.get('.peek-close').element ? index : last, -1)
+  expect(closeCall).toBeGreaterThanOrEqual(0)
+  expect(focus.mock.calls[closeCall]).toEqual([{ preventScroll: true }])
+  expect(focus.mock.invocationCallOrder[closeCall]).toBeGreaterThan(scroll.mock.invocationCallOrder[0])
+  back.unmount()
+})
+
+it('能力失败可重试，关闭后清空目录缓存和预览，不请求列表或作品', async () => {
+  resetRoute({}, '#peek=mobai')
+  sessionStorage.setItem('ig:list', '/artists')
+  capability.mockRejectedValueOnce(new Error()).mockResolvedValueOnce({ directoryEnabled: false })
+  const w = mountDir()
+  await flushPromises()
+  await w.get('.state-retry').trigger('click')
+  await flushPromises()
+  expect(w.text()).toContain(zhCN.showcaseNav.disabled)
+  expect(w.find('a[href="/"]').exists()).toBe(true)
+  expect(lastList()).toBeNull()
+  expect(getAll).not.toHaveBeenCalled()
+  expect(getPublicGallery).not.toHaveBeenCalled()
+  w.unmount()
+})
+
+it('同一预览重新核验后只采用最新画廊响应', async () => {
+  resetRoute({}, '#peek=mobai')
+  let finish!: (v: unknown) => void
+  getPublicGallery.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+    .mockResolvedValueOnce({ artworks: [{ id: 52, image_path: 'new.png' }] })
+  const w = mountDir()
+  await flushPromises()
+  document.dispatchEvent(new Event('visibilitychange'))
+  await flushPromises()
+  finish({ artworks: [{ id: 41, image_path: 'old.png' }] })
+  await flushPromises()
+  await w.get('.peek-open-work').trigger('click')
+  expect(nav.push).toHaveBeenCalledWith('/artist/mobai?work=52')
+  w.unmount()
 })

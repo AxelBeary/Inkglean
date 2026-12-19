@@ -60,6 +60,14 @@ vi.mock('../../../utils/track', async (importOriginal) => ({
   getCurrentAnonToken: () => h.currentAnonToken
 }))
 
+vi.mock('../../../api/modules/manual-pricing', () => ({
+  manualPricingApi: {
+    getPricing: () => Promise.resolve({ styles: [], installments: [], discountEnabled: false }),
+    getStyles: () => Promise.resolve(h.styles),
+    calculateStylePrice: () => Promise.resolve(null)
+  }
+}))
+
 vi.mock('../../../api/index.js', () => ({
   artistApi: {
     getProfile: () => Promise.resolve(h.profile),
@@ -79,11 +87,6 @@ vi.mock('../../../api/index.js', () => ({
     updateStartDate: () => { h.startDateCalls += 1; return Promise.resolve({}) },
     advanceStage: () => Promise.resolve({}),
     updateStatus: () => Promise.resolve({})
-  },
-  artistPublicApi: {
-    getPricing: () => Promise.resolve({ styles: [], installments: [], discountEnabled: false }),
-    getPublicStyles: () => Promise.resolve(h.styles),
-    calculateStylePrice: () => Promise.resolve(null)
   },
   uploadApi: { reference: () => Promise.resolve({ filePath: 'references/t.png', url: '/uploads/references/t.png' }) }
 }))
@@ -182,10 +185,32 @@ function mountPage() {
 
 describe('ManualOrder 再来一单预填（818-D）', () => {
   beforeEach(() => {
+    vi.useFakeTimers()
     setup()
   })
   afterEach(() => {
+    vi.useRealTimers()
     vi.restoreAllMocks()
+  })
+
+  it('源单加载期间另一标签写入新草稿，不清除或用预填内容覆盖新稿', async () => {
+    const key = 'huiyue_manual_order_draft_alice'
+    const fresh = JSON.stringify({ form: { clientName: '新稿' } })
+    localStorage.setItem(key, JSON.stringify({ form: { clientName: '旧稿' } }))
+    let finish!: (order: SourceOrder) => void
+    h.getOrder.mockReturnValueOnce(new Promise<SourceOrder>(resolve => { finish = resolve }))
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(h.getOrder).toHaveBeenCalledOnce()
+    localStorage.setItem(key, fresh)
+    finish(SOURCE_ORDER)
+    await flushPromises()
+    await vi.advanceTimersByTimeAsync(1000)
+    wrapper.unmount()
+    expect(localStorage.getItem(key)).toBe(fresh)
+    expect(h.msgWarning).toHaveBeenCalledWith('manualOrder.reorderDraftChanged')
+    expect(h.msgSuccess).not.toHaveBeenCalled()
+    localStorage.removeItem(key)
   })
 
   it('QQ/昵称必带 + 描述/备注/款式尺寸按勾选回填；完成后轻提示', async () => {
@@ -207,6 +232,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    await vi.advanceTimersByTimeAsync(300) // 等待回填后的报价防抖完成
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
 
@@ -272,6 +298,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
     const wrapper = mountPage()
     await flushPromises()
 
+    await vi.advanceTimersByTimeAsync(300) // 等待回填后的报价防抖完成
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
 
@@ -299,6 +326,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
 
     expect(h.msgWarning).toHaveBeenCalledWith('manualOrder.reorderRefsTruncated:{"count":5}')
 
+    await vi.advanceTimersByTimeAsync(300) // 等待回填后的报价防抖完成
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
 
@@ -327,6 +355,7 @@ describe('ManualOrder 再来一单预填（818-D）', () => {
     // 文字预填不受参考图降级影响
     expect((wrapper.find('textarea[placeholder="manualOrder.descPlaceholder"]').element as HTMLTextAreaElement).value).toBe('全身立绘 双人')
 
+    await vi.advanceTimersByTimeAsync(300) // 等待回填后的报价防抖完成
     await wrapper.find('.mo-submit-btn').trigger('click')
     await flushPromises()
 

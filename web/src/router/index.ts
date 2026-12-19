@@ -21,6 +21,7 @@ declare module 'vue-router' {
     titleKey?: string
     requiresAuth?: boolean
     requiresAdmin?: boolean
+    withinWorkbench?: boolean
     /** B2: 门户路由标记——挂 html[data-portal]，让 portal-tokens.css 的整套变量生效 */
     portal?: boolean
   }
@@ -112,6 +113,10 @@ const routes: RouteRecordRaw[] = [
       // 812-tools-a: 改稿计数器已随 v128 下架（订单详情改用真实修改记录）
       // 812-tools-a: 压图改尺寸（工具页）
       { path: 'tools/image-resize', name: 'ArtistImageResize', component: () => import('../views/artist/ImageResize.vue'), meta: { titleKey: 'menu.imageResize', requiresAuth: true } },
+      // REQ-045 W6-Tools: 自助演练单（纯内存演示，不碰真实订单）
+      { path: 'tools/demo-order', name: 'ArtistDemoOrder', component: () => import('../views/artist/DemoOrderPage.vue'), meta: { titleKey: 'menu.demoOrder', requiresAuth: true } },
+      // REQ-045 W6-Tools: 本地试样实验室（门面骨架对比 + 积木排布试玩）
+      { path: 'tools/showcase-lab', name: 'ArtistShowcaseLab', component: () => import('../views/artist/ShowcaseLabPage.vue'), meta: { titleKey: 'menu.showcaseLab', requiresAuth: true } },
       { path: 'stats', name: 'ArtistStats', component: () => import('../views/artist/StatsPage.vue'), meta: { titleKey: 'menu.stats', requiresAuth: true } },
       // 817 修复：价格管理归入嵌套路由（TierManage 不再内嵌 ArtistLayout，布局单实例不重挂）
       { path: 'tiers', name: 'ArtistTiers', component: () => import('../views/artist/TierManage.vue'), meta: { titleKey: 'menu.tiers', requiresAuth: true } },
@@ -254,15 +259,17 @@ type SetupStatusProbe =
 
 /** #52-6: 在途探测句柄——并发导航（含存储禁用时每次切页都探测）复用同一次请求 */
 let setupStatusInFlight: Promise<SetupStatusProbe> | null = null
+/** 公开首屏路由的短超时兜底（ms）：避免冷启动慢网把买家阻塞 15s，同时不放过正常未初始化站点跳 /setup */
+const PUBLIC_SETUP_PROBE_TIMEOUT_MS = 3000
 
 /**
- * 探测 /api/setup/status：#52-6 给守卫的裸 fetch 补超时（与请求核同口径）与并发去重；
+ * 探测 /api/setup/status：#52-6 给守卫的裸 fetch 补超时与并发去重；
  * 超时/网络/非 JSON 一律拒绝上抛，由调用方按 fail-open 处理。
  */
-function probeSetupStatus(): Promise<SetupStatusProbe> {
+function probeSetupStatus(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<SetupStatusProbe> {
   if (setupStatusInFlight) return setupStatusInFlight
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), DEFAULT_TIMEOUT_MS)
+  const timer = setTimeout(() => controller.abort(), timeoutMs)
   setupStatusInFlight = (async (): Promise<SetupStatusProbe> => {
     try {
       const res = await fetch('/api/setup/status', { signal: controller.signal })
@@ -289,16 +296,20 @@ function probeSetupStatus(): Promise<SetupStatusProbe> {
 
 // 路由守卫
 router.beforeEach(async (to, _from, next) => {
+  // 工作台内部主动返回首页（包括导览上一步）时，保留用户选择，默认面板只用于进入后台。
+  if (to.name === 'ArtistDashboard') to.meta.withinWorkbench = _from.meta.requiresAuth === true
   // REQ-038: 开箱设置初始化守卫
   // 跳过已初始化检查的路由，避免无限循环；存储一律走 safe 封装（G-5：存储禁用不卡路由）
   // F0260: 原排除 ArtistLogin，全新未初始化部署直访 /login 可绕过向导；改为也探测（SetupWizard 仍排除防循环）
   if (to.name !== 'SetupWizard' && to.name !== 'NotFound') {
-    const setupDone = safeGetItem('setup_initialized')
-    if (setupDone !== '1') {
+    if (safeGetItem('setup_initialized') !== '1') {
+      const isPublicRoute = !to.meta.requiresAuth && !to.meta.requiresAdmin && to.name !== 'ArtistLogin'
+      const timeoutMs = isPublicRoute ? PUBLIC_SETUP_PROBE_TIMEOUT_MS : DEFAULT_TIMEOUT_MS
       try {
-        const probe = await probeSetupStatus()
+        const probe = await probeSetupStatus(timeoutMs)
         if (probe.kind === 'setupRequired') {
           safeRemoveItem('setup_initialized')
+          if (!router.hasRoute('SetupWizard')) router.addRoute(SETUP_ROUTE)
           return next({ name: 'SetupWizard' })
         }
         // res.ok 守卫：其余 404/5xx 的响应不带 initialized，不得误触重定向
@@ -309,6 +320,7 @@ router.beforeEach(async (to, _from, next) => {
           setupStore.initialized = probe.initialized
           setupStore.tokenRequired = probe.tokenRequired
           if (probe.initialized === false) {
+            if (!router.hasRoute('SetupWizard')) router.addRoute(SETUP_ROUTE)
             return next({ name: 'SetupWizard' })
           }
           // 缓存已初始化状态

@@ -7,6 +7,13 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>拾绘</title>
+    <style>
+      /* 首屏先跟随系统，应用加载后由纸墨主题接管。 */
+      html { background: var(--paper, #F0E6CF); }
+      @media (prefers-color-scheme: dark) {
+        html { background: var(--paper, #171611); }
+      }
+    </style>
   </head>
 
   <body>

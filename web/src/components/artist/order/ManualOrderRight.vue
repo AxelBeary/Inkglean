@@ -66,9 +66,26 @@
       </div>
     </div>
 
-    <!-- 普通增项（多选共存；开关类/个数类）
+    <!-- I05 (REQ-045 T07): 高级报价折叠摘要（默认展开；折叠时一眼核对生效中的加价因子）
+         无偿单不渲染切换按钮，只标示无偿状态（口径同 #188-9 UI 收尾） -->
+    <PricingSummaryBadge
+      v-if="selectedSizeId != null"
+      v-model="advancedOpen"
+      :free-order="isFreeOrder"
+      :usage-addons="usageAddons"
+      :rush-addons="rushAddons"
+      :regular-addons="regularAddons"
+      :selected-usage-id="selectedUsageId"
+      :selected-rush-id="selectedRushId"
+      :addon-selections="styleAddonSelections"
+      :custom-addons="customAddons"
+      :custom-addons-total="customAddonsTotal"
+      :style-price-preview="stylePricePreview"
+    />
+
+    <!-- 普通增项（多选共存；开关类/个数类；I05: 折叠时整块不渲染）
          #188-9 UI 收尾：无偿单不传 styleAddons（增项只影响价格、不落明细），留着能填是骗人的 → 整块隐藏 -->
-    <div v-if="selectedSizeId && !isFreeOrder && regularAddons.length > 0" class="mo-field">
+    <div v-if="advancedOpen && selectedSizeId && !isFreeOrder && regularAddons.length > 0" class="mo-field">
       <div class="mo-field-label">{{ $t('manualOrder.addons') }}</div>
       <div class="style-addon-list">
         <div v-for="a in regularAddons" :key="a.id" class="style-addon-item">
@@ -94,10 +111,10 @@
     </div>
 
     <!-- 用途 / 加急单选（issue #188 收尾拆分：chip 区在 ManualOrderAddonChips；
-         未选尺寸时整块不渲染，选中态与点选仍归本组件的价格状态机。
+         未选尺寸时整块不渲染，选中态与点选仍归本组件的价格状态机。I05: 折叠时整块不渲染。
          #188-9 UI 收尾：无偿单同样隐藏——它们只影响价格，勾了不生效就是误导） -->
     <ManualOrderAddonChips
-      v-if="selectedSizeId && !isFreeOrder"
+      v-if="advancedOpen && selectedSizeId && !isFreeOrder"
       :usage-addons="usageAddons"
       :rush-addons="rushAddons"
       :selected-usage-id="selectedUsageId"
@@ -174,10 +191,10 @@
     v-model:custom-addon-open="customAddonOpen"
     v-model:custom-addon-name="customAddonName"
     v-model:custom-addon-price="customAddonPrice"
-    v-model:price-input="priceInput"
+    v-model:price-input="priceInputDisplay"
+    v-model:free-order="isFreeOrder"
     :display-price="displayPrice"
     :submitting="submitting"
-    :free-order="isFreeOrder"
     :format-yuan-value="formatYuanValue"
     :style-price-preview="stylePricePreview"
     :custom-addons="customAddons"
@@ -212,6 +229,8 @@ import MoMobileBar from './detail/MoMobileBar.vue'
 // issue #188 巨型文件收尾（ManualOrderRight 曾到 835 行 > 800 防阀）：价格字段 / 用途加急 chip 两件抽出
 import ManualOrderPriceField from './ManualOrderPriceField.vue'
 import ManualOrderAddonChips from './ManualOrderAddonChips.vue'
+// I05 (REQ-045 T07): 高级报价折叠摘要（纯展示子件；展开/折叠只是 UI，不影响计价/草稿/提交）
+import PricingSummaryBadge from './PricingSummaryBadge.vue'
 
 /** 草稿快照（F6 草稿回填消费的右栏状态） */
 interface DraftAddonSelLite { toggled?: boolean | null; quantity?: number | null }
@@ -237,10 +256,12 @@ const props = defineProps({
   // 参考图路径数组（左栏上传后经父组件同步回传，提交时使用）
   uploadedRefs: { type: Array as PropType<string[]>, default: () => [] },
   refUploadToken: { type: String as PropType<string | null>, default: null },
-  // 父 el-form 校验函数（() => Promise<boolean>；函数 prop 取最新引用，避免 ref 对象被模板解包成 null 快照）
-  validateForm: { type: Function as unknown as PropType<(() => Promise<boolean>) | null>, default: null }
+  // 建单响应可能晚于路由卸载，卸载后的 emit 不会送达父组件。
+  consumeDraft: { type: Function as PropType<() => void>, default: null },
+  // 父 el-form 校验函数（函数 prop 取最新引用，避免 ref 解包成 null 快照）
+  validateForm: { type: Function as unknown as PropType<(() => Promise<boolean>) | null>, default: null },
 })
-const emit = defineEmits(['submit-success', 'submit-partial', 'dirty'])
+const emit = defineEmits(['submitting', 'submit-success', 'submit-partial', 'dirty'])
 
 // 表单字段（字段级 v-model 双向绑定——vue/no-mutating-props 规范：不直接改 props）
 const clientQq = defineModel('clientQq', { type: String, default: '' })
@@ -260,7 +281,7 @@ let submitIdemKey: string | null = null
 
 // ─── 价格状态机装配（2026-08-10 拆分：useManualOrderPricing，纯搬移零行为变化） ───
 const {
-  finalPriceYuan, priceTouched, priceInput, stylePricePreview,
+  finalPriceYuan, priceTouched, priceInput, stylePricePreview, quotePending,
   isStyleMode, isMultiStyle,
   selectedStyleId, selectedStyle, selectedSizeId,
   selectStyle, selectSize, resetSelections, sizeImage,
@@ -278,6 +299,8 @@ const {
 
 // ─── REQ-015 新增状态 ───
 const mobileDetailOpen = ref(false)
+// ─── I05 (REQ-045 T07): 高级报价折叠态（默认展开保既有交互；仅 UI 开关，不进草稿/提交） ───
+const advancedOpen = ref(true)
 
 // ─── v0.38 补漏 R6: 图片显示开关（localStorage 记忆，默认开） ───
 const SHOW_IMAGES_KEY = 'manualOrder_showImages'
@@ -292,21 +315,27 @@ watch(showImages, (v) => {
 const workflowStagesRef = computed(() => props.workflowStages)
 const { initialStatus, options: initialStatusOptions, findTarget: findTargetStage } = useStageStatus(workflowStagesRef)
 
-// ─── #188-9: 「本单无偿」显式开关（null 价 = 无偿；不把 0 元塞进 final_price_cents） ───
-/** 本单无偿：勾上即不收款（价格输入禁用并清空，提交走无价自定义单路径） */
+// ─── #188-9: 「本单无偿」显式开关（勾选清空价并暂存，取消勾选时恢复原价） ───
 const isFreeOrder = ref(false)
-/** 「有效手输价」：脏标记 + 当前确有正数价格。清空输入后 finalPriceYuan 为 null → 不再放行（旧守卫只看脏标记的根因） */
+const savedPriceBeforeFree = ref<{ price: number | null; touched: boolean } | null>(null)
 const hasValidManualPrice = computed(() => priceTouched.value && (finalPriceYuan.value ?? 0) > 0)
-/** 价格输入展示值：无偿单恒显示空（后台算价回写也不外露），普通单直通手输价 */
 const priceInputDisplay = computed<number | null>({
   get: () => (isFreeOrder.value ? null : priceInput.value),
   set: (v: number | null) => { priceInput.value = v }
 })
 watch(isFreeOrder, (free) => {
-  if (!free) return
-  // 勾选无偿 = 不收款：清空手输价与脏标记（防残留价在提交时被当作改价写回）
-  finalPriceYuan.value = null
-  priceTouched.value = false
+  if (free) {
+    savedPriceBeforeFree.value = { price: finalPriceYuan.value, touched: priceTouched.value }
+    finalPriceYuan.value = null
+    priceTouched.value = false
+  } else if (savedPriceBeforeFree.value) {
+    const prev = savedPriceBeforeFree.value
+    savedPriceBeforeFree.value = null
+    if (prev.touched || finalPriceYuan.value == null) {
+      finalPriceYuan.value = prev.price
+      priceTouched.value = prev.touched
+    }
+  }
 })
 
 /** 提交按钮上显示的价格（P0-2/WEB-01 修复）：
@@ -342,15 +371,7 @@ async function runPostCreate(order: OrderDetail, idemKey: string, only?: PostCre
   const mark = (step: PostCreateStep, msg: string) => { failed.push(step); messages.push(msg) }
   const shouldRun = (step: PostCreateStep) => !only || only.includes(step)
 
-  // P0-2 修复（审计波1）：序列「createManualOrder → 先写完全部自定义增项 addExtraItem → 最后 updatePrice(手输价)」，
-  // 让手输价成为最终绝对覆盖值（原序列增项叠加在手输价之上，落库偏高）。
-  // R5 (REQ-029): 自定义增项补写——createOrder 无自定义条目字段，创建后逐条调 extra-items 接口。
-  // 带派生幂等键（该端点已消费同一 header）：请求成功但响应丢失时重试不会重复加项。
-  // 键取增项自身的 uid（不用下标：删掉前面一项会让下标复用，旧键回放导致新项没写入却判成功）。
-  // B-1：派生键必须走 deriveIdempotencyKey（sha256 hex 截断），**不能**直接拼 `${idemKey}:extra:${uid}`——
-  // 那样拼出的是 82 字符且含冒号，撞服务端 readIdempotencyKey 的 ≤64 + [A-Za-z0-9-] → 端点恒 400。
-  // #188-9 收尾：无偿单不写增项价（自定义增项也是钱）。建单已不生成金额行，
-  // 这里再拦一道，免得后置写把增项价补成一张有价单。
+  // 自定义增项补写（使用 sha256 派生幂等键；无偿单跳过）
   if (!isFreeOrder.value && shouldRun('extraItem') && customAddons.value.length > 0) {
     for (const item of customAddons.value) {
       try {
@@ -365,19 +386,11 @@ async function runPostCreate(order: OrderDetail, idemKey: string, only?: PostCre
     }
   }
 
-  // G2: 仅当画师手动改过价格才调 R2 接口写入（后端录单已按计算价自动入账）。
-  // 无脏标记时绝不 updatePrice——修复 005 事故：字段停在旧计算价被误判为画师改价，updatePrice 连带抹掉增项。
-  // 绝对赋值，天然可重放。
-  // #188-9: 无偿单绝不写价（无价 = 无偿，不能落成 0 元或残留手输价）
+  // 仅手输改价时调 updatePrice（无偿单跳过；不回传 quoteSnapshot 防超长 400）
   if (!isFreeOrder.value && shouldRun('price') && priceTouched.value && finalPriceYuan.value != null) {
     const manualCents = yuanToCents(finalPriceYuan.value)
     if (manualCents > 0) {
       try {
-        // issue #188-10：改价不再回传 quoteSnapshot。建单响应里的快照由服务端按增项拼串生成
-        // （order-create.ts buildStyleQuoteSnapshot 无长度上限，20 条长名增项即可 >500 字符），
-        // 而 PUT /price 的 body schema 对该字段 maxLength: 500 → 超长在 handler 之前先 400，
-        // 手输价永远落不了库。改价只改价：服务端 UPDATE 是 COALESCE(?, quote_snapshot)，
-        // 不传即保留原快照（既不截断也不清空）。
         await artistApi.updatePrice(order.id, { finalPriceCents: manualCents })
       } catch (e) { mark('price', t('manualOrder.postCreateFailed.price', { message: (e as Error).message })) }
     }
@@ -423,6 +436,7 @@ async function submit() {
   // 上锁先于任何 await：校验等待窗口内不再进第二次提交
   if (submitting.value) return
   submitting.value = true
+  emit('submitting', true)
   try {
     // G-4（R-17）: 幂等键契约核对——手动录单端点（POST /api/artist/orders/manual，I6-d）已消费
     // idempotency-key header：scope = manual-order:{artistId}，同 key 重放原样返回首单结果、不重复建单。
@@ -455,11 +469,13 @@ async function submit() {
       return
     }
 
-    // #188-9: 无价单必须显式勾「本单无偿」。旧守卫只看 priceTouched（“曾经手输过”），
-    // 输入过再清空仍判 true → 放行无价单；且无画风时整段不生效。现在口径：
-    // 勾无偿即放行；未勾则要求「选了尺寸（服务端自动算价）或有有效手输价」，二者皆无就拦下。
     if (!isFreeOrder.value && selectedSizeId.value == null && !hasValidManualPrice.value) {
       ElMessage.warning(t('manualOrder.selectSizeOrPriceOrFree'))
+      return
+    }
+    // 同时覆盖防抖等待和请求在途，手输价与无偿单不依赖报价。
+    if (!isFreeOrder.value && selectedSizeId.value != null && !hasValidManualPrice.value && quotePending.value) {
+      ElMessage.warning(t('manualOrder.quotePending'))
       return
     }
 
@@ -490,6 +506,7 @@ async function submit() {
       { headers: { 'idempotency-key': idemKey, ...(anonToken ? { 'x-anon-token': anonToken } : {}) } }
     )
 
+    props.consumeDraft?.()
     // 后置写阶段：任一失败即「部分完成」——保留 key、不报成功，交父页提示并支持重试
     const res = await runPostCreate(order, idemKey)
     if (res.failed.length > 0) {
@@ -508,11 +525,12 @@ async function submit() {
     ElMessage.error((err as Error).message)
   } finally {
     submitting.value = false
+    emit('submitting', false)
   }
 }
 
 // ─── 右栏状态变化 → 通知父组件调度草稿保存（F6） ───
-watch([selectedStyleId, selectedSizeId, customAddons, finalPriceYuan], () => emit('dirty'), { deep: true })
+watch([selectedStyleId, selectedSizeId, selectedUsageId, selectedRushId, customAddons, finalPriceYuan, isFreeOrder], () => emit('dirty'), { deep: true })
 watch(styleAddonSelections, () => emit('dirty'), { deep: true })
 
 /**
@@ -529,7 +547,8 @@ function clearSelectionState() {
   customAddonOpen.value = false
   customAddonName.value = ''
   customAddonPrice.value = null
-  isFreeOrder.value = false // #188-9: 无偿标记一并清掉
+  savedPriceBeforeFree.value = null
+  isFreeOrder.value = false
 }
 
 // ─── 重置（父组件 resetForm 调用） ───
@@ -650,19 +669,15 @@ onUnmounted(() => {
 }
 .mo-section::before {
   content: '';
-  width: 4px; height: 13px;
-  background: var(--zs);
-  border-radius: 2px 1px 2px 1px;
-  flex: none;
+  width: 4px; height: 13px; flex: none;
+  background: var(--zs); border-radius: 2px 1px 2px 1px;
 }
 
 /* ─── R6 (REQ-029): 图片显示开关 ─── */
 .mo-show-images {
   display: flex; align-items: center; justify-content: space-between;
   padding: 8px 12px; margin-bottom: 16px;
-  background: var(--paper2);
-  border: 1px solid var(--line);
-  border-radius: var(--r-m);
+  background: var(--paper2); border: 1px solid var(--line); border-radius: var(--r-m);
   font-size: calc(var(--font-scale, 1) * 13px); font-weight: 600; color: var(--ink);
 }
 
@@ -708,10 +723,10 @@ onUnmounted(() => {
   box-shadow: 0 0 0 1px var(--hq);
 }
 .tier-card-check {
-  position: absolute; top: 6px; right: 6px; z-index: 1;
+  position: absolute; top: 8px; right: 8px; z-index: 1;
   width: 22px; height: 22px;
   display: flex; align-items: center; justify-content: center;
-  background: var(--hq); color: #fff;
+  background: var(--hq); color: var(--paper);
   border-radius: 50%; font-size: calc(var(--font-scale, 1) * 12px); font-weight: 700;
 }
 .tier-card-img {
@@ -723,8 +738,7 @@ onUnmounted(() => {
 .tier-card-img--empty {
   display: flex; align-items: center; justify-content: center;
   font-size: calc(var(--font-scale, 1) * 32px); font-weight: 700; color: var(--ink4);
-  aspect-ratio: 4 / 3;
-  font-family: var(--f-d);
+  aspect-ratio: 4 / 3; font-family: var(--f-d);
 }
 .tier-card-desc {
   font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); margin-top: 2px;
@@ -738,8 +752,7 @@ onUnmounted(() => {
 .tier-card-days { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); margin-top: 2px; }
 .mo-empty-tiers {
   padding: 24px; text-align: center;
-  color: var(--ink3); font-size: calc(var(--font-scale, 1) * 13px);
-  border: 1px dashed var(--line2); border-radius: var(--r-m);
+  color: var(--ink3); font-size: calc(var(--font-scale, 1) * 13px); border: 1px dashed var(--line2); border-radius: var(--r-m);
 }
 
 /* v0.38 D路: 画风增项列表（平铺式，对齐 OrderForm 交互；radio 选项可换行） */
@@ -748,8 +761,7 @@ onUnmounted(() => {
   display: flex; align-items: center; justify-content: space-between; gap: 12px;
   padding: 10px 0; border-bottom: 1px solid var(--line);
 }
-.style-addon-item:last-child { border-bottom: none; }
-.style-addon-item :deep(.el-radio-group) { flex-wrap: wrap; justify-content: flex-end; }
+.style-addon-item:last-child { border-bottom: none; }.style-addon-item :deep(.el-radio-group) { flex-wrap: wrap; justify-content: flex-end; }
 
 /* ─── 倍率 ─── */
 .multiplier-section { width: 100%; }
@@ -766,12 +778,8 @@ onUnmounted(() => {
 /* 价格明细样式已随 detail/MoPricePreview.vue 拆出 */
 .mo-price-sticky {
   position: sticky; top: 24px;
-  background: var(--card);
-  border: 1px solid var(--line);
-  border-radius: var(--r-l);
-  padding: 20px;
-  box-shadow: var(--sh-1);
-  z-index: 10;
+  background: var(--card); border: 1px solid var(--line); border-radius: var(--r-l); padding: 20px;
+  box-shadow: var(--sh-1); z-index: 10;
 }
 /* 最终价格 / 无偿开关样式已随 ManualOrderPriceField 拆出 */
 .mo-submit-btn { width: 100%; margin-top: 4px; }

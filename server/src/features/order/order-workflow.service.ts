@@ -1,4 +1,6 @@
 import db from '../../db/connection.js'
+import { parseSqliteUtcDate } from '../../utils/date.js'
+import { toOrderCalendarDate } from './order-date-events.service.js'
 import { AppError, E } from '../../shared/errors.js'
 import { getOrder, refreshInstallmentLocks, assertStatusTransition, updateOrderChecked } from './order.service.js'
 import { logActivity } from './activity-log.service.js'
@@ -229,13 +231,15 @@ export function getStageInfo(order: OrderDetail, artistId?: number): { currentSt
 
 // ─── plan-node-speech: 话术变量替换 + 客户沟通数据 ───
 
-/** 截稿日格式化为 X月X日（无则空串） */
-function formatDeadline(deadline: string | null): string {
+/** 缺少时区的 UTC 时间戳保留原始事实，不擅自替换成服务器日历日。 */
+function formatDeadline(deadline: string | null, orderTimezone: string | null | undefined): string {
   if (!deadline) return ''
-  // d3 P2: 存储串为 UTC，解析必须补 Z（同 order-fields 正确写法），否则本地时区差一天
-  const d = new Date(deadline.replace(' ', 'T') + 'Z')
-  if (isNaN(d.getTime())) return ''
-  return `${d.getMonth() + 1}月${d.getDate()}日`
+  const day = toOrderCalendarDate(deadline, orderTimezone)
+  if (!day) {
+    if (Number.isFinite(parseSqliteUtcDate(deadline).getTime())) return deadline + ' UTC'
+    return /(?:Z|[+-]\d{2}:\d{2})$/.test(deadline) && Number.isFinite(Date.parse(deadline)) ? deadline : ''
+  }
+  return Number(day.slice(5, 7)) + '月' + Number(day.slice(8)) + '日'
 }
 
 /** 金额格式化（分 → ¥X 或 ¥X.XX） */
@@ -268,7 +272,7 @@ export function replaceSpeechVars(template: string | null, order: OrderDetail, s
     '{订单号}': order.order_no || '',
     '{档位名}': order.tier_name || '',
     '{节点名}': stageName || '',
-    '{截稿日}': formatDeadline(order.deadline),
+    '{截稿日}': formatDeadline(order.deadline, order.order_timezone),
     '{总价}': formatCentsYuan(totalCents),
     '{已付}': formatCentsYuan(paidCents),
     '{待付}': formatCentsYuan(unpaidCents)

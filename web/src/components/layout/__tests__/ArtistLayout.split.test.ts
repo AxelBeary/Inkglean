@@ -5,7 +5,7 @@
 // ④ 页宽三档下发链路（pageWidthStyle → .main-content-inner 内联样式 + container 查询上下文）留在本文件。
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
-import { nextTick } from 'vue'
+import { nextTick, reactive } from 'vue'
 // 源码级证据走 vite ?raw 静态导入（本仓 tsconfig types 仅 vite/client，不引 node:fs/process）
 import parentSrc from '../../ArtistLayout.vue?raw'
 import layoutToolsRaw from '../LayoutTools.vue?raw'
@@ -23,6 +23,8 @@ if (!window.matchMedia) {
 }
 
 interface ArtistProfileStub {
+  id: number
+  subdomain: string
   guestbook_enabled: number
   statsEnabled: boolean
 }
@@ -31,9 +33,13 @@ interface ArtistStoreStub {
   artistName: string
   profile: ArtistProfileStub | null
   loggedIn: boolean
+  sessionVerified: boolean
+  sessionRevision: number
   isAdmin: boolean
   logout: () => void
   fetchProfile: () => Promise<unknown>
+  beginSessionVerification: () => void
+  finishSessionVerification: () => void
 }
 
 interface LayoutMenuGroup {
@@ -61,6 +67,7 @@ const h = vi.hoisted(() => ({
   setLocale: vi.fn(),
   logout: vi.fn(),
   push: vi.fn(),
+  startTour: vi.fn(),
   artistStore: null as ArtistStoreStub | null
 }))
 
@@ -80,13 +87,19 @@ vi.mock('vue-router', async () => {
 
 vi.mock('../../../i18n/index.js', () => ({ setLocale: h.setLocale }))
 vi.mock('../../../utils/track.js', () => ({ trackEvent: vi.fn() }))
+vi.mock('../../../composables/useTour', () => ({ start: h.startTour }))
 // 818-E：TourOverlay 依赖真 router 实例，导览与本页拆分无关，stub 掉
 vi.mock('../../../components/artist/tour/TourOverlay.vue', () => ({
   default: { name: 'TourOverlayStub', template: '<div />' }
 }))
+vi.mock('../../../api/modules/site-capabilities', () => ({
+  siteCapabilitiesApi: { public: vi.fn().mockResolvedValue({ directoryEnabled: true }) }
+}))
 vi.mock('../../../api/index.js', () => ({
+  authApi: { me: h.getMe },
   artistApi: {
     getMe: h.getMe,
+    getProfile: async () => h.artistStore!.profile,
     getMessages: h.getMessages,
     getStats: h.getStats,
     getAnnouncement: h.getAnnouncement,
@@ -147,7 +160,7 @@ const ROUTE_PATHS = new Set(realRouter.getRoutes().map(r => r.path))
 
 beforeEach(() => {
   localStorage.clear()
-  h.getMe.mockReset().mockResolvedValue({ isAdmin: true })
+  h.getMe.mockReset().mockResolvedValue({ id: 1, name: 'Alice', subdomain: 'alice', qq_number: '', isAdmin: true })
   h.getMessages.mockReset().mockResolvedValue({ items: [], total: 0, page: 1, pageSize: 100 })
   h.getStats.mockReset().mockResolvedValue({ pendingCount: 0 })
   h.getAnnouncement.mockReset().mockResolvedValue(null)
@@ -156,14 +169,21 @@ beforeEach(() => {
   h.setLocale.mockReset()
   h.logout.mockReset()
   h.push.mockReset()
-  h.artistStore = {
+  h.artistStore = reactive({
     artistName: 'Alice',
-    profile: { guestbook_enabled: 1, statsEnabled: true },
+    profile: { id: 1, subdomain: 'alice', guestbook_enabled: 1, statsEnabled: true },
     loggedIn: true,
+    sessionVerified: false,
+    sessionRevision: 0,
     isAdmin: true,
     logout: h.logout,
-    fetchProfile: h.fetchProfile
-  }
+    fetchProfile: h.fetchProfile,
+    beginSessionVerification: vi.fn(() => {
+      h.artistStore!.sessionVerified = false
+      h.artistStore!.sessionRevision++
+    }),
+    finishSessionVerification: vi.fn(() => { h.artistStore!.sessionVerified = true })
+  })
 })
 
 afterEach(() => {
@@ -173,6 +193,16 @@ afterEach(() => {
 })
 
 describe('F-09 拆分后 ArtistLayout 菜单可达性', () => {
+  it('关闭开箱卡后仍能在工作台主动启动帮助', async () => {
+    const wrapper = mountLayout()
+    await flushPromises()
+    expect(h.startTour).not.toHaveBeenCalled()
+    const help = wrapper.get('.showcase-nav .tour-help')
+    expect(help.attributes('aria-label')).toBe('tour.title')
+    await help.trigger('click')
+    expect(h.startTour).toHaveBeenCalledTimes(1)
+  })
+
   it('侧栏 + 抽屉每项 index 均命中真·router 路由路径', async () => {
     const wrapper = mountLayout()
     await flushPromises()
@@ -305,11 +335,12 @@ describe('F-09 拆分后 ArtistLayout 生命周期与骨架', () => {
       'container-type: inline-size;',
       'const PENDING_ORDER_POLL_MS = 5 * 60 * 1000',
       'function stopPendingOrderPolling()',
-      'document.addEventListener(\'visibilitychange\', onVisibilityChange)',
-      'loadAnnouncement() // REQ-043 I4',
+      'document.addEventListener(\'visibilitychange\', onVisibilityChange, true)',
+      'document.removeEventListener(\'visibilitychange\', onVisibilityChange, true)',
+      'loadAnnouncement()',
       'safeSetItem(ANNOUNCEMENT_READ_KEY, announcement.value.updatedAt)',
       '<TourOverlay />',
-      'watch(() => route.path, () => { loadPagePrefs() })'
+      'if (store.sessionVerified && store.loggedIn) loadPagePrefs()'
     ]) {
       expect(parentSrc).toContain(frag)
     }

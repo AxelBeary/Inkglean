@@ -2,8 +2,9 @@
 // 由 api/index.ts（barrel）再导出，调用方 import 路径不变
 
 import { getJson, postJson, putJson, patchJson, deleteJson } from './http'
+import { workbenchGeneration } from './session-ownership'
 import type { RequestConfig } from './http'
-import type { PagedResult, HasMoreResult, PublicArtistDTO, AuthMeResult, Artwork, ArtworkWithTags, ArtworkWithWarning, PublishArtworkResult, SetArtworkTagsResult, DeleteArtworkResult, CommissionRule, GuestbookMessage, SimpleSuccessResult, WorkflowStageDTO, WorkflowResult, SavePaymentResult, DeleteStageResult, GreetingResult, DiscountCode, DiscountCodesResult, ToggleDiscountResult, DeleteDiscountResult, AddonTemplate, DeleteAddonTemplateResult, StyleSize, StyleAddonWithTemplate, ArtStyleWithDetails, SizeAddonOverride, SizeAddonOverrideBatchItem, DeletedResult, OrderStatus, OrderPriority, OrderDetail, EnrichedOrderDetail, DeliverResult, ArtistOrderItem, QueueOrderItem, ArtistOrdersResult, OrderLogsResult, PaymentsResult, AddPaymentResult, RefreshSignaturesResult, ArtistStats, CustomerTokenResult, TodoResult, ScheduleResult, DashboardPrefs, ActivityResult, ArtistTrackingResult, ToolsClientsResult, ToolsClientResult, SaveToolsClientResult, OkResult, ReturningClientsResult, StandaloneIncomesResult, CreateStandaloneIncomeResult, IncomeSummaryResult, ArtistProfileResult, VersionedOptions, UpdateStatusOptions, PublishArtworkRequest, CreateDiscountCodeRequest, UpdateDiscountCodeRequest, CreateManualOrderRequest, AddNoteRequest, ExtraItemRequest, AddReferenceRequest, SetFocusImageRequest, UpdatePriceRequest, AddPaymentRequest, DeliverRequest, SavePaymentNode, AddonTemplateInput, ArtStyleInput, StyleSizeInput, StyleAddonSetItem, SizeOverrideSetItem, SaveToolsClientRequest, CreateStandaloneIncomeRequest, OnboardingState, PlatformAnnouncement, OrderPreviewsResult, ArtistOrderPreview, OrderPreviewSettings, CreateOrderPreviewRequest, UpdateOrderPreviewRequest } from '../types'
+import type { PagedResult, HasMoreResult, PublicArtistDTO, AuthMeResult, Artwork, ArtworkWithTags, ArtworkWithWarning, PublishArtworkResult, SetArtworkTagsResult, DeleteArtworkResult, CommissionRule, GuestbookMessage, SimpleSuccessResult, WorkflowStageDTO, WorkflowResult, SavePaymentResult, DeleteStageResult, GreetingResult, DiscountCode, DiscountCodesResult, ToggleDiscountResult, DeleteDiscountResult, AddonTemplate, DeleteAddonTemplateResult, StyleSize, StyleAddonWithTemplate, ArtStyleWithDetails, SizeAddonOverride, SizeAddonOverrideBatchItem, DeletedResult, OrderStatus, OrderPriority, OrderDetail, EnrichedOrderDetail, DeliverResult, ArtistOrderItem, QueueOrderItem, ArtistOrdersResult, OrderLogsResult, PaymentsResult, AddPaymentResult, RefreshSignaturesResult, ArtistStats, CustomerTokenResult, TodoResult, ScheduleResult, DashboardPrefs, ActivityResult, ArtistTrackingResult, ToolsClientsResult, ToolsClientResult, SaveToolsClientResult, OkResult, ReturningClientsResult, StandaloneIncomesResult, CreateStandaloneIncomeResult, IncomeSummaryResult, ArtistProfileResult, VersionedOptions, UpdateDateOptions, UpdateStatusOptions, DesensitizedOrderSummaryV1, PublishArtworkRequest, CreateDiscountCodeRequest, UpdateDiscountCodeRequest, CreateManualOrderRequest, AddNoteRequest, ExtraItemRequest, AddReferenceRequest, SetFocusImageRequest, UpdatePriceRequest, AddPaymentRequest, DeliverRequest, SavePaymentNode, AddonTemplateInput, ArtStyleInput, StyleSizeInput, StyleAddonSetItem, SizeOverrideSetItem, SaveToolsClientRequest, CreateStandaloneIncomeRequest, OnboardingState, PlatformAnnouncement, OrderPreviewsResult, ArtistOrderPreview, OrderPreviewSettings, CreateOrderPreviewRequest, UpdateOrderPreviewRequest } from '../types'
 // DTO 类型统一从 '../types'（barrel）按名取用；inline import('../types') 为原 import('./types') 的路径等价改写
 
 /** F0176: getAllOrders in-flight 去重改为按 q 分槽的 Map——原来单一槽跨 q 并发会互相覆盖，导致重复全量分页 */
@@ -36,7 +37,8 @@ export interface SaveAddonSettingsResult {
 export const artistApi = {
   // G-1（P2-8）: 会话强校验（布局挂载时调用；以服务端 isAdmin 为准修正本地标记）
   getMe: (): Promise<AuthMeResult> => getJson('/auth/me'),
-  getProfile: (): Promise<ArtistProfileResult> => getJson('/artist/profile'),
+  getProfile: (redirectOnUnauthorized: RequestConfig['redirectOnUnauthorized'] = true): Promise<ArtistProfileResult> =>
+    getJson('/artist/profile', { redirectOnUnauthorized }),
   updateProfile: (data: Record<string, unknown>): Promise<PublicArtistDTO> => putJson('/artist/profile', data),
   // H-3: 桌面端登录设备账本（本人视角清单 + 撕账移除；404 = 设备不存在或已被移除）
   getMyDevices: (): Promise<import('../types').DesktopDevicesResult> => getJson('/artist/devices'),
@@ -105,7 +107,7 @@ export const artistApi = {
   getAllOrders: async (q?: string): Promise<ArtistOrderItem[]> => {
     // a3: in-flight 去重——并发触发（组件重挂载/多消费者）共享同一次分页循环，避免重复请求与乱序返回
     // F0176: 按 q 分槽，跨 q 并发互不干扰
-    const key = q ?? ''
+    const key = `${workbenchGeneration}:${q ?? ''}`
     const existing = allOrdersInflight.get(key)
     if (existing) return existing
     const promise = (async () => {
@@ -235,14 +237,17 @@ export const artistApi = {
   dismissOnboarding: (): Promise<{ dismissed: true }> => postJson('/artist/onboarding/dismiss', {}),
   // REQ-043 I4: 平台公告（零主动打扰，登录态可读）
   getAnnouncement: (): Promise<PlatformAnnouncement | null> => getJson('/artist/announcement'),
-  // R51: 截稿日
+  // R51 + REQ-045 W7A: 截稿日（可选透传 orderTimezone 与 dateNote，写入 order_date_events）
   getUpcomingDeadlines: (): Promise<import('../types').DeadlineRow[]> => getJson('/artist/orders/upcoming-deadlines'),
   // D-1（R-5）: options.version 可选——时间条拖拽两步 PUT 用响应 version 接力
-  updateDeadline: (id: number, deadline: string | null, options: VersionedOptions = {}): Promise<EnrichedOrderDetail> =>
+  updateDeadline: (id: number, deadline: string | null, options: UpdateDateOptions = {}): Promise<EnrichedOrderDetail> =>
     putJson(`/artist/orders/${id}/deadline`, { deadline, ...options }),
-  // v0.26 B: 开工日
-  updateStartDate: (id: number, startDate: string | null, options: VersionedOptions = {}): Promise<EnrichedOrderDetail> =>
+  // v0.26 B + REQ-045 W7A: 开工日
+  updateStartDate: (id: number, startDate: string | null, options: UpdateDateOptions = {}): Promise<EnrichedOrderDetail> =>
     putJson(`/artist/orders/${id}/start-date`, { startDate, ...options }),
+  // REQ-045 I23/I24: 获取脱敏订单摘要（画师本人鉴权，白名单返回；透传 locale 支持多语）
+  getOrderSummary: (id: number, locale?: string): Promise<DesensitizedOrderSummaryV1> =>
+    getJson(`/artist/orders/${id}/summary`, { params: locale ? { locale } : undefined }),
   // 问候语
   getGreeting: (): Promise<GreetingResult> => getJson('/artist/greeting'),
   // 流程与比例

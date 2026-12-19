@@ -34,6 +34,7 @@ vi.mock('../../router/index.js', () => ({
   SETUP_ROUTE: { path: '/setup', name: 'SetupWizard' }
 }))
 
+import { siteCapabilitiesApi } from '../modules/site-capabilities'
 import api, { authApi } from '../index'
 
 /** 构造带业务错误码的 401 响应（与后端 AppError 形状 { code, error } 对齐） */
@@ -129,4 +130,28 @@ describe('logout confirmation', () => {
     h.fetch.mockResolvedValue(new Response('<html>Unavailable</html>'))
     await expect(authApi.logout()).rejects.toThrow('Unexpected logout response')
   })
+})
+
+it('公开页本人探测带 cookie，401 交给发起方处理，默认后台核验仍按原规则跳转', async () => {
+  h.fetch.mockResolvedValueOnce(make401('SESSION_EXPIRED')).mockResolvedValueOnce(make401('SESSION_EXPIRED'))
+  await expect(authApi.me(false)).rejects.toMatchObject({ status: 401 })
+  expect(h.fetch).toHaveBeenCalledWith('/api/auth/me', expect.objectContaining({ method: 'GET', credentials: 'include' }))
+  expect(h.reset).not.toHaveBeenCalled()
+  expect(h.push).not.toHaveBeenCalled()
+  await expect(authApi.me()).rejects.toMatchObject({ status: 401 })
+  expect(h.push).toHaveBeenCalledWith({ name: 'ArtistLogin' })
+})
+
+it('能力读写请求使用各自的公开与管理接口，PUT 只含布尔开关', async () => {
+  h.fetch.mockImplementation(async () => new Response(JSON.stringify({ directoryEnabled: false }), {
+    headers: { 'Content-Type': 'application/json' }
+  }))
+  await expect(siteCapabilitiesApi.public()).resolves.toEqual({ directoryEnabled: false })
+  await siteCapabilitiesApi.get()
+  await siteCapabilitiesApi.update(false)
+  expect(h.fetch).toHaveBeenNthCalledWith(1, '/api/public/capabilities', expect.objectContaining({ method: 'GET' }))
+  expect(h.fetch).toHaveBeenNthCalledWith(2, '/api/admin/site-capabilities', expect.objectContaining({ method: 'GET' }))
+  expect(h.fetch).toHaveBeenNthCalledWith(3, '/api/admin/site-capabilities', expect.objectContaining({
+    method: 'PUT', body: JSON.stringify({ directoryEnabled: false })
+  }))
 })

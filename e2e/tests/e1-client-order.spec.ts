@@ -1,8 +1,9 @@
 import { test, expect } from '../fixtures/auth.js'
+import { readFile } from 'node:fs/promises'
 
 // E1: 客户下单 — 下单页 → 选尺寸 → 选增项 → 填表 → 提交 → 成功提示
 // SPEC-PRICE-2：画风模型唯一（单画风退化为 4 步：选尺寸→选增项→写需求→联系方式）
-test('E1 客户下单完整流程', async ({ page }) => {
+test('E1 客户下单完整流程', async ({ page, browser }) => {
   let submissions = 0
   page.on('request', request => {
     if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/orders') submissions++
@@ -47,6 +48,24 @@ test('E1 客户下单完整流程', async ({ page }) => {
   // F1 围剿：成功票据展示私密追踪链接提示（凭链接查进度）
   await expect(page.locator('.receipt-track-hint')).toBeVisible()
 
+  // REQ-045 T09：匿名买家可保存私密查单卡，关闭下单页后从新会话恢复同一订单。
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write'])
+  const cardDownloadPromise = page.waitForEvent('download')
+  await page.getByTestId('save-track-card').click()
+  const cardDownload = await cardDownloadPromise
+  expect(cardDownload.suggestedFilename()).toMatch(/^Inkglean-track-card-.+\.png$/)
+  await expect(cardDownload.failure()).resolves.toBeNull()
+  const cardBytes = await readFile(await cardDownload.path())
+  expect(cardBytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+  await page.locator('.receipt-track-private button').filter({ hasText: '复制查单链接' }).click()
+  const savedTrackUrl = await page.evaluate(() => navigator.clipboard.readText())
+  const privateTrackUrl = new URL(savedTrackUrl)
+  const orderNoFromLink = privateTrackUrl.searchParams.get('no')
+  const privateToken = privateTrackUrl.searchParams.get('token')
+  expect(orderNoFromLink).toBeTruthy()
+  expect(privateToken).toBeTruthy()
+  expect(await page.locator('.receipt--success').innerText()).not.toContain(privateToken!)
+
   // 浏览器后退必须回到同一张回执，前进再后退也不能丢失或重提。
   const ticket = page.locator('.receipt--success')
   const rows = ticket.locator('.receipt-row strong')
@@ -63,7 +82,7 @@ test('E1 客户下单完整流程', async ({ page }) => {
     await expect(rows.first()).toHaveText(orderNo)
     await expect(rows.nth(1)).toHaveText(styleSize)
     await expect(ticket.locator('.receipt-success-total strong')).toHaveText(total)
-    await expect(ticket.locator('.receipt-track-private .receipt-link-button')).toHaveAttribute('aria-expanded', 'false')
+    await expect(ticket.locator('.receipt-track-private [aria-controls="success-track-qr"]')).toHaveAttribute('aria-expanded', 'false')
   }
 
   // 从画师主页主动开新单，应拿到全新的表单。
@@ -75,4 +94,18 @@ test('E1 客户下单完整流程', async ({ page }) => {
   await expect(ticket).toBeHidden()
   await expect(page.locator('.consent-adult-check input')).not.toBeChecked()
   expect(submissions).toBe(1)
+
+  await page.close()
+  const reopenedContext = await browser.newContext()
+  const reopenedPage = await reopenedContext.newPage()
+  let lookupSubmissions = 0
+  reopenedPage.on('request', request => {
+    if (request.method() === 'POST' && new URL(request.url()).pathname === '/api/orders') lookupSubmissions++
+  })
+  await reopenedPage.goto(savedTrackUrl)
+  await expect(reopenedPage.locator('.el-card', { hasText: orderNoFromLink! }).locator('.result-order-number')).toBeVisible({ timeout: 10_000 })
+  await expect(reopenedPage.locator('.timeline-block')).toBeVisible({ timeout: 10_000 })
+  expect(lookupSubmissions).toBe(0)
+  expect(submissions).toBe(1)
+  await reopenedContext.close()
 })

@@ -301,11 +301,12 @@ onUnmounted(() => {
 @media (min-width: 860px) {
   .toolbar {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: var(--sp-3);
   }
   .tb-search {
-    flex: 1 1 260px;
+    flex: 1 1 220px;
     min-width: 220px;
   }
   .tb-chips {
@@ -337,7 +338,7 @@ onUnmounted(() => {
   border-color: transparent;
   background: transparent;
 }
-.tb-chip:hover { border-color: var(--portal-text); color: var(--portal-text); }
+.tb-chip:not(.tb-chip--on):hover { border-color: var(--portal-text); color: var(--portal-text); }
 .tb-chips.has-slider .tb-chip:hover { border-color: transparent; }
 .tb-chip--on {
   border-color: var(--portal-text);

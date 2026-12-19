@@ -103,7 +103,7 @@ describe('云端首页截稿日', () => {
         ['done', '2026-12-10'], ['delivered', '2026-12-10'], ['in_progress', null], ['in_progress', 'invalid']
       ] as const
       vi.spyOn(artistApi, 'fetchTodos').mockResolvedValue({ items: deadlines.map(([status, deadline], id) => ({
-        id, status, deadline, orderNo: String(id), clientName: null, tag: ''
+        id, status, deadline, orderTimezone: zone, orderNo: String(id), clientName: null, tag: ''
       })) })
       ;({ root, app } = await mountHome(true))
       const summary = root!.querySelector('.glance')?.textContent

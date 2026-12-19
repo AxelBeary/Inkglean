@@ -60,10 +60,10 @@ function onUndo() {
 .cancel-undo-toast {
   position: fixed;
   right: 24px;
-  bottom: 24px;
+  bottom: calc(24px + env(safe-area-inset-bottom, 0px));
   z-index: 3000;
   min-width: 260px;
-  max-width: 360px;
+  max-width: min(360px, calc(100vw - 32px));
   background: var(--card, #fff);
   border: 1px solid var(--line, #E5E2DA);
   border-radius: var(--r-m, 10px);
@@ -83,12 +83,12 @@ function onUndo() {
 }
 .cut-btn {
   flex-shrink: 0;
-  padding: 4px 14px;
+  padding: 4px 12px;
   font-size: calc(var(--font-scale, 1) * 13px);
-  color: var(--sb-text-on, #fff);
+  color: var(--paper, #fff);
   background: var(--hq, #2D5F5B);
   border: none;
-  border-radius: var(--r-s, 6px);
+  border-radius: var(--r-s);
   cursor: pointer;
 }
 .cut-btn:hover { opacity: 0.9; }

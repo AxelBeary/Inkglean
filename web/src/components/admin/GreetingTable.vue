@@ -14,7 +14,7 @@
       <div class="greeting-add-controls">
         <el-input
           v-model="newText" :placeholder="$t('admin.greetingPlaceholder')" size="small"
-          @keyup.enter="addGreeting" class="greeting-text-input"
+          @keydown.enter="!$event.isComposing && addGreeting()" class="greeting-text-input"
         />
         <el-select v-model="newSlot" size="small" style="width: 100px">
           <el-option v-for="s in slots" :key="s.value" :value="s.value" :label="s.label" />

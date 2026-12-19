@@ -104,6 +104,19 @@ async function submit() {
   }
 }
 
+const failedAdvance = reactive(new Set<number>())
+const advancing = reactive(new Set<number>())
+async function advance(id: number) {
+  if (advancing.has(id)) return
+  advancing.add(id)
+  try {
+    if (await ledger.advanceStatus(id)) failedAdvance.delete(id)
+    else failedAdvance.add(id)
+  } finally {
+    advancing.delete(id)
+  }
+}
+
 function advanceLabel(o: LocalOrder): string {
   const next = nextStatus(o.status)
   if (!next) return STATUS_LABEL[o.status]
@@ -209,12 +222,15 @@ function unhook(f: LocalFile) {
             v-if="nextStatus(o.status)"
             type="button"
             class="adv"
+            :disabled="advancing.has(o.id)"
             :title="`标记为${STATUS_LABEL[nextStatus(o.status) ?? o.status]}`"
-            @click="ledger.advanceStatus(o.id)"
+            @click="advance(o.id)"
           >
             {{ advanceLabel(o) }}
           </button>
         </div>
+
+        <span v-if="failedAdvance.has(o.id)" class="form-err" role="alert">未能更新这笔委托，请重试</span>
 
         <!-- 文件区：只记路径不搬迁；丢失标深朱可重指路 -->
         <div v-if="expandedId === o.id" class="files-box">
@@ -319,6 +335,7 @@ function unhook(f: LocalFile) {
 .ok:hover { color: var(--hq); background: var(--hq-t2); border-color: var(--hq); }
 .ok:disabled { opacity: .5; cursor: not-allowed; }
 /* F0027: 落账失败反馈，朱砂色不占新栅值 */
+.rows > .form-err { flex: none; }
 .form-err { font-size: 12px; color: var(--zs-d); flex: 1 1 100%; }
 .no {
   font-size: 12px; color: var(--ink4); padding: 6px 10px; flex: none; border-radius: var(--r-s-hand);

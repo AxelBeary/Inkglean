@@ -291,17 +291,19 @@ async function startBatchDelete() {
 const slideDialogVisible = ref(false)
 const batchDeleting = ref(false)
 
-/** 逐条删除（无批量接口），完成后退出多选模式并刷新 */
+const BATCH_DELETE_CONCURRENCY = 5
+
+/** 批量删除（每批最多 5 并发 Promise.allSettled），完成后汇总结果、退出多选模式并刷新 */
 async function doBatchDelete() {
   batchDeleting.value = true
   const ids = [...selectedIds.value]
   let failed = 0
   try {
-    for (const id of ids) {
-      try {
-        await artistApi.deleteArtwork(id)
-      } catch {
-        failed++
+    for (let i = 0; i < ids.length; i += BATCH_DELETE_CONCURRENCY) {
+      const chunk = ids.slice(i, i + BATCH_DELETE_CONCURRENCY)
+      const results = await Promise.allSettled(chunk.map(id => artistApi.deleteArtwork(id)))
+      for (const r of results) {
+        if (r.status === 'rejected') failed++
       }
     }
     if (failed === 0) {
@@ -344,15 +346,37 @@ async function publishArtworkFile(file: File, { validate = false }: { validate?:
   return uploaded
 }
 
+/** 多文件上传批次汇总：el-upload multiple 同批逐个调 handleUpload，结束后统一刷新与汇总提示 */
+const uploadBatch = { inFlight: 0, ok: 0, failed: 0, errors: [] as string[] }
+
 async function handleUpload({ file }: UploadRequestOptions) {
+  uploadBatch.inFlight += 1
   try {
     const uploaded = await publishArtworkFile(file, { validate: true })
     if (!uploaded) return
-    ElMessage.success(t('artworks.uploaded'))
+    uploadBatch.ok += 1
     trackEvent('artist_action', { action: 'artwork_publish', source: 'upload' })
-    await loadArtworks()
   } catch (err) {
-    ElMessage.error((err instanceof Error ? err.message : '') || t('common.uploadFailed'))
+    uploadBatch.failed += 1
+    uploadBatch.errors.push((err instanceof Error ? err.message : '') || t('common.uploadFailed'))
+  } finally {
+    uploadBatch.inFlight -= 1
+    if (uploadBatch.inFlight === 0) {
+      const ok = uploadBatch.ok
+      const failed = uploadBatch.failed
+      const errors = uploadBatch.errors.slice()
+      uploadBatch.ok = 0
+      uploadBatch.failed = 0
+      uploadBatch.errors = []
+      if (ok > 0) await loadArtworks()
+      if (ok > 0 && failed === 0) {
+        ElMessage.success(ok === 1 ? t('artworks.uploaded') : t('artworks.uploadBatchDone', { ok }))
+      } else if (ok > 0 && failed > 0) {
+        ElMessage.warning(t('artworks.uploadBatchPartial', { ok, failed }))
+      } else if (failed > 0) {
+        ElMessage.error(failed === 1 ? (errors[0] || t('common.uploadFailed')) : t('artworks.uploadBatchFailedAll', { failed }))
+      }
+    }
   }
 }
 
@@ -624,7 +648,7 @@ onMounted(async () => {
   position: absolute; top: 8px; left: 8px; z-index: 2;
   padding: 4px 12px; border-radius: var(--r-pill);
   background: var(--th);
-  color: #fff; font-size: calc(var(--font-scale, 1) * 11px); font-weight: 600; letter-spacing: 0.5px;
+  color: var(--on-accent); font-size: calc(var(--font-scale, 1) * 11px); font-weight: 600; letter-spacing: 0.5px;
   pointer-events: none;
 }
 .main-artwork-card:hover .artwork-actions,
@@ -632,12 +656,11 @@ onMounted(async () => {
 /* v76：平台已下架只读徽标（图底部左侧，避开封面标/星标；朱砂底提示不可对客户展示） */
 .artwork-takedown-badge {
   position: absolute; bottom: 8px; left: 8px; z-index: 3;
-  padding: 4px 10px; border-radius: var(--r-pill);
-  background: var(--zs); color: #fff;
+  padding: 4px 12px; border-radius: var(--r-pill);
+  background: var(--zs); color: var(--on-accent);
   font-size: calc(var(--font-scale, 1) * 11px); font-weight: 600;
   cursor: help;
 }
-
 /* ─── 作品网格：卡片视觉（圆角/阴影/间距；hover 只动边框颜色） ─── */
 .artwork-gallery { margin-top: 16px; }
 .artwork-gallery--loading { min-height: 220px; }
@@ -741,11 +764,11 @@ onMounted(async () => {
   color: #fff; font-size: calc(var(--font-scale, 1) * 14px); font-weight: 700;
   transition: background var(--dur-fast);
 }
-.artwork-checkbox--on { background: var(--hq); border-color: var(--hq); }
+.artwork-checkbox--on { background: var(--hq); border-color: var(--hq); color: var(--paper); }
 
-/* 批量操作栏（固定底部，纸墨化：卡片底 + 描边 + 胶囊） */
+/* 批量操作栏（固定底部，纸墨化：卡片底 + 描边 + 胶囊；适配移动安全区） */
 .batch-bar {
-  position: fixed; bottom: 24px; left: 50%; transform: translateX(-50%);
+  position: fixed; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%);
   display: flex; align-items: center; gap: 12px;
   padding: 8px 16px; border-radius: var(--r-pill);
   background: var(--card); border: 1px solid var(--line2); box-shadow: var(--sh-2);

@@ -329,7 +329,7 @@
     <!-- REQ-039: 邀请码管理弹窗（F-09 拆分至 components/admin/artist-manage/InviteCodesDialog.vue） -->
     <InviteCodesDialog ref="inviteDialogRef" v-model="inviteVisible" />
 
-    <ArtistDetailDrawer v-model="detailVisible" :artist="detailArtist" />
+    <ArtistDetailDrawer v-model="detailVisible" :artist="detailArtist" @refresh="loadArtists" />
   </div>
 </template>
 

@@ -199,15 +199,16 @@ async function bulkDo(action: 'approve' | 'reject') {
   bulkBusy.value = true
   try {
     const res = await artistApi.bulkMessages(action, ids)
-    const st = action === 'approve' ? 'approved' : 'rejected'
-    // F0293: 按后端实际更新条数收敛本地状态，不再盲目按全选集合改（部分失败时避免本地与后端不一致）
-    const updated = typeof res?.updated === 'number' ? res.updated : ids.length
-    let applied = 0
-    for (const m of messages.value) {
-      if (applied >= updated) break
-      if (selectedIds.value.has(m.id)) { m.status = st as GuestbookMessage['status']; applied++ }
+    if (res.updated === ids.length) {
+      const submitted = new Set(ids)
+      for (const message of messages.value) {
+        if (submitted.has(message.id)) message.status = action === 'approve' ? 'approved' : 'rejected'
+      }
+    } else {
+      // 接口只返回成功数量，部分成功时重新加载，避免标错留言。
+      await load()
     }
-    ElMessage.success(t('guestbookManage.bulkDone', { n: res.updated ?? ids.length }))
+    ElMessage.success(t('guestbookManage.bulkDone', { n: res.updated }))
     selectedIds.value = new Set<number>()
   } catch (err) {
     ElMessage.error((err instanceof Error ? err.message : '') || String(err))
@@ -401,8 +402,9 @@ onMounted(async () => {
 .field-text { min-width: 0; }
 .lab { font-size: 15px; color: var(--ink); }
 .desc { font-size: 13px; color: var(--ink3); margin-top: 4px; max-width: 520px; line-height: 1.5; }
-.ctrl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; }
-.gm-language-select { width: 140px; }
+.ctrl { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+.ctrl :deep(.el-radio-group) { display: flex; flex-wrap: wrap; max-width: 100%; }
+.gm-language-select { width: 140px; max-width: 100%; }
 .gm-badge { margin-left: 6px; }
 .gm-lang-badge {
   font-size: calc(var(--font-scale, 1) * 11px); font-weight: 600;
@@ -444,8 +446,8 @@ onMounted(async () => {
   background: var(--paper2, #fafafa);
 }
 
-.gm-card-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; }
-.gm-nickname { font-size: calc(var(--font-scale, 1) * 14px); font-weight: 600; color: var(--ink); }
+.gm-card-head { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.gm-nickname { font-size: calc(var(--font-scale, 1) * 14px); font-weight: 600; color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
 .gm-time { font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); margin-left: auto; }
 
 .gm-content {
@@ -465,7 +467,7 @@ onMounted(async () => {
 .gm-reply-editor { margin-bottom: 10px; }
 .gm-reply-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 8px; }
 
-.gm-actions { display: flex; gap: 8px; }
+.gm-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 
 .gm-pagination { display: flex; justify-content: flex-end; margin-top: 16px; }
 
@@ -480,5 +482,10 @@ onMounted(async () => {
 /* 页宽容器查询收尾批：行堆叠断点改认容器宽（ArtistLayout 已设 container-type） */
 @container (max-width: 720px) {
   .row { grid-template-columns: 1fr; }
+}
+@media (max-width: 480px) {
+  .group { padding: 4px 12px 16px; }
+  .gm-card { padding: 12px 16px; }
+  .gm-time { margin-left: 0; width: 100%; }
 }
 </style>

@@ -7,6 +7,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { ref } from 'vue'
+import { lastWorkbenchRoute, rememberWorkbenchRoute } from '../../../utils/workbenchContext'
 
 // happy-dom 无 ResizeObserver，Element Plus 内部可能用到，补齐
 if (!window.ResizeObserver) {
@@ -19,8 +20,8 @@ if (!window.ResizeObserver) {
 
 // ─── Mocks（vi.mock 自动提升） ───
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { id: '806' }, query: {} }),
-  useRouter: () => ({ push: () => {} })
+  useRoute: () => ({ params: { id: '806' }, query: h.query }),
+  useRouter: () => ({ push: h.push })
 }))
 
 vi.mock('vue-i18n', () => ({
@@ -30,6 +31,8 @@ vi.mock('vue-i18n', () => ({
 
 // 订单数据容器 + 可注入 spy：每个用例 mount 前设置 h.order / mock 返回
 const h = vi.hoisted(() => ({
+  query: {} as { from?: string },
+  push: vi.fn(),
   order: null as ReturnType<typeof buildOrder> | null,
   getOrder: vi.fn(() => Promise.resolve(h.order)),
   updateStatus: vi.fn(() => Promise.resolve({})),
@@ -168,9 +171,10 @@ function buildOrder(overrides: Record<string, unknown> = {}) {
   }
 }
 
-async function mountDetail(order: ReturnType<typeof buildOrder> | null) {
+async function mountDetail(order: ReturnType<typeof buildOrder> | null, attachTo?: HTMLElement) {
   h.order = order
   const wrapper = mount(OrderDetail, {
+    attachTo,
     global: {
       mocks: {
         $t: (key: string, params?: Record<string, unknown>) => (params ? `${key}:${JSON.stringify(params)}` : key),
@@ -207,7 +211,7 @@ async function mountDetail(order: ReturnType<typeof buildOrder> | null) {
         'el-checkbox': { template: '<label><slot /></label>' },
         'el-avatar': { template: '<div><slot /></div>' },
         'el-icon': { template: '<i><slot /></i>' },
-        'el-page-header': { template: '<div><slot /></div>' },
+        'el-page-header': { template: '<button class="detail-back" @click="$emit(\'back\')" />' },
         'el-result': { template: '<div><slot /></div>' },
         'el-descriptions': { template: '<div><slot /></div>' },
         'el-descriptions-item': { template: '<div><slot /></div>' },
@@ -227,8 +231,43 @@ async function mountDetail(order: ReturnType<typeof buildOrder> | null) {
 
 describe('OrderDetail 首载失败错误态 + 骨架（REQ-037 F1/F2）', () => {
   beforeEach(() => {
+    h.query = {}
+    h.push.mockClear()
     h.getOrder.mockReset()
     h.msgError.mockClear()
+  })
+
+  it('从橱窗回详情等新数据渲染才恢复 el-main 滚动，返回仍去排期', async () => {
+    const main = document.createElement('main')
+    main.className = 'el-main main-content'
+    document.body.append(main)
+    h.query = { from: 'queue' }
+    const order = buildOrder()
+    h.getOrder.mockResolvedValueOnce(order)
+    const first = await mountDetail(order, main)
+    main.scrollTop = 456
+    rememberWorkbenchRoute('/orders/806?from=queue', 7)
+    first.unmount()
+    main.scrollTop = 0
+    const url = new URL(lastWorkbenchRoute(7), location.origin)
+    h.query = { from: url.searchParams.get('from') ?? undefined }
+    let finish!: () => void
+    h.getOrder.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve(order) }))
+    const resumed = await mountDetail(null, main)
+    try {
+      await new Promise(requestAnimationFrame)
+      expect(main.scrollTop).toBe(0)
+      finish()
+      await flushPromises()
+      await new Promise(requestAnimationFrame)
+      expect(main.scrollTop).toBe(456)
+      expect(h.getOrder).toHaveBeenCalledTimes(2)
+      await resumed.get('.detail-back').trigger('click')
+      expect(h.push).toHaveBeenCalledWith('/queue')
+    } finally {
+      resumed.unmount()
+      main.remove()
+    }
   })
 
   it('详情卸载后刷新失败不在下一页弹错', async () => {

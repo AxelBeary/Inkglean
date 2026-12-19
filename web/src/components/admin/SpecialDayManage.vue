@@ -67,7 +67,7 @@
         <div class="sd-greeting-add-controls">
           <el-input
             v-model="newText" :placeholder="$t('admin.specialDayGreetingPh')" size="small"
-            @keyup.enter="addGreeting" class="sd-greeting-input"
+            @keydown.enter="!$event.isComposing && addGreeting()" class="sd-greeting-input"
           />
           <el-button
             type="primary" size="small" @click="addGreeting" :loading="saving"

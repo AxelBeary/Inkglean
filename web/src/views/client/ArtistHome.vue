@@ -1,9 +1,35 @@
 <template>
-  <div ref="rootEl" class="artist-home" :class="{ 'has-preview': isPreview }" v-loading="loading">
-    <!-- R50: 预览模式横幅（有预览参数时显示，客户拿到链接也只看到公开数据） -->
-    <div v-if="isPreview" ref="bannerEl" class="preview-banner">{{ $t('artistHome.previewBanner') }}</div>
+  <div ref="rootEl" class="artist-home" :class="{ 'has-preview': isPreview }">
+    <header ref="headerEl" class="showcase-header">
+      <nav class="showcase-links" :aria-label="$t('showcaseNav.label')">
+        <template v-if="viewer && !buyerView">
+          <RouterLink :to="workbench">{{ $t('showcaseNav.workbench') }}</RouterLink>
+          <RouterLink :to="'/artist/' + viewer.subdomain" :class="{ current: isOwner }">{{ $t('showcaseNav.mine') }}</RouterLink>
+        </template>
+        <RouterLink v-else to="/">{{ $t('forArtists.navHome') }}</RouterLink>
+        <ArtistBackToDirectory v-if="enabled" :subdomain="subdomain" />
+        <button v-else-if="state === 'error'" type="button" @click="refresh">{{ $t('showcaseNav.retry') }}</button>
+        <template v-if="isOwner && buyerView">
+          <button type="button" @click="buyerRequested = false">{{ $t('showcaseNav.exitBuyer') }}</button>
+        </template>
+      </nav>
+      <div v-if="isPreview" ref="bannerEl" class="preview-banner">{{ $t('artistHome.previewBanner') }}</div>
+      <div v-if="isOwner && !buyerView" class="showcase-links owner-actions">
+        <strong>{{ $t(artist?.status === 'hidden' ? 'showcaseNav.hidden' : 'showcaseNav.owner') }}</strong>
+        <RouterLink to="/settings?tab=showcase">{{ $t('showcaseNav.edit') }}</RouterLink>
+        <template v-if="artist?.status !== 'hidden'">
+          <button type="button" @click="viewAsBuyer">{{ $t('showcaseNav.buyer') }}</button>
+          <button type="button" @click="copyPublicLink">{{ $t('showcaseNav.copy') }}</button>
+        </template>
+      </div>
+      <div v-if="workUnavailable" class="showcase-links" role="status">
+        {{ $t('showcaseNav.unavailable') }}
+        <RouterLink :to="'/artist/' + subdomain">{{ $t('showcaseNav.viewShop') }}</RouterLink>
+      </div>
+    </header>
+    <div v-if="loading" v-loading="loading" class="hidden-state"></div>
     <!-- UI-8: hidden 状态 — 友好提示页，不渲染模板 -->
-    <div v-if="artist?.status === 'hidden'" class="hidden-state">
+    <div v-else-if="artist?.status === 'hidden'" class="hidden-state">
       <p>{{ $t('artistHome.hidden') }}</p>
     </div>
     <component
@@ -32,9 +58,8 @@
          删死分支；「无画师」已隐含非隐藏（隐藏态走上方 banner），保持真失败才显示 -->
     <div v-if="!loading && !artist && !hasSectionErrors" class="empty-state">
       <p>{{ $t('artistHome.loadFailed') }}</p>
+      <el-button @click="loadProfile">{{ $t('common.loadRetry') }}</el-button>
     </div>
-    <!-- B5：从「全部画师」点进来时给一个返回入口（不用 back()/lastList() 猜，见组件头注释） -->
-    <ArtistBackToDirectory v-if="artist && artist.status !== 'hidden'" :subdomain="subdomain" />
     <!-- #55/61: 客户端统一浮窗（4 模板共用，CTA 避让由模板 inject 同步） -->
     <ClientFloatingActions v-if="artist && artist.status !== 'hidden'" :raised="ctaRaised" />
   </div>
@@ -43,9 +68,12 @@
 <script setup lang="ts">
 import { ref, reactive, computed, provide, onMounted, onUnmounted, watch, defineAsyncComponent } from 'vue'
 import type { Component } from 'vue'
-import { useRoute } from 'vue-router'
+import { useDirectoryCapability } from '../../composables/useDirectoryCapability'
+import { usePublicViewer } from '../../composables/usePublicViewer'
+import { linkedWorkKey } from '../../composables/linkedWork'
+import { useRoute, useRouter } from 'vue-router'
 import { artistPublicApi } from '../../api/index'
-import type { ArtistPublicProfile, VisibleArtistProfile, Artwork, PlatformDTO, PublicArtStyle, PublicGalleryResult, WorkflowStageDTO } from '../../api/types'
+import type { ArtistPublicProfile, VisibleArtistProfile, Artwork, PublicGalleryArtwork, PlatformDTO, PublicArtStyle, PublicGalleryResult, WorkflowStageDTO } from '../../api/types'
 import { fetchArtistPublicProfile } from '../../composables/useArtistPublicProfile'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -57,12 +85,38 @@ import ArtistBackToDirectory from '../../components/client/ArtistBackToDirectory
 
 const { t } = useI18n()
 const route = useRoute()
+const router = useRouter()
+const { viewer, workbench } = usePublicViewer()
+const { enabled, state, refresh } = useDirectoryCapability()
 const subdomain = route.params.subdomain as string
 
 const artist = ref<ArtistPublicProfile | null>(null)
+const isOwner = computed(() => !!viewer.value && viewer.value.id === artist.value?.id
+  && viewer.value.subdomain === artist.value.subdomain && viewer.value.subdomain === subdomain)
+const buyerRequested = ref(false)
+// 标签页重新可见时会短暂清空核验结果。同一位画师核验通过后仍处于买家视角。
+const buyerView = computed(() => isOwner.value && buyerRequested.value)
+watch(viewer, current => {
+  if (current && !isOwner.value) buyerRequested.value = false
+})
+
+async function viewAsBuyer() {
+  if (isPreview.value) await router.replace('/artist/' + subdomain)
+  if (isOwner.value) buyerRequested.value = true
+}
+async function copyPublicLink() {
+  const link = window.location.origin + '/artist/' + subdomain
+  try {
+    await navigator.clipboard.writeText(link)
+    ElMessage.success(t('quickAction.copied'))
+  } catch {
+    ElMessage.warning(link)
+  }
+}
+
 const tiers = ref<unknown[]>([])
 const styles = ref<PublicArtStyle[]>([]) // v0.32 REQ-023 Phase3: 画风列表（GET /public/styles/:subdomain）
-const artworks = ref<Artwork[]>([])
+const artworks = ref<Array<Artwork | PublicGalleryArtwork>>([])
 const rules = ref('')
 const workflowStages = ref<WorkflowStageDTO[]>([])
 // v0.35 联调：画廊数据走独立端点 GET /public/gallery/:subdomain
@@ -78,6 +132,15 @@ const sanitizedRules = computed(() => sanitizeHtml(rules.value))
 
 // 波 M：workflow/pricing/styles/gallery/platforms 各自失败标记（统一占位 + 可重试）
 const sectionErrors = reactive({ workflow: false, styles: false, gallery: false, platforms: false })
+// 深链只认已完成的公开画廊。分块失败留给重试，不能用旧资料替代已下架作品。
+const linkedWork = computed(() => {
+  const raw = route.query.work
+  if (raw === undefined || galleryLoading.value || sectionErrors.gallery) return null
+  const id = typeof raw === 'string' && /^[1-9]\d*$/.test(raw) ? Number(raw) : NaN
+  return Number.isSafeInteger(id) && galleryData.value.artworks.some(work => work.id === id) ? id : 0
+})
+const workUnavailable = computed(() => linkedWork.value === 0)
+provide(linkedWorkKey, linkedWork)
 const hasSectionErrors = computed(() => Object.values(sectionErrors).some(Boolean))
 
 // #54: effectiveStatus 适配——额度耗尽时后端返回 effectiveStatus='full'，前端覆盖 status
@@ -103,10 +166,12 @@ const isPreview = computed(() => !!(previewTpl.value || previewPal.value || prev
 // #57 跟进：横幅高度随文案与断点变（英文窄屏折两行 ≈57px），40px 硬编码会把导航/移动菜单压进横幅。
 // 实测高度写回 CSS 变量，CSS 里的 40px 只作首帧估计，导航与移动端菜单都只读该变量。
 const rootEl = ref<HTMLElement | null>(null)
+const headerEl = ref<HTMLElement | null>(null)
 const bannerEl = ref<HTMLElement | null>(null)
 let bannerRo: ResizeObserver | null = null
 
 function syncBannerHeight() {
+  rootEl.value?.style.setProperty('--showcase-header-h', `${headerEl.value?.offsetHeight ?? 0}px`)
   rootEl.value?.style.setProperty('--preview-banner-h', `${bannerEl.value?.offsetHeight ?? 0}px`)
 }
 
@@ -114,9 +179,9 @@ function watchBanner() {
   bannerRo?.disconnect()
   bannerRo = null
   syncBannerHeight()
-  if (!isPreview.value || !bannerEl.value || typeof ResizeObserver === 'undefined') return
+  if (!headerEl.value || typeof ResizeObserver === 'undefined') return
   bannerRo = new ResizeObserver(syncBannerHeight)
-  bannerRo.observe(bannerEl.value)
+  bannerRo.observe(headerEl.value)
 }
 
 onMounted(watchBanner)
@@ -158,7 +223,9 @@ const templateComponent = computed(() => {
   return TEMPLATES[id] || TEMPLATES.classic
 })
 
-onMounted(async () => {
+onMounted(loadProfile)
+async function loadProfile() {
+  loading.value = true
   try {
     const data = await fetchArtistPublicProfile(subdomain)
     artist.value = data
@@ -180,12 +247,13 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-})
+}
 
 type SectionKey = 'workflow' | 'styles' | 'gallery' | 'platforms'
 
 /** 波 M：单个分块接口加载（成功清失败标记；失败仅标记，由占位条提供重试） */
 async function loadSection(key: SectionKey) {
+  if (key === 'gallery') galleryLoading.value = true
   sectionErrors[key] = false
   try {
     if (key === 'workflow') {
@@ -199,6 +267,8 @@ async function loadSection(key: SectionKey) {
       // v0.35 联调 F6: 画廊专用端点（artworks 带 size_tags/description + filterSizes 筛选档位）
       const res = await artistPublicApi.getPublicGallery(subdomain)
       galleryData.value = { artworks: res?.artworks || [], filterSizes: res?.filterSizes || [] }
+      const originals = new Map(artworks.value.map(work => [work.id, work]))
+      artworks.value = galleryData.value.artworks.map(work => ({ ...originals.get(work.id), ...work }))
     } else if (key === 'platforms') {
       // REQ-022 F2: 平台列表（页脚渲染用，失败 → footerLinks 走「其他」兜底）
       const res = await artistPublicApi.getPlatforms()
@@ -239,21 +309,31 @@ function retryFailedSections() {
   display: flex; flex-direction: column; align-items: center; justify-content: center;
   min-height: 60vh; color: var(--text-secondary); font-size: 16px; gap: 12px;
 }
-/* R50: 预览模式横幅 */
+.showcase-header {
+  position: sticky;
+  top: 0;
+  z-index: 200;
+  background: var(--pal-surface);
+  border-bottom: 1px solid var(--pal-border);
+}
+.showcase-links {
+  display: flex; align-items: center; justify-content: center; flex-wrap: wrap;
+  gap: 4px 8px; padding: 4px 8px; font-size: 14px; color: var(--pal-text);
+}
+.showcase-links :deep(a), .showcase-links button {
+  display: inline-flex; align-items: center; min-height: 44px; padding: 0 8px;
+  font: inherit; color: inherit; background: transparent; border: 0; cursor: pointer; text-decoration: none;
+}
+.showcase-links :deep(a:hover), .showcase-links button:hover, .showcase-links .current {
+  text-decoration: underline; text-underline-offset: 4px;
+}
+.owner-actions { background: var(--pal-bg-alt); }
+.owner-actions a { font-weight: 600; }
 .preview-banner {
-  position: sticky; top: 0; z-index: 200;
-  padding: 10px 16px; text-align: center;
-  background: var(--el-color-warning-light-3); color: #333;
+  padding: 8px 16px; text-align: center;
+  background: var(--pal-bg-alt); color: var(--pal-text);
   font-size: 14px; font-weight: 600;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
-/* #57: 横幅 sticky 在顶部（z-index 200）压住 Folio 固定导航（fixed top:0，z-index 100）——层级不冲突，是位置冲突。
-   横幅可见时把导航整体下移到横幅之下；高度由 JS 实测写回本变量（英文窄屏折行 ≠ 40px），
-   CSS 的 40px 只作测量前的首帧估计，导航与移动端菜单都只读不写，避免同一数值散落多处 */
-.artist-home.has-preview {
-  --preview-banner-h: 40px;
-}
-.artist-home.has-preview :deep(.folio-nav) {
-  top: var(--preview-banner-h, 0);
-}
+.artist-home :deep(.folio-nav) { top: var(--showcase-header-h, 52px); }
+.artist-home :deep(.folio section[id]) { scroll-margin-top: calc(var(--showcase-header-h, 52px) + 72px); }
 </style>

@@ -1,5 +1,6 @@
 import { defineStore } from 'pinia'
 import { authApi, artistApi } from '../api/index'
+import { beginVerification, captureSession, replaceSession } from '../api/modules/session-ownership'
 import { i18n } from '../i18n/index'
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../utils/storage'
 import type { AuthVerifyResult, ArtistProfileResult } from '../api/types'
@@ -21,20 +22,16 @@ type SessionProfile = AuthVerifyResult['artist']
 type ProfileState = SessionProfile | ArtistProfileResult | null
 
 interface ArtistState {
+  publicViewer: { id: number; subdomain: string } | null
   loggedIn: boolean
   profile: ProfileState
+  sessionVerified: boolean
+  sessionRevision: number
   isAdmin: boolean
   // reauth 只在本页生效：用户已读未撤销提示，允许重新验证身份。
   logoutStatus: 'pending' | 'failed' | 'reauth' | null
 }
 
-// WEB-12: 会话序号守卫——resetSession/applySession 时递增，使旧在途请求失效；
-// 对比 useOrderPayments.ts:23 / ArtStyleManager.vue:564 已有 loadSeq 模式，
-// 布尔守卫 if(!this.loggedIn) 无法拦截「logout→login(B) 后 A 的在途响应到达」场景
-let sessionSeq = 0
-
-/** WEB-13: 客户查单令牌 localStorage key（logout 时一并清理） */
-const TRACK_LINKS_KEY = 'huiyue_track_links'
 const LOGOUT_UNCONFIRMED_KEY = 'artist_logout_unconfirmed'
 
 export const useArtistStore = defineStore('artist', {
@@ -42,8 +39,11 @@ export const useArtistStore = defineStore('artist', {
     // 刷新或关闭页面时，未确认的登出仍需重试。
     const unconfirmed = safeGetItem(LOGOUT_UNCONFIRMED_KEY) === '1'
     return {
+      publicViewer: null,
       loggedIn: !unconfirmed && safeGetItem('artist_logged_in') === '1',
       profile: null,
+      sessionVerified: false,
+      sessionRevision: 0,
       isAdmin: !unconfirmed && safeGetItem('artist_is_admin') === '1',
       logoutStatus: unconfirmed ? 'failed' : null
     }
@@ -59,10 +59,12 @@ export const useArtistStore = defineStore('artist', {
      * 会话落地（登录/入驻/Passkey/开箱设置共用）：
      * 同步 store 状态 + 写 localStorage 非敏感标记（唯一写入口之一）
      */
-    applySession(profile: ProfileState, isAdmin: boolean): void {
+    applySession(profile: ProfileState, isAdmin: boolean, notify = true): void {
       // WEB-12: 新会话递增序号，使旧在途请求（fetchProfile）失效
-      ++sessionSeq
+      this.sessionRevision = replaceSession()
+      this.publicViewer = null
       this.loggedIn = true
+      this.sessionVerified = true
       this.isAdmin = !!isAdmin
       this.profile = profile || null
       // 新会话必须清掉上一轮未确认登出的持久旗标，否则刷新后会被误判为「登出失败」，
@@ -71,6 +73,8 @@ export const useArtistStore = defineStore('artist', {
       this.logoutStatus = null
       safeSetItem('artist_logged_in', '1')
       safeSetItem('artist_is_admin', this.isAdmin ? '1' : '0')
+      // 同为已登录时布尔标记不会变化。主动登录只广播变更信号，不存身份，也不让被动核验互相唤醒。
+      if (notify) safeSetItem('artist_session_change', `${Date.now()}-${this.sessionRevision}`)
     },
 
     /**
@@ -82,6 +86,15 @@ export const useArtistStore = defineStore('artist', {
       safeSetItem('artist_is_admin', this.isAdmin ? '1' : '0')
     },
 
+    beginSessionVerification(): void {
+      this.sessionRevision = beginVerification()
+      this.sessionVerified = false
+    },
+
+    finishSessionVerification(): void {
+      this.sessionVerified = true
+    },
+
     // 登录
     async login(qqNumber: string, code: string): Promise<AuthVerifyResult> {
       const res = await authApi.verify(qqNumber, code)
@@ -90,23 +103,45 @@ export const useArtistStore = defineStore('artist', {
       return res
     },
 
+    // 公开页只相信本次服务端核验。登出未确认、组件已离开或中途换号时不接管会话。
+    async probePublicSession(current: () => boolean) {
+      this.publicViewer = null
+      const owner = captureSession()
+      if (this.logoutStatus) return null
+      try {
+        const me = await authApi.me(false)
+        if (!current() || !owner.current() || this.logoutStatus) return null
+        if (!Number.isSafeInteger(me.id) || me.id <= 0 || typeof me.subdomain !== 'string' || !/^[a-z0-9]{2,20}$/i.test(me.subdomain)) return null
+        if (!this.loggedIn || this.profile?.id !== me.id || this.subdomain !== me.subdomain) {
+          // 仅恢复路由守卫所需会话。后台挂载时仍会读取含下架信息的完整资料。
+          this.applySession(null, me.isAdmin, false)
+        } else if (this.isAdmin !== me.isAdmin) {
+          this.setAdminFlag(me.isAdmin)
+        }
+        this.publicViewer = { id: me.id, subdomain: me.subdomain }
+      } catch (err) {
+        const status = (err as { status?: number }).status
+        if (current() && owner.current() && this.loggedIn && (status === 401 || status === 403)) {
+          this.resetSession()
+        }
+        return null
+      }
+    },
+
     // 获取当前画师信息
     async fetchProfile(): Promise<void> {
       if (!this.loggedIn) return
-      // WEB-12: 捕获当前会话序号（不递增——同一会话内并发 fetchProfile 不互斥）
-      const mySeq = sessionSeq
-      try {
-        const profile = await artistApi.getProfile()
-        // WEB-12: 会话已切换（logout/applySession 递增了 sessionSeq）→ 丢弃旧响应
-        if (mySeq !== sessionSeq) return
-        this.profile = profile
-      } catch (err) {
-        // WEB-12: 会话已切换 → 不触发 logout（旧会话的 401 不应影响新会话）
-        if (mySeq !== sessionSeq) throw err
-        // 仅 Token 失效（401）登出；其余异常原样抛出，由调用方决定兜底
-        if ((err as { status?: number }).status === 401) this.resetSession()
-        throw err
+      // 同一次归属判断覆盖成功回写和 HTTP 层的 401 副作用，重新核验也使旧资料失效。
+      const revision = this.sessionRevision
+      const current = () => this.loggedIn && revision === this.sessionRevision
+      const profile = await artistApi.getProfile(current)
+      if (!current()) return
+      if (this.profile && (this.profile.id !== profile.id || this.profile.subdomain !== profile.subdomain)) {
+        // 资料补全不是登录凭据。撤回旧核验，由布局重新确认当前账号。
+        this.beginSessionVerification()
+        return
       }
+      this.profile = profile
     },
 
     /**
@@ -114,14 +149,14 @@ export const useArtistStore = defineStore('artist', {
      * 先递增序号再清态——在途 fetchProfile 的响应到达时会被序号比对拦下。
      */
     resetSession(): void {
-      ++sessionSeq
+      this.sessionRevision = replaceSession()
+      this.publicViewer = null
       this.loggedIn = false
+      this.sessionVerified = false
       this.profile = null
       this.isAdmin = false
       safeRemoveItem('artist_logged_in')
       safeRemoveItem('artist_is_admin')
-      // WEB-13: 登出时清理客户查单令牌（明文 token 不得跨会话驻留）
-      safeRemoveItem(TRACK_LINKS_KEY)
     },
 
     // 本地立即清理；未确认标记保留到服务端确认退出或用户重新登录。

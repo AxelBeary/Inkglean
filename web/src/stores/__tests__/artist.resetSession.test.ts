@@ -1,6 +1,6 @@
 // issue #52-1/#52-2: 会话清理收敛为 store.resetSession
 // 覆盖：登出先清本地态（不等服务端撤销）、401 通路经 resetSession 递增 sessionSeq 拦住旧 profile 回写、
-// 3 个 state 字段归零、3 个持久 key 清除（artist_logged_in / artist_is_admin / huiyue_track_links）
+// 3 个 state 字段归零、清除画师状态，保留独立的查单历史
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { setActivePinia, createPinia } from 'pinia'
 
@@ -47,7 +47,7 @@ describe('artist store 会话清理（issue #52-1/#52-2）', () => {
     window.localStorage.clear()
   })
 
-  it('resetSession：3 个 state 字段归零 + 3 个持久 key 清除', async () => {
+  it('resetSession：3 个 state 字段归零 + 画师标志清除，买家历史保留', async () => {
     h.verify.mockResolvedValueOnce({ artist: { id: 1, name: 'A', subdomain: 'a' }, isAdmin: true })
     const store = useArtistStore()
     await store.login('10001', 'code')
@@ -61,7 +61,7 @@ describe('artist store 会话清理（issue #52-1/#52-2）', () => {
     expect(store.isAdmin).toBe(false)
     expect(window.localStorage.getItem('artist_logged_in')).toBeNull()
     expect(window.localStorage.getItem('artist_is_admin')).toBeNull()
-    expect(window.localStorage.getItem('huiyue_track_links')).toBeNull()
+    expect(window.localStorage.getItem('huiyue_track_links')).toBe('[]')
   })
 
   it('登出先清本地态再发撤销请求：服务端请求不 resolve 也不拖住登出（#52-1）', () => {

@@ -102,6 +102,7 @@ describe('话术变量替换 (replaceSpeechVars)', () => {
     order.final_price_cents = 50000
     order.current_stage_id = stage.id
     order.deadline = '2026-08-05 00:00:00'
+    order.order_timezone = 'Asia/Shanghai'
     order.paid_total_cents = 15000 // B7: 话术改读 paid_total_cents
 
     // 插入分期（仅作应收参考；status 列已随 v52 退役，不再写入）
@@ -120,9 +121,23 @@ describe('话术变量替换 (replaceSpeechVars)', () => {
 
   it('TC-SP-07b: d3 P2——UTC 存储串补 Z 解析，UTC+8 夜间不差一天', () => {
     const order = seedOrder(artist.id, { client_name: '夜班', client_qq: '888' }) as OrderDetail & SeededOrder
-    order.deadline = '2026-08-12 20:00:00' // UTC 20:00 = 本地 8/13 04:00
+    order.deadline = '2026-08-12 20:00:00' // UTC 20:00 = 上海 8/13 04:00
+    order.order_timezone = 'Asia/Shanghai'
     const result = replaceSpeechVars('截稿{截稿日}', order, '')
     expect(result).toBe('截稿8月13日')
+  })
+
+  it('截稿话术按订单时区换日，时区未确认时只保留原始日期事实', () => {
+    const order = seedOrder(artist.id) as OrderDetail & SeededOrder
+    order.deadline = '2026-08-12 02:00:00'
+    order.order_timezone = 'Pacific/Honolulu'
+    expect(replaceSpeechVars('{截稿日}', order, '')).toBe('8月11日')
+    for (const timezone of [null, 'Mars/Olympus']) {
+      order.order_timezone = timezone
+      expect(replaceSpeechVars('{截稿日}', order, '')).toBe('2026-08-12 02:00:00 UTC')
+    }
+    order.deadline = '2026-08-12'
+    expect(replaceSpeechVars('{截稿日}', order, '')).toBe('8月12日')
   })
 
   it('TC-SP-08: 空值替换为空字符串', () => {
@@ -241,6 +256,7 @@ describe('客户沟通数据 (getSpeechInfo)', () => {
     }) as OrderDetail & SeededOrder
     order.current_stage_id = stage.id
     order.deadline = '2026-09-15 00:00:00'
+    order.order_timezone = 'Asia/Shanghai'
 
     const info = getSpeechInfo(order)
     expect(info.speechText).toBe('嗨赵六！ALICE-099已到定稿阶段，预计9月15日前完成~')

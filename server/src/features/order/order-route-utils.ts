@@ -6,6 +6,8 @@ import { signedUrl } from '../../shared/file-sign.js'
 import * as orderService from './order.service.js'
 import * as orderWorkflowService from './order-workflow.service.js'
 import { getRevisionRecords } from './activity-log.service.js'
+import { listOrderDateEvents } from './order-date-events.service.js'
+import db from '../../db/connection.js'
 import type { OrderDetail } from '../../types/entities.js'
 import type { FastifyRequest } from 'fastify'
 
@@ -71,6 +73,11 @@ export function enrichOrderForArtist(order: OrderDetail, artistId?: number): Ord
     installments: orderService.getOrderInstallments(signed.id),
     // v0.26 B: snake_case → camelCase 映射（对照 currentStageId 模式）
     startDate: signed.start_date ?? null,
+    // REQ-045（v90）：三轨日期/时区与变更历史随所有单订单端点统一下发，写路由覆盖 order.value 不丢 dateHistory
+    orderTimezone: signed.order_timezone ?? null,
+    buyerExpectedDate: signed.buyer_expected_date ?? null,
+    confirmedDeliveryDate: signed.confirmed_delivery_date ?? null,
+    dateHistory: listOrderDateEvents(db, signed.id),
     // v128: 修改记录（手动修改+打回均计一次，口径用户拍板）——随所有单订单端点下发，前端覆盖不丢
     revisionRecords: getRevisionRecords(signed.id)
   })
@@ -82,10 +89,10 @@ export function enrichOrderForArtist(order: OrderDetail, artistId?: number): Ord
  * 解析 :id → 查订单 → 校验 artist_id → 挂载 request.order
  */
 export async function requireOwnOrder(request: FastifyRequest): Promise<void> {
-  // F0141: 严格解析——parseInt('12abc')=12 会让尾随垃圾的 id 落到合法订单上；非纯数字一律拒绝
   const rawId = (request.params as { id: string }).id
   if (!/^\d+$/.test(rawId)) throw new AppError(E.ORDER_INVALID_ID)
   const id = Number(rawId)
+  if (!Number.isSafeInteger(id) || id < 1) throw new AppError(E.ORDER_INVALID_ID)
   const order = orderService.getOrder(id)
   if (!order || order.artist_id !== request.artist.id) {
     throw new AppError(E.ORDER_NOT_FOUND, 404)
@@ -102,7 +109,7 @@ export function parseOptionalVersion(body: unknown): number | undefined {
   if (body == null) return undefined
   const v = (body as { version?: unknown }).version
   if (v === undefined || v === null) return undefined
-  if (typeof v !== 'number' || !Number.isInteger(v) || v < 1) {
+  if (typeof v !== 'number' || !Number.isSafeInteger(v) || v < 1) {
     throw new AppError(E.VALIDATION, 400, { field: 'version', message: 'version 须为正整数' })
   }
   return v

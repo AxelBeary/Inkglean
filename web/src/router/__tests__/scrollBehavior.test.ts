@@ -159,3 +159,10 @@ describe('scrollBehavior（P0-3 时序：本次实测出来的真问题）', () 
     expect(decision).toMatchObject({ left: 0, top: 0 })
   })
 })
+
+it('目录预览是抽屉状态，显式返回和关闭时交给目录组件恢复滚动', () => {
+  const list = { ...routeOf(), path: '/artists' }
+  const peek = { ...list, hash: '#peek=alice' }
+  expect(scrollBehavior(peek, { ...routeOf(), path: '/artist/alice' }, null)).toBe(false)
+  expect(scrollBehavior(list, peek, null)).toBe(false)
+})

@@ -5,7 +5,7 @@
 // 本文件不 import api、不 import store、不自己改 props.orders（那是两套真相的老坑）。
 // 状态文案/色调映射走 statusLabel.ts（与哨兵测试同源，不在本文件里另立副本）。
 import { computed, ref } from 'vue'
-import { bandTone, dateKey, daysLeft, parseDate } from '../../schedule/band'
+import { bandTone, orderDaysLeft, orderDeadlineDay } from '../../schedule/band'
 import type { SchedOrder } from '../../schedule/types'
 import { canReorderRow, reorderIds } from '../../schedule/drag'
 import { deadlineLevel } from '../home/deadline'
@@ -38,8 +38,8 @@ function dotClass(o: SchedOrder): string {
 
 interface DueInfo { cls: string; text: string }
 function dueInfo(o: SchedOrder): DueInfo {
-  const dl = daysLeft(o.deadline)
-  if (dl === null) return { cls: 'buf', text: '未排期' }
+  const dl = orderDaysLeft(o)
+  if (dl === null) return { cls: 'buf', text: orderDeadlineDay(o) || '未排期' }
   const level = deadlineLevel(dl)
   return { cls: level.cls, text: level.text }
 }
@@ -146,8 +146,8 @@ function emitReorder(oldIndex: number, newIndex: number): void {
 
 /** 读屏口径：位置 + 是谁那一单 + 截稿 + 怎么用键盘改序（不可拖的行不说按键，免骗人） */
 function rowAria(o: SchedOrder, pos: number, movable: boolean): string {
-  const deadline = parseDate(o.deadline)
-  const due = deadline ? `截稿 ${dateKey(deadline)}` : '未排期'
+  const deadline = orderDeadlineDay(o)
+  const due = deadline ? `截稿 ${deadline}` : '未排期'
   const base = `第 ${pos + 1} 位，${o.who}·${o.what}，${due}`
   return movable ? `${base}，按住 Alt 加上下方向键改顺序` : base
 }

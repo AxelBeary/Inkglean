@@ -1140,7 +1140,11 @@ describe('管理员路由 (Admin Routes)', () => {
       method: 'PUT',
       url: '/api/admin/default-workflow',
       headers: { Authorization: `Bearer ${adminToken(admin)}` },
-      payload: { nodes: [{ name: '全款', takesPayment: true, basisPoints: 10000 }] }
+      payload: { nodes: [
+        { name: '接单', takesPayment: false },
+        { name: '全款', takesPayment: true, basisPoints: 10000 },
+        { name: '交付', takesPayment: false }
+      ] }
     })
     expect(over.statusCode).toBe(400)
 
@@ -1150,6 +1154,7 @@ describe('管理员路由 (Admin Routes)', () => {
       url: '/api/admin/default-workflow',
       headers: { Authorization: `Bearer ${adminToken(admin)}` },
       payload: { nodes: [
+        { name: '接单', takesPayment: false },
         { name: '定金', takesPayment: true, basisPoints: 5000 },
         { name: '尾款', takesPayment: true, basisPoints: 5000 }
       ] }

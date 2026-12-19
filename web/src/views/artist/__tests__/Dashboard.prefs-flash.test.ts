@@ -44,6 +44,7 @@ vi.mock('../../../api/index.js', () => ({
 
 vi.mock('../../../stores/artist', () => ({
   useArtistStore: () => ({
+    subdomain: 'alice',
     profile: ref({ dashboard_default_panel: null }),
     fetchProfile: h.fetchProfile
   })
@@ -126,7 +127,7 @@ function mountDashboard() {
         LedgerTodo: STUB,
         ActivityFeed: STUB,
         DashboardAnnouncementCard: ANNOUNCEMENT_STUB,
-        OnboardingCard: STUB,
+        OnboardingCard: { template: '<section class="stub-onboarding" />' },
         IncomeTrendMiniCard: STUB,
         IncomeMonthCard: STUB,
         DdlSoonCard: STUB,
@@ -147,6 +148,25 @@ beforeEach(() => {
 })
 
 describe('Dashboard 首渲等待偏好就绪', () => {
+  it('开箱卡只在首行出现一次，独立渲染不留外层空格，保留其他板块排序和宽度', async () => {
+    const prefs = { order: ['schedule', 'announcement', 'onboarding'], width: { schedule: 'half' } }
+    h.getDashboardPrefs.mockResolvedValue(prefs)
+    const wrapper = mountDashboard()
+    await flushPromises()
+    expect(wrapper.findAll('.stub-onboarding')).toHaveLength(1)
+    expect(wrapper.find('.dash-grid > .stub-onboarding:first-child').exists()).toBe(true)
+    expect(wrapper.find('.dash-grid > .panel:nth-child(2):not(.panel--full) > .stub-schedule').exists()).toBe(true)
+    expect(wrapper.find('.dash-grid > .panel:nth-child(3) > .stub-announcement').exists()).toBe(true)
+    expect(prefs.order).toEqual(['schedule', 'announcement', 'onboarding'])
+  })
+
+  it('尊重自己隐藏开箱卡的偏好', async () => {
+    h.getDashboardPrefs.mockResolvedValue({ hidden: ['onboarding'] })
+    const wrapper = mountDashboard()
+    await flushPromises()
+    expect(wrapper.find('.stub-onboarding').exists()).toBe(false)
+  })
+
   it('偏好未返回前不渲染任何板块（不先闪默认卷轴）', async () => {
     pendingPrefs()
     const wrapper = mountDashboard()

@@ -6,7 +6,7 @@
     <p class="hint">{{ $t('manualOrder.hint') }}</p>
 
     <!-- REQ-035 §五 MVP-1: 粘贴消息解析入口（顶部） -->
-    <div class="mo-toolbar">
+    <div class="mo-toolbar" :inert="submitting">
       <el-button type="primary" plain :icon="ChatDotRound" @click="openParseDialog">
         {{ $t('manualOrder.parseMessageTitle') }}
       </el-button>
@@ -24,7 +24,7 @@
       </el-button>
     </el-alert>
 
-    <el-form :model="form" :rules="rules" ref="formRef" label-position="top" size="large">
+    <el-form :disabled="submitting" :inert="submitting" :model="form" :rules="rules" ref="formRef" label-position="top" size="large">
       <div class="mo-grid">
         <!-- ═══ 左栏：客户信息（客户信息 + 参考图上传 + QQ 历史） ═══ -->
         <ManualOrderLeft
@@ -63,6 +63,8 @@
           :uploaded-refs="uploadedRefs"
           :ref-upload-token="refUploadToken"
           :validate-form="validateForm"
+          :consume-draft="consumeDraft"
+          @submitting="submitting = $event"
           @submit-success="onSubmitSuccess"
           @submit-partial="onSubmitPartial"
           @dirty="scheduleDraftSave"
@@ -72,7 +74,7 @@
     </el-form>
 
     <!-- REQ-035 §五 MVP-1: 粘贴消息解析弹窗（解析→确认→回填，不自动提交）；820 第二批：叠加本地图片识别 -->
-    <el-dialog v-model="parseDialogVisible" :title="$t('manualOrder.parseDialogTitle')" width="480px">
+    <el-dialog v-model="parseDialogVisible" :title="$t('manualOrder.parseDialogTitle')" width="480px" :close-on-click-modal="false">
       <!-- 820: paste 事件在容器层拦截图片粘贴（文字粘贴不拦截，照旧进文本框） -->
       <div @paste="onParsePaste">
         <el-input
@@ -131,7 +133,7 @@
     </el-dialog>
 
     <!-- 录入成功 -->
-    <el-dialog v-model="showResult" :title="$t('manualOrder.resultTitle')" width="400px">
+    <el-dialog :model-value="showResult" @update:model-value="showResult && !$event && resetForm()" :title="$t('manualOrder.resultTitle')" width="min(400px, calc(100vw - 32px))" :close-on-click-modal="false">
       <el-result icon="success" :title="$t('manualOrder.orderNo', { no: resultNo })">
         <template #sub-title>{{ $t('manualOrder.addedToQueue') }}</template>
         <template #extra>
@@ -144,9 +146,11 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, watch, nextTick, onMounted, onBeforeUnmount, onUnmounted } from 'vue'
+import { ref, reactive, provide, computed, watch, nextTick, onMounted, onBeforeUnmount, onUnmounted } from 'vue'
 import { useRoute } from 'vue-router'
-import { artistApi, artistPublicApi } from '../../api/index'
+import { artistApi } from '../../api/index'
+import { manualQuoteKey } from '../../composables/useStylePricing'
+import { manualPricingApi } from '../../api/modules/manual-pricing'
 import type { ArtistOrderItem, PublicArtStyle, PublicPricingResult, WorkflowStageDTO, ClientProfile, ClientSummary } from '../../api/types'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance } from 'element-plus'
@@ -161,9 +165,12 @@ import { recognizeImageText, OcrError, OCR_MAX_SIZE_MB } from '../../utils/ocr'
 import { parseReorderFill, buildReorderTextPrefill, buildReorderRefs, findReorderStyleTarget } from '../../utils/reorderFill'
 import { MAX_IMAGE_COUNT } from '../../constants/upload'
 import { ChatDotRound, Picture } from '@element-plus/icons-vue'
+import { hasDraftContent as hasDraftContentOf, buildDraftSnapshot } from './manual-order/manualOrderDraft'
+import type { RightDraftState, ManualDraftShape } from './manual-order/manualOrderDraft'
 
 const { t } = useI18n()
 const route = useRoute()
+provide(manualQuoteKey, manualPricingApi.calculateStylePrice)
 const formRef = ref<FormInstance | null>(null)
 // REQ-035 §五 MVP-1: 粘贴消息解析（弹窗状态）
 const parseDialogVisible = ref(false)
@@ -172,6 +179,7 @@ const parseResult = ref<ReturnType<typeof parseMessage> | null>(null)
 const leftRef = ref<InstanceType<typeof ManualOrderLeft> | null>(null)
 const rightRef = ref<InstanceType<typeof ManualOrderRight> | null>(null)
 const showResult = ref(false)
+const submitting = ref(false)
 const resultNo = ref('')
 /** 参考图路径数组（左栏上传后同步；提交时由右栏使用） */
 const uploadedRefs = ref<string[]>([])
@@ -180,7 +188,7 @@ const subdomain = ref('')
 const pricingData = ref<PublicPricingResult | null>(null)
 const styles = ref<PublicArtStyle[]>([])
 const workflowStages = ref<WorkflowStageDTO[]>([])
-/** 录单初始化（getProfile/getPricing/getPublicStyles/getWorkflow）失败明示 + 重试 */
+/** 录单初始化（getProfile/getPricing/getStyles/getWorkflow）失败明示 + 重试 */
 const initLoading = ref(false)
 const initFailed = ref(false)
 const stylesFailed = ref(false)
@@ -354,17 +362,23 @@ watch(() => form.clientQq, (qq) => {
 })
 
 // ─── 提交成功（右栏完成 API 写入后回调；副作用集中：结果弹窗/埋点/清草稿） ───
+function consumeDraft() {
+  // 订单已经落库。后续补写、重试和离页都不能把它保存为下一张订单。
+  if (draftConsumed) return
+  draftConsumed = true
+  cancelDraftSave()
+  // 其他标签可能已保存另一单，只删除本页最近写入或恢复的版本。
+  const key = draftKey()
+  if (key && draftSnapshot !== null && safeGetItem(key) === draftSnapshot) clearDraft()
+  invalidateQqOrdersCache()
+}
+
 function onSubmitSuccess({ order, postCreateFailed }: { order: { order_no: string }; postCreateFailed?: string | null }) {
   resultNo.value = order.order_no
   showResult.value = true
   // 埋点（REQ-033 §4.2）：手动录单提交成功
   trackEvent('artist_action', { action: 'order_create' })
-  // F6: 提交成功后清空草稿（下次进入不再弹恢复提示）
-  clearDraft()
-  // REQ-037 E1: 新订单入库 → QQ 历史缓存失效（下次查同 QQ 立即可见新单）
-  invalidateQqOrdersCache()
-  // G-4: 提交即消费草稿 → 本页视为全新（远端草稿更新可继续同步）
-  userModified = false
+  consumeDraft()
   if (postCreateFailed) {
     ElMessage.warning(t('manualOrder.postCreateFailed.summary', { orderNo: order.order_no, reason: postCreateFailed }))
   }
@@ -372,10 +386,7 @@ function onSubmitSuccess({ order, postCreateFailed }: { order: { order_no: strin
 
 // ─── 部分完成（CC-1）：订单已建但后置写失败——右栏保留幂等键，重试只补失败步骤，不会重复下单 ───
 async function onSubmitPartial({ order, failedSteps }: { order: { order_no: string }; failedSteps: string[] }) {
-  // 首单已落库：与提交成功同口径消费草稿、失效 QQ 历史缓存
-  clearDraft()
-  invalidateQqOrdersCache()
-  userModified = false
+  consumeDraft()
   try {
     await ElMessageBox.confirm(
       t('manualOrder.postCreateFailed.summary', { orderNo: order.order_no, reason: failedSteps.join('；') }),
@@ -384,12 +395,14 @@ async function onSubmitPartial({ order, failedSteps }: { order: { order_no: stri
     )
     rightRef.value?.submit()
   } catch {
-    // 选择稍后补：订单已在列表/详情页可继续修改
+    // 关闭即结束本次录单，后续可从列表补写，避免把下一单的价格写给旧单。
+    resetForm()
   }
 }
 
 function resetForm() {
   showResult.value = false
+  cancelDraftSave()
   form.clientQq = ''
   form.clientName = ''
   form.description = ''
@@ -404,10 +417,10 @@ function resetForm() {
   // 子组件内部状态重置（参考图列表/右栏选择与价格）
   leftRef.value?.reset()
   rightRef.value?.reset()
-  // F6: 表单重置时同步清空草稿（继续录入 = 已消费旧草稿）
-  clearDraft()
-  // G-4: 重置后视为未修改（远端草稿更新可继续同步）
-  userModified = false
+  // 清空本页时不再移除共享键，别的标签可能已经开始录入下一单。
+  draftConsumed = false
+  draftSnapshot = null
+  markRemoteApply()
 }
 
 // ─── F6: 录单草稿暂存（localStorage 自动保存 + 恢复提示，键带 subdomain 后缀隔离画师） ───
@@ -417,82 +430,47 @@ function resetForm() {
 const DRAFT_KEY_PREFIX = 'huiyue_manual_order_draft'
 const draftKey = () => (subdomain.value ? `${DRAFT_KEY_PREFIX}_${subdomain.value}` : null)
 
-/** 右栏草稿状态形状（ManualOrderRight 为 JS 组件，getDraftState 返回未声明，局部补齐消费字段） */
-interface RightDraftState {
-  styleId?: number | null
-  sizeId?: number | null
-  addonSelections?: Record<string, { toggled?: boolean; quantity: number } | null>
-  usageId?: number | null
-  rushId?: number | null
-  customAddons?: unknown[]
-  finalPriceYuan?: number | null
-  priceTouched?: boolean
-  /** #188-9: 本单无偿标记（无价单必须显式标记，需随草稿保留） */
-  freeOrder?: boolean
-}
-
+/** 右栏草稿状态形状（v0.45 拆至 manual-order/manualOrderDraft.ts，无行为变化） */
 /** 表单是否有内容（任一字段非空）——有内容才落盘，避免空表单刷新生造草稿键 */
 function hasDraftContent() {
   const r = (rightRef.value?.getDraftState() || {}) as RightDraftState
-  return (isMultiStyle.value && r.styleId != null)
-    || r.sizeId != null
-    || !!form.description.trim()
-    || !!form.note.trim()
-    || !!form.clientQq.trim()
-    || !!form.clientName.trim()
-    || !!form.deadline
-    || !!form.startDate
-    || form.priority !== 'medium'
-    || form.clientNotify
-    || Object.values(r.addonSelections || {}).some(s => s && (s.toggled || s.quantity > 0))
-    || r.usageId != null
-    || r.rushId != null
-    || (r.customAddons || []).length > 0
-    || r.finalPriceYuan != null
-    || !!r.freeOrder
+  return hasDraftContentOf(form, r, isMultiStyle.value)
 }
 
 function saveDraft() {
+  if (draftConsumed) return
   const key = draftKey()
   if (!key) return
+  // 等待建单响应时，离页或防抖都不能覆盖其他标签刚保存的新稿。
+  const stored = safeGetItem(key)
+  if (submitting.value && stored !== null && stored !== draftSnapshot) return
   if (!hasDraftContent()) {
-    safeRemoveItem(key)
+    if (draftSnapshot !== null && safeGetItem(key) === draftSnapshot) clearDraft()
     return
   }
   const r = (rightRef.value?.getDraftState() || {}) as RightDraftState
-  // G-5: 裸读写换 safe 封装（写入失败静默降级）
-  safeSetItem(key, JSON.stringify({
-    form: {
-      clientQq: form.clientQq,
-      clientName: form.clientName,
-      description: form.description,
-      note: form.note,
-      priority: form.priority,
-      deadline: form.deadline,
-      startDate: form.startDate,
-      clientNotify: form.clientNotify
-    },
-    // SPEC-PRICE-2: 三步走状态（styleId/sizeId/普通增项勾选/用途/加急）
-    styleState: { styleId: r.styleId, sizeId: r.sizeId, addonSelections: r.addonSelections, usageId: r.usageId, rushId: r.rushId },
-    // 自定义增项（只存可序列化字段，uid 恢复时重发）
-    customAddons: r.customAddons || [],
-    // G2: 手输价格恢复（恢复时保留脏标记，避免被重算价格覆盖）
-    finalPriceYuan: r.finalPriceYuan,
-    priceTouched: r.priceTouched,
-    // #188-9: 无偿标记随草稿保存（否则刷新后无价单失去显式标记、提交会被拦）
-    freeOrder: r.freeOrder
-  }))
+  // G-5: 裸读写换 safe 封装（写入失败静默降级）；快照序列化拆至 manualOrderDraft.ts（零行为变化）
+  draftSnapshot = buildDraftSnapshot(form, r)
+  safeSetItem(key, draftSnapshot)
 }
 
 let draftTimer: ReturnType<typeof setTimeout> | null = null
+let draftConsumed = false
+let draftSnapshot: string | null = null
+function cancelDraftSave() {
+  if (draftTimer) clearTimeout(draftTimer)
+  draftTimer = null
+}
 // ─── G-4（R-17）: 多标签草稿互害修复 ───
 // userModified = 本标签页是否被用户修改过（storage 事件判断 last-edit-wins 的依据）；
 // applyingRemoteSeq 用于远端回填后清掉由 watcher 连锁产生的脏标记（见 markRemoteApply）。
 let userModified = false
 let applyingRemoteSeq = 0
 function scheduleDraftSave() {
+  // 单画风自动选中也会触发 dirty，不能因此移除等待确认的草稿。
+  if (draftConsumed || (!userModified && !draftSnapshot && !hasDraftContent())) return
   userModified = true
-  if (draftTimer) clearTimeout(draftTimer)
+  cancelDraftSave()
   draftTimer = setTimeout(saveDraft, 800)
 }
 
@@ -500,45 +478,25 @@ watch([() => form.clientQq, () => form.clientName, () => form.description, () =>
   () => form.priority, () => form.deadline, () => form.startDate, () => form.clientNotify], scheduleDraftSave)
 // 三步走/增项/自定义增项/手输价变化由 ManualOrderRight emit('dirty') 触发 scheduleDraftSave
 
-/** 清空草稿键（提交成功 / 恢复弹窗取消 / 重置表单时） */
+/** 清空草稿键（已建单 / 恢复弹窗取消 / 再来一单预填） */
 function clearDraft() {
   const key = draftKey()
   if (!key) return
   safeRemoveItem(key)
+  draftSnapshot = null
 }
 
 /** 远端草稿回填/重置后调用：等 watcher 连锁跑完再清脏标记（远端来源不算用户修改） */
 function markRemoteApply() {
   const seq = ++applyingRemoteSeq
   nextTick(() => {
-    if (seq === applyingRemoteSeq) userModified = false
+    if (seq !== applyingRemoteSeq) return
+    userModified = false
+    if (!hasDraftContent()) cancelDraftSave()
   })
 }
 
-/** 草稿落盘形状（localStorage 序列化；旧草稿多余字段静默忽略） */
-interface ManualDraftShape {
-  form?: {
-    clientQq?: string
-    clientName?: string
-    description?: string
-    note?: string
-    priority?: string
-    deadline?: string | null
-    startDate?: string | null
-    clientNotify?: boolean
-  }
-  styleState?: {
-    styleId?: number | null
-    sizeId?: number | null
-    addonSelections?: Record<string, { toggled?: boolean; quantity?: number }> | null
-    usageId?: number | null
-    rushId?: number | null
-  }
-  customAddons?: Array<Record<string, unknown>>
-  finalPriceYuan?: number | null
-  priceTouched?: boolean
-  freeOrder?: boolean
-}
+/** 草稿落盘形状（localStorage 序列化；旧草稿多余字段静默忽略；v0.45 拆至 manualOrderDraft.ts） */
 
 /** 把草稿回填到表单（画风/尺寸/增项若已被画师删除则逐项丢弃——右栏 setDraftState 内部校验） */
 function applyDraft(draft: ManualDraftShape) {
@@ -572,7 +530,7 @@ function applyDraft(draft: ManualDraftShape) {
 // 契约：QQ/昵称无条件带上；描述/款式尺寸/备注按勾选；deadline/startDate/priority/收款/节点
 // 一律不带（新单从零）；参考图勾选时走路径引用复用（不重复上传），数量受 MAX_IMAGE_COUNT
 // 约束。预填即新草稿起点，清除旧草稿避免恢复弹窗覆盖本次回填。
-async function applyReorderPrefill() {
+async function applyReorderPrefill(previousDraft: string | null) {
   const fromId = Number(route.query.from)
   if (!Number.isInteger(fromId) || fromId <= 0) return
   const fillSet = parseReorderFill(route.query.fill as string | undefined)
@@ -583,7 +541,13 @@ async function applyReorderPrefill() {
     ElMessage.error(t('manualOrder.reorderSourceFailed', { message: err instanceof Error ? err.message : String(err) }))
     return
   }
-  if (!source) return
+  if (!source || pageLeft || draftConsumed || submitting.value) return
+  // 新稿出现时连表单也不回填，否则后续防抖和离页保存仍会覆盖新稿。
+  const key = draftKey()
+  if (userModified || (key && safeGetItem(key) !== previousDraft)) {
+    ElMessage.warning(t('manualOrder.reorderDraftChanged'))
+    return
+  }
   // 源单运行时形状与 ReorderSourceOrder（未导出）字段重合度不足，经 unknown 中转断言，运行时引用不变
   const reorderSource = source as unknown as Parameters<typeof buildReorderTextPrefill>[0]
   const text = buildReorderTextPrefill(reorderSource, fillSet)
@@ -620,6 +584,7 @@ async function applyReorderPrefill() {
       ElMessage.info(t('manualOrder.reorderNoRefs'))
     }
   }
+  if (key && previousDraft !== null && safeGetItem(key) === previousDraft) clearDraft()
   markRemoteApply()
   ElMessage.success(t('manualOrder.reorderPrefilled', { no: source.order_no || String(fromId) }))
 }
@@ -628,8 +593,7 @@ async function applyReorderPrefill() {
 async function restoreDraft() {
   const key = draftKey()
   if (!key) return
-  let raw
-  raw = safeGetItem(key)
+  const raw = safeGetItem(key)
   if (!raw) return
   let draft
   try { draft = JSON.parse(raw) } catch { return }
@@ -642,11 +606,14 @@ async function restoreDraft() {
       cancelButtonText: t('manualOrder.draftDiscard'),
       type: 'info'
     })
+    // 确认期间可能已被其他标签提交或替换，不能再恢复旧内容。
+    if (safeGetItem(key) !== raw || draftConsumed) return
+    draftSnapshot = raw
     applyDraft(draft)
     ElMessage.success(t('manualOrder.draftRestored'))
   } catch {
     // 用户取消/关闭弹窗 → 清空草稿键（下次进入不再打扰）
-    clearDraft()
+    if (safeGetItem(key) === raw) clearDraft()
   }
 }
 
@@ -659,11 +626,10 @@ async function restoreDraft() {
  */
 function onDraftStorage(e: StorageEvent) {
   const key = draftKey()
-  if (!key || e.key !== key) return
+  if (draftConsumed || submitting.value || !key || e.key !== key) return
   if (e.newValue == null) {
     if (!userModified) {
       resetForm()
-      markRemoteApply()
     }
     return
   }
@@ -671,13 +637,14 @@ function onDraftStorage(e: StorageEvent) {
   let draft
   try { draft = JSON.parse(e.newValue) } catch { return }
   if (!draft || !draft.form) return
+  draftSnapshot = e.newValue
   applyDraft(draft)
 }
 
 /** 页面关闭/刷新前同步落盘（补防抖窗口内最后一次输入；只保存不拦截，不弹原生确认框） */
 function onBeforeUnload() {
-  if (draftTimer) { clearTimeout(draftTimer); draftTimer = null }
-  saveDraft()
+  cancelDraftSave()
+  if (hasDraftContent() || userModified) saveDraft()
 }
 
 // ─── 初始化 ───
@@ -691,14 +658,16 @@ async function init() {
   try {
     const profile = await artistApi.getProfile()
     subdomain.value = profile.subdomain
+    const key = draftKey()
+    const previousDraft = key && route.query.from != null ? safeGetItem(key) : null
     // 三路并行；任一路失败各自置位（错误横幅统一展示 + 重试入口）
     await Promise.all([
       // 加载价格元数据（分期比例/折扣开关）——右栏使用
-      artistPublicApi.getPricing(profile.subdomain)
+      manualPricingApi.getPricing()
         .then(res => { pricingData.value = res })
         .catch(() => { pricingFailed.value = true }),
       // 加载画风列表（单画风自动选中在右栏 watch 处理）
-      artistPublicApi.getPublicStyles(profile.subdomain)
+      manualPricingApi.getStyles()
         .then(res => { styles.value = res || [] })
         .catch(() => { stylesFailed.value = true }),
       // F4: 加载工作流节点（判断初始状态可达性）——右栏使用
@@ -709,8 +678,7 @@ async function init() {
     // 818-D: 有再来一单预填时优先走预填（预填即新草稿起点，不再弹旧草稿恢复）；
     // 否则按 F6 原逻辑检查本地草稿（恢复回填需要 styles 已加载才能匹配画风/尺寸）
     if (route.query.from != null) {
-      await applyReorderPrefill()
-      clearDraft()
+      await applyReorderPrefill(previousDraft)
     } else {
       await restoreDraft()
     }
@@ -727,12 +695,13 @@ onMounted(() => {
   init()
 })
 
+let pageLeft = false
 onBeforeUnmount(() => {
+  pageLeft = true
   // issue #53-1: 路由切走也要落防抖窗口内最后一笔。必须 onBeforeUnmount——那时右栏子组件仍在，
   // getDraftState() 取得到内容；放 onUnmounted 会报「无内容」，反向把草稿 removeItem 抹掉。
-  // 同样只在有内容时写：saveDraft 无内容即删键，卸载不该拿它去抹掉上一轮的草稿
-  if (draftTimer) { clearTimeout(draftTimer); draftTimer = null }
-  if (hasDraftContent()) saveDraft()
+  // 清空最后一个字段也是一次修改，离页时同步删除本页的旧版本。
+  onBeforeUnload()
 })
 
 onUnmounted(() => {
@@ -744,57 +713,4 @@ onUnmounted(() => {
 })
 </script>
 
-<style scoped>
-/* ═══ v0.38: 全页换肤到纸墨 token（REQ-026 §二；模板与类名不动——测试断言依赖） ═══ */
-/* ─── 页面容器（子组件内部样式各自 scoped 搬入） ─── */
-/* 页宽归一批：移除页级限宽 1200px + margin auto，交给 ArtistLayout 内容容器统一管（--page-max-w） */
-/* H1 页面标题：文楷 28/700（REQ §1.3） */
-.manual-order-page h2 {
-  font-family: var(--f-d);
-  font-size: calc(var(--font-scale, 1) * 28px); font-weight: 700;
-  color: var(--ink);
-  letter-spacing: .02em;
-}
-.hint { color: var(--ink3); font-size: calc(var(--font-scale, 1) * 13px); margin-top: 4px; }
-
-/* ─── 双栏网格（≥1024px） ─── */
-.mo-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 32px;
-  align-items: start;
-}
-
-/* ─── 响应式：平板（600–1024px）单栏 ───
-   容器查询批：视口断点改认容器宽（布局容器已加 container-type: inline-size），
-   防窗口宽而页窄（--page-max-w 小档）时双栏发挤；目标浏览器均支持 container queries，无需 fallback */
-@container (max-width: 1023px) {
-  .mo-grid { grid-template-columns: 1fr; }
-}
-
-/* ─── REQ-035 §五 MVP-1: 粘贴消息解析（顶部按钮 + 弹窗结果） ─── */
-.mo-toolbar { margin: 12px 0 18px; }
-.parse-result {
-  margin-top: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-m);
-  padding: 12px 14px;
-  background: var(--paper2);
-  display: flex; flex-direction: column; gap: 8px;
-}
-.parse-row { display: flex; align-items: center; gap: 10px; font-size: calc(var(--font-scale, 1) * 13px); }
-.parse-key { color: var(--ink2); width: 76px; flex: none; }
-.parse-empty { color: var(--ink3); }
-.parse-tip { margin: 2px 0 0; font-size: calc(var(--font-scale, 1) * 12px); color: var(--ink3); }
-/* 820 第二批：图片识别行（按钮 + 提示，与解析结果同纸面底色） */
-.parse-ocr-row {
-  margin-top: 10px;
-  display: flex; align-items: center; gap: 10px;
-}
-
-/* ─── 响应式：手机（<600px）底部钉住价格条（价格条本体在 ManualOrderRight） ─── */
-@media (max-width: 599px) {
-  /* 底部留白，防内容被价格条遮挡 */
-  .manual-order-page { padding-bottom: 90px; }
-}
-</style>
+<style scoped src="./manual-order/manual-order.css"></style>

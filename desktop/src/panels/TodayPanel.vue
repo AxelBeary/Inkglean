@@ -5,6 +5,7 @@
 import { computed } from 'vue'
 import type { ScheduleBar, TodoItem } from '../api/types'
 import type { LocalOrder } from '../stores/localLedger'
+import { daysLeftInTimezone } from '../schedule/band'
 import { deadlineLevel } from '../components/home/deadline'
 import { localDaysLeft as daysLeft } from '../components/home/localGlance'
 import TornPlaceholder from '../components/home/TornPlaceholder.vue'
@@ -35,7 +36,7 @@ interface TodoRow {
 const rows = computed<TodoRow[]>(() => {
   if (!props.todos) return []
   return props.todos.map(t => {
-    const dl = daysLeft(t.deadline)
+    const dl = daysLeftInTimezone(t.deadline, t.orderTimezone)
     const done = t.status === 'done' || t.status === 'delivered'
     let dot: TodoRow['dot']
     let dueText: string
@@ -51,13 +52,13 @@ const rows = computed<TodoRow[]>(() => {
     } else if (dl !== null) {
       dot = 'th'; dueText = `剩 ${dl} 天`; dueCls = 'buf'
     } else {
-      dot = 'th'; dueText = t.tag; dueCls = 'buf'
+      dot = 'th'; dueText = t.deadline?.slice(0, 10) || t.tag; dueCls = 'buf'
     }
     return { t, dot, done, dueText, dueCls }
   })
 })
 
-const overdueCount = computed(() => rows.value.filter(r => r.dueCls === 'zs-d' || (r.dot === 'zs' && !r.done && (daysLeft(r.t.deadline) ?? 0) < 0)).length)
+const overdueCount = computed(() => rows.value.filter(r => r.dueCls === 'zs-d').length)
 
 // ─── 本地模式行（波6）：本地记账未完成单，逾期置顶、无截稿沉底 ───
 interface LocalRow {

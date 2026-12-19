@@ -43,7 +43,72 @@ export function todayStart(): Date {
   return new Date(n.getFullYear(), n.getMonth(), n.getDate())
 }
 
-/** 截稿日与今天零点差几天（负数=已逾期）；空/非法返 null */
+// 每个订单时区只创建一份格式化器，月历同一行会跨多个日期格。
+const dateFormats = new Map<string, Intl.DateTimeFormat>()
+
+function orderDayFormatter(timezone: string | null | undefined) {
+  const timeZone = timezone?.trim()
+  if (!timeZone || !/^[A-Za-z]/.test(timeZone)) return null
+  let format = dateFormats.get(timeZone)
+  if (!format) {
+    try {
+      format = new Intl.DateTimeFormat('sv-SE', { timeZone })
+      dateFormats.set(timeZone, format)
+    } catch {
+      return null
+    }
+  }
+  return format
+}
+
+export function orderToday(o: SchedOrder): string | undefined {
+  return orderDayFormatter(o.orderTimezone)?.format(new Date())
+}
+
+/** 纯日期按订单日历日保留，SQLite UTC 时间戳先转到订单时区。 */
+function cloudCalendar(value: string | null, timezone: string | null | undefined) {
+  if (!value) return null
+  const raw = value.trim()
+  const date = raw.slice(0, 10)
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || !parseDate(date)) return null
+  const format = orderDayFormatter(timezone)
+  if (!format) return null
+  if (raw === date) return { day: date, format }
+  // 云端 SQLite 空格串为 UTC。ISO 时刻必须有偏移，不能让 Date 隐式套用设备时区。
+  const instant = raw[10] === ' ' ? raw.replace(' ', 'T') + 'Z' : raw
+  if (!/^T(?:[01]\d|2[0-3]):\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/.test(instant.slice(10))) return null
+  const parsed = parseDate(instant)
+  return parsed ? { day: format.format(parsed), format } : null
+}
+
+/** 月历、列表共用日期事实。云单无法换算时只显示原始日期，不据此计算剩余日数。 */
+export function orderCalendarDay(o: SchedOrder, value: string | null): string | null {
+  if (o.key.startsWith('local-')) {
+    const date = parseDate(value)
+    return date && dateKey(date)
+  }
+  return cloudCalendar(value, o.orderTimezone)?.day ?? value?.trim().slice(0, 10) ?? null
+}
+
+export function orderDeadlineDay(o: SchedOrder): string | null {
+  return orderCalendarDay(o, o.deadline)
+}
+
+export function daysLeftInTimezone(
+  deadline: string | null,
+  timezone: string | null | undefined,
+  now = new Date()
+): number | null {
+  const calendar = cloudCalendar(deadline, timezone)
+  if (!calendar) return null
+  return (Date.parse(calendar.day) - Date.parse(calendar.format.format(now))) / 86400000
+}
+
+export function orderDaysLeft(o: SchedOrder): number | null {
+  return o.key.startsWith('local-') ? daysLeft(o.deadline) : daysLeftInTimezone(o.deadline, o.orderTimezone)
+}
+
+/** 截稿日与今天零点差几天（负数=已逾期）；空/非法返 null（供本地记账单等本地日历日场景使用） */
 export function daysLeft(deadline: string | null): number | null {
   const d = parseDate(deadline)
   if (!d) return null
@@ -52,11 +117,11 @@ export function daysLeft(deadline: string | null): number | null {
   return Math.round((b - a) / 86400000)
 }
 
-/** 六态判定（顺序即优先级，照网页端 bandClass 原样） */
+/** 六态判定，缺失时区的云端单保留原始区位。 */
 export function bandTone(o: SchedOrder): BandTone {
   if (!o.deadline && !o.done) return 'nodeadline'
   if (o.done) return 'done'
-  const dl = daysLeft(o.deadline)
+  const dl = orderDaysLeft(o)
   if (dl !== null && dl < 0) return 'over'
   if (dl !== null && dl <= 3) return 'soon'
   return o.zone === 'buffer' ? 'buffer' : 'formal'

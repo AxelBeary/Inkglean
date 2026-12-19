@@ -58,6 +58,7 @@ export interface OrderFormDraft {
  * 草稿单元要读写的表单状态——全部由 useOrderForm 持有并传入（引用语义，勿复制）
  */
 export interface OrderFormDraftState {
+  loading?: Ref<boolean>
   /** 表单文本/通知字段（reactive 代理；只取草稿关心的四项） */
   form: { description: string; clientQq: string; clientName: string; notifyEnabled: boolean }
   /** 参考图条目（el-upload v-model:file-list 的同一数组，引用语义——不复制、不另建） */
@@ -129,8 +130,7 @@ export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState)
   }
 
   function saveDraft() {
-    // F0243: 丢弃后（提交成功/用户选丢弃）不再落盘，防卸载 flush 把已删草稿写回
-    if (draftDiscarded) return
+    if (savePaused) return
     if (!hasDraftContent.value) {
       removeStoredDraft()
       return
@@ -159,7 +159,9 @@ export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState)
 
   let draftTimer: number | null = null
   function scheduleDraftSave() {
-    draftDiscarded = false // F0243: 丢弃后又发生真实编辑 → 解除抑制，恢复正常落盘
+    // 默认选中或链接预选不能在恢复弹窗期间覆盖原稿。
+    if (state.loading?.value && savePaused) return
+    savePaused = false
     if (draftTimer) clearTimeout(draftTimer)
     draftTimer = setTimeout(saveDraft, 500)
   }
@@ -281,20 +283,21 @@ export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState)
     try {
       const raw = sessionStorage.getItem(DRAFT_KEY)
       if (!raw) return null
-      return JSON.parse(raw) as OrderFormDraft
+      const draft = JSON.parse(raw) as OrderFormDraft
+      savePaused = Boolean(draft)
+      return draft
     } catch {
       /* 损坏的草稿直接丢弃 */
       return null
     }
   }
 
-  // F0243: 丢弃标记——提交成功后 discardDraft 清键，但组件卸载时 flushDraft 仅凭 hasDraftContent 会把草稿写回；
-  // 用标记抑制丢弃后的落盘（含卸载 flush 与待触发的节流 timer），下一次真实编辑（scheduleDraftSave）自动解除
-  let draftDiscarded = false
+  // 有旧稿待决定、明确丢弃或成功提交后，暂停写入直到下一次真实编辑。
+  let savePaused = false
 
   /** 丢掉已存草稿键（提交成功 / 用户在恢复询问里选「丢弃」） */
   function discardDraft() {
-    draftDiscarded = true
+    savePaused = true
     if (draftTimer) clearTimeout(draftTimer)
     draftTimer = null
     removeStoredDraft()

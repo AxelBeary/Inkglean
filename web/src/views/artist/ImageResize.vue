@@ -32,7 +32,7 @@
           role="button"
           tabindex="0"
           @click="fileInput?.click()"
-          @keydown.enter="fileInput?.click()"
+          @keydown.enter="onDropzoneEnter"
           @dragover.prevent
           @drop.prevent="onDrop"
         >
@@ -101,6 +101,18 @@ let processGen = 0
 const qualityPercent = computed(() => Math.round(quality.value * 100))
 const originalSizeText = computed(() => formatBytes(originalBytes.value))
 
+const MAX_IMAGE_EDGE = 16384
+const MAX_IMAGE_PIXELS = 100_000_000
+
+function imageTooLarge(width: number, height: number) {
+  return width > MAX_IMAGE_EDGE || height > MAX_IMAGE_EDGE || width * height > MAX_IMAGE_PIXELS
+}
+
+function onDropzoneEnter(e: KeyboardEvent) {
+  if (e.isComposing || e.keyCode === 229) return
+  fileInput.value?.click()
+}
+
 function qualityTooltip(v: number) {
   return `${Math.round(v * 100)}%`
 }
@@ -137,16 +149,22 @@ function acceptImageFile(file: File) {
     // 换图后旧结果失效
     releaseResult()
   }
-  // F0297: 读图失败时明示错误并清空旧数据，避免新文件名配旧图数据
-  reader.onerror = () => {
+  // 读图失败时清空旧数据，避免新文件名配旧图。
+  const onReadFailed = () => {
     if (gen !== sourceGen) return
     sourceDataUrl.value = ''
+    fileName.value = ''
+    originalBytes.value = 0
+    releaseResult()
     processing.value = false
-    // 读取失败提示（i18n 键复用压图工具通用错误）
-    // eslint-disable-next-line no-console -- 读图失败留痕
-    console.warn('[ImageResize] FileReader failed', file.name)
+    ElMessage.error(t('imageResize.processFailed'))
   }
-  reader.readAsDataURL(file)
+  reader.onerror = onReadFailed
+  try {
+    reader.readAsDataURL(file)
+  } catch {
+    onReadFailed()
+  }
 }
 
 function releaseResult() {
@@ -174,7 +192,12 @@ async function process() {
   processing.value = true
   try {
     const img = await loadImage(sourceDataUrl.value)
+    if (gen !== processGen) return
     const dstH = target.height ?? autoHeight(img.naturalWidth, img.naturalHeight, target.width)
+    if (!dstH || imageTooLarge(img.naturalWidth, img.naturalHeight) || imageTooLarge(target.width, dstH)) {
+      ElMessage.error(t('imageResize.imageTooLarge'))
+      return
+    }
     const blob = await resizeImageToBlob(img, { width: target.width, height: dstH, quality: quality0 })
     // 期间换过图/卸载过：结果属于旧图，不能覆盖新图的结果区，也不动 processing（已由换图重置）
     if (gen !== processGen) return

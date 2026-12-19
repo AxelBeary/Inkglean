@@ -58,14 +58,17 @@ describe('可选板块数据源（自定义首页批二）', () => {
     expect(body.monthReceivedCents).toBe(0) // 无收款流水
   })
 
-  it('TC-DW-03 截稿倒计时：窗口内（含已逾期）按截稿日升序，窗外丢弃，daysLeft 按本地日界', async () => {
+  it('TC-DW-03 截稿倒计时：窗口内（含已逾期）按截稿日升序，窗外丢弃，daysLeft 按订单时区日界', async () => {
     const { artist, headers } = authed()
     const far = seedOrder(artist.id)     // d+20：窗外
     const soon = seedOrder(artist.id)    // d+2：窗内
     const overdue = seedOrder(artist.id) // d-1：已逾期，更要盯
-    db.prepare('UPDATE orders SET deadline = ?, client_name = ? WHERE id = ?').run(dayOffset(20), '远单', far.id)
-    db.prepare('UPDATE orders SET deadline = ?, client_name = ? WHERE id = ?').run(dayOffset(2), '近单', soon.id)
-    db.prepare('UPDATE orders SET deadline = ?, client_name = ? WHERE id = ?').run(dayOffset(-1), '逾期单', overdue.id)
+    db.prepare("UPDATE orders SET deadline = ?, order_timezone = 'Asia/Shanghai', client_name = ? WHERE id = ?").run(dayOffset(20), '远单', far.id)
+    db.prepare("UPDATE orders SET deadline = ?, order_timezone = 'Asia/Shanghai', client_name = ? WHERE id = ?").run(dayOffset(2), '近单', soon.id)
+    db.prepare("UPDATE orders SET deadline = ?, order_timezone = 'Asia/Shanghai', client_name = ? WHERE id = ?").run(dayOffset(-1), '逾期单', overdue.id)
+
+    const unknown = seedOrder(artist.id)
+    db.prepare('UPDATE orders SET deadline = ? WHERE id = ?').run(dayOffset(-2), unknown.id)
 
     const res = await app.inject({ method: 'GET', url: '/api/artist/dashboard/deadline-soon', headers })
     expect(res.statusCode).toBe(200)
@@ -78,7 +81,7 @@ describe('可选板块数据源（自定义首页批二）', () => {
   it('TC-DW-04 参数钳制：days/limit 越界被 schema 拒 400；合法自定义生效', async () => {
     const { artist, headers } = authed()
     const o = seedOrder(artist.id)
-    db.prepare('UPDATE orders SET deadline = ? WHERE id = ?').run(dayOffset(40), o.id)
+    db.prepare("UPDATE orders SET deadline = ?, order_timezone = 'Asia/Shanghai' WHERE id = ?").run(dayOffset(40), o.id)
 
     expect((await app.inject({ method: 'GET', url: '/api/artist/dashboard/deadline-soon?days=0', headers })).statusCode).toBe(400)
     expect((await app.inject({ method: 'GET', url: '/api/artist/dashboard/deadline-soon?limit=99', headers })).statusCode).toBe(400)

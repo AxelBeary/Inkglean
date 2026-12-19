@@ -134,7 +134,10 @@ export function resolveScrollPosition(
  * 先 await 我们的 Promise 再滚（vue-router.mjs:1471-1473）。
  * 于是「等文档长到够高」这件事就落在 vue-router 自己那一步之前，不需要在外部再滚第二次。
  */
-export const scrollBehavior: RouterScrollBehavior = (to, _from, savedPosition) => {
+export const scrollBehavior: RouterScrollBehavior = (to, from, savedPosition) => {
+  // 预览是目录抽屉，不是文档锚点。打开、关闭及携带预览返回时由目录恢复原位。
+  if (to.path === '/artists' && (to.hash.startsWith('#peek=') ||
+    (from.path === '/artists' && from.hash.startsWith('#peek=') && !to.hash))) return false
   const startedAt = Date.now()
   const decision = resolveScrollPosition(to, savedPosition ?? null)
 

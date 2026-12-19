@@ -26,6 +26,26 @@ async function requireOwnTemplate(request: FastifyRequest): Promise<void> {
   request.addonTemplate = styleService.getAddonTemplate(request.artist.id, id)
 }
 
+type QuoteInput = Parameters<typeof stylePricingService.calculateStylePrice>[1]
+
+const quoteFields = {
+  styleSizeId: { type: 'integer' },
+  addons: {
+    type: 'array',
+    items: {
+      type: 'object',
+      required: ['styleAddonId'],
+      properties: {
+        styleAddonId: { type: 'integer' },
+        quantity: { type: 'integer', minimum: 1, maximum: 999 }
+      },
+      additionalProperties: false
+    },
+    maxItems: 20
+  },
+  discountCode: { type: ['string', 'null'], maxLength: 20 }
+}
+
 export default async function styleRoutes(fastify: FastifyInstance) {
 
   // ─── 增项库（addon_templates） ───
@@ -385,6 +405,11 @@ export default async function styleRoutes(fastify: FastifyInstance) {
 
   // ─── 客户端公开 ───
 
+  fastify.get('/api/artist/manual-styles', { preHandler: requireAuth }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return styleService.getPublicStyles(request.artist.id)
+  })
+
   /**
    * GET /api/public/styles/:subdomain
    * 获取画师画风+尺寸+增项完整配置（客户端三步走用）
@@ -414,49 +439,47 @@ export default async function styleRoutes(fastify: FastifyInstance) {
     return styleService.getPublicGallery(artist.id)
   })
 
+  // 本人试算与公开报价使用相同的尺寸、增项、折扣校验。归属仅取登录画师。
+  fastify.post<{ Body: QuoteInput }>('/api/artist/manual-calculate-style-price', {
+    preHandler: requireAuth,
+    schema: {
+      body: {
+        type: 'object',
+        required: ['styleSizeId'],
+        properties: quoteFields,
+        additionalProperties: false
+      }
+    }
+  }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    return stylePricingService.calculateStylePrice(request.artist.id, request.body)
+  })
+
   /**
    * POST /api/public/calculate-style-price
-   * SPEC-PRICE-2 唯一算价入口：style_size_id + 增项选择（含用途/加急，各最多选一个）+ 折扣码
+   * SPEC-PRICE-2 公开试算：style_size_id + 增项选择（含用途/加急，各最多选一个）+ 折扣码
    * 限流：同IP 30次/5分钟
    */
-  fastify.post('/api/public/calculate-style-price', {
+  fastify.post<{ Body: QuoteInput & { subdomain: string } }>('/api/public/calculate-style-price', {
     schema: {
       body: {
         type: 'object',
         required: ['subdomain', 'styleSizeId'],
         properties: {
           subdomain: { type: 'string', minLength: 1, maxLength: 50 },
-          styleSizeId: { type: 'integer' },
-          addons: {
-            type: 'array',
-            items: {
-              type: 'object',
-              required: ['styleAddonId'],
-              properties: {
-                styleAddonId: { type: 'integer' },
-                quantity: { type: 'integer', minimum: 1, maximum: 999 }
-              },
-              additionalProperties: false
-            },
-            maxItems: 20
-          },
-          discountCode: { type: ['string', 'null'], maxLength: 20 }
+          ...quoteFields
         },
         additionalProperties: false
       }
     }
-  }, async (request: FastifyRequest) => {
+  }, async (request) => {
     guardRateLimit('calc-style:' + request.ip, 30, 5 * 60_000)
 
-    const { subdomain, styleSizeId, addons, discountCode } = request.body as { subdomain: string; styleSizeId: number; addons?: Array<{ styleAddonId: number; quantity?: number }>; discountCode?: string | null }
+    const { subdomain, ...input } = request.body
 
     // BUG-3 遗留修复：hidden/封禁画师不允许算价（对齐同文件 GET styles/gallery 的 hidden 过滤）
     const artist = requireVisibleArtist(subdomain)
 
-    return stylePricingService.calculateStylePrice(artist.id, {
-      styleSizeId,
-      addons: addons || [],
-      discountCode
-    })
+    return stylePricingService.calculateStylePrice(artist.id, input)
   })
 }

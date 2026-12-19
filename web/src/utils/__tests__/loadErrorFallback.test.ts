@@ -137,6 +137,13 @@ describe('reportLoadError（P0-1 自动重载护栏）', () => {
     expect(document.querySelector(`[${PANEL_ATTR}]`)).not.toBeNull()
   })
 
+  it('无法记录重载标记时直接给面板，避免循环重载', () => {
+    vi.stubGlobal('sessionStorage', { getItem: () => null, setItem: () => { throw new Error('quota') } })
+    reportLoadError(chunkError())
+    expect(reloadSpy).not.toHaveBeenCalled()
+    expect(document.querySelector(`[${PANEL_ATTR}]`)).not.toBeNull()
+  })
+
   it('离线时直接放弃自动重载，立刻给面板', () => {
     vi.stubGlobal('navigator', { ...navigator, onLine: false })
     reportLoadError(chunkError())

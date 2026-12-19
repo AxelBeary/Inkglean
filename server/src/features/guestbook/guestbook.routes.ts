@@ -1,5 +1,6 @@
 import { requireAuth, requireAdmin } from '../../shared/middleware/auth.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
+import { clampInt } from '../../shared/validate.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { findSensitiveWords } from '../../shared/sensitive-words.js'
 import * as guestbookService from './guestbook.service.js'
@@ -18,10 +19,17 @@ import type { Artist } from '../../types/entities.js'
 // v76（P4 后端批）：主页可见性判定不再内联，改接 artist-visibility.service 唯一事实源
 // ============================================
 
-// F0131: 严格解析路径 id——parseInt('12abc')=12 会让畸形 id 落到另一条留言；
-// 非纯数字一律返回 -1（不可能的 id），下游查询自然不命中 → 沿用既有 404 处理，不误伤他人留言。
+// 非法路径 ID 沿用查无此留言的 404 语义。
 function strictId(raw: string): number {
-  return /^\d+$/.test(raw) ? Number(raw) : -1
+  if (!/^\d+$/.test(raw)) return -1
+  const n = Number(raw)
+  return Number.isSafeInteger(n) && n >= 1 ? n : -1
+}
+
+function pagination(query: { page?: string; pageSize?: string }, maxSize: number) {
+  const pageSize = clampInt(Number(query.pageSize) || 20, 20, 1, maxSize)
+  const page = clampInt(query.page, 1, 1, Math.floor(Number.MAX_SAFE_INTEGER / pageSize))
+  return { page, pageSize }
 }
 
 export default async function guestbookRoutes(fastify: FastifyInstance) {
@@ -100,16 +108,9 @@ export default async function guestbookRoutes(fastify: FastifyInstance) {
     if (!artist || isArtistHomeInvisible(artist)) {
       return reply.code(404).send({ error: '画师不存在' })
     }
-    // 820-L（v68）: 留言功能关闭 = 公开数据隐藏，读接口返回空（不暴露历史留言）
-    if (!artist.guestbook_enabled) {
-      const query = request.query as { page?: string; pageSize?: string }
-      const page = Math.max(parseInt(query.page as string, 10) || 1, 1)
-      const pageSize = Math.min(Math.max(parseInt(query.pageSize as string, 10) || 20, 1), 50)
-      return { messages: [], total: 0, page, pageSize }
-    }
     const query = request.query as { page?: string; pageSize?: string; language?: string }
-    const page = Math.max(parseInt(query.page as string, 10) || 1, 1)
-    const pageSize = Math.min(Math.max(parseInt(query.pageSize as string, 10) || 20, 1), 50)
+    const { page, pageSize } = pagination(query, 50)
+    if (!artist.guestbook_enabled) return { messages: [], total: 0, page, pageSize }
     const language = query.language && /^[a-zA-Z-]{2,10}$/.test(query.language) ? query.language : undefined
     const result = guestbookService.getPublicMessages(artist.id, page, pageSize, language)
     // 出站字段逐个列举（不含 ip）：service 层 SQL 已按构造不选该列，这里是第二道口径护栏
@@ -134,9 +135,7 @@ export default async function guestbookRoutes(fastify: FastifyInstance) {
   /** GET /api/artist/messages — 画师获取自己所有留言（含 pending），分页（默认 20，pageSize clamp 1-100）；尾巴批 pr-review-20261123：可选 ?status= 枚举过滤（角标单请求取 total） */
   fastify.get('/api/artist/messages', { preHandler: requireAuth }, async (request) => {
     const query = request.query as { page?: string; pageSize?: string; status?: string }
-    // F-2（P3-21）: 对齐公开端分页实现风格（同文件 GET /api/public/artist/:subdomain/messages）
-    const page = Math.max(parseInt(query.page as string, 10) || 1, 1)
-    const pageSize = Math.min(Math.max(parseInt(query.pageSize as string, 10) || 20, 1), 100)
+    const { page, pageSize } = pagination(query, 100)
     // 尾巴批 pr-review-20261123（F0182/F0205）：status 枚举白名单，非法值忽略（与 /api/admin/messages 同款惯例）
     const status = query.status && ['pending', 'approved', 'rejected'].includes(query.status) ? query.status : undefined
     return guestbookService.getArtistMessages(request.artist.id, page, pageSize, status)
@@ -158,13 +157,17 @@ export default async function guestbookRoutes(fastify: FastifyInstance) {
         required: ['action', 'ids'],
         properties: {
           action: { type: 'string', enum: ['approve', 'reject'] },
-          ids: { type: 'array', items: { type: 'integer', minimum: 1 }, minItems: 1, maxItems: 500 }
+          ids: { type: 'array', items: { type: 'integer', minimum: 1, maximum: Number.MAX_SAFE_INTEGER }, minItems: 1, maxItems: 500 }
         },
         additionalProperties: false
       }
     }
-  }, async (request) => {
+  }, async (request, reply) => {
     const { action, ids } = request.body as { action: 'approve' | 'reject'; ids: number[] }
+    // AJV coerceTypes 可把 "1e309"/"Infinity" 强转为 Infinity 绕过 schema integer 校验，入口二次守卫
+    if (ids.some(id => !Number.isSafeInteger(id) || id < 1)) {
+      return reply.code(400).send({ code: 'VALIDATION', error: '留言 ID 须为安全正整数' })
+    }
     const updated = guestbookService.bulkUpdateMessages(request.artist.id, action, ids)
     return { success: true, updated }
   })
@@ -202,16 +205,16 @@ export default async function guestbookRoutes(fastify: FastifyInstance) {
   fastify.get('/api/admin/messages', { preHandler: requireAdmin }, async (request) => {
     const query = request.query as { artistId?: string; status?: string; replied?: string; limit?: string }
     const filters: guestbookService.AdminMessageFilters = {}
-    // 严格数字串校验（'12abc'→NaN 而非 12；'1.9'→NaN 而非 1）
+    // 严格安全整数校验（'12abc' / '1.9' / 超长溢出 Infinity / 超 MAX_SAFE_INTEGER 一律忽略不入 SQLite）
     const artistId = /^\d+$/.test(query.artistId ?? '') ? Number(query.artistId) : NaN
-    if (!Number.isNaN(artistId)) filters.artistId = artistId
+    if (Number.isSafeInteger(artistId)) filters.artistId = artistId
     // 枚举白名单：非法值忽略（与全站列表惯例一致）
     if (query.status && ['pending', 'approved', 'rejected'].includes(query.status)) filters.status = query.status
     if (query.replied === '1') filters.replied = 1
     else if (query.replied === '0') filters.replied = 0
-    // B7-F0283：可选服务端行数上限（管理端仪表盘只取最近一屏；钳制 1-1000 防滥用）
+    // 可选服务端行数上限（钳制 1-1000；非有限/非安全整数忽略不入 SQLite）
     const limit = /^\d+$/.test(query.limit ?? '') ? Number(query.limit) : NaN
-    if (!Number.isNaN(limit) && limit >= 1) filters.limit = Math.min(limit, 1000)
+    if (Number.isSafeInteger(limit) && limit >= 1) filters.limit = Math.min(limit, 1000)
     return guestbookService.getAdminMessages(filters)
   })
 

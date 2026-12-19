@@ -12,7 +12,8 @@ import { fetchBufferQueue, fetchProfile, fetchQueue, reorderQueue, updateDeadlin
 import { apiErrorMessage, isOrderConflict, isSessionExpired } from '../api/errors'
 import type { ArtistProfile, OrderWriteResult } from '../api/types'
 import { computeCanAccept } from '../schedule/accept'
-import { canDragBar, deadlineForWrite, planDragRange, planWrites } from '../schedule/drag'
+import { orderDeadlineDay, orderToday } from '../schedule/band'
+import { canDragBar, planDragRange, planWrites } from '../schedule/drag'
 import type { DragEdge, WriteStep } from '../schedule/drag'
 import { buildSchedStrip } from '../schedule/strip'
 import type { StripDay } from '../schedule/strip'
@@ -213,7 +214,7 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     let version = startVersion
     for (const s of steps) {
       const res: OrderWriteResult = s.field === 'deadline'
-        ? await updateDeadline(orderId, deadlineForWrite(s.value), { version })
+        ? await updateDeadline(orderId, s.value, { version })
         : await updateStartDate(orderId, s.value, { version })
       // 换号或已有新写：交给调用方按序号丢弃，不再续写第二步或触发缺版本重拉。
       if (seq !== activeWrite.value) break
@@ -232,16 +233,20 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
     orderId: number,
     edge: DragEdge,
     deltaDays: number,
-    /** 锚点日（YYYY-MM-DD）：不传＝取本机今天。供测试与“按时间轴视窗算”的调用方固定钳制基准，
-     *  否则跳零点/不同时区下同一份入参会写出不同日期（不可复现）。 */
+    /** 可指定锚点日。默认使用订单今天，未记录时区时仅沿用时间条视窗的左边界。 */
     opts?: { today?: string }
   ): Promise<ScheduleWriteResult> {
     if (!cloud.value) return { ok: false, skipped: true }
     const row = cloudOrders.value.find(o => o.id === orderId)
     if (!row || !canDragBar(row) || !row.startDate || !row.deadline) return { ok: false, skipped: true }
-    const before = { startDate: row.startDate, deadline: row.deadline }
-    const plan = planDragRange({ ...before, edge, deltaDays, today: opts?.today })
-    const steps = planWrites(before, { startDate: plan.startDate, deadline: plan.deadline })
+    // 只用时间条显示的订单日历日做位移，未改的截稿时刻和撤销快照保留原值。
+    const deadline = orderDeadlineDay(row)
+    if (!deadline) return { ok: false, skipped: true }
+    const before = { startDate: row.startDate, deadline }
+    const plan = planDragRange({ ...before, edge, deltaDays, today: opts?.today ?? orderToday(row) })
+    const steps = planWrites(before, plan)
+    const oldDeadline = row.deadline
+    const newDeadline = plan.changed.includes('deadline') ? plan.deadline : oldDeadline
     if (steps.length === 0) return { ok: false, skipped: true, clamped: plan.clampedDays > 0 }
     const mySeq = ++writeSeq
     activeWrite.value = mySeq
@@ -252,7 +257,7 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
       if (mySeq !== writeSeq) return { ok: false, skipped: true } // 已被更新的操作取代：不写本地
       const fresh = cloudOrders.value.find(o => o.id === orderId) ?? row
       fresh.startDate = plan.startDate
-      fresh.deadline = plan.deadline
+      fresh.deadline = newDeadline
       fresh.version = version
       return {
         ok: true,
@@ -261,9 +266,9 @@ export const useScheduleStore = defineStore('desktop-schedule', () => {
           orderId,
           edge,
           oldStartDate: before.startDate,
-          oldDeadline: before.deadline,
+          oldDeadline,
           newStartDate: plan.startDate,
-          newDeadline: plan.deadline,
+          newDeadline,
           newVersion: version
         }
       }

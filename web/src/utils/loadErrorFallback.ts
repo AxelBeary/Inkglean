@@ -220,13 +220,12 @@ export function clearLoadErrorPanel(): void {
 
 /**
  * 自动重载一次（防刷新死循环）：
- * 只对「这次路径 + 这个错误签名」放行一次；离线时直接放弃，交给面板。
+ * 只有能记住失败签名时才刷新。禁用存储或配额满时直接展示错误面板。
  */
 function shouldAutoReload(signature: string): boolean {
-  if (navigator.onLine === false) return false
-  if (safeSessionGetItem(RELOAD_GUARD_KEY) === signature) return false
+  if (navigator.onLine === false || safeSessionGetItem(RELOAD_GUARD_KEY) === signature) return false
   safeSessionSetItem(RELOAD_GUARD_KEY, signature)
-  return true
+  return safeSessionGetItem(RELOAD_GUARD_KEY) === signature
 }
 
 /**

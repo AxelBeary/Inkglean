@@ -10,7 +10,7 @@
       <el-card style="margin-top: 16px" v-if="!verified">
         <el-form @submit.prevent="verify" label-position="top">
           <el-form-item :label="$t('track.linkLabel')">
-            <el-input v-model="linkInput" :placeholder="$t('track.linkPlaceholder')" clearable @keyup.enter="verify" />
+            <el-input v-model="linkInput" :placeholder="$t('track.linkPlaceholder')" clearable @keydown.enter="!$event.isComposing && verify()" />
           </el-form-item>
           <p class="link-hint">{{ $t('track.pasteHint') }}</p>
           <el-button type="primary" @click="verify" :loading="verifying" style="width: 100%">

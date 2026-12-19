@@ -1,7 +1,7 @@
 // B5 预览面板：四条关闭路径里属于组件本体的三条（Esc / 点遮罩 / 关闭键），
 // 加上焦点管理（打开进面板、关闭归还触发元素、Tab 不逃逸）与内容契约。
 // 第四条（浏览器后退）由 ArtistDirectory 的历史记录负责，在 ArtistDirectory.test.ts 里锁。
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import zhCN from '../../../locales/zh-CN'
@@ -33,6 +33,7 @@ function mountPeek(artworks: Array<{ id: number; image_path: string }> = []) {
 
 afterEach(() => {
   document.body.innerHTML = ''
+  vi.restoreAllMocks()
 })
 
 describe('四条关闭路径（组件侧三条）', () => {
@@ -59,6 +60,19 @@ describe('四条关闭路径（组件侧三条）', () => {
 })
 
 describe('焦点管理', () => {
+  it('自动进入与归还焦点均不移动已还原的目录滚动', async () => {
+    const opener = document.createElement('button')
+    document.body.appendChild(opener)
+    opener.focus()
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus')
+    const w = mountPeek()
+    await w.vm.$nextTick()
+    expect(document.activeElement).toBe(w.get('.peek-close').element)
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+    w.unmount()
+    expect(document.activeElement).toBe(opener)
+    expect(focus).toHaveBeenLastCalledWith({ preventScroll: true })
+  })
   it('打开时焦点进入面板（落在关闭键上）', async () => {
     const w = mountPeek()
     await w.vm.$nextTick()

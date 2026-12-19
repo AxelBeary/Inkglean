@@ -34,7 +34,10 @@ export default async function artistRoutes(fastify: FastifyInstance) {
    * 方案 A（2026-08-21 用户拍板）：开业就绪门槛——未备好作品与价格的空店不上首页目录，
    * 直接访问 /artist/:subdomain 不受此门槛影响（readyIds 只管目录展示）
    */
-  fastify.get('/api/artists', async () => artistService.listPublicArtistCards())
+  fastify.get('/api/artists', async (request: FastifyRequest) => {
+    guardRateLimit(`artists-list:${request.ip}`, 60, 60_000)
+    return artistService.listPublicArtistCards()
+  })
 
   /**
    * GET /api/artists/:subdomain

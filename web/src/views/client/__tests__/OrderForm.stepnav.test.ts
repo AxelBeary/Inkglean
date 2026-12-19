@@ -238,6 +238,13 @@ describe('OrderForm 步骤导航——画风模型步骤链回归（SPEC-PRICE-2
       state.loading.value = false
       await nextTick()
       expect(activeTitle(wrapper)).toBe('orderForm.addonStepTitle')
+      expect(wrapper.get('.consent-adult').isVisible()).toBe(true)
+      await clickNav(wrapper, 'orderForm.nextStep')
+      expect(activeTitle(wrapper)).toBe('orderForm.addonStepTitle')
+      await wrapper.get('.consent-adult input').setValue(true)
+      await clickNav(wrapper, 'orderForm.nextStep')
+      expect(activeTitle(wrapper)).toBe('orderForm.step2Title')
+      wrapper.unmount()
     })
   })
 

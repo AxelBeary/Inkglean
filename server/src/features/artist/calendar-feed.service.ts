@@ -1,6 +1,6 @@
 import crypto from 'crypto'
 import db from '../../db/connection.js'
-import { parseSqliteUtcDate, toLocalDateString } from '../../utils/date.js'
+import { isValidIanaTimezone, toOrderCalendarDate } from '../order/order-date-events.service.js'
 
 // ============================================
 // 日历订阅（ICS）服务 — oimimo 吸纳批一（类2：网页端做到更好）
@@ -20,6 +20,7 @@ interface FeedOrderRow {
   status: string
   start_date: string | null
   deadline: string
+  order_timezone: string | null
 }
 
 interface FeedArtistRow {
@@ -140,21 +141,7 @@ function foldLine(line: string): string {
   return parts.join('\r\n')
 }
 
-/**
- * A04-04: 将 orders.deadline 归一为本地日历日 'YYYY-MM-DD'。
- * 生产写入口 updateDeadline 按 SQLite UTC 串（YYYY-MM-DD HH:MM:SS）落库，
- * 例如 UTC+8 的 2026-09-01 00:00 存为 '2026-08-31 16:00:00'；直接 slice(0, 10) 会提前 1 天。
- * 匹配 SQLite UTC 时间串且有效时转本地日历日；纯日期 'YYYY-MM-DD' 原样保留以兼容既有数据/测试。
- */
-function resolveDeadlineLocalDate(deadline: string): string {
-  const parsed = parseSqliteUtcDate(deadline)
-  if (Number.isFinite(parsed.getTime())) {
-    return toLocalDateString(parsed)
-  }
-  return deadline.slice(0, 10)
-}
-
-/** 'YYYY-MM-DD...' → 'YYYYMMDD'（调用方须先归一为本地日历日） */
+/** 订单日历日 'YYYY-MM-DD' → 'YYYYMMDD' */
 function toIcsDate(dateLike: string): string {
   return dateLike.slice(0, 10).replaceAll('-', '')
 }
@@ -180,7 +167,7 @@ const STATUS_LABEL: Record<string, string> = {
  */
 export function buildIcs(artist: FeedArtistRow, now: Date = new Date()): string {
   const orders = db.prepare(`
-    SELECT id, order_no, client_name, client_qq, status, start_date, deadline
+    SELECT id, order_no, client_name, client_qq, status, start_date, deadline, order_timezone
     FROM orders
     WHERE artist_id = ? AND deadline IS NOT NULL AND status IN (${FEED_ACTIVE_STATUSES.map(() => '?').join(',')})
     ORDER BY deadline ASC
@@ -197,9 +184,12 @@ export function buildIcs(artist: FeedArtistRow, now: Date = new Date()): string 
   ]
 
   for (const order of orders) {
+    // 即使只存了纯日期，未确认订单时区也不能生成订阅事件。
+    if (!order.order_timezone || !isValidIanaTimezone(order.order_timezone)) continue
+    const deadlineDate = toOrderCalendarDate(order.deadline, order.order_timezone)
+    if (!deadlineDate) continue
     const client = order.client_name?.trim() || order.client_qq
     const statusLabel = STATUS_LABEL[order.status] || order.status
-    const deadlineDate = resolveDeadlineLocalDate(order.deadline)
     const hasStart = !!order.start_date && order.start_date.slice(0, 10) <= deadlineDate
     const dtstart = hasStart ? toIcsDate(order.start_date as string) : toIcsDate(deadlineDate)
     const dtend = nextDay(deadlineDate)
