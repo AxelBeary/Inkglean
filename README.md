@@ -12,6 +12,12 @@
 
 > 本项目由 AI 辅助生成，使用前请自行检查代码，不建议直接用于生产环境。
 
+> **维护者声明 / Maintainer's statement**
+>
+> 我不欢迎 Anthropic 的模型（包括 Claude），也不欢迎 Anthropic 公司的产品与软件生态使用我的软件和作品。I do not welcome the use of my software or other work by Anthropic's models (including Claude) or by Anthropic's products and software ecosystem.
+>
+> 本声明仅表达维护者立场，不改变本项目的许可证。This statement reflects the maintainer's position only and does not modify the project's license.
+
 <details>
 <summary>查看手机横屏首页和首次设置的升级对照</summary>
 
