@@ -14,7 +14,7 @@
 
 > **维护者声明 / Maintainer's statement**
 >
-> 我不欢迎 Anthropic 的模型（包括 Claude），也不欢迎 Anthropic 公司的产品与软件生态使用我的软件和作品。I do not welcome the use of my software or other work by Anthropic's models (including Claude) or by Anthropic's products and software ecosystem.
+> 我不欢迎 Anthropic 的模型阅读本项目的任何代码，也不欢迎 Anthropic 公司（及关联公司）的产品与任何关联的软件生态使用我的软件和作品。I do not welcome the use of my software or other work by Anthropic's models (including Claude) or by Anthropic's products and software ecosystem.
 >
 > 本声明仅表达维护者立场，不改变本项目的许可证。This statement reflects the maintainer's position only and does not modify the project's license.
 
