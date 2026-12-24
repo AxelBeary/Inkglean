@@ -6,15 +6,65 @@
       <router-link to="/dashboard" class="dop-back">{{ t('showcaseLab.backToWorkbench') }}</router-link>
       <h1 id="dop-title" class="dop-title">{{ t('menu.demoOrder') }}</h1>
     </header>
-    <SelfDemoOrderWalkthrough />
+    <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+    <SelfDemoOrderWalkthrough v-else :custom-sizes="customSizes" :custom-stages="customStages" />
   </section>
 </template>
 
 <script setup lang="ts">
+import { onMounted, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { artistApi } from '../../api/index'
 import SelfDemoOrderWalkthrough from '../../components/artist/demo-order/SelfDemoOrderWalkthrough.vue'
+import type { DemoSizeOption, DemoStageOption } from '../../components/artist/demo-order/demoOrderModel'
 
 const { t } = useI18n()
+const loading = ref(true)
+const customSizes = ref<DemoSizeOption[]>([])
+const customStages = ref<DemoStageOption[]>([])
+
+let disposed = false
+
+onMounted(async () => {
+  // 只读预取画师自己的真实档位与流程节点，供纯内存演练单贴近真实配置；失败或为空时自动回退内置示例
+  const [stylesRes, workflowRes] = await Promise.allSettled([
+    artistApi.getArtStyles(),
+    artistApi.getWorkflow()
+  ])
+  if (disposed) return
+
+  if (stylesRes.status === 'fulfilled' && Array.isArray(stylesRes.value)) {
+    const activeStyles = stylesRes.value.filter(s => s.is_active !== 0)
+    const multiStyle = activeStyles.length > 1
+    const collected: DemoSizeOption[] = []
+    for (const style of activeStyles) {
+      const sizes = [...(style.sizes ?? [])]
+        .filter(sz => sz.display_status === 'available')
+        .sort((a, b) => a.sort_order - b.sort_order)
+      for (const sz of sizes) {
+        collected.push({
+          id: `size-${sz.id}`,
+          label: multiStyle ? `${style.name} · ${sz.name}` : sz.name,
+          price: sz.base_price
+        })
+        if (collected.length >= 6) break
+      }
+      if (collected.length >= 6) break
+    }
+    customSizes.value = collected
+  }
+
+  if (workflowRes.status === 'fulfilled' && Array.isArray(workflowRes.value?.stages)) {
+    customStages.value = [...workflowRes.value.stages]
+      .sort((a, b) => a.sortOrder - b.sortOrder)
+      .map(st => ({ id: `stage-${st.id}`, label: st.name }))
+  }
+  loading.value = false
+})
+
+onUnmounted(() => {
+  disposed = true
+})
 </script>
 
 <style scoped>

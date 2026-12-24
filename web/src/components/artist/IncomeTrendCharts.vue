@@ -276,7 +276,7 @@ onMounted(() => {
   void load()
   if (typeof MutationObserver === 'function') {
     themeObserver = new MutationObserver(() => { void refreshForTheme() })
-    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-artist-theme'] })
+    themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-artist-theme', 'data-artist-preset'] })
   }
 })
 onBeforeUnmount(() => {

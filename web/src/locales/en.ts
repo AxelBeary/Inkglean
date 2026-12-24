@@ -2523,6 +2523,32 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     // 819-G: dark mode / animation speed / reduce motion
     darkModeLabel: 'Dark mode',
     darkModeDesc: 'Switches the back office between paper and ink themes.',
+    themePresets: {
+      title: 'Back-office theme presets',
+      switched: 'Theme updated',
+      paperAtelierName: 'Paper Atelier',
+      paperAtelierDesc: 'Warm paper, cinnabar seal, and serif headings.',
+      modernStudioName: 'Modern Studio',
+      modernStudioDesc: 'Clean sections, subtle borders, and neutral sans typography.',
+      midnightStudioName: 'Midnight Studio',
+      midnightStudioDesc: 'Layered charcoal surfaces with calm slate-blue highlights.',
+      creamJournalName: 'Cream Journal',
+      creamJournalDesc: 'Soft warm cards with generous rounded corners.',
+      neonTerminalName: 'Dark Terminal',
+      neonTerminalDesc: 'Deep slate canvas, tabular numerals, and crisp cyan accents.',
+      minimalOfficeName: 'Minimal Office',
+      minimalOfficeDesc: 'Pure white surfaces, low chrome, and high information density.'
+    },
+    layoutPresets: {
+      title: 'Workbench layout presets',
+      applied: 'Layout preset applied',
+      dailyName: 'Daily Commissions',
+      dailyDesc: 'Focuses on today todo, 7-day schedule, and quick order entry.',
+      commercialName: 'Commercial Studio',
+      commercialDesc: 'Highlights stats, revenue overview, and ledger schedule.',
+      hobbyName: 'Free Creation',
+      hobbyDesc: 'Keeps core orders and greeting card with minimal clutter.'
+    },
     animSpeedLabel: 'Animation speed',
     animSpeedDesc: 'Adjusts how fast interface transitions play.',
     reduceMotionLabel: 'Reduce motion',

@@ -36,14 +36,22 @@ export type DemoOrderPhase = 'select' | 'submitted' | 'accepted' | 'progress' | 
 export type DemoSizeId = 'avatar' | 'half' | 'full'
 export type DemoStageId = 'draft' | 'line' | 'color' | 'final'
 
-/** 演示档位：展示名走 i18n 键（labelKey），价格只作展示 */
+/** 演示档位：内置项走 i18n 键（labelKey），画师真实档位直接提供展示名（label） */
 export interface DemoSizeOption {
-  id: DemoSizeId
-  labelKey: string
+  id: string
+  labelKey?: string
+  label?: string
   price: number
 }
 
-export const DEMO_SIZE_OPTIONS: readonly DemoSizeOption[] = [
+/** 演示制作节点：内置项走 i18n 键（labelKey），画师真实流程节点直接提供展示名（label） */
+export interface DemoStageOption {
+  id: string
+  labelKey?: string
+  label?: string
+}
+
+export const DEMO_SIZE_OPTIONS: readonly (DemoSizeOption & { id: DemoSizeId; labelKey: string })[] = [
   { id: 'avatar', labelKey: 'selfDemoOrder.sizeAvatar', price: 50 },
   { id: 'half', labelKey: 'selfDemoOrder.sizeHalf', price: 128 },
   { id: 'full', labelKey: 'selfDemoOrder.sizeFull', price: 228 }
@@ -57,18 +65,26 @@ export function demoStageLabelKey(id: DemoStageId): string {
   return `selfDemoOrder.stage.${id}`
 }
 
+export const DEMO_STAGE_OPTIONS: readonly (DemoStageOption & { id: DemoStageId; labelKey: string })[] =
+  DEMO_STAGE_IDS.map(id => ({ id, labelKey: demoStageLabelKey(id) }))
+
 /** 隔离回执：提交后生成，字段对齐真实下单回执的信息形态（但只存在内存） */
 export interface DemoOrderReceipt {
   orderNo: string
-  sizeId: DemoSizeId
+  sizeId: string
   brief: string
   submittedAt: Date
   acceptedAt: Date | null
 }
 
+export interface DemoOrderModelOptions {
+  sizes?: () => readonly DemoSizeOption[]
+  stages?: () => readonly DemoStageOption[]
+}
+
 export interface DemoOrderModel {
   phase: Ref<DemoOrderPhase>
-  selectedSizeId: Ref<DemoSizeId | null>
+  selectedSizeId: Ref<string | null>
   brief: Ref<string>
   receipt: Ref<DemoOrderReceipt | null>
   /** 当前推进到的节点下标；-1 = 尚未开始制作 */
@@ -76,7 +92,7 @@ export interface DemoOrderModel {
   selectedSize: ComputedRef<DemoSizeOption | null>
   canSubmit: ComputedRef<boolean>
   isProgressComplete: ComputedRef<boolean>
-  selectSize(id: DemoSizeId): void
+  selectSize(id: string): void
   /** 无档位/不在选款阶段时拒绝提交并返回 false */
   submit(): boolean
   accept(): void
@@ -97,20 +113,29 @@ function generateDemoOrderNo(): string {
 }
 
 /** 工厂函数：每次调用得到一份全新隔离的内存状态（组件挂载即建、卸载即弃，无跨实例泄漏） */
-export function createDemoOrderModel(): DemoOrderModel {
+export function createDemoOrderModel(options: DemoOrderModelOptions = {}): DemoOrderModel {
+  const getSizes = () => {
+    const custom = options.sizes?.()
+    return custom && custom.length > 0 ? custom : DEMO_SIZE_OPTIONS
+  }
+  const getStages = () => {
+    const custom = options.stages?.()
+    return custom && custom.length > 0 ? custom : DEMO_STAGE_OPTIONS
+  }
+
   const phase = ref<DemoOrderPhase>('select')
-  const selectedSizeId = ref<DemoSizeId | null>(null)
+  const selectedSizeId = ref<string | null>(null)
   const brief = ref('')
   const receipt = ref<DemoOrderReceipt | null>(null)
   const currentStageIndex = ref(-1)
 
-  const selectedSize = computed(() => DEMO_SIZE_OPTIONS.find(s => s.id === selectedSizeId.value) ?? null)
+  const selectedSize = computed(() => getSizes().find(s => s.id === selectedSizeId.value) ?? null)
   const canSubmit = computed(() => phase.value === 'select' && selectedSizeId.value != null)
   const isProgressComplete = computed(
-    () => phase.value === 'progress' && currentStageIndex.value >= DEMO_STAGE_IDS.length - 1
+    () => phase.value === 'progress' && currentStageIndex.value >= getStages().length - 1
   )
 
-  function selectSize(id: DemoSizeId): void {
+  function selectSize(id: string): void {
     if (phase.value !== 'select') return
     selectedSizeId.value = id
   }
@@ -141,7 +166,7 @@ export function createDemoOrderModel(): DemoOrderModel {
   }
 
   function advance(): boolean {
-    if (phase.value !== 'progress' || currentStageIndex.value >= DEMO_STAGE_IDS.length - 1) return false
+    if (phase.value !== 'progress' || currentStageIndex.value >= getStages().length - 1) return false
     currentStageIndex.value += 1
     return true
   }
