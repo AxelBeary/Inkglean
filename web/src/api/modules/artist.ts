@@ -40,6 +40,13 @@ export const artistApi = {
   getProfile: (redirectOnUnauthorized: RequestConfig['redirectOnUnauthorized'] = true): Promise<ArtistProfileResult> =>
     getJson('/artist/profile', { redirectOnUnauthorized }),
   updateProfile: (data: Record<string, unknown>): Promise<PublicArtistDTO> => putJson('/artist/profile', data),
+  // REQ-045 Wave 5（v91）: 门面草稿 / 发布双态隔离
+  getShowcase: (): Promise<import('../types').ArtistShowcaseState> => getJson('/artist/showcase'),
+  saveShowcaseDraft: (config: Partial<import('../types').ShowcaseConfig>): Promise<import('../types').ArtistShowcaseState> =>
+    putJson('/artist/showcase/draft', config),
+  publishShowcase: (config?: Partial<import('../types').ShowcaseConfig>): Promise<import('../types').ArtistShowcaseState> =>
+    postJson('/artist/showcase/publish', config ?? {}),
+  discardShowcaseDraft: (): Promise<import('../types').ArtistShowcaseState> => deleteJson('/artist/showcase/draft'),
   // H-3: 桌面端登录设备账本（本人视角清单 + 撕账移除；404 = 设备不存在或已被移除）
   getMyDevices: (): Promise<import('../types').DesktopDevicesResult> => getJson('/artist/devices'),
   revokeMyDevice: (deviceId: number): Promise<{ success: boolean }> => deleteJson(`/artist/devices/${deviceId}`),

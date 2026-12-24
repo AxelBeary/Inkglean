@@ -75,10 +75,39 @@ export interface VisibleArtistProfile {
   monthlyQuota: number | null
   quotaInfo: MonthlyQuotaInfo | null
   announcement: Announcement | null
+  /** REQ-045 Wave 5（v91）：已发布的门面配置（骨架 + 积木），公开主页永不含草稿 */
+  showcaseConfig?: ShowcaseConfig | null
   /** SPEC-PRICE-2（v50）：旧档位已清退，恒为空数组（前端过渡兼容） */
   tiers: unknown[]
   artworks: Artwork[]
   rules: string
+}
+
+/** REQ-045 Wave 5（v91）：门面草稿 / 发布双态配置 */
+export type ShowcaseSkeletonId = 'gallery' | 'brand' | 'shop'
+export type ShowcaseBlockType = 'intro' | 'gallery' | 'pricing' | 'contact' | 'guestbook'
+
+export interface ShowcaseBlockConfig {
+  id: string
+  type: ShowcaseBlockType
+  span: 'half' | 'full'
+  hidden: boolean
+}
+
+export interface ShowcaseConfig {
+  v: number
+  skeleton: ShowcaseSkeletonId
+  blocks: ShowcaseBlockConfig[]
+  templateId?: string
+  paletteId?: string
+  accentColor?: string | null
+  updatedAt?: string
+}
+
+export interface ArtistShowcaseState {
+  published: ShowcaseConfig | null
+  draft: ShowcaseConfig | null
+  hasDraft: boolean
 }
 
 /** GET /artists/:subdomain 响应（hidden 最小形状 | 完整形状） */
@@ -96,6 +125,7 @@ export interface CommissionRule {
 
 /** GET /artist/profile 响应（publicArtistDTO + 作品/须知/名额） */
 export type ArtistProfileResult = PublicArtistDTO & {
+  showcaseConfig?: ShowcaseConfig | null
   /** SPEC-PRICE-2（v50）：旧档位已清退，恒为空数组（前端过渡兼容） */
   tiers: unknown[]
   artworks: Artwork[]

@@ -22,11 +22,28 @@
           <button type="button" @click="copyPublicLink">{{ $t('showcaseNav.copy') }}</button>
         </template>
       </div>
+      <div v-if="isOwner && !buyerView" class="showcase-links owner-inline-bar">
+        <button type="button" class="owner-inline-toggle" @click="inlineEditorOpen = !inlineEditorOpen">
+          {{ $t(inlineEditorOpen ? 'showcaseEditor.closeBtn' : 'showcaseEditor.openBtn') }}
+        </button>
+        <span v-if="activeDraft" class="owner-draft-hint">{{ $t('showcaseEditor.draftPreviewHint') }}</span>
+      </div>
       <div v-if="workUnavailable" class="showcase-links" role="status">
         {{ $t('showcaseNav.unavailable') }}
         <RouterLink :to="'/artist/' + subdomain">{{ $t('showcaseNav.viewShop') }}</RouterLink>
       </div>
     </header>
+    <OwnerShowcaseDrawer
+      v-if="isOwner && !buyerView && inlineEditorOpen && artist"
+      :status="artist.status"
+      :template-id="(artist as VisibleArtistProfile).templateId || 'classic'"
+      :palette-id="(artist as VisibleArtistProfile).paletteId || 'paper'"
+      :accent-color="(artist as VisibleArtistProfile).accentColor ?? null"
+      @close="inlineEditorOpen = false"
+      @status-updated="onOwnerStatusUpdated"
+      @preview-change="draftPreview = $event"
+      @published="onOwnerShowcasePublished"
+    />
     <div v-if="loading" v-loading="loading" class="hidden-state"></div>
     <!-- UI-8: hidden 状态 — 友好提示页，不渲染模板 -->
     <div v-else-if="artist?.status === 'hidden'" class="hidden-state">
@@ -73,7 +90,7 @@ import { usePublicViewer } from '../../composables/usePublicViewer'
 import { linkedWorkKey } from '../../composables/linkedWork'
 import { useRoute, useRouter } from 'vue-router'
 import { artistPublicApi } from '../../api/index'
-import type { ArtistPublicProfile, VisibleArtistProfile, Artwork, PublicGalleryArtwork, PlatformDTO, PublicArtStyle, PublicGalleryResult, WorkflowStageDTO } from '../../api/types'
+import type { ArtistPublicProfile, ArtistStatus, VisibleArtistProfile, Artwork, PublicGalleryArtwork, PlatformDTO, PublicArtStyle, PublicGalleryResult, ShowcaseConfig, WorkflowStageDTO } from '../../api/types'
 import { fetchArtistPublicProfile } from '../../composables/useArtistPublicProfile'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -82,6 +99,7 @@ import { usePalette } from '../../composables/usePalette'
 import { useArtistAccent } from '../../composables/useArtistAccent'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import ArtistBackToDirectory from '../../components/client/ArtistBackToDirectory.vue'
+const OwnerShowcaseDrawer = defineAsyncComponent(() => import('../../components/client/OwnerShowcaseDrawer.vue'))
 
 const { t } = useI18n()
 const route = useRoute()
@@ -94,11 +112,36 @@ const artist = ref<ArtistPublicProfile | null>(null)
 const isOwner = computed(() => !!viewer.value && viewer.value.id === artist.value?.id
   && viewer.value.subdomain === artist.value.subdomain && viewer.value.subdomain === subdomain)
 const buyerRequested = ref(false)
+const inlineEditorOpen = ref(false)
+const draftPreview = ref<ShowcaseConfig | null>(null)
 // 标签页重新可见时会短暂清空核验结果。同一位画师核验通过后仍处于买家视角。
 const buyerView = computed(() => isOwner.value && buyerRequested.value)
+const activeDraft = computed<ShowcaseConfig | null>(() => (isOwner.value && !buyerView.value ? draftPreview.value : null))
 watch(viewer, current => {
-  if (current && !isOwner.value) buyerRequested.value = false
+  if (current && !isOwner.value) {
+    buyerRequested.value = false
+    inlineEditorOpen.value = false
+    draftPreview.value = null
+  }
 })
+
+function onOwnerStatusUpdated(nextStatus: ArtistStatus) {
+  if (!artist.value) return
+  if (nextStatus === 'hidden') {
+    artist.value = { id: artist.value.id, name: artist.value.name, subdomain: artist.value.subdomain, status: 'hidden' }
+    return
+  }
+  if (artist.value.status === 'hidden') {
+    void loadProfile()
+    return
+  }
+  artist.value = { ...artist.value, status: nextStatus }
+}
+
+function onOwnerShowcasePublished() {
+  draftPreview.value = null
+  void loadProfile()
+}
 
 async function viewAsBuyer() {
   if (isPreview.value) await router.replace('/artist/' + subdomain)
@@ -191,7 +234,12 @@ onUnmounted(() => {
   bannerRo = null
 })
 
-const paletteId = computed(() => (previewPal.value as string | null) || (artist.value as VisibleArtistProfile | null)?.paletteId || 'paper')
+const paletteId = computed(() =>
+  (previewPal.value as string | null)
+  || activeDraft.value?.paletteId
+  || (artist.value as VisibleArtistProfile | null)?.paletteId
+  || 'paper'
+)
 
 // 配色系统：根据画师 paletteId 设置 html[data-palette]，卸载时清理
 usePalette(paletteId)
@@ -201,7 +249,8 @@ const ctaRaised = ref(false)
 provide('ctaRaised', ctaRaised)
 
 // R49: 画师强调色在主页、下单和查单保持一致；离开公开流程时恢复访客当前偏好。
-useArtistAccent(computed(() => (artist.value as VisibleArtistProfile | null)?.accentColor), previewAccent)
+const effectiveAccentPreview = computed(() => previewAccent.value ?? activeDraft.value?.accentColor ?? null)
+useArtistAccent(computed(() => (artist.value as VisibleArtistProfile | null)?.accentColor), effectiveAccentPreview)
 
 // ─── 模板注册表（defineAsyncComponent 自动处理懒加载）───
 // 布局 ID：classic / gallery / folio；旧值 default / dark-gallery / single-page 做映射兼容
@@ -218,7 +267,7 @@ const LEGACY_TEMPLATE_MAP: Record<string, string> = {
 }
 
 const templateComponent = computed(() => {
-  const raw = (previewTpl.value || (artist.value as VisibleArtistProfile | null)?.templateId || 'classic') as string
+  const raw = (previewTpl.value || activeDraft.value?.templateId || (artist.value as VisibleArtistProfile | null)?.templateId || 'classic') as string
   const id = LEGACY_TEMPLATE_MAP[raw] || raw
   return TEMPLATES[id] || TEMPLATES.classic
 })

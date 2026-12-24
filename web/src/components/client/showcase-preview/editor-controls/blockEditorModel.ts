@@ -46,6 +46,36 @@ export function createDefaultBlocks(): EditorBlock[] {
   }))
 }
 
+export interface SerializedShowcaseBlock {
+  id: string
+  type: string
+  span: BlockSpan
+  hidden: boolean
+}
+
+const TITLE_KEY_BY_TYPE = new Map(BLOCK_TYPES.map(b => [b.type, b.titleKey]))
+
+/** 服务端存储块列表 → 编辑器内部块列表（补齐 titleKey） */
+export function toEditorBlocksFromConfig(blocks: readonly SerializedShowcaseBlock[]): EditorBlock[] {
+  return blocks.map(b => ({
+    id: b.id,
+    type: b.type,
+    titleKey: TITLE_KEY_BY_TYPE.get(b.type) ?? BLOCK_TYPES[0].titleKey,
+    span: b.span,
+    hidden: b.hidden
+  }))
+}
+
+/** 编辑器内部块列表 → 服务端存储块列表（剥离 UI 词条键） */
+export function toShowcaseBlockConfigs(blocks: readonly EditorBlock[]): SerializedShowcaseBlock[] {
+  return blocks.map(b => ({
+    id: b.id,
+    type: b.type,
+    span: b.span,
+    hidden: b.hidden
+  }))
+}
+
 let idSeed = 0
 
 /** 生成块 id：单调递增。测试可用 resetBlockIdSeed 钉死起点做确定性断言 */

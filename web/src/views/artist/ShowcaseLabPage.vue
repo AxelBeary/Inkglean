@@ -33,23 +33,139 @@
       </button>
     </div>
 
+    <div class="slp-sync" role="region" :aria-label="t('showcaseEditor.title')">
+      <span class="slp-sync-badge" :class="{ 'is-draft': hasDraft || dirty }">
+        {{ hasDraft || dirty ? t('showcaseEditor.hasDraft') : t('showcaseEditor.synced') }}
+      </span>
+      <div class="slp-sync-actions">
+        <button type="button" class="slp-action" :disabled="busy" @click="onSaveDraft">
+          {{ t('showcaseEditor.saveDraft') }}
+        </button>
+        <button type="button" class="slp-action slp-action--primary" :disabled="busy" @click="onPublish">
+          {{ t('showcaseEditor.publish') }}
+        </button>
+        <button v-if="hasDraft || dirty" type="button" class="slp-action slp-action--danger" :disabled="busy" @click="onDiscard">
+          {{ t('showcaseEditor.discardDraft') }}
+        </button>
+      </div>
+    </div>
+
     <div v-if="activeTab === 'skeletons'" class="slp-panel" role="tabpanel" data-lab-panel="skeletons">
-      <ShowcaseSkeletonComparator />
+      <ShowcaseSkeletonComparator v-model="selectedSkeleton" />
     </div>
     <div v-else class="slp-panel" role="tabpanel" data-lab-panel="blocks">
-      <BlockEditorControlsProto />
+      <BlockEditorControlsProto :initial-blocks="initialBlocks" @change="onBlocksChange" />
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
+import { artistApi } from '../../api/index'
+import type { ShowcaseBlockConfig, ShowcaseConfig, ShowcaseSkeletonId } from '../../api/types'
 import ShowcaseSkeletonComparator from '../../components/client/showcase-preview/ShowcaseSkeletonComparator.vue'
 import BlockEditorControlsProto from '../../components/client/showcase-preview/editor-controls/BlockEditorControlsProto.vue'
+import {
+  createDefaultBlocks,
+  toEditorBlocksFromConfig,
+  toShowcaseBlockConfigs,
+  type EditorBlock
+} from '../../components/client/showcase-preview/editor-controls/blockEditorModel'
 
 const { t } = useI18n()
 const activeTab = ref<'skeletons' | 'blocks'>('skeletons')
+const selectedSkeleton = ref<ShowcaseSkeletonId>('gallery')
+const initialBlocks = ref<EditorBlock[]>(createDefaultBlocks())
+const currentBlocks = ref<ShowcaseBlockConfig[]>(toShowcaseBlockConfigs(initialBlocks.value) as ShowcaseBlockConfig[])
+const hasDraft = ref(false)
+const dirty = ref(false)
+const busy = ref(false)
+let disposed = false
+let hydrating = false
+
+function applyConfig(cfg: ShowcaseConfig | null): void {
+  hydrating = true
+  selectedSkeleton.value = cfg?.skeleton ?? 'gallery'
+  const editorList = cfg?.blocks?.length ? toEditorBlocksFromConfig(cfg.blocks) : createDefaultBlocks()
+  initialBlocks.value = editorList
+  currentBlocks.value = toShowcaseBlockConfigs(editorList) as ShowcaseBlockConfig[]
+  hydrating = false
+}
+
+watch(selectedSkeleton, () => {
+  if (!hydrating) dirty.value = true
+})
+
+function onBlocksChange(blocks: readonly EditorBlock[]): void {
+  currentBlocks.value = toShowcaseBlockConfigs(blocks) as ShowcaseBlockConfig[]
+  dirty.value = true
+}
+
+function buildPayload(): ShowcaseConfig {
+  return {
+    v: 1,
+    skeleton: selectedSkeleton.value,
+    blocks: currentBlocks.value
+  }
+}
+
+onMounted(async () => {
+  try {
+    const state = await artistApi.getShowcase()
+    if (disposed) return
+    hasDraft.value = state.hasDraft
+    applyConfig(state.draft ?? state.published)
+  } catch {
+    // 加载失败时静默保持默认本地试样
+  }
+})
+
+onUnmounted(() => { disposed = true })
+
+async function onSaveDraft(): Promise<void> {
+  busy.value = true
+  try {
+    const state = await artistApi.saveShowcaseDraft(buildPayload())
+    hasDraft.value = state.hasDraft
+    dirty.value = false
+    ElMessage.success(t('showcaseEditor.draftSaved'))
+  } catch {
+    ElMessage.error(t('showcaseEditor.saveFailed'))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function onPublish(): Promise<void> {
+  busy.value = true
+  try {
+    await artistApi.publishShowcase(buildPayload())
+    hasDraft.value = false
+    dirty.value = false
+    ElMessage.success(t('showcaseEditor.published'))
+  } catch {
+    ElMessage.error(t('showcaseEditor.publishFailed'))
+  } finally {
+    busy.value = false
+  }
+}
+
+async function onDiscard(): Promise<void> {
+  busy.value = true
+  try {
+    const state = await artistApi.discardShowcaseDraft()
+    hasDraft.value = false
+    dirty.value = false
+    applyConfig(state.published)
+    ElMessage.success(t('showcaseEditor.discarded'))
+  } catch {
+    ElMessage.error(t('showcaseEditor.saveFailed'))
+  } finally {
+    busy.value = false
+  }
+}
 </script>
 
 <style scoped>
@@ -134,6 +250,56 @@ const activeTab = ref<'skeletons' | 'blocks'>('skeletons')
   background: var(--hq);
   color: var(--paper);
   font-weight: 600;
+}
+
+.slp-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--card);
+}
+.slp-sync-badge {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.slp-sync-badge.is-draft {
+  color: var(--zs);
+  font-weight: 600;
+}
+.slp-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.slp-action {
+  min-height: 40px;
+  padding: 6px 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--paper2);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.slp-action--primary {
+  border-color: var(--hq);
+  background: var(--hq);
+  color: var(--paper);
+  font-weight: 600;
+}
+.slp-action--danger {
+  border-color: var(--zs);
+  color: var(--zs);
+}
+.slp-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .slp-panel { min-width: 0; }

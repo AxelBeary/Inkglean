@@ -7,7 +7,11 @@ import { mount, flushPromises } from '@vue/test-utils'
 
 const apiMock = vi.hoisted(() => ({
   getArtStyles: vi.fn(),
-  getWorkflow: vi.fn()
+  getWorkflow: vi.fn(),
+  getShowcase: vi.fn(),
+  saveShowcaseDraft: vi.fn(),
+  publishShowcase: vi.fn(),
+  discardShowcaseDraft: vi.fn()
 }))
 
 vi.mock('../../../api/index', () => ({
@@ -27,11 +31,21 @@ vi.mock('../../../components/artist/demo-order/SelfDemoOrderWalkthrough.vue', ()
 }))
 
 vi.mock('../../../components/client/showcase-preview/ShowcaseSkeletonComparator.vue', () => ({
-  default: { name: 'ShowcaseSkeletonComparator', template: '<section class="stub-comparator" />' }
+  default: {
+    name: 'ShowcaseSkeletonComparator',
+    props: ['modelValue'],
+    emits: ['update:modelValue'],
+    template: '<section class="stub-comparator" />'
+  }
 }))
 
 vi.mock('../../../components/client/showcase-preview/editor-controls/BlockEditorControlsProto.vue', () => ({
-  default: { name: 'BlockEditorControlsProto', template: '<section class="stub-blockproto" />' }
+  default: {
+    name: 'BlockEditorControlsProto',
+    props: ['initialBlocks'],
+    emits: ['change'],
+    template: '<section class="stub-blockproto" />'
+  }
 }))
 
 import DemoOrderPage from '../DemoOrderPage.vue'
@@ -52,6 +66,7 @@ describe('DemoOrderPage（自助演练单薄壳）', () => {
   beforeEach(() => {
     apiMock.getArtStyles.mockReset().mockResolvedValue([])
     apiMock.getWorkflow.mockReset().mockResolvedValue({ stages: [] })
+    apiMock.getShowcase.mockReset().mockResolvedValue({ published: null, draft: null, hasDraft: false })
   })
 
   it('正常挂载：页面头 + 返回工作台 + 演练组件', () => {
@@ -104,6 +119,13 @@ describe('DemoOrderPage（自助演练单薄壳）', () => {
 })
 
 describe('ShowcaseLabPage（本地试样实验室）', () => {
+  beforeEach(() => {
+    apiMock.getShowcase.mockReset().mockResolvedValue({ published: null, draft: null, hasDraft: false })
+    apiMock.saveShowcaseDraft.mockReset().mockResolvedValue({ published: null, draft: { v: 1, skeleton: 'brand', blocks: [] }, hasDraft: true })
+    apiMock.publishShowcase.mockReset().mockResolvedValue({ published: { v: 1, skeleton: 'brand', blocks: [] }, draft: null, hasDraft: false })
+    apiMock.discardShowcaseDraft.mockReset().mockResolvedValue({ published: null, draft: null, hasDraft: false })
+  })
+
   it('正常挂载：页面头 + 醒目隔离提示 + 返回工作台', () => {
     const wrapper = mountPage(ShowcaseLabPage)
     expect(wrapper.find('.slp-notice').text()).toBe('showcaseLab.notice')
@@ -136,5 +158,19 @@ describe('ShowcaseLabPage（本地试样实验室）', () => {
     await tabs[0].trigger('click')
     expect(wrapper.find('.stub-comparator').exists()).toBe(true)
     expect(wrapper.find('.stub-blockproto').exists()).toBe(false)
+  })
+
+  it('支持保存门面草稿与发布线上门面', async () => {
+    const wrapper = mountPage(ShowcaseLabPage)
+    await flushPromises()
+    const saveBtn = wrapper.findAll('.slp-action').find(b => b.text().trim() === 'showcaseEditor.saveDraft')!
+    await saveBtn.trigger('click')
+    await flushPromises()
+    expect(apiMock.saveShowcaseDraft).toHaveBeenCalledTimes(1)
+
+    const pubBtn = wrapper.findAll('.slp-action').find(b => b.text().trim() === 'showcaseEditor.publish')!
+    await pubBtn.trigger('click')
+    await flushPromises()
+    expect(apiMock.publishShowcase).toHaveBeenCalledTimes(1)
   })
 })
