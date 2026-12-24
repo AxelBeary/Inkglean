@@ -60,6 +60,32 @@ export default {
     tabSkeletons: '三种门面骨架对比',
     tabBlocks: '键盘/触屏积木排布试玩'
   },
+  showcaseEditor: {
+    openBtn: '就地编辑门面',
+    closeBtn: '收起编辑',
+    title: '草稿与线上发布',
+    hasDraft: '有未发布草稿',
+    synced: '当前与线上一致',
+    draftPreviewHint: '预览草稿效果（仅本人可见）',
+    statusLabel: '营业状态',
+    statusOpen: '公开接稿',
+    statusFull: '满单暂停',
+    statusBreak: '休息中',
+    statusHidden: '仅自己可见',
+    statusUpdated: '状态已更新',
+    templateLabel: '主页模板',
+    paletteLabel: '色彩主题',
+    skeletonLabel: '门面骨架',
+    blocksLabel: '模块布局',
+    saveDraft: '保存草稿',
+    publish: '发布生效',
+    discardDraft: '放弃草稿',
+    draftSaved: '草稿已保存，线上主页暂未变动',
+    published: '已发布到线上主页',
+    discarded: '已放弃草稿并恢复线上版本',
+    saveFailed: '保存失败，请重试',
+    publishFailed: '发布失败，请重试'
+  },
   errors: {
     LEGAL_UPDATED: '协议已更新，请阅读并重新同意后再提交。',
     // 认证

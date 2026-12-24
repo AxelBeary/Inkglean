@@ -71,6 +71,9 @@ export interface Artist {
   // 公开端与 hidden 同表现（不公开宣判），reason 只对画师本人与管理端回传
   home_takedown_at: string | null
   home_takedown_reason: string | null
+  // REQ-045 Wave 5（v91）: 画师门面已发布与未发布草稿 JSON
+  showcase_published: string | null
+  showcase_draft: string | null
   created_at: string
 }
 

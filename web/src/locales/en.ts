@@ -58,6 +58,32 @@ export default {
     tabSkeletons: 'Compare three showcase skeletons',
     tabBlocks: 'Keyboard/touch block layout playground'
   },
+  showcaseEditor: {
+    openBtn: 'Edit storefront in place',
+    closeBtn: 'Close editor',
+    title: 'Draft & live publishing',
+    hasDraft: 'Unpublished draft',
+    synced: 'Synced with live page',
+    draftPreviewHint: 'Previewing draft (visible only to you)',
+    statusLabel: 'Shop status',
+    statusOpen: 'Open',
+    statusFull: 'Full',
+    statusBreak: 'On break',
+    statusHidden: 'Hidden',
+    statusUpdated: 'Status updated',
+    templateLabel: 'Page template',
+    paletteLabel: 'Color palette',
+    skeletonLabel: 'Storefront skeleton',
+    blocksLabel: 'Block layout',
+    saveDraft: 'Save draft',
+    publish: 'Publish live',
+    discardDraft: 'Discard draft',
+    draftSaved: 'Draft saved. Your live storefront has not changed.',
+    published: 'Published to live storefront',
+    discarded: 'Draft discarded and reverted to live version',
+    saveFailed: 'Failed to save, please try again',
+    publishFailed: 'Failed to publish, please try again'
+  },
   errors: {
     LEGAL_UPDATED: 'The terms have changed. Please review and accept them again before submitting.',
     // Auth

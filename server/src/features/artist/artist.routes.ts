@@ -8,6 +8,7 @@ import { AppError } from '../../shared/errors.js'
 import { guardRateLimit, rateLimit } from '../../shared/middleware/rate-limit.js'
 import { publicArtistDTO } from '../../shared/dto.js'
 import { isArtistHomeHidden, isArtistHomeInvisible } from './artist-visibility.service.js'
+import { getPublishedShowcase } from './showcase-config.service.js'
 import { collectSensitiveHits } from '../../shared/sensitive-words.js'
 import { getPlatformAnnouncement } from '../announcement/announcement.service.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
@@ -87,6 +88,8 @@ export default async function artistRoutes(fastify: FastifyInstance) {
       ...artistService.getArtistSlots(artist),
       monthlyQuota: artist.monthly_quota ?? null,
       announcement: artistService.getAnnouncement(artist),
+      // REQ-045 Wave 5（v91）: 只回传已发布门面配置，草稿严格隔离
+      showcaseConfig: getPublishedShowcase(artist),
       tiers: [],
       artworks,
       rules: rules?.content || ''
@@ -108,6 +111,7 @@ export default async function artistRoutes(fastify: FastifyInstance) {
     // 安全加固批 F1: 完整行含 totp_secret，走 DTO 剔除敏感列（quick_actions 保留，前端 Preferences/QuickActions 消费）
     return {
       ...publicArtistDTO(artist),
+      showcaseConfig: getPublishedShowcase(artist),
       tiers: [], // SPEC-PRICE-2（v50）：旧档位已清退，空数组过渡兼容
       artworks: artistService.getArtistArtworks(artist.id),
       rules: artistService.getRules(artist.id),
@@ -660,4 +664,8 @@ export default async function artistRoutes(fastify: FastifyInstance) {
   // ─── 画师工具（REQ-035 批A/批C + REQ-031 A1：客户标记/老客召回/散单记账/收入导出） ───
   const toolsRoutes = await import('./tools.routes.js')
   await fastify.register(toolsRoutes.default)
+
+  // ─── REQ-045 Wave 5：画师门面草稿 / 发布双态隔离端点（v91） ───
+  const showcaseRoutes = await import('./showcase.routes.js')
+  await fastify.register(showcaseRoutes.default)
 }

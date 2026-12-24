@@ -79,6 +79,9 @@ CREATE TABLE IF NOT EXISTS artists (
   -- 只存日期（'YYYY-MM-DD'，固定 Asia/Shanghai 自然日），不存说过什么——文案按当天数据现算。
   -- NULL = 从没说过（首次露出时走「你的主页已经出现在展示位里了」那一句）。
   quiet_note_day TEXT NULL,
+  -- REQ-045 Wave 5（v91）: 画师门面草稿 / 已发布双态隔离 JSON
+  showcase_published TEXT DEFAULT NULL,
+  showcase_draft TEXT DEFAULT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

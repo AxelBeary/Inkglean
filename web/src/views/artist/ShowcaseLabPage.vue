@@ -33,26 +33,80 @@
       </button>
     </div>
 
-    <div v-if="activeTab === 'skeletons'" class="slp-panel" role="tabpanel" data-lab-panel="skeletons">
-      <ShowcaseSkeletonComparator />
+    <div class="slp-sync" role="region" :aria-label="t('showcaseEditor.title')">
+      <span class="slp-sync-badge" :class="{ 'is-draft': hasDraft || dirty }">
+        {{ hasDraft || dirty ? t('showcaseEditor.hasDraft') : t('showcaseEditor.synced') }}
+      </span>
+      <div class="slp-sync-actions">
+        <button type="button" class="slp-action" :disabled="!editable" @click="onSaveDraft">
+          {{ t('showcaseEditor.saveDraft') }}
+        </button>
+        <button type="button" class="slp-action slp-action--primary" :disabled="!editable" @click="onPublish">
+          {{ t('showcaseEditor.publish') }}
+        </button>
+        <button v-if="hasDraft || dirty" type="button" class="slp-action slp-action--danger" :disabled="!editable" @click="onDiscard">
+          {{ t('showcaseEditor.discardDraft') }}
+        </button>
+      </div>
     </div>
-    <div v-else class="slp-panel" role="tabpanel" data-lab-panel="blocks">
-      <BlockEditorControlsProto />
+
+    <div v-if="error" role="alert">
+      {{ t('showcaseEditor.saveFailed') }}
+      <button v-if="error === 'load' || error === 'conflict'" type="button" class="slp-action" @click="load">{{ t('common.loadRetry') }}</button>
     </div>
+    <fieldset :disabled="!editable" class="slp-fields">
+      <div v-show="activeTab === 'skeletons'" class="slp-panel" role="tabpanel" data-lab-panel="skeletons">
+        <ShowcaseSkeletonComparator :model-value="config.skeleton" @update:model-value="update({ skeleton: $event })" />
+      </div>
+      <div v-show="activeTab === 'blocks'" class="slp-panel" role="tabpanel" data-lab-panel="blocks">
+        <BlockEditorControlsProto :initial-blocks="editorBlocks" @change="onBlocksChange" />
+      </div>
+    </fieldset>
   </section>
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { useShowcaseEditor } from '../../composables/useShowcaseEditor'
 import ShowcaseSkeletonComparator from '../../components/client/showcase-preview/ShowcaseSkeletonComparator.vue'
 import BlockEditorControlsProto from '../../components/client/showcase-preview/editor-controls/BlockEditorControlsProto.vue'
+import {
+  createDefaultBlocks,
+  toEditorBlocksFromConfig,
+  toShowcaseBlockConfigs,
+  type EditorBlock
+} from '../../components/client/showcase-preview/editor-controls/blockEditorModel'
 
 const { t } = useI18n()
 const activeTab = ref<'skeletons' | 'blocks'>('skeletons')
+const editor = useShowcaseEditor()
+const { config, hasDraft, dirty, editable, error, load, update, saveDraft, publish, discard } = editor
+const editorBlocks = ref<EditorBlock[]>(createDefaultBlocks())
+
+watch(config, value => {
+  if (!dirty.value) editorBlocks.value = toEditorBlocksFromConfig(value.blocks)
+})
+
+function onBlocksChange(blocks: readonly EditorBlock[]): void {
+  update({ blocks: toShowcaseBlockConfigs(blocks) as import('../../api/types').ShowcaseConfig['blocks'] })
+}
+
+async function onSaveDraft(): Promise<void> {
+  await saveDraft()
+}
+
+async function onPublish(): Promise<void> {
+  await publish()
+}
+
+async function onDiscard(): Promise<void> {
+  await discard()
+}
 </script>
 
 <style scoped>
+.slp-fields { padding: 0; margin: 0; border: 0; min-width: 0; }
 /* 桥接画师纸墨 token 到子组件消费的 --pal-* 命名空间，
    消除墨黑主题下的纯白胶囊工具条与浅色主题下标签白字白底问题 */
 .slp {
@@ -134,6 +188,56 @@ const activeTab = ref<'skeletons' | 'blocks'>('skeletons')
   background: var(--hq);
   color: var(--paper);
   font-weight: 600;
+}
+
+.slp-sync {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--card);
+}
+.slp-sync-badge {
+  font-size: 13px;
+  color: var(--ink2);
+}
+.slp-sync-badge.is-draft {
+  color: var(--zs);
+  font-weight: 600;
+}
+.slp-sync-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.slp-action {
+  min-height: 40px;
+  padding: 8px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--paper2);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 13.5px;
+  cursor: pointer;
+}
+.slp-action--primary {
+  border-color: var(--hq);
+  background: var(--hq);
+  color: var(--paper);
+  font-weight: 600;
+}
+.slp-action--danger {
+  border-color: var(--zs);
+  color: var(--zs);
+}
+.slp-action:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .slp-panel { min-width: 0; }

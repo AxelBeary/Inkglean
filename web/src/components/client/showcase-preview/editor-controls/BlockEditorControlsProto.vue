@@ -133,6 +133,7 @@ import {
 import type { BlockHistory, EditorBlock } from './blockEditorModel'
 
 const props = defineProps<{ initialBlocks?: readonly EditorBlock[] }>()
+const emit = defineEmits<{ change: [blocks: readonly EditorBlock[]] }>()
 
 const { t } = useI18n()
 
@@ -157,6 +158,11 @@ watch(
     liveMsg.value = ''
   }
 )
+
+function applyHistory(nextHistory: BlockHistory): void {
+  history.value = nextHistory
+  emit('change', nextHistory.present)
+}
 
 function announce(key: string, params: Record<string, string | number>): void {
   liveMsg.value = t(key, params)
@@ -189,7 +195,7 @@ function moveCard(block: EditorBlock, index: number, delta: number, opts: { refo
     })
     return
   }
-  history.value = commitBlocks(history.value, next)
+  applyHistory(commitBlocks(history.value, next))
   announce(delta < 0 ? 'editorControlsProto.announce.movedUp' : 'editorControlsProto.announce.movedDown', {
     title: t(block.titleKey),
     pos: index + delta + 1
@@ -212,7 +218,7 @@ function onCardKeydown(block: EditorBlock, index: number, e: KeyboardEvent): voi
 function onToggleSpan(block: EditorBlock, index: number): void {
   const next = toggleSpan(blocks.value, index)
   if (next === blocks.value) return
-  history.value = commitBlocks(history.value, next)
+  applyHistory(commitBlocks(history.value, next))
   announce(block.span === 'half' ? 'editorControlsProto.announce.spanFull' : 'editorControlsProto.announce.spanHalf', {
     title: t(block.titleKey)
   })
@@ -221,7 +227,7 @@ function onToggleSpan(block: EditorBlock, index: number): void {
 function onToggleHidden(block: EditorBlock, index: number): void {
   const next = toggleHidden(blocks.value, index)
   if (next === blocks.value) return
-  history.value = commitBlocks(history.value, next)
+  applyHistory(commitBlocks(history.value, next))
   announce(block.hidden ? 'editorControlsProto.announce.shown' : 'editorControlsProto.announce.hidden', {
     title: t(block.titleKey)
   })
@@ -232,26 +238,26 @@ function onInsertBelow(index: number): void {
   if (!spec) return
   const next = insertBlock(blocks.value, spec.type, index)
   if (next === blocks.value) return
-  history.value = commitBlocks(history.value, next)
+  applyHistory(commitBlocks(history.value, next))
   announce('editorControlsProto.announce.inserted', { type: t(spec.titleKey), pos: index + 2 })
 }
 
 function onRemove(block: EditorBlock, index: number): void {
   const next = removeBlock(blocks.value, index)
   if (next === blocks.value) return
-  history.value = commitBlocks(history.value, next)
+  applyHistory(commitBlocks(history.value, next))
   announce('editorControlsProto.announce.removed', { title: t(block.titleKey) })
 }
 
 function onUndo(): void {
   if (!canUndo.value) return
-  history.value = undoBlocks(history.value)
+  applyHistory(undoBlocks(history.value))
   liveMsg.value = t('editorControlsProto.announce.undo', { n: blocks.value.length })
 }
 
 function onRedo(): void {
   if (!canRedo.value) return
-  history.value = redoBlocks(history.value)
+  applyHistory(redoBlocks(history.value))
   liveMsg.value = t('editorControlsProto.announce.redo', { n: blocks.value.length })
 }
 </script>

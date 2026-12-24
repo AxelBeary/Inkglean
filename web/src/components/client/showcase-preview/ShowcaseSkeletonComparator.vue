@@ -53,7 +53,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import SkeletonGallery from './SkeletonGallery.vue'
 import SkeletonBrand from './SkeletonBrand.vue'
 import SkeletonShop from './SkeletonShop.vue'
@@ -70,13 +70,17 @@ const TAB_LABEL_KEYS: Readonly<Record<SkeletonId, string>> = {
   shop: 'showcasePreview.tabs.shop'
 }
 
-/** 默认消费本目录脱敏素材；也接受外部注入同形状素材（测试用） */
-withDefaults(
-  defineProps<{ sample?: ShowcaseSampleData }>(),
-  { sample: () => SHOWCASE_SAMPLE }
+/** 默认消费本目录脱敏素材；也接受外部注入同形状素材与可选受控骨架 id */
+const props = withDefaults(
+  defineProps<{ sample?: ShowcaseSampleData; modelValue?: SkeletonId }>(),
+  { sample: () => SHOWCASE_SAMPLE, modelValue: undefined }
 )
+const emit = defineEmits<{ 'update:modelValue': [value: SkeletonId] }>()
 
-const activeId = ref<SkeletonId>('gallery')
+const activeId = ref<SkeletonId>(props.modelValue ?? 'gallery')
+watch(() => props.modelValue, (v) => {
+  if (v && v !== activeId.value) activeId.value = v
+})
 const motionOff = ref(false)
 
 const tabRefs: (HTMLButtonElement | null)[] = []
@@ -86,6 +90,7 @@ function setTabRef(index: number, el: unknown) {
 
 function activate(id: SkeletonId): void {
   activeId.value = id
+  emit('update:modelValue', id)
 }
 
 /** 方向键 / Home / End 在 tablist 内移动焦点（无障碍键盘切换路径） */
@@ -100,7 +105,7 @@ function onTablistKeydown(event: KeyboardEvent): void {
   event.preventDefault()
   const targetId = TAB_IDS[next]
   if (targetId === undefined) return
-  activeId.value = targetId
+  activate(targetId)
   tabRefs[next]?.focus()
 }
 </script>
