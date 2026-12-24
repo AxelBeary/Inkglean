@@ -513,8 +513,12 @@ const { deadlineChip, deadlinePicker, disableDeadlineDate, disableStartDateDate,
   useOrderDeadline({ order, routeId, applyOrder: applyMutatedOrder, onConflict: loadOrder })
 
 // ─── REQ-045 W7B（I20/I24）：保存三件套走 changeDeadline（M-9 统一写入口）；脱敏摘要先取后弹，失败明示不静默（在途防连点） ───
-function onSaveDeadline(payload: { deadline: string | null; orderTimezone: string | null; dateNote: string | null }) {
-  changeDeadline(payload.deadline, { orderTimezone: payload.orderTimezone, dateNote: payload.dateNote })
+function onSaveDeadline(payload: { deadline: string | null; orderTimezone: string | null; confirmedDeliveryDate?: string | null; dateNote: string | null }) {
+  changeDeadline(payload.deadline, {
+    orderTimezone: payload.orderTimezone,
+    dateNote: payload.dateNote,
+    ...(payload.confirmedDeliveryDate !== undefined ? { confirmedDeliveryDate: payload.confirmedDeliveryDate } : {})
+  })
 }
 const summaryDialogVisible = ref(false)
 const orderSummary = ref<DesensitizedOrderSummaryV1 | null>(null)

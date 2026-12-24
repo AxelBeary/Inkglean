@@ -10,6 +10,8 @@ export interface ManualOrderFormFields {
   priority: string
   deadline: string | null
   startDate: string | null
+  buyerExpectedDate?: string | null
+  orderTimezone?: string | null
   clientNotify: boolean
 }
 
@@ -37,6 +39,8 @@ export interface ManualDraftShape {
     priority?: string
     deadline?: string | null
     startDate?: string | null
+    buyerExpectedDate?: string | null
+    orderTimezone?: string | null
     clientNotify?: boolean
   }
   styleState?: {
@@ -62,6 +66,8 @@ export function hasDraftContent(form: ManualOrderFormFields, r: RightDraftState,
     || !!form.clientName.trim()
     || !!form.deadline
     || !!form.startDate
+    || !!form.buyerExpectedDate
+    || !!form.orderTimezone
     || form.priority !== 'medium'
     || form.clientNotify
     || Object.values(r.addonSelections || {}).some(s => s && (s.toggled || s.quantity > 0))
@@ -83,6 +89,8 @@ export function buildDraftSnapshot(form: ManualOrderFormFields, r: RightDraftSta
       priority: form.priority,
       deadline: form.deadline,
       startDate: form.startDate,
+      ...(form.buyerExpectedDate ? { buyerExpectedDate: form.buyerExpectedDate } : {}),
+      ...(form.orderTimezone ? { orderTimezone: form.orderTimezone } : {}),
       clientNotify: form.clientNotify
     },
     // SPEC-PRICE-2: 三步走状态（styleId/sizeId/普通增项勾选/用途/加急）

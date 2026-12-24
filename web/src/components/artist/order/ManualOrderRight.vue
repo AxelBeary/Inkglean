@@ -271,6 +271,8 @@ const note = defineModel('note', { type: String, default: '' })
 const priority = defineModel('priority', { type: String, default: 'medium' })
 const deadline = defineModel('deadline', { type: String, default: null })
 const startDate = defineModel('startDate', { type: String, default: null })
+const buyerExpectedDate = defineModel<string | null>('buyerExpectedDate', { default: null })
+const orderTimezone = defineModel<string | null>('orderTimezone', { default: null })
 const clientNotify = defineModel('clientNotify', { type: Boolean, default: false })
 
 const { t } = useI18n()
@@ -498,9 +500,9 @@ async function submit() {
         priority: priority.value as OrderPriority,
         clientNotify: clientNotify.value,
         references: props.uploadedRefs,
-        // #188-9 收尾：无偿单显式声明（服务端据此保留档位、跳过全部金额写入）
         ...(isFreeOrder.value ? { freeOrder: true } : {}),
-        // 画风结构化字段（后端验证；普通单由引擎算价，无偿单只留档位）
+        ...(orderTimezone.value?.trim() ? { orderTimezone: orderTimezone.value.trim() } : {}),
+        ...(buyerExpectedDate.value ? { buyerExpectedDate: buyerExpectedDate.value } : {}),
         ...styleFields
       },
       { headers: { 'idempotency-key': idemKey, ...(anonToken ? { 'x-anon-token': anonToken } : {}) } }

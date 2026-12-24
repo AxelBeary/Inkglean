@@ -145,7 +145,10 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
     // 2026-11-29 整改：B 出境单独同意（PIPL 39 条）——必须在第 3 步参考图上传区显式勾选，
     // 未勾时上传按钮与粘贴入口禁用；服务端要求字面 true（400 CROSS_BORDER_NOT_AGREED）
     crossBorderAgreed: false,
-    discountCode: '' // v0.31 F3: 折扣码（验证通过后随订单提交，后端负责真正扣减）
+    discountCode: '', // v0.31 F3: 折扣码（验证通过后随订单提交，后端负责真正扣减）
+    // REQ-045 三轨日期：严格留空，绝不从设备时区静默预填
+    buyerExpectedDate: null as string | null,
+    orderTimezone: null as string | null
   })
 
   // ─── 校验规则 ───
@@ -448,7 +451,9 @@ export function useOrderForm(subdomain: string, formRef: Ref<OrderFormRefLike | 
         // 没有它，服务端照写 agreement_version/agreed_at 等于伪造同意记录（PR #126 审计 BLOCKER-1）。
         termsAgreed: form.termsAgreed === true,
         crossBorderAgreed: form.crossBorderAgreed === true,
-        consentLocale: locale.value === 'en' ? 'en' : 'zh-CN'
+        consentLocale: locale.value === 'en' ? 'en' : 'zh-CN',
+        ...(form.orderTimezone?.trim() ? { orderTimezone: form.orderTimezone.trim() } : {}),
+        ...(form.buyerExpectedDate ? { buyerExpectedDate: form.buyerExpectedDate } : {})
       }, {
         headers: {
           'idempotency-key': submitIdemKey,

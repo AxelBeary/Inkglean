@@ -89,6 +89,12 @@
       <p class="paste-hint">{{ t('upload.pasteHint') }}</p>
     </el-form-item>
 
+    <!-- REQ-045 三轨日期：买家可选填期望交付日与显式订单时区（默认留空，不推算设备时区） -->
+    <OrderDateTimezoneFields
+      v-model:buyer-expected-date="buyerExpectedDate"
+      v-model:order-timezone="orderTimezone"
+    />
+
     <!-- 流程与收款预览（R1: 保持原位，增加修改说明告示） -->
     <el-form-item v-if="workflowStages.length || revisionNote" :label="t('orderForm.workflowLabel')">
       <WorkflowOverviewStrip v-if="workflowStages.length" :stages="workflowStages" />
@@ -113,6 +119,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { Plus, InfoFilled } from '@element-plus/icons-vue'
 import WorkflowOverviewStrip from '../../../components/shared/WorkflowOverviewStrip.vue'
+import OrderDateTimezoneFields from '../../../components/shared/OrderDateTimezoneFields.vue'
 import ComplianceNote from '../../../components/client/ComplianceNote.vue'
 import { useDropGuard } from '../../../composables/useDropGuard'
 import { MAX_IMAGE_COUNT } from '../../../constants/upload'
@@ -152,6 +159,10 @@ const refFileList = defineModel<RefFileItem[]>('refFileList', { default: () => [
 
 /** B 出境单独同意（父层 form.crossBorderAgreed；未勾时上传/粘贴入口禁用） */
 const crossBorderAgreed = defineModel<boolean>('crossBorderAgreed', { default: false })
+
+/** REQ-045：买家期望交付日与显式订单时区（可选，默认 null） */
+const buyerExpectedDate = defineModel<string | null>('buyerExpectedDate', { default: null })
+const orderTimezone = defineModel<string | null>('orderTimezone', { default: null })
 
 /** 《多了解一点》四要素展开（默认收起；不落库，纯展示态） */
 const expanded = ref(false)

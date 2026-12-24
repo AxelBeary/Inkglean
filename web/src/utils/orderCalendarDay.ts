@@ -1,3 +1,9 @@
+/** 常用 IANA 订单时区选项（全端单源，供下单页与订单日期卡共用；allow-create 支持自填其他合法 IANA 时区） */
+export const COMMON_ORDER_TIMEZONES = [
+  'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Taipei',
+  'America/Los_Angeles', 'America/New_York', 'Europe/London', 'UTC'
+] as const
+
 /** 新版 Intl 也接受 +08 等固定偏移，订单要求明确的命名时区。 */
 export function orderDayFormatter(timeZone: string | null | undefined) {
   if (!timeZone || timeZone.length > 64 || !/^[A-Za-z][A-Za-z0-9_+\-/]*$/.test(timeZone)) return null

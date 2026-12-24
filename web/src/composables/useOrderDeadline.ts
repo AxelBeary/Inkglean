@@ -83,7 +83,7 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
 
   // 保存日期说明的成功回执，普通自动保存不能清掉尚未提交的输入。
   const deadlineSaveSeq = ref(0)
-  type DeadlineExtra = { orderTimezone?: string | null; dateNote?: string | null }
+  type DeadlineExtra = { orderTimezone?: string | null; confirmedDeliveryDate?: string | null; dateNote?: string | null }
   let pending: { day: string | null; extra?: DeadlineExtra } | null = null
 
   // 只改时区或说明时，保留排期板写入的完整时刻，避免额外产生改期记录。

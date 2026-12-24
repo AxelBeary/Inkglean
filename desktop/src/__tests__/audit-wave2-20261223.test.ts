@@ -43,4 +43,14 @@ describe('Desktop Audit Wave 2 回归（2026-12-23）', () => {
     expect(resolved).toBe('asset:/cache/a.png')
     expect(dbMock.select).toHaveBeenCalledTimes(1)
   })
+
+  it('tauri.conf.json 将 assetProtocol.scope 收窄到 $APPDATA/img-cache/**，不暴露 local.db 与 secrets', async () => {
+    const fs = await import('node:fs')
+    const path = await import('node:path')
+    const raw = fs.readFileSync(path.resolve(process.cwd(), 'src-tauri/tauri.conf.json'), 'utf8')
+    const conf = JSON.parse(raw) as { app?: { security?: { assetProtocol?: { scope?: string[] } } } }
+    const scope = conf.app?.security?.assetProtocol?.scope ?? []
+    expect(scope).toEqual(['$APPDATA/img-cache/**'])
+    expect(scope).not.toContain('$APPDATA/**')
+  })
 })

@@ -35,6 +35,8 @@
           v-model:priority="form.priority"
           v-model:deadline="form.deadline"
           v-model:startDate="form.startDate"
+          v-model:buyerExpectedDate="form.buyerExpectedDate"
+          v-model:orderTimezone="form.orderTimezone"
           v-model:clientNotify="form.clientNotify"
           :qq-valid="qqValid"
           :qq-history="qqHistory"
@@ -55,6 +57,8 @@
           v-model:priority="form.priority"
           v-model:deadline="form.deadline"
           v-model:startDate="form.startDate"
+          v-model:buyerExpectedDate="form.buyerExpectedDate"
+          v-model:orderTimezone="form.orderTimezone"
           v-model:clientNotify="form.clientNotify"
           :styles="styles"
           :pricing-data="(pricingData as unknown as Record<string, unknown> | undefined)"
@@ -204,6 +208,8 @@ const form = reactive({
   priority: 'medium',
   deadline: null as string | null,
   startDate: null as string | null,
+  buyerExpectedDate: null as string | null,
+  orderTimezone: null as string | null,
   clientNotify: false
 })
 
@@ -410,6 +416,8 @@ function resetForm() {
   form.priority = 'medium'
   form.deadline = null
   form.startDate = null
+  form.buyerExpectedDate = null
+  form.orderTimezone = null
   form.clientNotify = false
   // REQ-015 新增状态重置
   qqHistory.value = []
@@ -508,6 +516,8 @@ function applyDraft(draft: ManualDraftShape) {
   form.priority = f.priority || 'medium'
   form.deadline = f.deadline || null
   form.startDate = f.startDate || null
+  form.buyerExpectedDate = f.buyerExpectedDate || null
+  form.orderTimezone = f.orderTimezone || null
   form.clientNotify = !!f.clientNotify
 
   // 右栏状态回填（三步走/用途加急/自定义增项/手输价；旧草稿中的 tierId/倍率字段静默忽略）
