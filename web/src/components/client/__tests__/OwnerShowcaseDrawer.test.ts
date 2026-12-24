@@ -78,11 +78,36 @@ describe('OwnerShowcaseDrawer（就地门面编辑与草稿隔离）', () => {
     expect(wrapper.emitted('published')).toHaveLength(1)
 
     // 再修改一次后放弃草稿，preview-change 复位为 null
-    await folioBtn.trigger('click')
+    const classicBtn = wrapper.findAll('.ose-chip').find(b => b.text().trim() === 'classic')!
+    await classicBtn.trigger('click')
     const discardBtn = wrapper.findAll('.ose-btn').find(b => b.text().trim() === 'showcaseEditor.discardDraft')!
     await discardBtn.trigger('click')
     await flushPromises()
     expect(apiMock.discardShowcaseDraft).toHaveBeenCalledTimes(1)
     expect(wrapper.emitted('preview-change')?.at(-1)).toEqual([null])
+  })
+
+  it('保存已加载草稿时保留强调色与空模块，并发送 revision', async () => {
+    const draft = { v: 1, skeleton: 'brand', blocks: [], templateId: 'folio', paletteId: 'ink', accentColor: '#123456' }
+    apiMock.getShowcase.mockResolvedValue({ published: null, draft, hasDraft: true, revision: 'a'.repeat(64) })
+    const wrapper = mount(OwnerShowcaseDrawer, {
+      props: { status: 'open', templateId: 'classic', paletteId: 'paper', accentColor: '#abcdef' }
+    })
+    await flushPromises()
+    await wrapper.findAll('.ose-btn').find(button => button.text() === 'showcaseEditor.saveDraft')!.trigger('click')
+    await flushPromises()
+    expect(apiMock.saveShowcaseDraft).toHaveBeenCalledWith(draft, 'a'.repeat(64))
+  })
+
+  it('加载失败时禁止以默认配置发布', async () => {
+    apiMock.getShowcase.mockRejectedValue(new Error('offline'))
+    const wrapper = mount(OwnerShowcaseDrawer, {
+      props: { status: 'open', templateId: 'classic', paletteId: 'paper', accentColor: null }
+    })
+    await flushPromises()
+    const publish = wrapper.findAll('.ose-btn').find(button => button.text() === 'showcaseEditor.publish')!
+    expect(publish.attributes('disabled')).toBeDefined()
+    await publish.trigger('click')
+    expect(apiMock.publishShowcase).not.toHaveBeenCalled()
   })
 })

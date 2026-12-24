@@ -176,4 +176,108 @@ describe('REQ-045 Wave 5 (v91): 画师门面草稿与线上发布双态隔离', 
     expect(draft.accentColor).toBeUndefined()
     expect(draft.blocks).toEqual([{ id: 'ok', type: 'intro', span: 'half', hidden: false }])
   })
+
+  it('旧资料入口更新外观后，公开主页与已发布配置读取同一主列且旧版本失效', async () => {
+    const artist = seedArtist({ subdomain: 'liveappearance' })
+    const headers = { authorization: `Bearer ${tokenFor(artist)}` }
+    const published = await app.inject({
+      method: 'POST', url: '/api/artist/showcase/publish', headers,
+      payload: { skeleton: 'shop', blocks: [], templateId: 'folio', paletteId: 'moss', accentColor: '#356b69' }
+    })
+    expect(published.statusCode).toBe(200)
+    const revision = published.json().revision as string
+    const update = await app.inject({
+      method: 'PUT', url: '/api/artist/profile', headers,
+      payload: { templateId: 'classic', paletteId: 'ink', accentColor: '#3f5e80' }
+    })
+    expect(update.statusCode).toBe(200)
+    const state = (await app.inject({ method: 'GET', url: '/api/artist/showcase', headers })).json()
+    const live = (await app.inject({ method: 'GET', url: '/api/artists/liveappearance' })).json()
+    expect(state.published).toMatchObject({ templateId: 'classic', paletteId: 'ink', accentColor: '#3f5e80' })
+    expect(live.showcaseConfig).toEqual(state.published)
+    expect(state.revision).not.toBe(revision)
+    const stale = await app.inject({
+      method: 'POST', url: '/api/artist/showcase/publish', headers: { ...headers, 'if-match': revision }, payload: {}
+    })
+    expect(stale.statusCode).toBe(409)
+  })
+
+  it.each([{ typo: true }, { skeleton: 'brand' }, ['bad'], null])(
+    '非法发布载荷 %j 返回400并保留原有已发布态和草稿', async payload => {
+      const artist = seedArtist()
+      const headers = { authorization: `Bearer ${tokenFor(artist)}` }
+      await app.inject({
+        method: 'POST', url: '/api/artist/showcase/publish', headers,
+        payload: { skeleton: 'shop', blocks: [], templateId: 'folio' }
+      })
+      const saved = await app.inject({
+        method: 'PUT', url: '/api/artist/showcase/draft', headers,
+        payload: { skeleton: 'brand', blocks: [] }
+      })
+      const rejected = await app.inject({
+        method: 'POST', url: '/api/artist/showcase/publish',
+        headers: { ...headers, 'content-type': 'application/json' }, payload: JSON.stringify(payload)
+      })
+      expect(rejected.statusCode).toBe(400)
+      const after = await app.inject({ method: 'GET', url: '/api/artist/showcase', headers })
+      expect(after.json()).toEqual(saved.json())
+    }
+  )
+
+  it('不带body发布保留兼容行为，发布当前草稿', async () => {
+    const artist = seedArtist()
+    const headers = { authorization: `Bearer ${tokenFor(artist)}` }
+    await app.inject({
+      method: 'PUT', url: '/api/artist/showcase/draft', headers,
+      payload: { skeleton: 'brand', blocks: [] }
+    })
+    const published = await app.inject({ method: 'POST', url: '/api/artist/showcase/publish', headers })
+    expect(published.statusCode).toBe(200)
+    expect(published.json().published.skeleton).toBe('brand')
+    expect(published.json().draft).toBeNull()
+  })
+
+  it('草稿归一化生成的最终积木ID全部唯一且不超64字符', async () => {
+    const artist = seedArtist()
+    const headers = { authorization: `Bearer ${tokenFor(artist)}` }
+    const saved = await app.inject({
+      method: 'PUT', url: '/api/artist/showcase/draft', headers,
+      payload: {
+        skeleton: 'gallery',
+        blocks: ['x', 'x-3', 'x', 'x-1', 'x', 'y'.repeat(64), 'y'.repeat(64)].map(id => ({
+          id, type: 'intro', span: 'full', hidden: false
+        }))
+      }
+    })
+    expect(saved.statusCode).toBe(200)
+    const ids = (saved.json().draft.blocks as Array<{ id: string }>).map(block => block.id)
+    expect(new Set(ids).size).toBe(ids.length)
+    expect(ids.every(id => id.length <= 64)).toBe(true)
+  })
+
+  it.each(['save', 'publish', 'discard'] as const)('多端%s拒绝旧版本，保留其他窗口草稿并允许新版本重试', async action => {
+    const artist = seedArtist()
+    const headers = { authorization: `Bearer ${tokenFor(artist)}` }
+    const initial = (await app.inject({ method: 'GET', url: '/api/artist/showcase', headers })).json()
+    expect(initial.revision).toMatch(/^[0-9a-f]{64}$/)
+    const saved = await app.inject({
+      method: 'PUT', url: '/api/artist/showcase/draft', headers: { ...headers, 'if-match': initial.revision },
+      payload: { skeleton: 'brand', blocks: [] }
+    })
+    expect(saved.statusCode).toBe(200)
+    const state = saved.json()
+    const mutation = {
+      method: action === 'save' ? 'PUT' as const : action === 'publish' ? 'POST' as const : 'DELETE' as const,
+      url: `/api/artist/showcase/${action === 'publish' ? 'publish' : 'draft'}`,
+      ...(action === 'discard' ? {} : { payload: { skeleton: 'shop', blocks: [] } })
+    }
+    const stale = await app.inject({ ...mutation, headers: { ...headers, 'if-match': initial.revision } })
+    expect(stale.statusCode).toBe(409)
+    expect(stale.json().code).toBe('SHOWCASE_CONFLICT')
+    const after = await app.inject({ method: 'GET', url: '/api/artist/showcase', headers })
+    expect(after.json()).toEqual(state)
+    const retried = await app.inject({ ...mutation, headers: { ...headers, 'if-match': `"${state.revision}"` } })
+    expect(retried.statusCode).toBe(200)
+  })
+
 })

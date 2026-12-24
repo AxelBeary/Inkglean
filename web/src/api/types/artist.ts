@@ -105,6 +105,7 @@ export interface ShowcaseConfig {
 }
 
 export interface ArtistShowcaseState {
+  revision: string
   published: ShowcaseConfig | null
   draft: ShowcaseConfig | null
   hasDraft: boolean

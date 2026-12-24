@@ -23,7 +23,7 @@
         </template>
       </div>
       <div v-if="isOwner && !buyerView" class="showcase-links owner-inline-bar">
-        <button type="button" class="owner-inline-toggle" @click="inlineEditorOpen = !inlineEditorOpen">
+        <button type="button" class="owner-inline-toggle" @click="toggleInlineEditor">
           {{ $t(inlineEditorOpen ? 'showcaseEditor.closeBtn' : 'showcaseEditor.openBtn') }}
         </button>
         <span v-if="activeDraft" class="owner-draft-hint">{{ $t('showcaseEditor.draftPreviewHint') }}</span>
@@ -39,7 +39,7 @@
       :template-id="(artist as VisibleArtistProfile).templateId || 'classic'"
       :palette-id="(artist as VisibleArtistProfile).paletteId || 'paper'"
       :accent-color="(artist as VisibleArtistProfile).accentColor ?? null"
-      @close="inlineEditorOpen = false"
+      @close="closeInlineEditor"
       @status-updated="onOwnerStatusUpdated"
       @preview-change="draftPreview = $event"
       @published="onOwnerShowcasePublished"
@@ -49,6 +49,20 @@
     <div v-else-if="artist?.status === 'hidden'" class="hidden-state">
       <p>{{ $t('artistHome.hidden') }}</p>
     </div>
+    <ShowcaseConfigRenderer
+      v-else-if="artist && effectiveShowcaseConfig"
+      :config="effectiveShowcaseConfig"
+      :artist="displayArtist as VisibleArtistProfile"
+      :tiers="pricingTiers"
+      :styles="styles"
+      :artworks="artworks"
+      :workflow-stages="workflowStages"
+      :subdomain="subdomain"
+      :gallery="galleryData"
+      :platforms="platforms"
+      :rules="rules"
+      :sanitized-rules="sanitizedRules"
+    />
     <component
       v-else-if="artist"
       :is="templateComponent"
@@ -85,6 +99,7 @@
 <script setup lang="ts">
 import { ref, reactive, computed, provide, onMounted, onUnmounted, watch, defineAsyncComponent } from 'vue'
 import type { Component } from 'vue'
+import type { PricingTierLike } from './templates/types'
 import { useDirectoryCapability } from '../../composables/useDirectoryCapability'
 import { usePublicViewer } from '../../composables/usePublicViewer'
 import { linkedWorkKey } from '../../composables/linkedWork'
@@ -100,6 +115,7 @@ import { useArtistAccent } from '../../composables/useArtistAccent'
 import ClientFloatingActions from '../../components/client/ClientFloatingActions.vue'
 import ArtistBackToDirectory from '../../components/client/ArtistBackToDirectory.vue'
 const OwnerShowcaseDrawer = defineAsyncComponent(() => import('../../components/client/OwnerShowcaseDrawer.vue'))
+const ShowcaseConfigRenderer = defineAsyncComponent(() => import('./ShowcaseConfigRenderer.vue'))
 
 const { t } = useI18n()
 const route = useRoute()
@@ -117,6 +133,7 @@ const draftPreview = ref<ShowcaseConfig | null>(null)
 // 标签页重新可见时会短暂清空核验结果。同一位画师核验通过后仍处于买家视角。
 const buyerView = computed(() => isOwner.value && buyerRequested.value)
 const activeDraft = computed<ShowcaseConfig | null>(() => (isOwner.value && !buyerView.value ? draftPreview.value : null))
+const effectiveShowcaseConfig = computed<ShowcaseConfig | null>(() => activeDraft.value ?? (artist.value && 'showcaseConfig' in artist.value ? artist.value.showcaseConfig ?? null : null))
 watch(viewer, current => {
   if (current && !isOwner.value) {
     buyerRequested.value = false
@@ -143,6 +160,16 @@ function onOwnerShowcasePublished() {
   void loadProfile()
 }
 
+function closeInlineEditor() {
+  inlineEditorOpen.value = false
+  draftPreview.value = null
+}
+
+function toggleInlineEditor() {
+  if (inlineEditorOpen.value) closeInlineEditor()
+  else inlineEditorOpen.value = true
+}
+
 async function viewAsBuyer() {
   if (isPreview.value) await router.replace('/artist/' + subdomain)
   if (isOwner.value) buyerRequested.value = true
@@ -158,6 +185,7 @@ async function copyPublicLink() {
 }
 
 const tiers = ref<unknown[]>([])
+const pricingTiers = computed(() => tiers.value as PricingTierLike[])
 const styles = ref<PublicArtStyle[]>([]) // v0.32 REQ-023 Phase3: 画风列表（GET /public/styles/:subdomain）
 const artworks = ref<Array<Artwork | PublicGalleryArtwork>>([])
 const rules = ref('')
@@ -236,7 +264,7 @@ onUnmounted(() => {
 
 const paletteId = computed(() =>
   (previewPal.value as string | null)
-  || activeDraft.value?.paletteId
+  || effectiveShowcaseConfig.value?.paletteId
   || (artist.value as VisibleArtistProfile | null)?.paletteId
   || 'paper'
 )
@@ -249,7 +277,7 @@ const ctaRaised = ref(false)
 provide('ctaRaised', ctaRaised)
 
 // R49: 画师强调色在主页、下单和查单保持一致；离开公开流程时恢复访客当前偏好。
-const effectiveAccentPreview = computed(() => previewAccent.value ?? activeDraft.value?.accentColor ?? null)
+const effectiveAccentPreview = computed(() => previewAccent.value ?? effectiveShowcaseConfig.value?.accentColor ?? null)
 useArtistAccent(computed(() => (artist.value as VisibleArtistProfile | null)?.accentColor), effectiveAccentPreview)
 
 // ─── 模板注册表（defineAsyncComponent 自动处理懒加载）───

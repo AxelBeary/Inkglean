@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import type { Artist } from '../../types/entities.js'
@@ -43,6 +44,7 @@ export interface ArtistShowcaseState {
   published: ShowcaseConfig | null
   draft: ShowcaseConfig | null
   hasDraft: boolean
+  revision: string
 }
 
 const SKELETON_SET: ReadonlySet<string> = new Set(SHOWCASE_SKELETONS)
@@ -83,7 +85,12 @@ export function normalizeShowcaseConfig(raw: unknown): ShowcaseConfig {
       const rawId = typeof b.id === 'string' && b.id.trim().length > 0 && b.id.length <= 64
         ? b.id.trim()
         : `block-${i + 1}`
-      const id = seenIds.has(rawId) ? `${rawId}-${i + 1}` : rawId
+      let id = rawId
+      let suffixIndex = 1
+      while (seenIds.has(id)) {
+        const suffix = `-${suffixIndex++}`
+        id = `${rawId.slice(0, 64 - suffix.length)}${suffix}`
+      }
       seenIds.add(id)
       cleaned.push({
         id,
@@ -125,37 +132,61 @@ function parseStoredShowcase(raw: string | null | undefined): ShowcaseConfig | n
 }
 
 /** 公开端点只读已发布配置，绝不接触 showcase_draft */
-export function getPublishedShowcase(artist: Pick<Artist, 'showcase_published'>): ShowcaseConfig | null {
-  return parseStoredShowcase(artist.showcase_published)
+type ShowcaseRow = Pick<Artist, 'showcase_published' | 'showcase_draft' | 'template_id' | 'palette_id' | 'accent_color'>
+
+export function getPublishedShowcase(artist: Omit<ShowcaseRow, 'showcase_draft'>): ShowcaseConfig | null {
+  const published = parseStoredShowcase(artist.showcase_published)
+  if (!published) return null
+  // 原有资料编辑入口仍写主列，读取已发布态时以同一组主列为准。
+  return {
+    ...published,
+    templateId: artist.template_id || 'classic',
+    paletteId: artist.palette_id || 'paper',
+    accentColor: artist.accent_color ?? null
+  }
 }
 
 export function getShowcaseState(artistId: number): ArtistShowcaseState {
   const row = db.prepare(
-    'SELECT showcase_published, showcase_draft FROM artists WHERE id = ?'
-  ).get(artistId) as { showcase_published: string | null; showcase_draft: string | null } | undefined
+    'SELECT showcase_published, showcase_draft, template_id, palette_id, accent_color FROM artists WHERE id = ?'
+  ).get(artistId) as ShowcaseRow | undefined
   if (!row) throw new AppError(E.ARTIST_NOT_FOUND, 404)
-  const published = parseStoredShowcase(row.showcase_published)
+  const published = getPublishedShowcase(row)
   const draft = parseStoredShowcase(row.showcase_draft)
-  return { published, draft, hasDraft: draft !== null }
+  const revision = createHash('sha256').update(JSON.stringify(row)).digest('hex')
+  return { published, draft, hasDraft: draft !== null, revision }
 }
 
-/** 保存草稿：只写 showcase_draft，不触碰线上发布列与 template/palette/accent */
-export function saveShowcaseDraft(artistId: number, rawInput: unknown): ArtistShowcaseState {
-  const normalized = normalizeShowcaseConfig(rawInput)
-  normalized.updatedAt = new Date().toISOString()
-  db.prepare('UPDATE artists SET showcase_draft = ? WHERE id = ?')
-    .run(JSON.stringify(normalized), artistId)
-  return getShowcaseState(artistId)
-}
-
-/**
- * 发布草稿到线上（原子事务）：
- * - 若入参提供 config，则先归一化并以该份作为发布源；否则消费当前已存草稿。
- * - 将发布源写入 showcase_published、清空 showcase_draft，并把其中合法的 templateId/paletteId/accentColor 同步回主列。
- */
-export function publishShowcaseDraft(artistId: number, inlineConfig?: unknown): ArtistShowcaseState {
-  const tx = db.transaction(() => {
+/** 同步写事务内校验版本，避免多端编辑或旧资料页更新后被过期快照覆盖。 */
+function mutateShowcase(
+  artistId: number,
+  expectedRevision: string | undefined,
+  mutate: (state: ArtistShowcaseState) => void
+): ArtistShowcaseState {
+  return db.transaction(() => {
     const current = getShowcaseState(artistId)
+    if (expectedRevision !== undefined && expectedRevision !== current.revision
+      && expectedRevision !== `"${current.revision}"`) {
+      throw new AppError('SHOWCASE_CONFLICT', 409)
+    }
+    mutate(current)
+    return getShowcaseState(artistId)
+  }).immediate()
+}
+
+/** 保存草稿只写私密列，不触碰线上外观和已发布配置。 */
+export function saveShowcaseDraft(artistId: number, rawInput: unknown, expectedRevision?: string): ArtistShowcaseState {
+  return mutateShowcase(artistId, expectedRevision, () => {
+    const normalized = normalizeShowcaseConfig(rawInput)
+    normalized.updatedAt = new Date().toISOString()
+    db.prepare('UPDATE artists SET showcase_draft = ? WHERE id = ?')
+      .run(JSON.stringify(normalized), artistId)
+  })
+}
+
+/** 原子发布指定配置或已存草稿，同步线上外观主列并清空草稿。 */
+export function publishShowcaseDraft(artistId: number, inlineConfig?: unknown, expectedRevision?: string): ArtistShowcaseState {
+  return mutateShowcase(artistId, expectedRevision, current => {
     const source = inlineConfig !== undefined
       ? normalizeShowcaseConfig(inlineConfig)
       : current.draft ?? current.published
@@ -183,12 +214,11 @@ export function publishShowcaseDraft(artistId: number, inlineConfig?: unknown): 
     values.push(artistId)
     db.prepare(`UPDATE artists SET ${sets.join(', ')} WHERE id = ?`).run(...values)
   })
-  tx()
-  return getShowcaseState(artistId)
 }
 
-/** 放弃未发布草稿，保持线上已发布态不受影响 */
-export function discardShowcaseDraft(artistId: number): ArtistShowcaseState {
-  db.prepare('UPDATE artists SET showcase_draft = NULL WHERE id = ?').run(artistId)
-  return getShowcaseState(artistId)
+/** 放弃未发布草稿，保持线上已发布态不受影响。 */
+export function discardShowcaseDraft(artistId: number, expectedRevision?: string): ArtistShowcaseState {
+  return mutateShowcase(artistId, expectedRevision, () => {
+    db.prepare('UPDATE artists SET showcase_draft = NULL WHERE id = ?').run(artistId)
+  })
 }

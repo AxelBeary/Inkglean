@@ -33,74 +33,80 @@
     </div>
 
     <!-- 模板 / 配色 / 骨架草稿选择（仅本人本地预览，保存草稿不污染线上） -->
-    <div class="ose-grid">
-      <div class="ose-section">
-        <div class="ose-label">{{ t('showcaseEditor.templateLabel') }}</div>
-        <div class="ose-chips">
-          <button
-            v-for="tpl in TEMPLATE_OPTIONS"
-            :key="tpl"
-            type="button"
-            class="ose-chip"
-            :class="{ 'is-on': draftTemplateId === tpl }"
-            @click="onSelectTemplate(tpl)"
-          >
-            {{ tpl }}
-          </button>
+    <fieldset class="ose-fields" :disabled="!editable">
+      <div class="ose-grid">
+        <div class="ose-section">
+          <div class="ose-label">{{ t('showcaseEditor.templateLabel') }}</div>
+          <div class="ose-chips">
+            <button
+              v-for="tpl in TEMPLATE_OPTIONS"
+              :key="tpl"
+              type="button"
+              class="ose-chip"
+              :class="{ 'is-on': draftTemplateId === tpl }"
+              @click="onSelectTemplate(tpl)"
+            >
+              {{ tpl }}
+            </button>
+          </div>
+        </div>
+
+        <div class="ose-section">
+          <div class="ose-label">{{ t('showcaseEditor.paletteLabel') }}</div>
+          <div class="ose-chips">
+            <button
+              v-for="pal in PALETTE_OPTIONS"
+              :key="pal"
+              type="button"
+              class="ose-chip"
+              :class="{ 'is-on': draftPaletteId === pal }"
+              @click="onSelectPalette(pal)"
+            >
+              {{ pal }}
+            </button>
+          </div>
+        </div>
+
+        <div class="ose-section">
+          <div class="ose-label">{{ t('showcaseEditor.skeletonLabel') }}</div>
+          <div class="ose-chips">
+            <button
+              v-for="sk in SKELETON_OPTIONS"
+              :key="sk.id"
+              type="button"
+              class="ose-chip"
+              :class="{ 'is-on': draftSkeleton === sk.id }"
+              @click="onSelectSkeleton(sk.id)"
+            >
+              {{ t(sk.labelKey) }}
+            </button>
+          </div>
         </div>
       </div>
 
+      <!-- 积木顺序/占宽/显隐编辑（复用无障碍 BlockEditorControlsProto） -->
       <div class="ose-section">
-        <div class="ose-label">{{ t('showcaseEditor.paletteLabel') }}</div>
-        <div class="ose-chips">
-          <button
-            v-for="pal in PALETTE_OPTIONS"
-            :key="pal"
-            type="button"
-            class="ose-chip"
-            :class="{ 'is-on': draftPaletteId === pal }"
-            @click="onSelectPalette(pal)"
-          >
-            {{ pal }}
-          </button>
-        </div>
+        <div class="ose-label">{{ t('showcaseEditor.blocksLabel') }}</div>
+        <BlockEditorControlsProto :initial-blocks="initialEditorBlocks" @change="onBlocksChange" />
       </div>
-
-      <div class="ose-section">
-        <div class="ose-label">{{ t('showcaseEditor.skeletonLabel') }}</div>
-        <div class="ose-chips">
-          <button
-            v-for="sk in SKELETON_OPTIONS"
-            :key="sk.id"
-            type="button"
-            class="ose-chip"
-            :class="{ 'is-on': draftSkeleton === sk.id }"
-            @click="onSelectSkeleton(sk.id)"
-          >
-            {{ t(sk.labelKey) }}
-          </button>
-        </div>
-      </div>
-    </div>
-
-    <!-- 积木顺序/占宽/显隐编辑（复用无障碍 BlockEditorControlsProto） -->
-    <div class="ose-section">
-      <div class="ose-label">{{ t('showcaseEditor.blocksLabel') }}</div>
-      <BlockEditorControlsProto :initial-blocks="initialEditorBlocks" @change="onBlocksChange" />
+    </fieldset>
+    <div v-if="error" role="alert">
+      {{ t('showcaseEditor.saveFailed') }}
+      <button v-if="error === 'load' || error === 'conflict'" type="button" class="ose-btn" @click="load">{{ t('common.loadRetry') }}</button>
     </div>
 
     <footer class="ose-actions">
-      <button type="button" class="ose-btn" :disabled="busy" @click="onSaveDraft">
+      <button type="button" class="ose-btn" :disabled="!editable" @click="onSaveDraft">
         {{ t('showcaseEditor.saveDraft') }}
       </button>
-      <button type="button" class="ose-btn ose-btn--primary" :disabled="busy" @click="onPublish">
+      <button type="button" class="ose-btn ose-btn--primary" :disabled="!editable" @click="onPublish">
         {{ t('showcaseEditor.publish') }}
       </button>
       <button
         v-if="hasDraft || dirty"
         type="button"
         class="ose-btn ose-btn--danger"
-        :disabled="busy"
+        :disabled="!editable"
         @click="onDiscard"
       >
         {{ t('showcaseEditor.discardDraft') }}
@@ -110,10 +116,11 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { artistApi } from '../../api/index'
+import { useShowcaseEditor } from '../../composables/useShowcaseEditor'
 import type { ArtistStatus, ShowcaseBlockConfig, ShowcaseConfig, ShowcaseSkeletonId } from '../../api/types'
 import BlockEditorControlsProto from './showcase-preview/editor-controls/BlockEditorControlsProto.vue'
 import {
@@ -155,15 +162,22 @@ const SKELETON_OPTIONS: ReadonlyArray<{ id: ShowcaseSkeletonId; labelKey: string
 ]
 
 const currentStatus = ref<ArtistStatus>(props.status)
-const draftTemplateId = ref<string>(normalizeTemplate(props.templateId))
-const draftPaletteId = ref<string>(props.paletteId || 'paper')
-const draftSkeleton = ref<ShowcaseSkeletonId>('gallery')
-const initialEditorBlocks = ref<EditorBlock[]>(createDefaultBlocks())
-const currentBlocks = ref<ShowcaseBlockConfig[]>(toShowcaseBlockConfigs(initialEditorBlocks.value) as ShowcaseBlockConfig[])
-const hasDraft = ref(false)
-const dirty = ref(false)
-const busy = ref(false)
 const statusSaving = ref(false)
+
+const editor = useShowcaseEditor(() => ({
+  templateId: normalizeTemplate(props.templateId),
+  paletteId: props.paletteId || 'paper',
+  accentColor: props.accentColor,
+  skeleton: 'gallery'
+}))
+const { config, hasDraft, dirty, editable, preview, error, load, update, saveDraft, publish, discard } = editor
+const draftTemplateId = computed(() => normalizeTemplate(config.value.templateId || props.templateId))
+const draftPaletteId = computed(() => config.value.paletteId || props.paletteId || 'paper')
+const draftSkeleton = computed(() => config.value.skeleton)
+const initialEditorBlocks = ref<EditorBlock[]>(createDefaultBlocks())
+watch(config, value => {
+  if (!dirty.value) initialEditorBlocks.value = toEditorBlocksFromConfig(value.blocks)
+})
 
 function normalizeTemplate(raw: string): string {
   if (raw === 'default') return 'classic'
@@ -172,42 +186,13 @@ function normalizeTemplate(raw: string): string {
   return TEMPLATE_OPTIONS.includes(raw as (typeof TEMPLATE_OPTIONS)[number]) ? raw : 'classic'
 }
 
-function buildPayload(): ShowcaseConfig {
-  return {
-    v: 1,
-    skeleton: draftSkeleton.value,
-    blocks: currentBlocks.value,
-    templateId: draftTemplateId.value,
-    paletteId: draftPaletteId.value,
-    accentColor: props.accentColor
-  }
-}
-
-function emitPreview(): void {
-  dirty.value = true
-  emit('preview-change', buildPayload())
-}
-
-function applyServerConfig(cfg: ShowcaseConfig | null): void {
-  draftSkeleton.value = cfg?.skeleton ?? 'gallery'
-  draftTemplateId.value = normalizeTemplate(cfg?.templateId ?? props.templateId)
-  draftPaletteId.value = cfg?.paletteId ?? (props.paletteId || 'paper')
-  const editorList = cfg?.blocks?.length ? toEditorBlocksFromConfig(cfg.blocks) : createDefaultBlocks()
-  initialEditorBlocks.value = editorList
-  currentBlocks.value = toShowcaseBlockConfigs(editorList) as ShowcaseBlockConfig[]
-}
-
-onMounted(async () => {
-  try {
-    const state = await artistApi.getShowcase()
-    hasDraft.value = state.hasDraft
-    emit('draft-state', state.hasDraft)
-    const active = state.draft ?? state.published
-    applyServerConfig(active)
-    if (state.draft) emit('preview-change', state.draft)
-  } catch {
-    // 失败静默：抽屉保持本地默认配置，不影响页面
-  }
+watch(preview, value => emit('preview-change', value), { deep: true })
+watch(hasDraft, value => emit('draft-state', value))
+watch(error, value => {
+  if (value === 'save') ElMessage.error(t('showcaseEditor.saveFailed'))
+  else if (value === 'publish') ElMessage.error(t('showcaseEditor.publishFailed'))
+  else if (value === 'conflict') ElMessage.error(t('showcaseEditor.saveFailed'))
+  else if (value === 'load') ElMessage.error(t('showcaseEditor.saveFailed'))
 })
 
 async function onChangeStatus(next: ArtistStatus): Promise<void> {
@@ -226,77 +211,37 @@ async function onChangeStatus(next: ArtistStatus): Promise<void> {
 }
 
 function onSelectTemplate(tpl: string): void {
-  draftTemplateId.value = tpl
-  emitPreview()
+  update({ templateId: tpl })
 }
 
 function onSelectPalette(pal: string): void {
-  draftPaletteId.value = pal
-  emitPreview()
+  update({ paletteId: pal })
 }
 
 function onSelectSkeleton(sk: ShowcaseSkeletonId): void {
-  draftSkeleton.value = sk
-  emitPreview()
+  update({ skeleton: sk })
 }
 
 function onBlocksChange(blocks: readonly EditorBlock[]): void {
-  currentBlocks.value = toShowcaseBlockConfigs(blocks) as ShowcaseBlockConfig[]
-  emitPreview()
+  update({ blocks: toShowcaseBlockConfigs(blocks) as ShowcaseBlockConfig[] })
 }
 
 async function onSaveDraft(): Promise<void> {
-  busy.value = true
-  try {
-    const state = await artistApi.saveShowcaseDraft(buildPayload())
-    hasDraft.value = state.hasDraft
-    dirty.value = false
-    emit('draft-state', state.hasDraft)
-    if (state.draft) emit('preview-change', state.draft)
-    ElMessage.success(t('showcaseEditor.draftSaved'))
-  } catch {
-    ElMessage.error(t('showcaseEditor.saveFailed'))
-  } finally {
-    busy.value = false
-  }
+  await saveDraft()
 }
 
 async function onPublish(): Promise<void> {
-  busy.value = true
-  try {
-    const state = await artistApi.publishShowcase(buildPayload())
-    hasDraft.value = false
-    dirty.value = false
-    emit('draft-state', false)
-    emit('preview-change', null)
-    if (state.published) emit('published', state.published)
-    ElMessage.success(t('showcaseEditor.published'))
-  } catch {
-    ElMessage.error(t('showcaseEditor.publishFailed'))
-  } finally {
-    busy.value = false
-  }
+  const state = await publish()
+  if (state?.published) emit('published', state.published)
 }
 
 async function onDiscard(): Promise<void> {
-  busy.value = true
-  try {
-    const state = await artistApi.discardShowcaseDraft()
-    hasDraft.value = false
-    dirty.value = false
-    applyServerConfig(state.published)
-    emit('draft-state', false)
-    emit('preview-change', null)
-    ElMessage.success(t('showcaseEditor.discarded'))
-  } catch {
-    ElMessage.error(t('showcaseEditor.saveFailed'))
-  } finally {
-    busy.value = false
-  }
+  await discard()
 }
 </script>
 
 <style scoped>
+.ose-fields { display: grid; gap: 16px; padding: 0; margin: 0; border: 0; min-width: 0; }
 .ose-drawer {
   margin: 0 auto 12px;
   max-width: 1120px;

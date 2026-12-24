@@ -9,6 +9,35 @@ import * as showcaseService from './showcase-config.service.js'
  * - POST   /api/artist/showcase/publish — 发布草稿到线上（原子同步主列并清空草稿）
  * - DELETE /api/artist/showcase/draft  — 放弃未发布草稿
  */
+const publishBodySchema = {
+  type: 'object',
+  // 全局 AJV 会删除 additionalProperties:false 的字段，保留未知键才能拒绝误拼的空配置。
+  additionalProperties: true,
+  anyOf: [{ maxProperties: 0 }, { required: ['skeleton', 'blocks'] }],
+  properties: {
+    v: { type: 'integer', enum: [showcaseService.SHOWCASE_CONFIG_VERSION] },
+    skeleton: { type: 'string', enum: showcaseService.SHOWCASE_SKELETONS },
+    blocks: {
+      type: 'array',
+      maxItems: 24,
+      items: {
+        type: 'object',
+        required: ['id', 'type', 'span', 'hidden'],
+        properties: {
+          id: { type: 'string', minLength: 1, maxLength: 64 },
+          type: { type: 'string', enum: showcaseService.SHOWCASE_BLOCK_TYPES },
+          span: { type: 'string', enum: ['half', 'full'] },
+          hidden: { type: 'boolean' }
+        }
+      }
+    },
+    templateId: { type: 'string', enum: ['atelier', 'classic', 'gallery', 'folio'] },
+    paletteId: { type: 'string', enum: ['paper', 'ink', 'dusk', 'moss'] },
+    accentColor: { type: ['string', 'null'], pattern: '^#[0-9a-fA-F]{6}$' },
+    updatedAt: { type: 'string', maxLength: 40 }
+  }
+} as const
+
 export default async function showcaseRoutes(fastify: FastifyInstance) {
   fastify.get('/api/artist/showcase', { preHandler: requireAuth }, async (request: FastifyRequest) => {
     return showcaseService.getShowcaseState(request.artist.id)
@@ -23,16 +52,22 @@ export default async function showcaseRoutes(fastify: FastifyInstance) {
       }
     }
   }, async (request: FastifyRequest) => {
-    return showcaseService.saveShowcaseDraft(request.artist.id, request.body)
+    return showcaseService.saveShowcaseDraft(request.artist.id, request.body, request.headers['if-match'])
   })
 
-  fastify.post('/api/artist/showcase/publish', { preHandler: requireAuth }, async (request: FastifyRequest) => {
+  fastify.post('/api/artist/showcase/publish', {
+    preHandler: requireAuth,
+    preValidation: async (request: FastifyRequest) => {
+      if (request.body === undefined) request.body = {}
+    },
+    schema: { body: publishBodySchema }
+  }, async (request: FastifyRequest) => {
     const body = request.body as Record<string, unknown> | undefined
     const inlineConfig = body && typeof body === 'object' && Object.keys(body).length > 0 ? body : undefined
-    return showcaseService.publishShowcaseDraft(request.artist.id, inlineConfig)
+    return showcaseService.publishShowcaseDraft(request.artist.id, inlineConfig, request.headers['if-match'])
   })
 
   fastify.delete('/api/artist/showcase/draft', { preHandler: requireAuth }, async (request: FastifyRequest) => {
-    return showcaseService.discardShowcaseDraft(request.artist.id)
+    return showcaseService.discardShowcaseDraft(request.artist.id, request.headers['if-match'])
   })
 }

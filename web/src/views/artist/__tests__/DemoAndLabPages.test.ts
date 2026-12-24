@@ -69,8 +69,9 @@ describe('DemoOrderPage（自助演练单薄壳）', () => {
     apiMock.getShowcase.mockReset().mockResolvedValue({ published: null, draft: null, hasDraft: false })
   })
 
-  it('正常挂载：页面头 + 返回工作台 + 演练组件', () => {
+  it('正常挂载：页面头 + 返回工作台 + 演练组件', async () => {
     const wrapper = mountPage(DemoOrderPage)
+    await flushPromises()
     expect(wrapper.find('.stub-walkthrough').exists()).toBe(true)
     expect(wrapper.text()).toContain('menu.demoOrder')
   })
@@ -137,7 +138,7 @@ describe('ShowcaseLabPage（本地试样实验室）', () => {
   it('默认展示「三种门面骨架对比」页签（骨架对比器挂载）', () => {
     const wrapper = mountPage(ShowcaseLabPage)
     expect(wrapper.find('.stub-comparator').exists()).toBe(true)
-    expect(wrapper.find('.stub-blockproto').exists()).toBe(false)
+    expect(wrapper.find('[data-lab-panel="blocks"]').attributes('style')).toContain('display: none')
     const tabs = wrapper.findAll('button[role="tab"]')
     expect(tabs).toHaveLength(2)
     expect(tabs[0].attributes('aria-selected')).toBe('true')
@@ -151,13 +152,13 @@ describe('ShowcaseLabPage（本地试样实验室）', () => {
 
     await tabs[1].trigger('click')
     expect(wrapper.find('.stub-blockproto').exists()).toBe(true)
-    expect(wrapper.find('.stub-comparator').exists()).toBe(false)
+    expect(wrapper.find('[data-lab-panel="skeletons"]').attributes('style')).toContain('display: none')
     expect(tabs[1].attributes('aria-selected')).toBe('true')
     expect(tabs[0].attributes('aria-selected')).toBe('false')
 
     await tabs[0].trigger('click')
     expect(wrapper.find('.stub-comparator').exists()).toBe(true)
-    expect(wrapper.find('.stub-blockproto').exists()).toBe(false)
+    expect(wrapper.find('[data-lab-panel="blocks"]').attributes('style')).toContain('display: none')
   })
 
   it('支持保存门面草稿与发布线上门面', async () => {

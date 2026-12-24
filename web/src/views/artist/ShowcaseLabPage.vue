@@ -38,33 +38,37 @@
         {{ hasDraft || dirty ? t('showcaseEditor.hasDraft') : t('showcaseEditor.synced') }}
       </span>
       <div class="slp-sync-actions">
-        <button type="button" class="slp-action" :disabled="busy" @click="onSaveDraft">
+        <button type="button" class="slp-action" :disabled="!editable" @click="onSaveDraft">
           {{ t('showcaseEditor.saveDraft') }}
         </button>
-        <button type="button" class="slp-action slp-action--primary" :disabled="busy" @click="onPublish">
+        <button type="button" class="slp-action slp-action--primary" :disabled="!editable" @click="onPublish">
           {{ t('showcaseEditor.publish') }}
         </button>
-        <button v-if="hasDraft || dirty" type="button" class="slp-action slp-action--danger" :disabled="busy" @click="onDiscard">
+        <button v-if="hasDraft || dirty" type="button" class="slp-action slp-action--danger" :disabled="!editable" @click="onDiscard">
           {{ t('showcaseEditor.discardDraft') }}
         </button>
       </div>
     </div>
 
-    <div v-if="activeTab === 'skeletons'" class="slp-panel" role="tabpanel" data-lab-panel="skeletons">
-      <ShowcaseSkeletonComparator v-model="selectedSkeleton" />
+    <div v-if="error" role="alert">
+      {{ t('showcaseEditor.saveFailed') }}
+      <button v-if="error === 'load' || error === 'conflict'" type="button" class="slp-action" @click="load">{{ t('common.loadRetry') }}</button>
     </div>
-    <div v-else class="slp-panel" role="tabpanel" data-lab-panel="blocks">
-      <BlockEditorControlsProto :initial-blocks="initialBlocks" @change="onBlocksChange" />
-    </div>
+    <fieldset :disabled="!editable" class="slp-fields">
+      <div v-show="activeTab === 'skeletons'" class="slp-panel" role="tabpanel" data-lab-panel="skeletons">
+        <ShowcaseSkeletonComparator :model-value="config.skeleton" @update:model-value="update({ skeleton: $event })" />
+      </div>
+      <div v-show="activeTab === 'blocks'" class="slp-panel" role="tabpanel" data-lab-panel="blocks">
+        <BlockEditorControlsProto :initial-blocks="editorBlocks" @change="onBlocksChange" />
+      </div>
+    </fieldset>
   </section>
 </template>
 
 <script setup lang="ts">
-import { onMounted, onUnmounted, ref, watch } from 'vue'
+import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { ElMessage } from 'element-plus'
-import { artistApi } from '../../api/index'
-import type { ShowcaseBlockConfig, ShowcaseConfig, ShowcaseSkeletonId } from '../../api/types'
+import { useShowcaseEditor } from '../../composables/useShowcaseEditor'
 import ShowcaseSkeletonComparator from '../../components/client/showcase-preview/ShowcaseSkeletonComparator.vue'
 import BlockEditorControlsProto from '../../components/client/showcase-preview/editor-controls/BlockEditorControlsProto.vue'
 import {
@@ -76,99 +80,33 @@ import {
 
 const { t } = useI18n()
 const activeTab = ref<'skeletons' | 'blocks'>('skeletons')
-const selectedSkeleton = ref<ShowcaseSkeletonId>('gallery')
-const initialBlocks = ref<EditorBlock[]>(createDefaultBlocks())
-const currentBlocks = ref<ShowcaseBlockConfig[]>(toShowcaseBlockConfigs(initialBlocks.value) as ShowcaseBlockConfig[])
-const hasDraft = ref(false)
-const dirty = ref(false)
-const busy = ref(false)
-let disposed = false
-let hydrating = false
+const editor = useShowcaseEditor()
+const { config, hasDraft, dirty, editable, error, load, update, saveDraft, publish, discard } = editor
+const editorBlocks = ref<EditorBlock[]>(createDefaultBlocks())
 
-function applyConfig(cfg: ShowcaseConfig | null): void {
-  hydrating = true
-  selectedSkeleton.value = cfg?.skeleton ?? 'gallery'
-  const editorList = cfg?.blocks?.length ? toEditorBlocksFromConfig(cfg.blocks) : createDefaultBlocks()
-  initialBlocks.value = editorList
-  currentBlocks.value = toShowcaseBlockConfigs(editorList) as ShowcaseBlockConfig[]
-  hydrating = false
-}
-
-watch(selectedSkeleton, () => {
-  if (!hydrating) dirty.value = true
+watch(config, value => {
+  if (!dirty.value) editorBlocks.value = toEditorBlocksFromConfig(value.blocks)
 })
 
 function onBlocksChange(blocks: readonly EditorBlock[]): void {
-  currentBlocks.value = toShowcaseBlockConfigs(blocks) as ShowcaseBlockConfig[]
-  dirty.value = true
+  update({ blocks: toShowcaseBlockConfigs(blocks) as import('../../api/types').ShowcaseConfig['blocks'] })
 }
-
-function buildPayload(): ShowcaseConfig {
-  return {
-    v: 1,
-    skeleton: selectedSkeleton.value,
-    blocks: currentBlocks.value
-  }
-}
-
-onMounted(async () => {
-  try {
-    const state = await artistApi.getShowcase()
-    if (disposed) return
-    hasDraft.value = state.hasDraft
-    applyConfig(state.draft ?? state.published)
-  } catch {
-    // 加载失败时静默保持默认本地试样
-  }
-})
-
-onUnmounted(() => { disposed = true })
 
 async function onSaveDraft(): Promise<void> {
-  busy.value = true
-  try {
-    const state = await artistApi.saveShowcaseDraft(buildPayload())
-    hasDraft.value = state.hasDraft
-    dirty.value = false
-    ElMessage.success(t('showcaseEditor.draftSaved'))
-  } catch {
-    ElMessage.error(t('showcaseEditor.saveFailed'))
-  } finally {
-    busy.value = false
-  }
+  await saveDraft()
 }
 
 async function onPublish(): Promise<void> {
-  busy.value = true
-  try {
-    await artistApi.publishShowcase(buildPayload())
-    hasDraft.value = false
-    dirty.value = false
-    ElMessage.success(t('showcaseEditor.published'))
-  } catch {
-    ElMessage.error(t('showcaseEditor.publishFailed'))
-  } finally {
-    busy.value = false
-  }
+  await publish()
 }
 
 async function onDiscard(): Promise<void> {
-  busy.value = true
-  try {
-    const state = await artistApi.discardShowcaseDraft()
-    hasDraft.value = false
-    dirty.value = false
-    applyConfig(state.published)
-    ElMessage.success(t('showcaseEditor.discarded'))
-  } catch {
-    ElMessage.error(t('showcaseEditor.saveFailed'))
-  } finally {
-    busy.value = false
-  }
+  await discard()
 }
 </script>
 
 <style scoped>
+.slp-fields { padding: 0; margin: 0; border: 0; min-width: 0; }
 /* 桥接画师纸墨 token 到子组件消费的 --pal-* 命名空间，
    消除墨黑主题下的纯白胶囊工具条与浅色主题下标签白字白底问题 */
 .slp {

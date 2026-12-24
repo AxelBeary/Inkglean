@@ -1,5 +1,4 @@
 /* eslint-disable no-console -- 迁移脚本按约定豁免 */
-import { backupDbBeforeMigration } from '../migrate.js'
 import type { ColumnInfo, Migration } from './types.js'
 
 /**
@@ -9,19 +8,16 @@ import type { ColumnInfo, Migration } from './types.js'
  * - showcase_published：已发布的门面配置 JSON（骨架 + 积木排序/显隐/占宽；公开主页只读此列）
  * - showcase_draft：未发布草稿 JSON（仅画师本人工作台 / 就地编辑态可读，公开端点永不泄露）
  *
- * 幂等：PRAGMA table_info 逐列检查；必须 noTransaction（backupDbBeforeMigration 依赖 VACUUM INTO）。
+ * 幂等：PRAGMA table_info 逐列检查。新增可空列由迁移调度器的原子事务统一保护。
  */
 export const migration: Migration = {
   version: 91,
   name: 'artists_showcase_draft',
-  noTransaction: true,
   up(database) {
     const cols = database.prepare('PRAGMA table_info(artists)').all() as ColumnInfo[]
     const hasPublished = cols.some(c => c.name === 'showcase_published')
     const hasDraft = cols.some(c => c.name === 'showcase_draft')
     if (hasPublished && hasDraft) return
-
-    backupDbBeforeMigration(91, database)
 
     if (!hasPublished) {
       database.exec('ALTER TABLE artists ADD COLUMN showcase_published TEXT DEFAULT NULL')
