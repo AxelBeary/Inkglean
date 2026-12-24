@@ -45,9 +45,11 @@
 
     <!-- 当前骨架：三种组件消费同一份脱敏素材 -->
     <div class="skc-panel" role="tabpanel" :data-active-skeleton="activeId">
-      <SkeletonGallery v-if="activeId === 'gallery'" :sample="sample" />
-      <SkeletonBrand v-else-if="activeId === 'brand'" :sample="sample" />
-      <SkeletonShop v-else :sample="sample" />
+      <Transition name="skc-swap" mode="out-in">
+        <SkeletonGallery v-if="activeId === 'gallery'" key="gallery" :sample="sample" />
+        <SkeletonBrand v-else-if="activeId === 'brand'" key="brand" :sample="sample" />
+        <SkeletonShop v-else key="shop" :sample="sample" />
+      </Transition>
     </div>
   </div>
 </template>
@@ -145,8 +147,10 @@ function onTablistKeydown(event: KeyboardEvent): void {
   color: var(--pal-text-dim);
   font-size: var(--fs-body);
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
+.skc-tab:active { transform: scale(0.98); }
 .skc-tab.is-active { background: var(--color-primary); color: var(--pal-surface); }
 .skc-tab:focus-visible { outline: 2px solid var(--color-primary); outline-offset: 2px; }
 
@@ -163,13 +167,24 @@ function onTablistKeydown(event: KeyboardEvent): void {
 .skc-motion[aria-pressed='true'] { border-color: var(--color-primary); color: var(--color-primary); }
 
 .skc-panel { overflow-x: clip; }
+.skc-swap-enter-active,
+.skc-swap-leave-active {
+  transition: opacity var(--dur-mid, 0.25s) var(--ease-out, cubic-bezier(.22, 1, .36, 1)),
+    transform var(--dur-mid, 0.25s) var(--ease-out, cubic-bezier(.22, 1, .36, 1));
+}
+.skc-swap-enter-from { opacity: 0; transform: translateY(6px); }
+.skc-swap-leave-to { opacity: 0; transform: translateY(-4px); }
 
 /* 无障碍：系统减少动态效果 / 站点级 [data-reduce-motion] / 本原型开关 */
 @media (prefers-reduced-motion: reduce) {
-  .skc-tab { transition: none; }
+  .skc-tab, .skc-swap-enter-active, .skc-swap-leave-active { transition: none; }
 }
-:global(html[data-reduce-motion]) .skc-tab { transition: none; }
-[data-motion='off'] .skc-tab { transition: none; }
+:global(html[data-reduce-motion]) .skc-tab,
+:global(html[data-reduce-motion]) .skc-swap-enter-active,
+:global(html[data-reduce-motion]) .skc-swap-leave-active { transition: none; }
+[data-motion='off'] .skc-tab,
+[data-motion='off'] .skc-swap-enter-active,
+[data-motion='off'] .skc-swap-leave-active { transition: none; }
 
 /* 响应式：768 以下头部纵排；390 以下更紧凑 */
 @media (max-width: 768px) {

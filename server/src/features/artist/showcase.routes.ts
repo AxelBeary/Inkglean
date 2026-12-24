@@ -70,4 +70,20 @@ export default async function showcaseRoutes(fastify: FastifyInstance) {
   fastify.delete('/api/artist/showcase/draft', { preHandler: requireAuth }, async (request: FastifyRequest) => {
     return showcaseService.discardShowcaseDraft(request.artist.id, request.headers['if-match'])
   })
+
+  fastify.post('/api/artist/showcase/history/:historyId/restore', {
+    preHandler: requireAuth,
+    schema: {
+      params: {
+        type: 'object',
+        required: ['historyId'],
+        properties: {
+          historyId: { type: 'string', minLength: 1, maxLength: 64 }
+        }
+      }
+    }
+  }, async (request: FastifyRequest) => {
+    const { historyId } = request.params as { historyId: string }
+    return showcaseService.restoreShowcaseHistoryToDraft(request.artist.id, historyId, request.headers['if-match'])
+  })
 }

@@ -123,9 +123,30 @@ export interface HealthCheckItem {
   detail: Record<string, unknown>
 }
 
+export type BusinessProbeId = 'showcase' | 'order' | 'track' | 'upload' | 'delivery'
+export type BusinessProbeStatus = 'operational' | 'degraded' | 'outage' | 'disabled'
+export type OverallServiceStatus = 'operational' | 'degraded' | 'outage'
+
+export interface BusinessProbeItem {
+  id: BusinessProbeId
+  status: BusinessProbeStatus
+  latencyMs: number
+  checkedAt: string
+  source: 'in-app-probe'
+  detail?: Record<string, unknown>
+}
+
+export interface PublicStatusSnapshot {
+  status: OverallServiceStatus
+  checkedAt: string
+  source: 'in-app-probe'
+  services: Array<{ id: BusinessProbeId; status: BusinessProbeStatus; latencyMs: number }>
+}
+
 /** GET /admin/health 响应 */
 export interface HealthResult {
   checks: HealthCheckItem[]
+  businessProbes?: BusinessProbeItem[]
   timestamp: string
 }
 

@@ -8,6 +8,8 @@ import { mount, flushPromises } from '@vue/test-utils'
 const h = vi.hoisted(() => ({
   getProfile: vi.fn(),
   updateProfile: vi.fn(),
+  getShowcase: vi.fn(),
+  saveShowcaseDraft: vi.fn(),
   getDashboardPrefs: vi.fn(),
   putDashboardPrefs: vi.fn(),
   msgSuccess: vi.fn(),
@@ -33,6 +35,8 @@ vi.mock('../../../api/index.js', () => ({
   artistApi: {
     getProfile: h.getProfile,
     updateProfile: h.updateProfile,
+    getShowcase: h.getShowcase,
+    saveShowcaseDraft: h.saveShowcaseDraft,
     getDashboardPrefs: h.getDashboardPrefs,
     putDashboardPrefs: h.putDashboardPrefs
   }
@@ -96,6 +100,8 @@ describe('Preferences 布局模板分享面板挂接（W6）', () => {
   beforeEach(() => {
     h.getProfile.mockReset().mockResolvedValue({ ...PROFILE })
     h.updateProfile.mockReset().mockResolvedValue({})
+    h.getShowcase.mockReset().mockResolvedValue({ draft: null, published: null })
+    h.saveShowcaseDraft.mockReset().mockResolvedValue({})
     h.getDashboardPrefs.mockReset().mockResolvedValue({ ...BASE_PREFS, order: [...BASE_PREFS.order], width: { ...BASE_PREFS.width }, density: { ...BASE_PREFS.density } })
     h.putDashboardPrefs.mockReset().mockImplementation(async (payload: DashboardPrefs) => JSON.parse(JSON.stringify(payload)))
     h.msgSuccess.mockClear()
@@ -192,5 +198,41 @@ describe('Preferences 布局模板分享面板挂接（W6）', () => {
     expect(h.putDashboardPrefs).not.toHaveBeenCalled()
     expect(h.msgSuccess).not.toHaveBeenCalled()
     expect(h.msgError).not.toHaveBeenCalled()
+  })
+
+  it('含骨架与模块编排的门面模板包写入门面草稿而不直接覆盖线上资料（Wave 7 T20）', async () => {
+    h.getShowcase.mockResolvedValueOnce({
+      draft: null,
+      published: {
+        skeleton: 'brand',
+        blocks: [{ id: 'b1', type: 'intro', span: 'full' }]
+      }
+    })
+    const wrapper = mountPreferences()
+    await flushPromises()
+
+    const panel = wrapper.findComponent(TemplateTransferPanel)
+    expect(panel.props('showcaseConfig')).toMatchObject({
+      templateId: 'classic',
+      skeleton: 'brand',
+      blocks: [{ id: 'b1', type: 'intro', span: 'full' }]
+    })
+
+    const modularShowcase = {
+      skeleton: 'shop',
+      blocks: [
+        { id: 'b-intro', type: 'intro', span: 'full' },
+        { id: 'b-price', type: 'pricing', span: 'half' }
+      ],
+      accentColor: '#3F5E80'
+    }
+    panel.vm.$emit('apply', { format: TEMPLATE_SHARE_FORMAT, showcase: modularShowcase })
+    await flushPromises()
+
+    expect(h.saveShowcaseDraft).toHaveBeenCalledTimes(1)
+    expect(h.saveShowcaseDraft).toHaveBeenCalledWith(modularShowcase)
+    expect(h.updateProfile).not.toHaveBeenCalled()
+    expect(h.msgSuccess).toHaveBeenCalledWith('templateTransfer.showcaseDraftApplied')
+    wrapper.unmount()
   })
 })

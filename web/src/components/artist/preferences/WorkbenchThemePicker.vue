@@ -62,10 +62,15 @@ const { t } = useI18n()
   text-align: left;
   cursor: pointer;
   min-height: 44px;
-  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out);
+  transition: border-color var(--dur-fast) var(--ease-out), box-shadow var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 .wt-card:hover {
   border-color: var(--hq);
+  transform: translateY(-2px);
+}
+.wt-card:active {
+  transform: scale(0.985);
 }
 .wt-card--active {
   border-color: var(--hq);
@@ -75,6 +80,13 @@ const { t } = useI18n()
   outline: 2px solid var(--hq);
   outline-offset: 2px;
 }
+@media (prefers-reduced-motion: reduce) {
+  .wt-card { transition: none; }
+  .wt-card:hover, .wt-card:active { transform: none; }
+}
+:global(html[data-reduce-motion]) .wt-card { transition: none; }
+:global(html[data-reduce-motion]) .wt-card:hover,
+:global(html[data-reduce-motion]) .wt-card:active { transform: none; }
 .wt-swatches {
   display: flex;
   gap: 8px;

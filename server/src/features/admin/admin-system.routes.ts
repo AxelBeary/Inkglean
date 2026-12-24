@@ -7,6 +7,13 @@ import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import db from '../../db/connection.js'
 import { savePlatformAnnouncement } from '../announcement/announcement.service.js'
 import { getSiteCapabilities, setDirectoryEnabled, type SiteCapabilities } from '../portal/site-capabilities.service.js'
+import {
+  SITE_PRESET_IDS,
+  applySitePreset,
+  getSiteConfigSnapshot,
+  resetSiteConfigToDefaults,
+  type SitePresetId
+} from '../portal/site-config.service.js'
 // 合规整改（legal-audit-20261128 · 契约 §0.1）: 站方信息四键（platform_config 复用，不建新表）
 import { getSiteInfo, saveSiteInfo, type SiteInfoPatch } from '../legal/site-info.service.js'
 // B7-F0111：更换管理员属高危管理动作，与移除画师/补发链接同款写 admin_actions 留痕
@@ -237,6 +244,39 @@ export async function adminSystemRoutes(fastify: FastifyInstance) {
       )
       return { directoryEnabled }
     })()
+  })
+
+  /**
+   * GET /api/admin/site-config
+   * REQ-045 §7 / T17：站长站点预设与配置中心快照（当前值/默认值/生效时机/匹配预设）
+   */
+  fastify.get('/api/admin/site-config', { preHandler: requireAdmin }, async () => getSiteConfigSnapshot())
+
+  /**
+   * PUT /api/admin/site-config/preset
+   * REQ-045 §7 / T17：一键切换站点预设（personal / studio / platform），仅调整站点能力开关，
+   * 绝不改动既有画师账号、成员资格或已发布橱窗可见性，全量写 admin_actions 留痕。
+   */
+  fastify.put<{ Body: { preset: SitePresetId } }>('/api/admin/site-config/preset', {
+    preHandler: requireAdmin,
+    schema: {
+      body: {
+        type: 'object',
+        required: ['preset'],
+        maxProperties: 1,
+        properties: { preset: { enum: [...SITE_PRESET_IDS] } }
+      }
+    }
+  }, async request => {
+    return applySitePreset(request.body.preset, request.artist.id, request.ip)
+  })
+
+  /**
+   * PUT /api/admin/site-config/reset
+   * REQ-045 §7 / T17：恢复站点能力配置至默认值，并写 admin_actions 留痕。
+   */
+  fastify.put('/api/admin/site-config/reset', { preHandler: requireAdmin }, async request => {
+    return resetSiteConfigToDefaults(request.artist.id, request.ip)
   })
 
   /**

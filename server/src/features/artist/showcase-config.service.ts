@@ -1,20 +1,22 @@
-import { createHash } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import type { Artist } from '../../types/entities.js'
 
 // ============================================
-// 画师门面草稿 / 发布双态隔离服务（REQ-045 Wave 5，v91）
+// 画师门面草稿 / 发布双态隔离与历史快照服务（REQ-045 Wave 5/6，v91/v92）
 //
 // 隔离口径：
 // - 草稿写入 artists.showcase_draft，绝不改动 showcase_published / template_id / palette_id / accent_color；
-// - 公开端点 GET /api/artists/:subdomain 只读 showcase_published（永不回传 showcase_draft）；
-// - 发布原子性将草稿覆盖至 showcase_published，并按草稿中合法的 templateId/paletteId/accentColor 同步主列，随后清空草稿。
+// - 公开端点 GET /api/artists/:subdomain 只读 showcase_published（永不回传 showcase_draft 或 showcase_history）；
+// - 发布原子性归档旧发布快照至 showcase_history（上限 10 条），将新配置覆盖至 showcase_published 并同步主列、清空草稿；
+// - 恢复历史快照仅写入 showcase_draft，绝不直接覆写已发布态（T18）。
 // ============================================
 
 export const SHOWCASE_CONFIG_VERSION = 1
 export const SHOWCASE_SKELETONS = ['gallery', 'brand', 'shop'] as const
 export const SHOWCASE_BLOCK_TYPES = ['intro', 'gallery', 'pricing', 'contact', 'guestbook'] as const
+export const MAX_SHOWCASE_HISTORY = 10
 const ALLOWED_TEMPLATES = new Set(['atelier', 'classic', 'gallery', 'folio'])
 const ALLOWED_PALETTES = new Set(['paper', 'ink', 'dusk', 'moss'])
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
@@ -40,10 +42,17 @@ export interface ShowcaseConfig {
   updatedAt?: string
 }
 
+export interface ShowcaseHistoryEntry {
+  id: string
+  publishedAt: string
+  config: ShowcaseConfig
+}
+
 export interface ArtistShowcaseState {
   published: ShowcaseConfig | null
   draft: ShowcaseConfig | null
   hasDraft: boolean
+  history: ShowcaseHistoryEntry[]
   revision: string
 }
 
@@ -131,10 +140,37 @@ function parseStoredShowcase(raw: string | null | undefined): ShowcaseConfig | n
   }
 }
 
-/** 公开端点只读已发布配置，绝不接触 showcase_draft */
-type ShowcaseRow = Pick<Artist, 'showcase_published' | 'showcase_draft' | 'template_id' | 'palette_id' | 'accent_color'>
+function parseStoredHistory(raw: string | null | undefined): ShowcaseHistoryEntry[] {
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw)
+    if (!Array.isArray(parsed)) return []
+    const out: ShowcaseHistoryEntry[] = []
+    const seen = new Set<string>()
+    for (let i = 0; i < parsed.length && out.length < MAX_SHOWCASE_HISTORY; i++) {
+      const item = parsed[i]
+      if (!item || typeof item !== 'object' || Array.isArray(item)) continue
+      const obj = item as Record<string, unknown>
+      if (typeof obj.id !== 'string' || !obj.id.trim() || obj.id.length > 64) continue
+      const id = obj.id.trim()
+      if (seen.has(id)) continue
+      if (!obj.config || typeof obj.config !== 'object' || Array.isArray(obj.config)) continue
+      const publishedAt = typeof obj.publishedAt === 'string' && obj.publishedAt.length <= 40
+        ? obj.publishedAt
+        : ''
+      seen.add(id)
+      out.push({ id, publishedAt, config: normalizeShowcaseConfig(obj.config) })
+    }
+    return out
+  } catch {
+    return []
+  }
+}
 
-export function getPublishedShowcase(artist: Omit<ShowcaseRow, 'showcase_draft'>): ShowcaseConfig | null {
+/** 公开端点只读已发布配置，绝不接触 showcase_draft 与 showcase_history */
+type ShowcaseRow = Pick<Artist, 'showcase_published' | 'showcase_draft' | 'showcase_history' | 'template_id' | 'palette_id' | 'accent_color'>
+
+export function getPublishedShowcase(artist: Omit<ShowcaseRow, 'showcase_draft' | 'showcase_history'>): ShowcaseConfig | null {
   const published = parseStoredShowcase(artist.showcase_published)
   if (!published) return null
   // 原有资料编辑入口仍写主列，读取已发布态时以同一组主列为准。
@@ -148,13 +184,14 @@ export function getPublishedShowcase(artist: Omit<ShowcaseRow, 'showcase_draft'>
 
 export function getShowcaseState(artistId: number): ArtistShowcaseState {
   const row = db.prepare(
-    'SELECT showcase_published, showcase_draft, template_id, palette_id, accent_color FROM artists WHERE id = ?'
+    'SELECT showcase_published, showcase_draft, showcase_history, template_id, palette_id, accent_color FROM artists WHERE id = ?'
   ).get(artistId) as ShowcaseRow | undefined
   if (!row) throw new AppError(E.ARTIST_NOT_FOUND, 404)
   const published = getPublishedShowcase(row)
   const draft = parseStoredShowcase(row.showcase_draft)
+  const history = parseStoredHistory(row.showcase_history)
   const revision = createHash('sha256').update(JSON.stringify(row)).digest('hex')
-  return { published, draft, hasDraft: draft !== null, revision }
+  return { published, draft, hasDraft: draft !== null, history, revision }
 }
 
 /** 同步写事务内校验版本，避免多端编辑或旧资料页更新后被过期快照覆盖。 */
@@ -184,7 +221,7 @@ export function saveShowcaseDraft(artistId: number, rawInput: unknown, expectedR
   })
 }
 
-/** 原子发布指定配置或已存草稿，同步线上外观主列并清空草稿。 */
+/** 原子发布指定配置或已存草稿：先归档旧发布快照，再同步线上外观主列并清空草稿。 */
 export function publishShowcaseDraft(artistId: number, inlineConfig?: unknown, expectedRevision?: string): ArtistShowcaseState {
   return mutateShowcase(artistId, expectedRevision, current => {
     const source = inlineConfig !== undefined
@@ -193,12 +230,23 @@ export function publishShowcaseDraft(artistId: number, inlineConfig?: unknown, e
     if (!source) {
       throw new AppError(E.VALIDATION, 400, { hint: '当前没有可发布的门面草稿' })
     }
+    const nowIso = new Date().toISOString()
     const published: ShowcaseConfig = {
       ...source,
-      updatedAt: new Date().toISOString()
+      updatedAt: nowIso
     }
     const sets: string[] = ['showcase_published = ?', 'showcase_draft = NULL']
     const values: unknown[] = [JSON.stringify(published)]
+    if (current.published) {
+      const archived: ShowcaseHistoryEntry = {
+        id: `sh-${randomBytes(6).toString('hex')}`,
+        publishedAt: current.published.updatedAt || nowIso,
+        config: current.published
+      }
+      const nextHistory = [archived, ...current.history].slice(0, MAX_SHOWCASE_HISTORY)
+      sets.push('showcase_history = ?')
+      values.push(JSON.stringify(nextHistory))
+    }
     if (published.templateId && ALLOWED_TEMPLATES.has(published.templateId)) {
       sets.push('template_id = ?')
       values.push(published.templateId)
@@ -220,5 +268,25 @@ export function publishShowcaseDraft(artistId: number, inlineConfig?: unknown, e
 export function discardShowcaseDraft(artistId: number, expectedRevision?: string): ArtistShowcaseState {
   return mutateShowcase(artistId, expectedRevision, () => {
     db.prepare('UPDATE artists SET showcase_draft = NULL WHERE id = ?').run(artistId)
+  })
+}
+
+/** 将指定历史发布快照恢复为新草稿（绝不直接覆写线上已发布态，需画师审阅后主动发布）。 */
+export function restoreShowcaseHistoryToDraft(
+  artistId: number,
+  historyId: string,
+  expectedRevision?: string
+): ArtistShowcaseState {
+  return mutateShowcase(artistId, expectedRevision, current => {
+    const entry = current.history.find(item => item.id === historyId)
+    if (!entry) {
+      throw new AppError('SHOWCASE_HISTORY_NOT_FOUND', 404, { hint: '未找到对应的历史版本' })
+    }
+    const draft: ShowcaseConfig = {
+      ...normalizeShowcaseConfig(entry.config),
+      updatedAt: new Date().toISOString()
+    }
+    db.prepare('UPDATE artists SET showcase_draft = ? WHERE id = ?')
+      .run(JSON.stringify(draft), artistId)
   })
 }

@@ -30,10 +30,11 @@ export function publicArtistDTO(a: Artist | Record<string, unknown> | null | und
     last_login_ip,
     home_takedown_reason,
     showcase_draft,
+    showcase_history,
     ...safe
   } = a as Record<string, unknown>
   void totp_secret; void totp_failed_attempts; void totp_locked_until
   void token_version; void deleted_at; void weibo_url; void bilibili_url; void platform_urls
-  void last_login_at; void last_login_ip; void home_takedown_reason; void showcase_draft
+  void last_login_at; void last_login_ip; void home_takedown_reason; void showcase_draft; void showcase_history
   return safe
 }

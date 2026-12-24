@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   setViewer: null as ((value: { id: number; subdomain: string } | null) => void) | null
 }))
 vi.mock('../templates/ArtistHomeClassic.vue', () => ({ __esModule: true, default: { template: '<div class="legacy-template" />' } }))
-vi.mock('../../../components/client/OwnerShowcaseDrawer.vue', () => ({ __esModule: true, default: { name: 'OwnerShowcaseDrawer', emits: ['preview-change', 'status-updated', 'close'], template: '<div class="drawer" />' } }))
+vi.mock('../../../components/client/OwnerShowcaseDrawer.vue', () => ({ __esModule: true, default: { name: 'OwnerShowcaseDrawer', emits: ['preview-change', 'viewport-change', 'status-updated', 'close'], template: '<div class="drawer" />' } }))
 vi.mock('../../../composables/useArtistPublicProfile', () => ({ fetchArtistPublicProfile: mocks.profile }))
 vi.mock('../../../composables/usePublicViewer', async () => {
   const { ref } = await import('vue')
@@ -184,5 +184,25 @@ describe('ArtistHome showcase configuration', () => {
     const wrapper = render()
     await flushPromises()
     expect(wrapper.find('.renderer').attributes('data-template')).toBe('atelier')
+  })
+
+  it('toggles mobile preview viewport frame for owner and resets when closing drawer or entering buyer view', async () => {
+    mocks.owner = true
+    mocks.profile.mockResolvedValue({ ...profile, showcaseConfig: published })
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.find('.owner-inline-toggle').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.showcase-stage').attributes('data-preview-viewport')).toBe('desktop')
+
+    wrapper.findComponent({ name: 'OwnerShowcaseDrawer' }).vm.$emit('viewport-change', 'mobile')
+    await flushPromises()
+    expect(wrapper.find('.showcase-stage').attributes('data-preview-viewport')).toBe('mobile')
+    expect(wrapper.find('.showcase-stage__hint').exists()).toBe(true)
+
+    await wrapper.find('.owner-inline-toggle').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.showcase-stage').attributes('data-preview-viewport')).toBe('desktop')
+    expect(wrapper.find('.showcase-stage__hint').exists()).toBe(false)
   })
 })

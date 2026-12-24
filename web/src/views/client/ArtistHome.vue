@@ -33,51 +33,64 @@
         <RouterLink :to="'/artist/' + subdomain">{{ $t('showcaseNav.viewShop') }}</RouterLink>
       </div>
     </header>
-    <OwnerShowcaseDrawer
-      v-if="isOwner && !buyerView && inlineEditorOpen && artist"
-      :status="artist.status"
-      :template-id="(artist as VisibleArtistProfile).templateId || 'classic'"
-      :palette-id="(artist as VisibleArtistProfile).paletteId || 'paper'"
-      :accent-color="(artist as VisibleArtistProfile).accentColor ?? null"
-      @close="closeInlineEditor"
-      @status-updated="onOwnerStatusUpdated"
-      @preview-change="draftPreview = $event"
-      @published="onOwnerShowcasePublished"
-    />
+    <Transition name="ose-reveal">
+      <OwnerShowcaseDrawer
+        v-if="isOwner && !buyerView && inlineEditorOpen && artist"
+        :status="artist.status"
+        :template-id="(artist as VisibleArtistProfile).templateId || 'classic'"
+        :palette-id="(artist as VisibleArtistProfile).paletteId || 'paper'"
+        :accent-color="(artist as VisibleArtistProfile).accentColor ?? null"
+        :viewport="previewViewport"
+        @close="closeInlineEditor"
+        @status-updated="onOwnerStatusUpdated"
+        @preview-change="draftPreview = $event"
+        @viewport-change="previewViewport = $event"
+        @published="onOwnerShowcasePublished"
+      />
+    </Transition>
     <div v-if="loading" v-loading="loading" class="hidden-state"></div>
     <!-- UI-8: hidden 状态 — 友好提示页，不渲染模板 -->
     <div v-else-if="artist?.status === 'hidden'" class="hidden-state">
       <p>{{ $t('artistHome.hidden') }}</p>
     </div>
-    <ShowcaseConfigRenderer
-      v-else-if="artist && effectiveShowcaseConfig"
-      :config="effectiveShowcaseConfig"
-      :artist="displayArtist as VisibleArtistProfile"
-      :tiers="pricingTiers"
-      :styles="styles"
-      :artworks="artworks"
-      :workflow-stages="workflowStages"
-      :subdomain="subdomain"
-      :gallery="galleryData"
-      :platforms="platforms"
-      :rules="rules"
-      :sanitized-rules="sanitizedRules"
-    />
-    <component
+    <div
       v-else-if="artist"
-      :is="templateComponent"
-      :artist="displayArtist"
-      :tiers="tiers"
-      :styles="styles"
-      :artworks="artworks"
-      :rules="rules"
-      :workflow-stages="workflowStages"
-      :subdomain="subdomain"
-      :sanitized-rules="sanitizedRules"
-      :gallery="galleryData"
-      :platforms="platforms"
-      :gallery-loading="galleryLoading"
-    />
+      class="showcase-stage"
+      :class="{ 'showcase-stage--mobile': mobilePreviewActive }"
+      :data-preview-viewport="mobilePreviewActive ? 'mobile' : 'desktop'"
+    >
+      <p v-if="mobilePreviewActive" class="showcase-stage__hint">{{ $t('showcaseEditor.mobileFrameHint') }}</p>
+      <ShowcaseConfigRenderer
+        v-if="effectiveShowcaseConfig"
+        :config="effectiveShowcaseConfig"
+        :artist="displayArtist as VisibleArtistProfile"
+        :tiers="pricingTiers"
+        :styles="styles"
+        :artworks="artworks"
+        :workflow-stages="workflowStages"
+        :subdomain="subdomain"
+        :gallery="galleryData"
+        :platforms="platforms"
+        :rules="rules"
+        :sanitized-rules="sanitizedRules"
+        :editing="isOwner && !buyerView && inlineEditorOpen"
+      />
+      <component
+        v-else
+        :is="templateComponent"
+        :artist="displayArtist"
+        :tiers="tiers"
+        :styles="styles"
+        :artworks="artworks"
+        :rules="rules"
+        :workflow-stages="workflowStages"
+        :subdomain="subdomain"
+        :sanitized-rules="sanitizedRules"
+        :gallery="galleryData"
+        :platforms="platforms"
+        :gallery-loading="galleryLoading"
+      />
+    </div>
     <!-- 波 M：分块接口失败统一占位（淡墨提示 + 重试，不整页破） -->
     <div v-if="hasSectionErrors" class="section-error-banner" role="alert">
       <p>{{ $t('artistHome.sectionLoadFailed') }}</p>
@@ -142,8 +155,10 @@ const isOwner = computed(() => !!viewer.value && viewer.value.id === artist.valu
 const buyerRequested = ref(false)
 const inlineEditorOpen = ref(false)
 const draftPreview = ref<ShowcaseConfig | null>(null)
+const previewViewport = ref<'desktop' | 'mobile'>('desktop')
 // 标签页重新可见时会短暂清空核验结果。同一位画师核验通过后仍处于买家视角。
 const buyerView = computed(() => isOwner.value && buyerRequested.value)
+const mobilePreviewActive = computed(() => isOwner.value && !buyerView.value && inlineEditorOpen.value && previewViewport.value === 'mobile')
 const activeDraft = computed<ShowcaseConfig | null>(() => (isOwner.value && !buyerView.value ? draftPreview.value : null))
 const effectiveShowcaseConfig = computed<ShowcaseConfig | null>(() => {
   const config = activeDraft.value ?? (artist.value && 'showcaseConfig' in artist.value ? artist.value.showcaseConfig ?? null : null)
@@ -152,12 +167,14 @@ const effectiveShowcaseConfig = computed<ShowcaseConfig | null>(() => {
 watch(viewer, current => {
   if (!current) {
     draftPreview.value = null
+    previewViewport.value = 'desktop'
     return
   }
   if (!isOwner.value) {
     buyerRequested.value = false
     inlineEditorOpen.value = false
     draftPreview.value = null
+    previewViewport.value = 'desktop'
   }
 })
 
@@ -178,6 +195,7 @@ function onOwnerShowcasePublished() {
 function closeInlineEditor() {
   inlineEditorOpen.value = false
   draftPreview.value = null
+  previewViewport.value = 'desktop'
 }
 
 function toggleInlineEditor() {
@@ -187,7 +205,10 @@ function toggleInlineEditor() {
 
 async function viewAsBuyer() {
   if (isPreview.value) await router.replace('/artist/' + subdomain)
-  if (isOwner.value) buyerRequested.value = true
+  if (isOwner.value) {
+    buyerRequested.value = true
+    previewViewport.value = 'desktop'
+  }
 }
 async function copyPublicLink() {
   const link = window.location.origin + '/artist/' + subdomain
@@ -422,4 +443,39 @@ function retryFailedSections() {
 }
 .artist-home :deep(.folio-nav) { top: var(--showcase-header-h, 52px); }
 .artist-home :deep(.folio section[id]) { scroll-margin-top: calc(var(--showcase-header-h, 52px) + 72px); }
+
+.ose-reveal-enter-active,
+.ose-reveal-leave-active {
+  transition: opacity var(--dur-mid, 0.25s) var(--ease-out, cubic-bezier(.22, 1, .36, 1)),
+    transform var(--dur-mid, 0.25s) var(--ease-out, cubic-bezier(.22, 1, .36, 1));
+}
+.ose-reveal-enter-from,
+.ose-reveal-leave-to {
+  opacity: 0;
+  transform: translateY(-10px) scale(0.99);
+}
+
+.showcase-stage { min-width: 0; }
+.showcase-stage--mobile {
+  max-width: 390px;
+  margin: 16px auto 32px;
+  border: 2px solid var(--pal-border, #d8cfc0);
+  border-radius: var(--r-l, 16px);
+  overflow: hidden;
+  box-shadow: var(--sh-2, 0 12px 32px rgba(0, 0, 0, 0.1));
+}
+.showcase-stage__hint {
+  margin: 0;
+  padding: 8px 12px;
+  text-align: center;
+  font-size: 12px;
+  background: var(--pal-bg-alt, #f1eadc);
+  color: var(--pal-text-dim, #59554d);
+  border-bottom: 1px solid var(--pal-border, #d8cfc0);
+}
+@media (prefers-reduced-motion: reduce) {
+  .ose-reveal-enter-active, .ose-reveal-leave-active { transition: none; }
+}
+:global(html[data-reduce-motion]) .ose-reveal-enter-active,
+:global(html[data-reduce-motion]) .ose-reveal-leave-active { transition: none; }
 </style>
