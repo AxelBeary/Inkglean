@@ -355,8 +355,14 @@ export function getSchedule(artistId: number) {
         -- deadline 存 UTC，用 localDateRangeToUtc 换算的 UTC 半开窗口 [startUtc, endUtcExclusive)
         (length(o.deadline) = 10 AND o.deadline BETWEEN ? AND ?)
         OR (length(o.deadline) > 10 AND o.deadline >= ? AND o.deadline < ?)
+        OR
+        -- 跨整个窗口的进行中大单（start_date 早于窗口起点且 deadline 晚于窗口末日）
+        (o.start_date IS NOT NULL AND o.start_date < ? AND (
+          (length(o.deadline) = 10 AND o.deadline > ?)
+          OR (length(o.deadline) > 10 AND o.deadline >= ?)
+        ))
       )
-  `).all(artistId, from, to, from, to, startUtc, endUtcExclusive) as ScheduleOrderRow[]
+  `).all(artistId, from, to, from, to, startUtc, endUtcExclusive, from, to, endUtcExclusive) as ScheduleOrderRow[]
 
   // 排序：按 startDate（空则 deadline）升序
   rows.sort((a, b) =>

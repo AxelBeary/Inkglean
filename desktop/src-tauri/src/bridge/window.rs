@@ -105,14 +105,31 @@ fn main_window(app: &AppHandle) -> Result<tauri::WebviewWindow, String> {
         .ok_or_else(|| "主窗口不存在".to_string())
 }
 
+/// 分数 DPI（如 115%）整数像素取整会产生 < 1 逻辑像素的回读误差，需容差防反复触发 set_size。
+const MAIN_SIZE_EPSILON: f64 = 1.0;
+
 /// 恢复主窗时的安全尺寸。全屏切换或 DPI 变化后若尺寸低于可用下限，只修复异常尺寸，不干预正常缩放。
-fn clamped_main_size(current: LogicalSize<f64>) -> Option<LogicalSize<f64>> {
-    let width = current.width.max(MAIN_MIN_LOGICAL_WIDTH);
-    let height = current.height.max(MAIN_MIN_LOGICAL_HEIGHT);
-    (width != current.width || height != current.height).then(|| LogicalSize::new(width, height))
+fn clamped_main_size_with_limits(
+    current: LogicalSize<f64>,
+    min_width: f64,
+    min_height: f64,
+) -> Option<LogicalSize<f64>> {
+    let need_w = current.width + MAIN_SIZE_EPSILON < min_width;
+    let need_h = current.height + MAIN_SIZE_EPSILON < min_height;
+    if !need_w && !need_h {
+        return None;
+    }
+    Some(LogicalSize::new(
+        if need_w { min_width } else { current.width },
+        if need_h { min_height } else { current.height },
+    ))
 }
 
-/// 检查系统已经应用的尺寸，只修复低于下限的维度。
+fn clamped_main_size(current: LogicalSize<f64>) -> Option<LogicalSize<f64>> {
+    clamped_main_size_with_limits(current, MAIN_MIN_LOGICAL_WIDTH, MAIN_MIN_LOGICAL_HEIGHT)
+}
+
+/// 检查系统已经应用的尺寸，只修复低于下限的维度（受当前屏幕工作区上限约束，防矮屏反复触发 Resized）。
 pub(crate) fn repair_main_window_size<R: Runtime>(win: &WebviewWindow<R>) -> tauri::Result<bool> {
     // 最小化、最大化和应用自身全屏时不碰系统正在管理的几何状态。
     if win.is_minimized()? || win.is_maximized()? || win.is_fullscreen()? {
@@ -125,7 +142,17 @@ pub(crate) fn repair_main_window_size<R: Runtime>(win: &WebviewWindow<R>) -> tau
         physical.width as f64 / scale,
         physical.height as f64 / scale,
     );
-    if let Some(target) = clamped_main_size(current) {
+    let (min_w, min_h) = match win.current_monitor().ok().flatten() {
+        Some(m) => {
+            let work = m.work_area().size;
+            (
+                MAIN_MIN_LOGICAL_WIDTH.min((work.width as f64 / scale).max(1.0)),
+                MAIN_MIN_LOGICAL_HEIGHT.min((work.height as f64 / scale).max(1.0)),
+            )
+        }
+        None => (MAIN_MIN_LOGICAL_WIDTH, MAIN_MIN_LOGICAL_HEIGHT),
+    };
+    if let Some(target) = clamped_main_size_with_limits(current, min_w, min_h) {
         win.set_size(target)?;
         return Ok(true);
     }

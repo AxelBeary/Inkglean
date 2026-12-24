@@ -148,7 +148,10 @@ fn install_pack(
         }
     })?;
     for (name, content, _) in files {
-        write_atomic(&dir.join(name), content.as_bytes())?;
+        if let Err(err) = write_atomic(&dir.join(name), content.as_bytes()) {
+            let _ = fs::remove_dir_all(&dir);
+            return Err(err);
+        }
     }
     Ok(())
 }

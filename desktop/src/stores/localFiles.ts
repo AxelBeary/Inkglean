@@ -57,6 +57,7 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
       }
       files.value = grouped
       availability.value = {}
+      unavailable.value = false
       await checkAvailability(all)
     } catch {
       unavailable.value = true

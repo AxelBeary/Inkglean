@@ -11,6 +11,7 @@ import { getSiteCapabilities, setDirectoryEnabled, type SiteCapabilities } from 
 import { getSiteInfo, saveSiteInfo, type SiteInfoPatch } from '../legal/site-info.service.js'
 // B7-F0111：更换管理员属高危管理动作，与移除画师/补发链接同款写 admin_actions 留痕
 import { writeAdminAction } from '../compliance/compliance.service.js'
+import { clampInt } from '../../shared/validate.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 
 // ============================================
@@ -68,8 +69,8 @@ export async function adminSystemRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest) => {
     const { page, pageSize } = (request.query as { page?: number; pageSize?: number }) || {}
     return adminService.listRecycleBinPaged(
-      page ?? 1,
-      pageSize ?? 20
+      clampInt(page, 1, 1, 100000),
+      clampInt(pageSize, 20, 1, 100)
     )
   })
 
@@ -231,7 +232,8 @@ export async function adminSystemRoutes(fastify: FastifyInstance) {
       setDirectoryEnabled(directoryEnabled)
       writeAdminAction(
         request.artist.id, 'site_capabilities_set', 'site', 0,
-        `directoryEnabled: ${before.directoryEnabled} → ${directoryEnabled}`
+        `directoryEnabled: ${before.directoryEnabled} → ${directoryEnabled}`,
+        request.ip
       )
       return { directoryEnabled }
     })()

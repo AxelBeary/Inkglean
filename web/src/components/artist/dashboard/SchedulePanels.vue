@@ -157,7 +157,7 @@
             </div>
             <div v-if="popBar.deadline" class="sp-pop-row">
               <dt>{{ t('dashboard.scheduleSummaryDeadline') }}</dt>
-              <dd>{{ formatDateTime(popBar.deadline) }}</dd>
+              <dd>{{ orderCalendarDay(popBar.deadline, popBar.orderTimezone) ?? popBar.deadline }}</dd>
             </div>
             <div class="sp-pop-row">
               <dt>{{ t('dashboard.scheduleSummaryStatus') }}</dt>
@@ -176,7 +176,7 @@ import { ref, computed, watch, nextTick, onMounted, onUnmounted, useAttrs } from
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { artistApi } from '../../../api/index'
-import { formatDateTime } from '../../../utils/datetime'
+import { orderCalendarDay } from '../../../utils/orderCalendarDay'
 import type { ScheduleBar } from '../../../api/types'
 import ScheduleScroll from './ScheduleScroll.vue'
 import { useScrollLock } from '../../../composables/useScrollLock'

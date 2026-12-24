@@ -30,7 +30,7 @@
 .brand-seal {
   width: 35px; height: 35px;
   background: var(--zs);
-  color: #fff;
+  color: var(--on-accent, #fff);
   font-family: var(--f-d);
   display: grid; place-items: center;
   font-size: calc(var(--font-scale, 1) * 19px);
@@ -121,6 +121,7 @@
   cursor: pointer;
 }
 .mode-toggle-btn:hover { color: var(--sb-text-on); background: var(--sb-hover); }
+.mode-toggle-btn--icon { min-height: 32px; width: 32px; padding: 0; justify-content: center; }
 .nav-item--active {
   color: var(--sb-active-text);
   background: var(--sb-active-bg);
@@ -177,7 +178,7 @@
   border-radius: 9px;
   display: grid; place-items: center;
   background: var(--hq);
-  color: #fff;
+  color: var(--on-accent, #fff);
   font-family: var(--f-d);
   font-size: calc(var(--font-scale, 1) * 15px);
   flex-shrink: 0;

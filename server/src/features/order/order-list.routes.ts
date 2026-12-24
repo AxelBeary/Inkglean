@@ -19,6 +19,7 @@ import {
   formatDateEventStatement,
   resolveOrderSummaryLocale
 } from './order-summary.serializer.js'
+import { getSiteInfo } from '../legal/site-info.service.js'
 
 // ============================================
 // 订单路由 - 画师端列表/队列/统计子插件（从 order.routes.ts 拆出）
@@ -143,8 +144,13 @@ export async function orderListRoutes(fastify: FastifyInstance) {
       : undefined
     // 日期变更历史 → 单方记录说明（空时间戳保底非空标签，避免被白名单序列化器静默丢弃）
     const statements = events.map(e => formatDateEventStatement(e, locale))
+    const siteInfo = getSiteInfo()
+    const finalPriceCents = order.final_price_cents ?? order.total_price_cents ?? resolvePriceCents(order)
+    const paidTotalCents = finalPriceCents === null && (order.paid_total_cents ?? 0) === 0
+      ? null
+      : (order.paid_total_cents ?? null)
     return buildDesensitizedOrderSummary({
-      siteName: request.artist.name,
+      siteName: siteInfo.operatorName ?? (locale === 'en' ? 'Inkglean' : '拾绘'),
       orderNo: order.order_no,
       status: order.status,
       tierName: order.tier_name ?? null,
@@ -153,8 +159,8 @@ export async function orderListRoutes(fastify: FastifyInstance) {
       updatedAt: order.updated_at,
       currentStageName: stageRow?.name ?? null,
       // 已记录的分值交给摘要严格校验，只有旧单的元快照需要取整到分。
-      finalPriceCents: order.final_price_cents ?? order.total_price_cents ?? resolvePriceCents(order),
-      paidTotalCents: order.paid_total_cents ?? null,
+      finalPriceCents,
+      paidTotalCents,
       extraItems: (order.extraItems ?? []).map(item => ({ name: item.name, priceCents: item.price_cents })),
       rawDeadline: order.deadline ?? null,
       rawStartDate: order.start_date ?? null,
@@ -311,14 +317,9 @@ export async function orderListRoutes(fastify: FastifyInstance) {
       }
     }
   }, async (request: FastifyRequest) => {
-    // P1-A 修复：重排返回值补焦点图签名（同 GET /api/artist/queue 逻辑）
+    // 与 GET /api/artist/queue 共用 mapQueueRow，避免重排回包丢失 currentStageId/currentStageName/startDate
     const queue = orderQueueService.reorderQueue(request.artist.id, (request.body as { orderedIds: number[] }).orderedIds)
-    return queue.map((order: ArtistOrderRow) => {
-      if (order.focus_image_path) {
-        return { ...order, focusImageUrl: signedUrl(order.focus_image_path) }
-      }
-      return order
-    })
+    return queue.map(mapQueueRow)
   })
 
   /**

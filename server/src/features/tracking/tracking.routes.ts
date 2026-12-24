@@ -238,9 +238,8 @@ export default async function trackingRoutes(fastify: FastifyInstance) {
     if (body.statsMode !== undefined) {
       trackingService.setStatsMode(body.statsMode)
       applied = true
-    }
-    if (body.artistStatsVisible !== undefined) {
-      // 兼容旧前端：true→on（可见+收集）；false→hidden（仅隐藏显示）
+    } else if (body.artistStatsVisible !== undefined) {
+      // 兼容旧前端：仅未显式传 statsMode 时生效（避免 { statsMode:'off', artistStatsVisible:false } 把 off 覆写为 hidden）
       trackingService.setArtistStatsVisible(body.artistStatsVisible)
       applied = true
     }

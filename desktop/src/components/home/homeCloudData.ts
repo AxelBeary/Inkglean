@@ -4,7 +4,7 @@
 // 纪律照旧、一字未改：本地模式一律不调云端接口（§4.3 双模式纪律）；单节失败只红那一节，
 // 不整页拖垮；留言待审首次只记基线不通知（防开机打扰）；截稿提醒每日按条目去重。
 // 依赖方向：components/home → api / bridge / tools，不回指 views（视图反过来引它）。
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { ComputedRef } from 'vue'
 import type {
   ArtistOrderItem,
@@ -53,6 +53,29 @@ export function useHomeCloudData(cloud: ComputedRef<boolean>) {
   // 留言待审计数基线（壳层商业化批）：首次取数只记基线不通知（防开机打扰），
   // 其后任何一次取数（重载/断网恢复）待审变多即发系统通知。
   const prevPending = ref<number | null>(null)
+
+  function resetCloudData() {
+    schedule.value = null
+    todos.value = null
+    income.value = null
+    revenue.value = null
+    messages.value = null
+    orders.value = null
+    ordersTotal.value = 0
+    deadlines.value = null
+    plaqueStatus.value = null
+    slotDisplay.value = null
+    todayFailed.value = false
+    opsFailed.value = false
+    msgsFailed.value = false
+    ordersFailed.value = false
+    lastRefresh.value = null
+    prevPending.value = null
+  }
+
+  watch(cloud, (isCloud) => {
+    if (!isCloud) resetCloudData()
+  })
 
   function isArtistStatus(v: string | undefined | null): v is ArtistStatus {
     return v === 'open' || v === 'full' || v === 'break' || v === 'hidden'

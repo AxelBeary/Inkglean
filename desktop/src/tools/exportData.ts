@@ -35,12 +35,17 @@ export function buildManifest(files: LocalFile[], orders: LocalOrder[], sizes: n
   })
 }
 
-/** 导出时的本地设置快照（布局偏好/关闭行为/工具草稿等，shihui- 与 huiyue_ 前缀键） */
+/** 仅当前会话瞬时广播用的内部键：不进备份，也不允许被旧备份覆盖或删除 */
+export const NON_PORTABLE_PREF_KEYS: ReadonlySet<string> = new Set([
+  'shihui-desktop-auth-changed'
+])
+
+/** 导出时的本地设置快照（布局偏好/关闭行为/工具草稿等，shihui- 与 huiyue_ 前缀键；排除登录/模式标记） */
 export function dumpLocalPrefs(storage: Storage): Record<string, string> {
   const out: Record<string, string> = {}
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i)
-    if (!key) continue
+    if (!key || NON_PORTABLE_PREF_KEYS.has(key)) continue
     if (key.startsWith('shihui-') || key.startsWith('huiyue_')) {
       const v = storage.getItem(key)
       if (v !== null) out[key] = v

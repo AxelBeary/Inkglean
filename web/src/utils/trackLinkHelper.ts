@@ -80,8 +80,11 @@ export function resolveTrackRefSrc(r: string | { url?: string }): string {
 /** 北京时间格式化（后端存 UTC，需显式指定 timeZone=Asia/Shanghai） */
 export function formatBeijingTime(str: string): string {
   if (!str) return ''
-  const trimmed = str.replace(/[zZ]$/, '').replace(/([+-]\d{2}:?\d{2})$/, '')
-  const normalized = trimmed.includes('T') ? trimmed + 'Z' : trimmed.replace(' ', 'T') + 'Z'
+  const raw = str.trim()
+  const hasExplicitTz = /(?:[zZ]|[+-]\d{2}:?\d{2})$/.test(raw)
+  const normalized = hasExplicitTz
+    ? (raw.includes('T') ? raw : raw.replace(' ', 'T'))
+    : (raw.includes('T') ? raw + 'Z' : raw.replace(' ', 'T') + 'Z')
   const date = new Date(normalized)
   if (isNaN(date.getTime())) return str
   return date.toLocaleString(undefined, {

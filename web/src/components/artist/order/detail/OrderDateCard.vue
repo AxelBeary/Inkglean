@@ -153,9 +153,12 @@ const { t } = useI18n()
 /** 订单已记录的时区是否合法（未设置/非法都视为「未设置订单时区」） */
 const orderTzValid = computed(() => Boolean(orderDayFormatter(props.orderTimezone)))
 
-/** 时区选择（默认带出订单已记录值；可筛选/自填合法 IANA） */
+/** 时区选择（默认带出订单已记录值；可筛选/自填合法 IANA；保存结束自动回正防失败/409 后滞留被拒值） */
 const timezoneChoice = ref<string | null>(props.orderTimezone ?? null)
 watch(() => props.orderTimezone, (val) => { timezoneChoice.value = val ?? null })
+watch(() => props.savingDate, (saving, prev) => {
+  if (prev && !saving) timezoneChoice.value = props.orderTimezone ?? null
+})
 
 /** 买家可见变更说明（可选，单行 200 字；仅在父级确认保存成功后清空，防失败/409 丢字） */
 const dateNoteInput = ref('')

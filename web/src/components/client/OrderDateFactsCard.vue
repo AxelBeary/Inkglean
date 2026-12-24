@@ -207,7 +207,7 @@ function onAddCalendar() {
   color: var(--el-color-primary); font-size: 14px; cursor: pointer;
   transition: background var(--dur-fast), color var(--dur-fast);
 }
-.date-facts-ics-btn:hover { background: var(--el-color-primary); color: var(--el-color-white, #fff); }
+.date-facts-ics-btn:hover { background: var(--el-color-primary); color: var(--on-accent, var(--el-color-white, #fff)); }
 .date-facts-ics-btn:focus-visible { outline: 2px solid var(--el-color-primary); outline-offset: 2px; }
 .date-facts-reschedule {
   margin: 0; flex-basis: 100%; font-size: 12px;

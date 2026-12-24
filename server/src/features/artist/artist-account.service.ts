@@ -6,6 +6,7 @@ import { rederivePlatformId } from '../platform/platform.service.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
 import type { Artist } from '../../types/entities.js'
 import { getArtistById } from './artist-lookup.service.js'
+import { isValidLocalDateString, toLocalDateString } from '../../utils/date.js'
 
 // ============================================
 // 画师服务 - 账号生命周期（建号 / 资料更新 / 软删与恢复）
@@ -244,20 +245,29 @@ export function updateArtist(id: number, fields: Record<string, unknown>): Artis
         updates.push(`${key} = ?`)
         values.push(value ? 1 : 0)
       } else if (key === 'avatar') {
-        // M-1 修复：头像路径校验 — 必须在 images/ 目录下，拒绝路径穿越
-        if (value && (String(value).includes('..') || !String(value).startsWith('images/'))) {
+        // M-1 + 跨画师属主校验：头像路径必须归属本人 images/{id}/ 目录，防路径穿越及引用他人文件阻断清理
+        if (value && (String(value).includes('..') || !String(value).startsWith(`images/${id}/`))) {
           throw new AppError(E.ILLEGAL_PATH)
         }
         updates.push('avatar = ?')
         values.push(value)
       } else if (key === 'announcement_expires_at') {
-        // #36: 公告过期日不得早于今天（否则公告立即不可见，等于"倒设"）
+        // #36: 公告过期日不得早于今天（严格 YYYY-MM-DD 本地日历日，防西时区误拒当天或放行 2026-02-31）
         if (value !== null && value !== '') {
-          const d = new Date(String(value))
-          const today = new Date()
-          today.setHours(0, 0, 0, 0)
-          if (isNaN(d.getTime()) || d.getTime() < today.getTime()) {
-            throw new AppError(E.INVALID_ANNOUNCEMENT_DATE, 400, { value })
+          const raw = String(value).trim()
+          const todayStr = toLocalDateString(new Date())
+          const datePart = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null
+          if (datePart) {
+            if (!isValidLocalDateString(datePart) || datePart < todayStr) {
+              throw new AppError(E.INVALID_ANNOUNCEMENT_DATE, 400, { value })
+            }
+          } else {
+            const d = new Date(raw)
+            const today = new Date()
+            today.setHours(0, 0, 0, 0)
+            if (isNaN(d.getTime()) || d.getTime() < today.getTime()) {
+              throw new AppError(E.INVALID_ANNOUNCEMENT_DATE, 400, { value })
+            }
           }
         }
         updates.push('announcement_expires_at = ?')

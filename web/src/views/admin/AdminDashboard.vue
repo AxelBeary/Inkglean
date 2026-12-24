@@ -255,8 +255,8 @@ async function loadHealthSummary(): Promise<void> {
   healthFailed.value = false
   try {
     const res = await adminApi.getHealth()
-    // 快照新鲜度以服务端 timestamp 为准；ok 读数过期时计入 stale，不冒充当前正常
-    const items = presentHealthChecks(res.checks || [], { snapshotAt: res.timestamp ?? null })
+    // 快照新鲜度以服务端 timestamp 为准；ok 读数过期时计入 stale，未覆盖项计入 unknown，避免芯片显示 0 却写未覆盖 2 项
+    const items = [...presentHealthChecks(res.checks || [], { snapshotAt: res.timestamp ?? null }), ...uncoveredHealthChecks()]
     healthCounts.value = countHealthStatuses(items)
     const atMs = snapshotToMs(res.timestamp ?? null)
     healthAtText.value = atMs === null ? t('admin.health.summaryNotChecked') : formatDateTime(new Date(atMs).toISOString())
