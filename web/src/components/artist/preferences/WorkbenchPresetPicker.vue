@@ -35,7 +35,7 @@ const { t } = useI18n()
 .wp-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 10px;
+  gap: 12px;
   width: 100%;
 }
 .wp-card {

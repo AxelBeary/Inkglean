@@ -47,7 +47,7 @@ const { t } = useI18n()
 .wt-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(190px, 1fr));
-  gap: 10px;
+  gap: 12px;
   width: 100%;
 }
 .wt-card {
@@ -77,18 +77,18 @@ const { t } = useI18n()
 }
 .wt-swatches {
   display: flex;
-  gap: 6px;
+  gap: 8px;
 }
 .wt-swatch {
   width: 22px;
   height: 14px;
-  border-radius: 3px;
+  border-radius: var(--r-s);
   border: 1px solid var(--line2);
 }
 .wt-meta {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 .wt-name {
   font-size: 13px;
