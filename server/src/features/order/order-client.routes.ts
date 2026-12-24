@@ -4,7 +4,7 @@ import { resolve, sep } from 'path'
 import * as orderService from './order.service.js'
 import * as orderWorkflowService from './order-workflow.service.js'
 import * as orderGalleryService from './order-gallery.service.js'
-import { assertReferenceFileExists, UPLOAD_ROOT } from './order-route-utils.js'
+import { assertReferenceFileExists, buildOrderSummaryForRow, UPLOAD_ROOT } from './order-route-utils.js'
 import { getNextDueCents } from './order-pricing.js'
 import { getRules, requireVisibleArtist, isArtistVisibleById } from '../artist/artist.service.js'
 import { getWorkflow } from '../artist/workflow.service.js'
@@ -128,7 +128,9 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
               additionalProperties: false
             },
             maxItems: 20
-          }
+          },
+          orderTimezone: { type: ['string', 'null'], maxLength: 64 },
+          buyerExpectedDate: { type: ['string', 'null'], maxLength: 20 }
         },
         additionalProperties: false
       }
@@ -136,7 +138,7 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     guardRateLimit(`order-create:${request.ip}`, 10, 10 * 60_000)
 
-    const { subdomain, clientQq, clientName, description, priority, clientNotify, agreeRules, agreementVersionDisplayed, termsAgreed, crossBorderAgreed, consentLocale, references, discountCode, styleSizeId, styleAddons } = request.body as { subdomain: string; clientQq: string; clientName?: string | null; description?: string | null; priority?: string; clientNotify?: boolean; agreeRules: boolean; agreementVersionDisplayed?: string; termsAgreed?: unknown; crossBorderAgreed?: unknown; consentLocale?: string; references?: string[]; discountCode?: string | null; styleSizeId?: number | null; styleAddons?: Array<{ styleAddonId: number; quantity?: number }> }
+    const { subdomain, clientQq, clientName, description, priority, clientNotify, agreeRules, agreementVersionDisplayed, termsAgreed, crossBorderAgreed, consentLocale, references, discountCode, styleSizeId, styleAddons, orderTimezone, buyerExpectedDate } = request.body as { subdomain: string; clientQq: string; clientName?: string | null; description?: string | null; priority?: string; clientNotify?: boolean; agreeRules: boolean; agreementVersionDisplayed?: string; termsAgreed?: unknown; crossBorderAgreed?: unknown; consentLocale?: string; references?: string[]; discountCode?: string | null; styleSizeId?: number | null; styleAddons?: Array<{ styleAddonId: number; quantity?: number }>; orderTimezone?: string | null; buyerExpectedDate?: string | null }
     const qq = clamp(clientQq, 'qq')!
 
     // audit-a P2-7: hidden/封禁/不存在统一 404，不泄露存在性
@@ -191,7 +193,9 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
         // v86：下单来源 IP 只进事件流水（orders 表无 ip 列，也不加）
         ip: request.ip,
         // v87: 同意四列与订单同一条 INSERT（createOrder 内），此处只传已校验记录
-        consent
+        consent,
+        orderTimezone: orderTimezone ?? null,
+        buyerExpectedDate: buyerExpectedDate ?? null
       })
       return {
         statusCode: 200,
@@ -217,7 +221,9 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
       discountCode: discountCode || null,
       // v85: 同意字段进指纹——同一幂等键换同意声明（如改语种）不是重放而是新意图，
       // 显式 409 让客户端换 key，绝不静默回放「已同意」的旧响应
-      consent
+      consent,
+      ...(orderTimezone !== undefined ? { orderTimezone } : {}),
+      ...(buyerExpectedDate !== undefined ? { buyerExpectedDate } : {})
     })
     return reply.code(result.statusCode).send(result.body)
   })
@@ -315,6 +321,30 @@ export async function orderClientRoutes(fastify: FastifyInstance) {
       createdAt: order.created_at,
       updatedAt: order.updated_at
     }
+  })
+
+  /**
+   * GET /api/orders/track/:orderNo/summary
+   * REQ-045（I23 · T21）：买家凭查单令牌导出脱敏订单摘要（零 PII / 零令牌 / 零私密直链）。
+   * 鉴权/限流/画师可见性口径与 GET /api/orders/track/:orderNo 一致；画师不可见（deliveryOnly）一律 404。
+   */
+  fastify.get('/api/orders/track/:orderNo/summary', { logLevel: 'silent' }, async (request: FastifyRequest) => {
+    guardRateLimit(`track-summary:${request.ip}`, 20, 5 * 60_000)
+
+    const token = readClientToken(request)
+    const result = orderService.getClientQueuePosition((request.params as { orderNo: string }).orderNo, token)
+    if (!result) throw new AppError(E.ORDER_NOT_FOUND, 404)
+
+    const { order } = result
+    const { deliveryOnly } = requireClientDeliveryAccess(order)
+    if (deliveryOnly) throw new AppError(E.ORDER_NOT_FOUND, 404)
+
+    const query = request.query as { locale?: string }
+    const rawLocale = typeof query?.locale === 'string' && query.locale.trim()
+      ? query.locale
+      : (typeof request.headers['accept-language'] === 'string' ? request.headers['accept-language'] : undefined)
+
+    return buildOrderSummaryForRow(order, order.artist_name ?? '', rawLocale)
   })
 
   /**

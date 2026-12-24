@@ -38,7 +38,7 @@ export function isAdminQq(qq: string | null | undefined): boolean {
  * 提取 token：httpOnly cookie 优先，Authorization: Bearer *** 兜底
  * cookie 是主路径（防 XSS），Bearer 保留给 API 测试和向后兼容
  */
-function extractToken(request: FastifyRequest): string | null {
+export function extractToken(request: FastifyRequest): string | null {
   // 优先从 httpOnly cookie 读取（JS 不可访问，防 XSS 窃取）
   const cookieToken = request.cookies?.artist_token
   if (cookieToken) return cookieToken

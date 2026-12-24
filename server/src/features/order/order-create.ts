@@ -16,6 +16,8 @@ import { sanitizeStoredText } from '../../shared/sanitize.js'
 // v86（事件流水幕布步 1）：下单进流水（事务内写，与订单同成同败）
 import { recordEvent, ACTIONS } from '../activity/activity.service.js'
 import type { ConsentRecord } from '../legal/consent.js'
+import { isValidLocalDateString } from '../../utils/date.js'
+import { isValidIanaTimezone, recordOrderDateEvent } from './order-date-events.service.js'
 
 // ============================================
 // 订单服务 - 下单子域（从 order.service.ts 拆出）
@@ -120,6 +122,10 @@ export interface CreateOrderParams {
    *   边界由条款正文写明（裁决书 §五 风险 1）。
    */
   consent?: ConsentRecord | null
+  /** REQ-045（v90）：建单时显式记录的 IANA 订单时区（未传/null 留空，不推断；非法值 400） */
+  orderTimezone?: string | null
+  /** REQ-045（v90）：买家期望交付日 YYYY-MM-DD（未传/null 留空；非法日期 400） */
+  buyerExpectedDate?: string | null
 }
 
 /**
@@ -130,7 +136,24 @@ export interface CreateOrderParams {
  * 返回对象附带 customerToken 明文（仅调用方可拿到一次）；订单号保持 CODE-xxx
  * 人类友好，安全由令牌承担（用户拍板）。
  */
-export function createOrder({ artistId, clientQq, clientName, description, priority, source, clientNotify, references, discountCode, styleSizeId, styleAddons, freeOrder = false, anonId, ip, consent }: CreateOrderParams): OrderDetail & { customerToken: string } {
+export function createOrder({ artistId, clientQq, clientName, description, priority, source, clientNotify, references, discountCode, styleSizeId, styleAddons, freeOrder = false, anonId, ip, consent, orderTimezone, buyerExpectedDate }: CreateOrderParams): OrderDetail & { customerToken: string } {
+  // REQ-045（v90）：建单时区与买家期望日期在事务外严格校验，非法值直接 400
+  let normalizedTz: string | null = null
+  if (orderTimezone !== undefined && orderTimezone !== null && orderTimezone !== '') {
+    if (typeof orderTimezone !== 'string' || !isValidIanaTimezone(orderTimezone)) {
+      throw new AppError(E.VALIDATION, 400, { field: 'orderTimezone', value: String(orderTimezone) })
+    }
+    normalizedTz = orderTimezone.trim()
+  }
+  let normalizedBuyerExpectedDate: string | null = null
+  if (buyerExpectedDate !== undefined && buyerExpectedDate !== null && buyerExpectedDate !== '') {
+    const rawDate = String(buyerExpectedDate).trim()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(rawDate) || !isValidLocalDateString(rawDate)) {
+      throw new AppError(E.VALIDATION, 400, { field: 'buyerExpectedDate', value: rawDate })
+    }
+    normalizedBuyerExpectedDate = rawDate
+  }
+
   return db.transaction(() => {
     const artist = db.prepare('SELECT * FROM artists WHERE id = ?').get(artistId) as Artist | undefined
     if (!artist) throw new AppError(E.ARTIST_NOT_FOUND)
@@ -220,8 +243,8 @@ export function createOrder({ artistId, clientQq, clientName, description, prior
     // CURRENT_TIMESTAMP 取值相同（SQLite 语义），故 agreed_at 与 cross_border_agreed_at 必然相等。
     // 无同意记录（画师代录/内部调用）时四列整组 NULL，不写半截。
     const result = db.prepare(`
-      INSERT INTO orders (order_no, artist_id, style_size_id, client_qq, client_name, description, priority, status, source, client_notify, queue_position, price_snapshot, total_price_cents, quote_snapshot, final_price_cents, queue_zone, discount_code_id, discount_amount_cents, customer_token_hash, free_revision_limit, agreement_version, agreed_at, cross_border_agreed_at, consent_locale)
-      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END, CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END, ?)
+      INSERT INTO orders (order_no, artist_id, style_size_id, client_qq, client_name, description, priority, status, source, client_notify, queue_position, price_snapshot, total_price_cents, quote_snapshot, final_price_cents, queue_zone, discount_code_id, discount_amount_cents, customer_token_hash, free_revision_limit, agreement_version, agreed_at, cross_border_agreed_at, consent_locale, order_timezone, buyer_expected_date)
+      VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END, CASE WHEN ? IS NULL THEN NULL ELSE CURRENT_TIMESTAMP END, ?, ?, ?)
     `).run(
       orderNo, artistId, styleSizeId || null, clientQq,
       sanitizeStoredText(clientName) || null,
@@ -240,10 +263,25 @@ export function createOrder({ artistId, clientQq, clientName, description, prior
       consent?.agreementVersion ?? null,
       consent?.agreementVersion ?? null,
       consent?.agreementVersion ?? null,
-      consent?.consentLocale ?? null
+      consent?.consentLocale ?? null,
+      normalizedTz,
+      normalizedBuyerExpectedDate
     )
 
     const orderId = Number(result.lastInsertRowid)
+    const dateActor = source === 'manual' ? 'artist' : 'client'
+    if (normalizedTz) {
+      recordOrderDateEvent(db, {
+        orderId, field: 'order_timezone', actorRole: dateActor,
+        oldValue: null, newValue: normalizedTz, orderTimezone: normalizedTz
+      })
+    }
+    if (normalizedBuyerExpectedDate) {
+      recordOrderDateEvent(db, {
+        orderId, field: 'buyer_expected_date', actorRole: dateActor,
+        oldValue: null, newValue: normalizedBuyerExpectedDate, orderTimezone: normalizedTz
+      })
+    }
 
     // v86（事件流水幕布步 1）：下单成功进流水。
     // 写在建单事务内 → 与订单同成同败（下单回滚时不留孤立的「下单成功」事件）。

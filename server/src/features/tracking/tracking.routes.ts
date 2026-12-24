@@ -1,4 +1,4 @@
-import { requireAuth, requireAdmin } from '../../shared/middleware/auth.js'
+import { requireAuth, requireAdmin, extractToken } from '../../shared/middleware/auth.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { verifySession } from '../auth/auth.service.js'
@@ -30,12 +30,10 @@ const WHITELIST_SET = new Set<string>(trackingService.EVENT_WHITELIST)
 /**
  * 可选登录态解析：画师事件带 artist_id（REQ-033 §4.3）
  * 与 requireAuth 不同——访客上报不强制登录，解析失败静默返回 null
- * （cookie 优先，Authorization Bearer 兜底，与 shared/middleware/auth.ts 提取规则一致）
+ * （cookie 优先，Authorization Bearer 兜底，共用 shared/middleware/auth.ts 的 extractToken）
  */
 function getOptionalArtist(request: FastifyRequest): Artist | null {
-  const cookieToken = request.cookies?.artist_token
-  const authHeader = request.headers.authorization
-  const token = cookieToken || (authHeader?.startsWith('Bearer ') ? authHeader.slice(7) : null)
+  const token = extractToken(request)
   if (!token) return null
   const session = verifySession(token)
   if (!session) return null

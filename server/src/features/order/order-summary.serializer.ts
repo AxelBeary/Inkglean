@@ -12,7 +12,7 @@
 // ============================================
 
 import { AppError, E } from '../../shared/errors.js'
-import { isValidIanaTimezone } from './order-date-events.service.js'
+import { isValidIanaTimezone, stripControlChars } from './order-date-events.service.js'
 
 /** 摘要格式标识（消费端按此识别结构版本） */
 export const ORDER_SUMMARY_FORMAT = 'inkglean-order-summary-v1'
@@ -211,18 +211,6 @@ function normalizeTimezone(value: string | null | undefined): string | null {
   return isValidIanaTimezone(tz) ? tz : null
 }
 
-/** 语句防御：剥除控制字符（保留换行/制表），其余原样（中性记录由调用方保证） */
-function scrubStatementText(value: string): string {
-  let out = ''
-  for (let i = 0; i < value.length; i++) {
-    const code = value.charCodeAt(i)
-    if (code === 0x09 || code === 0x0a || code === 0x0d || (code >= 0x20 && code !== 0x7f)) {
-      out += value[i]
-    }
-  }
-  return out
-}
-
 // ─── 核心序列化 ───
 
 /**
@@ -264,7 +252,7 @@ export function buildDesensitizedOrderSummary(
   const statements: Array<{ actor: string; content: string; recordedAt: string }> = []
   for (const s of input.statements ?? []) {
     const actor = normalizeOptionalText(s?.actor)
-    const content = typeof s?.content === 'string' ? scrubStatementText(s.content).trim() : ''
+    const content = typeof s?.content === 'string' ? stripControlChars(s.content).trim() : ''
     const recordedAt = normalizeOptionalText(s?.recordedAt)
     if (actor === null || content === '' || recordedAt === null) continue
     statements.push({ actor, content, recordedAt })

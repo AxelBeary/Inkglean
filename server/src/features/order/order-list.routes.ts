@@ -1,10 +1,15 @@
 import { ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
-import { resolvePriceCents } from '../../utils/price.js'
 import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import * as orderService from './order.service.js'
 import * as orderStatsService from './order-stats.service.js'
 import * as orderQueueService from './order-queue.service.js'
-import { assertReferenceFileExists, enrichOrderForArtist, requireOwnOrder, resolveReferenceUploadOwner } from './order-route-utils.js'
+import {
+  assertReferenceFileExists,
+  buildOrderSummaryForRow,
+  enrichOrderForArtist,
+  requireOwnOrder,
+  resolveReferenceUploadOwner
+} from './order-route-utils.js'
 import { requireAuth } from '../../shared/middleware/auth.js'
 import { clamp } from '../../shared/validate.js'
 import { signedUrl } from '../../shared/file-sign.js'
@@ -13,13 +18,6 @@ import db from '../../db/connection.js'
 import type { ArtistOrderRow } from '../../types/entities.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import { withIdempotency, readIdempotencyKey } from '../../shared/idempotency.js'
-import { listOrderDateEvents } from './order-date-events.service.js'
-import {
-  buildDesensitizedOrderSummary,
-  formatDateEventStatement,
-  resolveOrderSummaryLocale
-} from './order-summary.serializer.js'
-import { getSiteInfo } from '../legal/site-info.service.js'
 
 // ============================================
 // 订单路由 - 画师端列表/队列/统计子插件（从 order.routes.ts 拆出）
@@ -133,40 +131,8 @@ export async function orderListRoutes(fastify: FastifyInstance) {
    * statements 由 order_date_events 真实历史映射：只含 actor + 中性变更事实 + recordedAt。
    */
   fastify.get('/api/artist/orders/:id/summary', { preHandler: [requireAuth, requireOwnOrder] }, async (request: FastifyRequest) => {
-    const order = request.order
-    const { locale: rawLocale } = (request.query || {}) as { locale?: string }
-    const locale = resolveOrderSummaryLocale(rawLocale)
-    const events = listOrderDateEvents(db, order.id)
-    // 当前节点名（只取名字，不取进度/话术；按画师归属限定防跨画师探测节点）
-    const stageRow = order.current_stage_id
-      ? db.prepare('SELECT name FROM artist_workflow_stages WHERE id = ? AND artist_id = ?')
-          .get(order.current_stage_id, request.artist.id) as { name: string } | undefined
-      : undefined
-    // 日期变更历史 → 单方记录说明（空时间戳保底非空标签，避免被白名单序列化器静默丢弃）
-    const statements = events.map(e => formatDateEventStatement(e, locale))
-    const siteInfo = getSiteInfo()
-    const finalPriceCents = order.final_price_cents ?? order.total_price_cents ?? resolvePriceCents(order)
-    const paidTotalCents = finalPriceCents === null && (order.paid_total_cents ?? 0) === 0
-      ? null
-      : (order.paid_total_cents ?? null)
-    return buildDesensitizedOrderSummary({
-      siteName: siteInfo.operatorName ?? (locale === 'en' ? 'Inkglean' : '拾绘'),
-      orderNo: order.order_no,
-      status: order.status,
-      tierName: order.tier_name ?? null,
-      artistName: order.artist_name ?? request.artist.name,
-      createdAt: order.created_at,
-      updatedAt: order.updated_at,
-      currentStageName: stageRow?.name ?? null,
-      // 已记录的分值交给摘要严格校验，只有旧单的元快照需要取整到分。
-      finalPriceCents,
-      paidTotalCents,
-      extraItems: (order.extraItems ?? []).map(item => ({ name: item.name, priceCents: item.price_cents })),
-      rawDeadline: order.deadline ?? null,
-      rawStartDate: order.start_date ?? null,
-      orderTimezone: order.order_timezone ?? null,
-      statements
-    }, { locale })
+    const { locale } = (request.query || {}) as { locale?: string }
+    return buildOrderSummaryForRow(request.order, request.artist.name, locale)
   })
 
   /**
@@ -207,7 +173,9 @@ export async function orderListRoutes(fastify: FastifyInstance) {
           // 价格字段声明见 CLIENT_PRICE_FIELDS 注释：只为「无偿 + 价格」时能明确 400
           finalPriceCents: { type: ['integer', 'null'] },
           totalPriceCents: { type: ['integer', 'null'] },
-          quoteSnapshot: { type: ['string', 'null'] }
+          quoteSnapshot: { type: ['string', 'null'] },
+          orderTimezone: { type: ['string', 'null'], maxLength: 64 },
+          buyerExpectedDate: { type: ['string', 'null'], maxLength: 20 }
         },
         additionalProperties: false
       }
@@ -228,9 +196,11 @@ export async function orderListRoutes(fastify: FastifyInstance) {
       finalPriceCents?: number | null
       totalPriceCents?: number | null
       quoteSnapshot?: string | null
+      orderTimezone?: string | null
+      buyerExpectedDate?: string | null
     }
     const body = request.body as ManualOrderBody
-    const { clientQq, clientName, description, priority, clientNotify, references, discountCode, styleSizeId, styleAddons, freeOrder } = body
+    const { clientQq, clientName, description, priority, clientNotify, references, discountCode, styleSizeId, styleAddons, freeOrder, orderTimezone, buyerExpectedDate } = body
 
     // #188-9 收尾：无偿单与价格字段互斥——明确 400，不静默吞（价格只能由服务端引擎算，客户端传价无意义）
     if (freeOrder) {
@@ -267,7 +237,9 @@ export async function orderListRoutes(fastify: FastifyInstance) {
       styleSizeId: styleSizeId || null,
       styleAddons: styleAddons || [],
       // #188-9 收尾：无偿单（保留档位、不生成任何金额）。未传 = false，行为与过去一致。
-      freeOrder: freeOrder === true
+      freeOrder: freeOrder === true,
+      ...(orderTimezone !== undefined ? { orderTimezone } : {}),
+      ...(buyerExpectedDate !== undefined ? { buyerExpectedDate } : {})
     }
     const createInput = {
       ...idempotencyPayload,

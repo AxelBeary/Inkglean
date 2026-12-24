@@ -49,14 +49,16 @@ export function updateOrderChecked(
  */
 export interface DeadlineUpdateOptions {
   orderTimezone?: string | null
+  confirmedDeliveryDate?: string | null
   dateNote?: string | null
 }
 
 /**
  * 更新订单截稿日（v0.15 R51）
  * deadline: ISO 8601 字符串 或 null（清除）
- * REQ-045：同事务可选更新 order_timezone，并在 deadline / order_timezone 确实变化
- * 或附带非空买家可见说明时写入 order_date_events 真实历史；**绝不修改 confirmed_delivery_date**。
+ * REQ-045：同事务可选更新 order_timezone / confirmed_delivery_date，并在对应字段确实变化
+ * 或附带非空买家可见说明时写入 order_date_events 真实历史；
+ * 未显式传 confirmedDeliveryDate（undefined）时**绝不修改 confirmed_delivery_date**。
  * 不传 options 时保留订单原时区，无法确认时不按服务器时区推断日历日。
  */
 export function updateDeadline(
@@ -98,32 +100,58 @@ export function updateDeadline(
     normalizedTz = raw.trim()
   }
 
+  // REQ-045（v90 三轨写入）：双方确认交付日仅在显式传入时校验并更新，常规改截稿日绝不触碰
+  const confirmedProvided = options !== undefined && options.confirmedDeliveryDate !== undefined
+  let normalizedConfirmed: string | null = null
+  if (confirmedProvided && options!.confirmedDeliveryDate !== null) {
+    const raw = String(options!.confirmedDeliveryDate).trim()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(raw) || !isValidLocalDateString(raw)) {
+      throw new AppError(E.VALIDATION, 400, { field: 'confirmedDeliveryDate', value: raw })
+    }
+    normalizedConfirmed = raw
+  }
+
   return db.transaction(() => {
     const order = getOrder(orderId)
     if (!order) throw new AppError(E.ORDER_NOT_FOUND)
     const oldTz = order.order_timezone ?? null
     const effectiveTz = tzProvided ? normalizedTz : oldTz
     const oldDeadline = order.deadline
+    const oldConfirmed = order.confirmed_delivery_date ?? null
     const day = toOrderCalendarDate(normalized, effectiveTz)
     if (day && order.start_date && day < order.start_date) {
       throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
     }
 
+    const setCols: string[] = ['deadline = ?']
+    const setParams: Array<string | null> = [normalized]
     if (tzProvided) {
-      updateOrderChecked(orderId, expectedVersion, 'deadline = ?, order_timezone = ?', normalized, normalizedTz)
-    } else {
-      updateOrderChecked(orderId, expectedVersion, 'deadline = ?', normalized)
+      setCols.push('order_timezone = ?')
+      setParams.push(normalizedTz)
     }
+    if (confirmedProvided) {
+      setCols.push('confirmed_delivery_date = ?')
+      setParams.push(normalizedConfirmed)
+    }
+    updateOrderChecked(orderId, expectedVersion, setCols.join(', '), ...setParams)
 
-    const note = options?.dateNote
+    const deadlineChanged = normalized !== oldDeadline
     const tzChanged = tzProvided && normalizedTz !== oldTz
+    const confirmedChanged = confirmedProvided && normalizedConfirmed !== oldConfirmed
 
-    // 只改时区时附言记在时区事件上。其余情形由记录服务清洗附言、略过空历史。
-    if (normalized !== oldDeadline || !tzChanged) {
+    if (deadlineChanged || (!tzChanged && !confirmedChanged)) {
       recordOrderDateEvent(db, {
         orderId, field: 'deadline', actorRole: 'artist',
         oldValue: oldDeadline, newValue: normalized,
-        note,
+        note: options?.dateNote,
+        orderTimezone: effectiveTz
+      })
+    }
+    if (confirmedChanged) {
+      recordOrderDateEvent(db, {
+        orderId, field: 'confirmed_delivery_date', actorRole: 'artist',
+        oldValue: oldConfirmed, newValue: normalizedConfirmed,
+        note: options?.dateNote,
         orderTimezone: effectiveTz
       })
     }
@@ -131,7 +159,7 @@ export function updateDeadline(
       recordOrderDateEvent(db, {
         orderId, field: 'order_timezone', actorRole: 'artist',
         oldValue: oldTz, newValue: normalizedTz,
-        note,
+        note: options?.dateNote,
         orderTimezone: normalizedTz
       })
     }
