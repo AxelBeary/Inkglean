@@ -362,6 +362,7 @@ watch(order, () => {
   summaryDialogVisible.value = false
   orderSummary.value = null
   summarySeq++
+  summaryLoading.value = false
 })
 onBeforeUnmount(() => { unmounted = true; summarySeq++ })
 async function openSummaryDialog() {

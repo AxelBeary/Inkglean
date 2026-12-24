@@ -27,8 +27,8 @@ fn asset_protocol_enabled_for_release() {
         .as_array()
         .expect("assetProtocol.scope 应为数组");
     assert!(
-        scope.iter().any(|v| v.as_str() == Some("$APPDATA/**")),
-        "图缓存落在 app_data_dir，scope 需覆盖 $APPDATA/**，实际: {scope:?}"
+        scope.as_slice() == [serde_json::json!("$APPDATA/img-cache/**")],
+        "asset 仅可读取 img-cache，不能暴露数据库或凭据目录，实际: {scope:?}"
     );
 }
 

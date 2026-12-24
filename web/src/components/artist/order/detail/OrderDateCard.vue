@@ -160,12 +160,14 @@ const orderTzValid = computed(() => Boolean(orderDayFormatter(props.orderTimezon
 /** 时区与双方确认交付日选择（默认带出订单已记录值；保存结束自动回正防失败/409 后滞留被拒值） */
 const timezoneChoice = ref<string | null>(props.orderTimezone ?? null)
 const confirmedChoice = ref<string | null>(props.confirmedDeliveryDate ?? null)
+let dateFieldsSubmitted = false
 watch(() => props.orderTimezone, (val) => { timezoneChoice.value = val ?? null })
 watch(() => props.confirmedDeliveryDate, (val) => { confirmedChoice.value = val ?? null })
 watch(() => props.savingDate, (saving, prev) => {
-  if (prev && !saving) {
+  if (prev && !saving && dateFieldsSubmitted) {
     timezoneChoice.value = props.orderTimezone ?? null
     confirmedChoice.value = props.confirmedDeliveryDate ?? null
+    dateFieldsSubmitted = false
   }
 })
 
@@ -195,6 +197,7 @@ function onSave() {
   const nextConfirmed = confirmedChoice.value || null
   const currentConfirmed = props.confirmedDeliveryDate ?? null
   pendingSubmittedNote = note
+  dateFieldsSubmitted = true
   emit('save-deadline', {
     deadline: deadlinePicker.value ?? null,
     orderTimezone: tz,
