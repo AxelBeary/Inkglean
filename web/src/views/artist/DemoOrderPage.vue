@@ -6,7 +6,8 @@
       <router-link to="/dashboard" class="dop-back">{{ t('showcaseLab.backToWorkbench') }}</router-link>
       <h1 id="dop-title" class="dop-title">{{ t('menu.demoOrder') }}</h1>
     </header>
-    <SelfDemoOrderWalkthrough :custom-sizes="customSizes" :custom-stages="customStages" />
+    <p v-if="loading" role="status">{{ t('common.loading') }}</p>
+    <SelfDemoOrderWalkthrough v-else :custom-sizes="customSizes" :custom-stages="customStages" />
   </section>
 </template>
 
@@ -18,6 +19,7 @@ import SelfDemoOrderWalkthrough from '../../components/artist/demo-order/SelfDem
 import type { DemoSizeOption, DemoStageOption } from '../../components/artist/demo-order/demoOrderModel'
 
 const { t } = useI18n()
+const loading = ref(true)
 const customSizes = ref<DemoSizeOption[]>([])
 const customStages = ref<DemoStageOption[]>([])
 
@@ -57,6 +59,7 @@ onMounted(async () => {
       .sort((a, b) => a.sortOrder - b.sortOrder)
       .map(st => ({ id: `stage-${st.id}`, label: st.name }))
   }
+  loading.value = false
 })
 
 onUnmounted(() => {
