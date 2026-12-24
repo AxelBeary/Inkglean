@@ -405,9 +405,10 @@ export interface VersionedOptions {
   version?: number
 }
 
-/** REQ-045 W7A：修改预计交付日/开工日附带时区与买家可见说明 */
+/** REQ-045 W7A：修改预计交付日/开工日附带时区、双方确认交付日与买家可见说明 */
 export interface UpdateDateOptions extends VersionedOptions {
   orderTimezone?: string | null
+  confirmedDeliveryDate?: string | null
   dateNote?: string | null
 }
 
@@ -433,6 +434,9 @@ export interface CreateManualOrderRequest {
    * 同时夹带价格字段会被后端 400 拒绝。
    */
   freeOrder?: boolean
+  /** REQ-045 三轨日期：显式订单时区（IANA）与买家期望日期（YYYY-MM-DD） */
+  orderTimezone?: string | null
+  buyerExpectedDate?: string | null
 }
 
 /**
@@ -461,6 +465,9 @@ export interface CreateOrderRequest {
   discountCode?: string | null
   styleSizeId?: number | null
   styleAddons?: StyleAddonSelection[]
+  /** REQ-045 三轨日期：显式订单时区（IANA）与买家期望日期（YYYY-MM-DD） */
+  orderTimezone?: string | null
+  buyerExpectedDate?: string | null
 }
 
 /** POST /artist/orders/:id/notes 请求体 */

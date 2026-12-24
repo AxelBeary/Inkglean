@@ -111,6 +111,8 @@
                 v-model:description="form.description"
                 v-model:ref-file-list="refFileList"
                 v-model:cross-border-agreed="form.crossBorderAgreed"
+                v-model:buyer-expected-date="form.buyerExpectedDate"
+                v-model:order-timezone="form.orderTimezone"
                 :inspire-tags="inspireTags"
                 :workflow-stages="workflowStages"
                 :revision-note="artist?.revisionNote || ''"

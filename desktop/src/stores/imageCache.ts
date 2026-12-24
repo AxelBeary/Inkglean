@@ -1,5 +1,5 @@
 // 图缓存层（本地核心环波7 · F5）：REQ-014 §F5 口径——平台图片首拉后存本地，下次打开免流量。
-// 流程：按画师与资源地址查登记表 → 命中即 convertFileSrc（asset 协议，scope 限 $APPDATA）；
+// 流程：按画师与资源地址查登记表 → 命中即 convertFileSrc（asset 协议，scope 限 $APPDATA/img-cache）；
 // 未命中 → 网络拉 → 落盘 img-cache/<hash><ext> → 登记 → 返回 asset 地址。
 // 并发去重（同 url 只拉一次）；一切失败返 null（调用方退为无图占位，不炸不吵）。
 import { defineStore } from 'pinia'

@@ -51,7 +51,7 @@
       <p v-if="confirmedDeliveryDate" class="date-readonly-note">{{ $t('orderDetail.confirmedDateNote') }}</p>
     </div>
 
-    <!-- 订单时区 + 买家可见说明 + 保存（REQ-045 W7B 就地调整三件套） -->
+    <!-- 订单时区 + 双方确认交付日 + 买家可见说明 + 保存（REQ-045 W7B 就地调整） -->
     <div class="date-tz-save">
       <div class="date-field">
         <span class="date-field-label">{{ $t('orderDetail.orderTimezoneLabel') }}</span>
@@ -59,8 +59,17 @@
           v-model="timezoneChoice" filterable allow-create clearable size="small" style="width: 200px"
           :placeholder="$t('orderDetail.orderTimezonePlaceholder')"
         >
-          <el-option v-for="tz in COMMON_TIMEZONES" :key="tz" :label="tz" :value="tz" />
+          <el-option v-for="tz in COMMON_ORDER_TIMEZONES" :key="tz" :label="tz" :value="tz" />
         </el-select>
+      </div>
+      <div class="date-field">
+        <span class="date-field-label">{{ $t('orderDetail.confirmedDeliveryDateLabel') }}</span>
+        <el-date-picker
+          v-model="confirmedChoice" type="date" value-format="YYYY-MM-DD"
+          :placeholder="$t('orderDetail.deadlinePlaceholder')"
+          :disabled="savingStartDate || savingDate"
+          clearable size="small" style="width: 170px"
+        />
       </div>
       <div class="date-field date-note-field">
         <span class="date-field-label">{{ $t('orderDetail.dateNoteLabel') }}</span>
@@ -106,13 +115,7 @@ import { useI18n } from 'vue-i18n'
 import CardHead from '../../visual/CardHead.vue'
 import StatusChip from '../../visual/StatusChip.vue'
 import type { OrderDateEventDTO } from '../../../../api/types'
-import { orderCalendarDay, orderDayFormatter } from '../../../../utils/orderCalendarDay'
-
-/** 常用 IANA 时区选项（可筛选；allow-create 支持自填其他合法 IANA 时区） */
-const COMMON_TIMEZONES = [
-  'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Taipei',
-  'America/Los_Angeles', 'America/New_York', 'Europe/London', 'UTC'
-] as const
+import { COMMON_ORDER_TIMEZONES, orderCalendarDay, orderDayFormatter } from '../../../../utils/orderCalendarDay'
 
 interface DeadlineChip { type: 'doing' | 'pend' | 'over'; text: string }
 
@@ -120,6 +123,7 @@ interface DeadlineChip { type: 'doing' | 'pend' | 'over'; text: string }
 interface SaveDeadlinePayload {
   deadline: string | null
   orderTimezone: string | null
+  confirmedDeliveryDate?: string | null
   dateNote: string | null
 }
 
@@ -153,11 +157,18 @@ const { t } = useI18n()
 /** 订单已记录的时区是否合法（未设置/非法都视为「未设置订单时区」） */
 const orderTzValid = computed(() => Boolean(orderDayFormatter(props.orderTimezone)))
 
-/** 时区选择（默认带出订单已记录值；可筛选/自填合法 IANA；保存结束自动回正防失败/409 后滞留被拒值） */
+/** 时区与双方确认交付日选择（默认带出订单已记录值；保存结束自动回正防失败/409 后滞留被拒值） */
 const timezoneChoice = ref<string | null>(props.orderTimezone ?? null)
+const confirmedChoice = ref<string | null>(props.confirmedDeliveryDate ?? null)
+let dateFieldsSubmitted = false
 watch(() => props.orderTimezone, (val) => { timezoneChoice.value = val ?? null })
+watch(() => props.confirmedDeliveryDate, (val) => { confirmedChoice.value = val ?? null })
 watch(() => props.savingDate, (saving, prev) => {
-  if (prev && !saving) timezoneChoice.value = props.orderTimezone ?? null
+  if (prev && !saving && dateFieldsSubmitted) {
+    timezoneChoice.value = props.orderTimezone ?? null
+    confirmedChoice.value = props.confirmedDeliveryDate ?? null
+    dateFieldsSubmitted = false
+  }
 })
 
 /** 买家可见变更说明（可选，单行 200 字；仅在父级确认保存成功后清空，防失败/409 丢字） */
@@ -183,10 +194,14 @@ function onSave() {
     return
   }
   const note = dateNoteInput.value.trim() || null
+  const nextConfirmed = confirmedChoice.value || null
+  const currentConfirmed = props.confirmedDeliveryDate ?? null
   pendingSubmittedNote = note
+  dateFieldsSubmitted = true
   emit('save-deadline', {
     deadline: deadlinePicker.value ?? null,
     orderTimezone: tz,
+    ...(nextConfirmed !== currentConfirmed ? { confirmedDeliveryDate: nextConfirmed } : {}),
     dateNote: note
   })
 }

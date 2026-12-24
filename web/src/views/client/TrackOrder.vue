@@ -228,6 +228,7 @@
         </div>
 
         <div class="receipt-actions">
+          <el-button size="small" plain :loading="summaryLoading" @click="openSummaryDialog">{{ $t('orderDetail.exportSummaryBtn') }}</el-button>
           <el-button v-if="order.status === 'delivered'" size="small" type="primary" plain @click="showReceipt = true">{{ $t('track.receiptBtn') }}</el-button>
           <el-button style="margin-top: 16px" @click="resetSearch">{{ $t('track.otherOrder') }}</el-button>
         </div>
@@ -272,16 +273,17 @@
           <p class="receipt-note">{{ $t('track.receiptNote') }}</p>
         </div>
       </el-dialog>
+      <OrderSummaryExportDialog v-model:visible="summaryDialogVisible" :summary="orderSummary" />
       <InAppBrowserDialog v-model="inAppBrowserBlocked" />
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted, watch } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRoute, useRouter } from 'vue-router'
 import { orderApi } from '../../api/index'
-import type { ArtistPublicProfile, VisibleArtistProfile, OrderTrackResult } from '../../api/types'
+import type { ArtistPublicProfile, VisibleArtistProfile, OrderTrackResult, DesensitizedOrderSummaryV1 } from '../../api/types'
 import { fetchArtistPublicProfile } from '../../composables/useArtistPublicProfile'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -304,6 +306,7 @@ import TrackLegalNotice from '../../components/client/TrackLegalNotice.vue'
 // D2 拆卡：过程稿块独立成卡（模板/样式/排序口径随之搬走），本页只保留接线
 import TrackPreviewsCard from '../../components/client/TrackPreviewsCard.vue'
 import OrderDateFactsCard from '../../components/client/OrderDateFactsCard.vue'
+import OrderSummaryExportDialog from '../../components/artist/order/OrderSummaryExportDialog.vue'
 import { ORDER_STATUS_TYPE } from '../../constants/order'
 import { useTrackDownloads } from '../../composables/useTrackDownloads'
 import { useNextDueCents } from '../../composables/useNextDueCents'
@@ -316,7 +319,7 @@ import OrderTimeline from '../../components/shared/OrderTimeline.vue'
 import { usePalette } from '../../composables/usePalette'
 import { useArtistAccent } from '../../composables/useArtistAccent'
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const router = useRouter()
 const subdomain = route.params.subdomain as string
@@ -349,7 +352,36 @@ let lastAttempt: { no: string; tok: string } | null = null
 
 const savedLinks = ref<SavedLink[]>([])
 const showSavedLinks = ref(false)
-watch(order, () => { showSavedLinks.value = false })
+const summaryDialogVisible = ref(false)
+const orderSummary = ref<DesensitizedOrderSummaryV1 | null>(null)
+const summaryLoading = ref(false)
+let summarySeq = 0
+let unmounted = false
+watch(order, () => {
+  showSavedLinks.value = false
+  summaryDialogVisible.value = false
+  orderSummary.value = null
+  summarySeq++
+  summaryLoading.value = false
+})
+onBeforeUnmount(() => { unmounted = true; summarySeq++ })
+async function openSummaryDialog() {
+  if (summaryLoading.value || !order.value || !token.value) return
+  const seq = ++summarySeq
+  const targetNo = order.value.orderNo
+  summaryLoading.value = true
+  try {
+    const summary = await orderApi.getTrackSummary(targetNo, token.value, locale.value)
+    if (unmounted || seq !== summarySeq || order.value?.orderNo !== targetNo) return
+    orderSummary.value = summary
+    summaryDialogVisible.value = true
+  } catch (err) {
+    if (unmounted || seq !== summarySeq) return
+    ElMessage.error((err as { message?: string }).message || t('common.networkError'))
+  } finally {
+    if (seq === summarySeq) summaryLoading.value = false
+  }
+}
 const hasNotFoundSavedLink = computed(() =>
   savedLinks.value.some(item => item.orderNo === notFoundOrderNo.value && item.invalid)
 )

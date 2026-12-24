@@ -19,6 +19,7 @@ import { computed, watch } from 'vue'
 import type { ComputedRef, Ref } from 'vue'
 import type { PublicArtStyle, PublicStyleAddon } from '../api/types'
 import { MAX_IMAGE_COUNT } from '../constants/upload'
+import { orderDayFormatter } from '../utils/orderCalendarDay'
 import type { RefFileItem } from '../views/client/order-form/types'
 
 /** 参考图存储路径前缀（服务端 references/ 下；落盘与恢复只认这个前缀） */
@@ -42,7 +43,14 @@ export interface AddonSelRecord {
 
 /** sessionStorage 草稿形状（JSON.parse 产物，字段全部宽松） */
 export interface OrderFormDraft {
-  form?: { description?: unknown; clientQq?: unknown; clientName?: unknown; notifyEnabled?: unknown }
+  form?: {
+    description?: unknown
+    clientQq?: unknown
+    clientName?: unknown
+    notifyEnabled?: unknown
+    buyerExpectedDate?: unknown
+    orderTimezone?: unknown
+  }
   styleState?: {
     styleId?: number | null
     sizeId?: number | null
@@ -59,8 +67,15 @@ export interface OrderFormDraft {
  */
 export interface OrderFormDraftState {
   loading?: Ref<boolean>
-  /** 表单文本/通知字段（reactive 代理；只取草稿关心的四项） */
-  form: { description: string; clientQq: string; clientName: string; notifyEnabled: boolean }
+  /** 表单文本/通知与三轨日期字段（reactive 代理） */
+  form: {
+    description: string
+    clientQq: string
+    clientName: string
+    notifyEnabled: boolean
+    buyerExpectedDate?: string | null
+    orderTimezone?: string | null
+  }
   /** 参考图条目（el-upload v-model:file-list 的同一数组，引用语义——不复制、不另建） */
   refFileList: Ref<RefFileItem[]>
   styles: Ref<PublicArtStyle[]>
@@ -99,6 +114,8 @@ export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState)
     || !!state.form.description.trim()
     || !!state.form.clientQq.trim()
     || !!state.form.clientName.trim()
+    || !!state.form.buyerExpectedDate
+    || !!state.form.orderTimezone
     || state.selectedUsageId.value != null
     || state.selectedRushId.value != null
     || Object.values(state.styleAddonSelections).some(s => s && (s.toggled || s.quantity > 0))
@@ -141,7 +158,9 @@ export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState)
           description: state.form.description,
           clientQq: state.form.clientQq,
           clientName: state.form.clientName,
-          notifyEnabled: state.form.notifyEnabled
+          notifyEnabled: state.form.notifyEnabled,
+          ...(state.form.buyerExpectedDate ? { buyerExpectedDate: state.form.buyerExpectedDate } : {}),
+          ...(state.form.orderTimezone ? { orderTimezone: state.form.orderTimezone } : {})
         },
         // SPEC-PRICE-2: 三步走状态（画风/尺寸/普通增项勾选/用途/加急）
         styleState: {
@@ -167,7 +186,14 @@ export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState)
   }
 
   watch(
-    [() => state.form.description, () => state.form.clientQq, () => state.form.clientName, () => state.form.notifyEnabled],
+    [
+      () => state.form.description,
+      () => state.form.clientQq,
+      () => state.form.clientName,
+      () => state.form.notifyEnabled,
+      () => state.form.buyerExpectedDate,
+      () => state.form.orderTimezone
+    ],
     scheduleDraftSave
   )
   watch(state.selectedStyleId, scheduleDraftSave)
@@ -271,6 +297,12 @@ export function useOrderFormDraft(subdomain: string, state: OrderFormDraftState)
     state.form.description = typeof f.description === 'string' ? f.description : ''
     state.form.clientQq = typeof f.clientQq === 'string' ? f.clientQq : ''
     state.form.clientName = typeof f.clientName === 'string' ? f.clientName : ''
+    state.form.buyerExpectedDate = typeof f.buyerExpectedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f.buyerExpectedDate)
+      ? f.buyerExpectedDate
+      : null
+    state.form.orderTimezone = typeof f.orderTimezone === 'string' && orderDayFormatter(f.orderTimezone)
+      ? f.orderTimezone
+      : null
     // REQ-028 过渡期：本项灰置不可勾，旧草稿里存的 true 一律不再回填（原写法会把缺省当勾选）
     state.form.notifyEnabled = false
 

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <!-- ═══ 左栏：客户信息（v0.42 拆分：自 ManualOrder.vue 拆分搬移，零行为变化；v127⑥ 改名） ═══ -->
   <section class="mo-col">
     <h3 class="mo-section">{{ $t('manualOrder.leftTitle') }}</h3>
@@ -86,6 +86,12 @@
       />
     </el-form-item>
 
+    <!-- REQ-045 三轨日期：买家期望日与显式订单时区（默认留空，不推算设备时区） -->
+    <OrderDateTimezoneFields
+      v-model:buyer-expected-date="buyerExpectedDate"
+      v-model:order-timezone="orderTimezone"
+    />
+
     <!-- QQ通知开关（REQ-028 过渡期：灰置 + 明示「开发中」，说明文案与客户下单页共用 common.notifyDevHint 同键） -->
     <el-form-item>
       <div class="mo-notify">
@@ -143,6 +149,7 @@ import { generateId } from '../../../utils/id'
 import { statusType } from '../../../constants/order'
 import { uploadReferenceWithAnonToken, AnonTokenUnavailableError } from '../../../utils/anonUpload'
 import { MAX_IMAGE_BYTES, MAX_IMAGE_COUNT, MAX_IMAGE_MB } from '../../../constants/upload'
+import OrderDateTimezoneFields from '../../shared/OrderDateTimezoneFields.vue'
 
 /** QQ 历史订单行（本面板消费字段） */
 interface QqHistoryRow { id: number; order_no: string; tier_name?: string | null; status: string; created_at: string }
@@ -178,6 +185,8 @@ const note = defineModel('note', { type: String, default: '' })
 const priority = defineModel('priority', { type: String, default: 'medium' })
 const deadline = defineModel('deadline', { type: String, default: null })
 const startDate = defineModel('startDate', { type: String, default: null })
+const buyerExpectedDate = defineModel<string | null>('buyerExpectedDate', { default: null })
+const orderTimezone = defineModel<string | null>('orderTimezone', { default: null })
 const clientNotify = defineModel('clientNotify', { type: Boolean, default: false })
 
 const { t } = useI18n()
