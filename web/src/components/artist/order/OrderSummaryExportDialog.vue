@@ -64,12 +64,12 @@
             <dd>{{ formatCentsOrUnrecorded(summary.order.pricing.paidTotalCents) }}</dd>
           </div>
         </dl>
-        <div v-if="summary.order.pricing.extraItems.length > 0" class="ose-extras">
+        <dl v-if="summary.order.pricing.extraItems.length > 0" class="ose-facts ose-extras">
           <div v-for="(item, i) in summary.order.pricing.extraItems" :key="i" class="ose-fact-row">
             <dt>{{ t('orderSummaryExport.extraItemLabel', { n: i + 1, name: item.name }) }}</dt>
-            <dd>{{ item.priceCents === null ? t('orderSummaryExport.extraPriceUnrecorded') : formatCents(item.priceCents) }}</dd>
+            <dd>{{ item.priceCents === null ? t('orderSummaryExport.extraPriceUnrecorded') : formatMoneyCents(item.priceCents) }}</dd>
           </div>
-        </div>
+        </dl>
       </section>
 
       <!-- 日期事实：时区未确认时降级标注，绝不倒计/逾期判断 -->
@@ -142,40 +142,10 @@
  */
 import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
+import { downloadBlob } from '@inkglean/shared'
+import type { DesensitizedOrderSummaryV1 } from '../../../api/types/order'
 import { copyText as copyToClipboard } from '../../../utils/clipboard'
 import { formatYuan } from '../../../utils/money'
-
-/** 与 I23 DesensitizedOrderSummaryV1 严格对齐的本地结构类型 */
-interface DesensitizedOrderSummaryV1 {
-  format: string
-  siteName: string
-  recordSource: string
-  generatedAt: string
-  disclaimer: string
-  order: {
-    orderNo: string
-    status: string
-    tierName: string | null
-    artistName: string
-    createdAt: string
-    updatedAt: string
-    currentStageName: string | null
-    pricing: {
-      isFreeOrder: boolean
-      finalPriceCents: number | null
-      paidTotalCents: number | null
-      extraItems: Array<{ name: string; priceCents: number | null }>
-    }
-    dateFact: {
-      rawDeadline: string | null
-      rawStartDate: string | null
-      orderTimezone: string | null
-      timezoneConfirmed: boolean
-      calendarDayNote: string
-    }
-    statements: Array<{ actor: string; content: string; recordedAt: string }>
-  }
-}
 
 const props = defineProps<{
   summary: DesensitizedOrderSummaryV1 | null
@@ -186,7 +156,7 @@ const emit = defineEmits<{
   'update:visible': [value: boolean]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 function actorLabel(actor: string) {
   if (actor === 'artist') return t('orderDetail.dateHistoryActorArtist')
@@ -196,48 +166,52 @@ function actorLabel(actor: string) {
 }
 
 /** 分 → 「¥xx.xx」（与站内留痕口径一致，仅已记录金额调用） */
-function formatCents(cents: number): string {
+function formatMoneyCents(cents: number): string {
   return cents < 0 ? '-' + formatYuan(-cents) : formatYuan(cents)
 }
 
 /** 金额未记录：呈现「未记录」，绝不折算为 0 元 */
 function formatCentsOrUnrecorded(cents: number | null): string {
-  return cents === null ? t('orderSummaryExport.notRecorded') : formatCents(cents)
+  return cents === null ? t('orderSummaryExport.notRecorded') : formatMoneyCents(cents)
 }
 
 /** 纯文本渲染（复制/下载两用），仅消费白名单字段 */
 function buildPlainText(s: DesensitizedOrderSummaryV1): string {
   const o = s.order
+  const isEn = typeof locale?.value === 'string' && locale.value.toLowerCase().startsWith('en')
+  const sep = isEn ? ': ' : '：'
+  const openParen = isEn ? ' (' : '（'
+  const closeParen = isEn ? ')' : '）'
   const lines: string[] = [
     `${t('orderSummaryExport.title')}`,
-    `${t('orderSummaryExport.siteLabel')}：${s.siteName}`,
-    `${t('orderSummaryExport.recordSourceLabel')}：${t('orderSummaryExport.recordSourceValue')}`,
-    `${t('orderSummaryExport.generatedAtLabel')}：${s.generatedAt}`,
+    `${t('orderSummaryExport.siteLabel')}${sep}${s.siteName}`,
+    `${t('orderSummaryExport.recordSourceLabel')}${sep}${t('orderSummaryExport.recordSourceValue')}`,
+    `${t('orderSummaryExport.generatedAtLabel')}${sep}${s.generatedAt}`,
     '',
-    `${t('orderSummaryExport.disclaimerLabel')}：${s.disclaimer}`,
+    `${t('orderSummaryExport.disclaimerLabel')}${sep}${s.disclaimer}`,
     '',
     `── ${t('orderSummaryExport.sectionOrderFacts')} ──`,
-    `${t('orderSummaryExport.orderNoLabel')}：${o.orderNo}`,
-    `${t('orderSummaryExport.statusLabel')}：${t(`common.orderStatus.${o.status}`)}`,
-    `${t('orderSummaryExport.tierLabel')}：${o.tierName ?? t('orderSummaryExport.notRecorded')}`,
-    `${t('orderSummaryExport.artistLabel')}：${o.artistName}`,
-    `${t('orderSummaryExport.createdAtLabel')}：${o.createdAt}`,
-    `${t('orderSummaryExport.updatedAtLabel')}：${o.updatedAt}`,
-    `${t('orderSummaryExport.stageLabel')}：${o.currentStageName ?? t('orderSummaryExport.notRecorded')}`,
+    `${t('orderSummaryExport.orderNoLabel')}${sep}${o.orderNo}`,
+    `${t('orderSummaryExport.statusLabel')}${sep}${t(`common.orderStatus.${o.status}`)}`,
+    `${t('orderSummaryExport.tierLabel')}${sep}${o.tierName ?? t('orderSummaryExport.notRecorded')}`,
+    `${t('orderSummaryExport.artistLabel')}${sep}${o.artistName}`,
+    `${t('orderSummaryExport.createdAtLabel')}${sep}${o.createdAt}`,
+    `${t('orderSummaryExport.updatedAtLabel')}${sep}${o.updatedAt}`,
+    `${t('orderSummaryExport.stageLabel')}${sep}${o.currentStageName ?? t('orderSummaryExport.notRecorded')}`,
     '',
     `── ${t('orderSummaryExport.sectionPricing')} ──`,
     o.pricing.isFreeOrder
-      ? `${t('orderSummaryExport.finalPriceLabel')}：${t('orderSummaryExport.freeOrderNote')}`
-      : `${t('orderSummaryExport.finalPriceLabel')}：${formatCentsOrUnrecorded(o.pricing.finalPriceCents)}`,
-    `${t('orderSummaryExport.paidLabel')}：${formatCentsOrUnrecorded(o.pricing.paidTotalCents)}`
+      ? `${t('orderSummaryExport.finalPriceLabel')}${sep}${t('orderSummaryExport.freeOrderNote')}`
+      : `${t('orderSummaryExport.finalPriceLabel')}${sep}${formatCentsOrUnrecorded(o.pricing.finalPriceCents)}`,
+    `${t('orderSummaryExport.paidLabel')}${sep}${formatCentsOrUnrecorded(o.pricing.paidTotalCents)}`
   ]
   if (o.pricing.extraItems.length === 0) {
     lines.push(`${t('orderSummaryExport.noExtraItems')}`)
   } else {
     o.pricing.extraItems.forEach((item, i) => {
       lines.push(
-        `${t('orderSummaryExport.extraItemLabel', { n: i + 1, name: item.name })}：${
-          item.priceCents === null ? t('orderSummaryExport.extraPriceUnrecorded') : formatCents(item.priceCents)
+        `${t('orderSummaryExport.extraItemLabel', { n: i + 1, name: item.name })}${sep}${
+          item.priceCents === null ? t('orderSummaryExport.extraPriceUnrecorded') : formatMoneyCents(item.priceCents)
         }`
       )
     })
@@ -245,12 +219,12 @@ function buildPlainText(s: DesensitizedOrderSummaryV1): string {
   lines.push(
     '',
     `── ${t('orderSummaryExport.sectionDateFacts')} ──`,
-    `${t('orderSummaryExport.deadlineLabel')}：${o.dateFact.rawDeadline ?? t('orderSummaryExport.notRecorded')}`,
-    `${t('orderSummaryExport.startDateLabel')}：${o.dateFact.rawStartDate ?? t('orderSummaryExport.notRecorded')}`,
+    `${t('orderSummaryExport.deadlineLabel')}${sep}${o.dateFact.rawDeadline ?? t('orderSummaryExport.notRecorded')}`,
+    `${t('orderSummaryExport.startDateLabel')}${sep}${o.dateFact.rawStartDate ?? t('orderSummaryExport.notRecorded')}`,
     o.dateFact.timezoneConfirmed
-      ? `${t('orderSummaryExport.timezoneLabel')}：${o.dateFact.orderTimezone}`
-      : `${t('orderSummaryExport.timezoneLabel')}：${t('orderSummaryExport.timezoneUnconfirmed')}（${t('orderSummaryExport.timezoneUnconfirmedNote')}）`,
-    `${t('orderSummaryExport.calendarNoteLabel')}：${o.dateFact.calendarDayNote}`,
+      ? `${t('orderSummaryExport.timezoneLabel')}${sep}${o.dateFact.orderTimezone}`
+      : `${t('orderSummaryExport.timezoneLabel')}${sep}${t('orderSummaryExport.timezoneUnconfirmed')}${openParen}${t('orderSummaryExport.timezoneUnconfirmedNote')}${closeParen}`,
+    `${t('orderSummaryExport.calendarNoteLabel')}${sep}${o.dateFact.calendarDayNote}`,
     '',
     `── ${t('orderSummaryExport.sectionStatements')} ──`
   )
@@ -258,7 +232,7 @@ function buildPlainText(s: DesensitizedOrderSummaryV1): string {
     lines.push(t('orderSummaryExport.noStatements'))
   } else {
     for (const st of o.statements) {
-      lines.push(`[${st.recordedAt}] ${actorLabel(st.actor)}：${st.content}`)
+      lines.push(`[${st.recordedAt}] ${actorLabel(st.actor)}${sep}${st.content}`)
     }
   }
   return lines.join('\n')
@@ -270,20 +244,13 @@ async function copyText(): Promise<void> {
   else ElMessage.error(t('common.copyFailed'))
 }
 
-/** 下载纯文本摘要 (.txt)（Blob 本地生成，延迟 revoke 防部分浏览器下载空文件） */
+/** 下载纯文本摘要 (.txt)（复用共享 downloadBlob，安全文件名 + 1s 延迟 revoke） */
 function downloadText(): void {
   const current = props.summary
   if (current === null) return
+  const safeOrderNo = current.order.orderNo.replace(/[^A-Za-z0-9._-]+/g, '_') || 'order'
   const blob = new Blob([buildPlainText(current)], { type: 'text/plain;charset=utf-8' })
-  const url = URL.createObjectURL(blob)
-  try {
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `${current.order.orderNo}-summary.txt`
-    a.click()
-  } finally {
-    setTimeout(() => URL.revokeObjectURL(url), 1000)
-  }
+  void downloadBlob(blob, `${safeOrderNo}-summary.txt`)
 }
 </script>
 

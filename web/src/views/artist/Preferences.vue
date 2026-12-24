@@ -311,8 +311,8 @@ async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV
     const ok = await prefsCtrl.mutate(draft => {
       if (d.order) draft.order = [...d.order]
       if (d.hidden) draft.hidden = [...d.hidden]
-      if (d.width) draft.width = { ...draft.width, ...d.width }
-      if (d.density) draft.density = { ...draft.density, ...d.density }
+      if (d.width) draft.width = { ...d.width }
+      if (d.density) draft.density = { ...d.density }
       if (d.scheduleStyle) draft.scheduleStyle = d.scheduleStyle
       if (d.greetStyle) draft.greetStyle = d.greetStyle
       if (d.pageAlign) draft.pageAlign = d.pageAlign

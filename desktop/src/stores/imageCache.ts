@@ -50,10 +50,12 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
   /** 并发去重：同一画师的同一资源在途只拉一次 */
   const inflight = new Map<string, Promise<string | null>>()
 
+  type CacheRow = { url: string; file_path: string; fetched_at: string }
+
   /** F0035: 超限淘汰（文件+登记+内存镜像一起收口）。loadRegistry 与每次新落缓存后都调用，
-   *  杜绝长会话内只靠首次加载淘汰、缓存无限膨胀。返回被淘汰的 url 集供建镜像时排除。 */
-  async function evictOverflow(db: LocalDatabase): Promise<Set<string>> {
-    const rows = await db.select<{ url: string; file_path: string; fetched_at: string }[]>(
+   *  杜绝长会话内只靠首次加载淘汰、缓存无限膨胀。支持复用已查出的有序 rows 避免重复全表 SELECT。 */
+  async function evictOverflow(db: LocalDatabase, prefetchedRows?: CacheRow[]): Promise<Set<string>> {
+    const rows = prefetchedRows ?? await db.select<CacheRow[]>(
       'SELECT url, file_path, fetched_at FROM local_img_cache ORDER BY fetched_at ASC'
     )
     const overflow = rows.length - MAX_CACHE_ENTRIES
@@ -76,11 +78,11 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
     try {
       const db = await openLocalDb()
       // 按 fetched_at 升序（旧在前）：既供建镜像，又供超限淘汰从最旧下手（波15）
-      const rows = await db.select<{ url: string; file_path: string; fetched_at: string }[]>(
+      const rows = await db.select<CacheRow[]>(
         'SELECT url, file_path, fetched_at FROM local_img_cache ORDER BY fetched_at ASC'
       )
-      // F0035: 复用同一套淘汰逻辑（首次加载也走它）
-      const doomedUrls = await evictOverflow(db)
+      // F0035: 复用已查出的 rows 做淘汰，避免连续两次相同 SELECT
+      const doomedUrls = await evictOverflow(db, rows)
       const map: Record<string, string> = {}
       for (const r of rows) {
         if (doomedUrls.has(r.url)) continue

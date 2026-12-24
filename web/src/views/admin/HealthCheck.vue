@@ -1,4 +1,4 @@
-﻿<!--
+<!--
   HealthCheck — 系统自检页面（HC）
 
   GET /api/admin/health → { checks: [{ id, name, status: ok|warn|fail, summary, detail }], timestamp }
@@ -183,7 +183,7 @@ import { adminApi } from '../../api/index'
 import type { HealthCheckItem, SystemVersionResult } from '../../api/types'
 import type { EpTagType } from '../../constants/order'
 // REQ-045 I06: 分项健康展示纯逻辑（五态映射 / 未覆盖占位 / 快照新鲜度）
-import { presentHealthChecks, uncoveredHealthChecks, snapshotIsStale } from '../../utils/healthPresentation'
+import { presentHealthChecks, uncoveredHealthChecks, snapshotIsStale, snapshotToMs } from '../../utils/healthPresentation'
 import type { PresentedHealthCheck } from '../../utils/healthPresentation'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
@@ -270,15 +270,20 @@ const statusTagType = computed(() => {
   return 'info'
 })
 
+let versionSeq = 0
 async function loadVersion(force = false) {
+  const seq = ++versionSeq
   updateLoading.value = true
   updateFailed.value = false
   try {
-    versionInfo.value = await adminApi.getSystemVersion(force)
+    const res = await adminApi.getSystemVersion(force)
+    if (seq !== versionSeq) return
+    versionInfo.value = res
   } catch {
+    if (seq !== versionSeq) return
     updateFailed.value = true
   } finally {
-    updateLoading.value = false
+    if (seq === versionSeq) updateLoading.value = false
   }
 }
 
@@ -321,21 +326,26 @@ function toggleExpand(id: string) {
     : [...expanded.value, id]
 }
 
+let checkSeq = 0
 async function runChecks() {
+  const seq = ++checkSeq
   checking.value = true
   expanded.value = []
   try {
     const res = await adminApi.getHealth()
+    if (seq !== checkSeq) return
     checks.value = res.checks || []
-    // REQ-045 I06: 记录检查时点（本地时钟，presented computed 据此做新鲜度映射）
-    checkedAtMs.value = Date.now()
+    // REQ-045 I06: 优先采信服务端快照 timestamp，不可解析时退回本地时钟，与 AdminDashboard 同口径
+    checkedAtMs.value = snapshotToMs(res.timestamp ?? null) ?? Date.now()
+    nowTick.value = Date.now()
     expanded.value = []
   } catch (err) {
+    if (seq !== checkSeq) return
     ElMessage.error((err as Error).message)
     checks.value = []
     checkedAtMs.value = null
   } finally {
-    checking.value = false
+    if (seq === checkSeq) checking.value = false
   }
 }
 

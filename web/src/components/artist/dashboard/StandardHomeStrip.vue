@@ -45,7 +45,9 @@
 <script setup lang="ts">
 import { computed, onUnmounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { ElMessage } from 'element-plus'
 import { Location } from '@element-plus/icons-vue'
+import { copyText } from '../../../utils/clipboard'
 
 const props = defineProps<{
   /** 进行中订单数（artistApi.getStats().activeCount） */
@@ -65,14 +67,13 @@ const hasOrders = computed(() => props.activeCount > 0 || props.pendingCount > 0
 async function shareShowcase(): Promise<void> {
   if (!props.showcasePath) return
   const url = window.location.origin + props.showcasePath
-  try {
-    await navigator.clipboard.writeText(url)
+  if (await copyText(url)) {
     copied.value = true
     if (copiedTimer) clearTimeout(copiedTimer)
-    // 2s 后还原按钮文案（不弹全局 toast，薄纸条自含反馈）
+    // 2s 后还原按钮文案（薄纸条自含成功反馈）
     copiedTimer = setTimeout(() => { copied.value = false }, 2000)
-  } catch {
-    // 剪贴板被禁（http 环境/权限拒绝）：静默不转圈，用户可从橱窗页手动复制
+  } else {
+    ElMessage.error(t('common.copyFailed'))
   }
 }
 

@@ -3555,7 +3555,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         admin_transfer: 'Transfer admin',
         // R-2: label for the export action's own trail entry
         admin_actions_export: 'Export trail',
-        site_capabilities_set: 'Update site capabilities'
+        site_capabilities_set: 'Update site capabilities',
+        showcase_set: 'Update artist showcase'
       },
       targetType: {
         report: 'Report',

@@ -523,9 +523,12 @@ async function openSummaryDialog() {
   if (summaryLoading.value) return
   summaryLoading.value = true
   try {
-    orderSummary.value = await artistApi.getOrderSummary(routeId, locale.value)
+    const summary = await artistApi.getOrderSummary(routeId, locale.value)
+    if (!current()) return
+    orderSummary.value = summary
     summaryDialogVisible.value = true
   } catch (err) {
+    if (!current()) return
     ElMessage.error((err as ApiErrShape).message)
   } finally {
     summaryLoading.value = false

@@ -156,7 +156,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, inject } from 'vue'
+import { ref, computed, watch, inject, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { motionScrollBehavior } from '../../../utils/animSpeed'
 import {
@@ -333,6 +333,12 @@ function locateItem(id: string) {
   if (hlTimer) clearTimeout(hlTimer)
   hlTimer = setTimeout(() => { highlightId.value = null }, 1200)
 }
+onUnmounted(() => {
+  if (hlTimer) {
+    clearTimeout(hlTimer)
+    hlTimer = null
+  }
+})
 </script>
 
 <style scoped>

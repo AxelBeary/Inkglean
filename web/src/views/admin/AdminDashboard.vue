@@ -219,9 +219,9 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { adminApi } from '../../api/index'
-import type { GlobalStats, AdminArtistItem, AdminGuestbookMessage, AdminMessageFilters } from '../../api/types'
+import type { GlobalStats, AdminArtistItem, AdminGuestbookMessage, AdminMessageFilters, HealthCheckItem } from '../../api/types'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { formatDateTime } from '../../utils/datetime'
@@ -239,33 +239,53 @@ const artists = ref<AdminArtistItem[]>([])
 const loading = ref(true)
 
 // ─── REQ-045 I06: 轻量站点健康摘要（独立拉取，失败不阻塞仪表盘主体） ───
-const HEALTH_UNCOVERED_COUNT = uncoveredHealthChecks().length
+const HEALTH_UNCOVERED_ITEMS = uncoveredHealthChecks()
+const HEALTH_UNCOVERED_COUNT = HEALTH_UNCOVERED_ITEMS.length
 const healthLoading = ref(true)
 const healthFailed = ref(false)
-const healthCounts = ref<Record<HealthPresentStatus, number> | null>(null)
-const healthAtText = ref('')
+const healthRawChecks = ref<HealthCheckItem[] | null>(null)
+const healthSnapshotAt = ref<string | null>(null)
+const healthNowTick = ref(Date.now())
+let healthFreshnessTimer: ReturnType<typeof setInterval> | null = null
+let healthLoadSeq = 0
+
+const healthCounts = computed<Record<HealthPresentStatus, number> | null>(() => {
+  if (healthRawChecks.value === null) return null
+  const items = [
+    ...presentHealthChecks(healthRawChecks.value, { snapshotAt: healthSnapshotAt.value, now: healthNowTick.value }),
+    ...HEALTH_UNCOVERED_ITEMS
+  ]
+  return countHealthStatuses(items)
+})
+const healthAtText = computed(() => {
+  if (healthRawChecks.value === null) return ''
+  const atMs = snapshotToMs(healthSnapshotAt.value)
+  return atMs === null ? t('admin.health.summaryNotChecked') : formatDateTime(new Date(atMs).toISOString())
+})
 
 async function loadHealthSummary(): Promise<void> {
   if (typeof adminApi.getHealth !== 'function') {
     healthLoading.value = false
-    healthCounts.value = null
+    healthRawChecks.value = null
     return
   }
+  const seq = ++healthLoadSeq
   healthLoading.value = true
   healthFailed.value = false
   try {
     const res = await adminApi.getHealth()
-    // 快照新鲜度以服务端 timestamp 为准；ok 读数过期时计入 stale，未覆盖项计入 unknown，避免芯片显示 0 却写未覆盖 2 项
-    const items = [...presentHealthChecks(res.checks || [], { snapshotAt: res.timestamp ?? null }), ...uncoveredHealthChecks()]
-    healthCounts.value = countHealthStatuses(items)
-    const atMs = snapshotToMs(res.timestamp ?? null)
-    healthAtText.value = atMs === null ? t('admin.health.summaryNotChecked') : formatDateTime(new Date(atMs).toISOString())
+    if (seq !== healthLoadSeq) return
+    healthRawChecks.value = res.checks || []
+    healthSnapshotAt.value = res.timestamp ?? null
+    healthNowTick.value = Date.now()
   } catch {
+    if (seq !== healthLoadSeq) return
     // 优雅降级：只标记失败 + 重试，不给任何伪读数
-    healthCounts.value = null
+    healthRawChecks.value = null
+    healthSnapshotAt.value = null
     healthFailed.value = true
   } finally {
-    healthLoading.value = false
+    if (seq === healthLoadSeq) healthLoading.value = false
   }
 }
 
@@ -350,6 +370,7 @@ async function handleDeleteMessage(row: AdminGuestbookMessage) {
 }
 
 onMounted(async () => {
+  healthFreshnessTimer = setInterval(() => { healthNowTick.value = Date.now() }, 30_000)
   // REQ-045 I06: 健康摘要独立拉取（不 await：失败/慢响应不阻塞仪表盘主体）
   void loadHealthSummary()
   try {
@@ -366,6 +387,13 @@ onMounted(async () => {
   }
   // F4/F5: 留言列表（独立失败，不阻塞其他模块；筛选变更时重新请求后端）
   await loadAdminMessages()
+})
+
+onBeforeUnmount(() => {
+  if (healthFreshnessTimer) {
+    clearInterval(healthFreshnessTimer)
+    healthFreshnessTimer = null
+  }
 })
 </script>
 
