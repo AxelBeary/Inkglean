@@ -252,26 +252,18 @@ export function updateArtist(id: number, fields: Record<string, unknown>): Artis
         updates.push('avatar = ?')
         values.push(value)
       } else if (key === 'announcement_expires_at') {
-        // #36: 公告过期日不得早于今天（严格 YYYY-MM-DD 本地日历日，防西时区误拒当天或放行 2026-02-31）
-        if (value !== null && value !== '') {
-          const raw = String(value).trim()
-          const todayStr = toLocalDateString(new Date())
-          const datePart = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? raw : null
-          if (datePart) {
-            if (!isValidLocalDateString(datePart) || datePart < todayStr) {
-              throw new AppError(E.INVALID_ANNOUNCEMENT_DATE, 400, { value })
-            }
-          } else {
-            const d = new Date(raw)
-            const today = new Date()
-            today.setHours(0, 0, 0, 0)
-            if (isNaN(d.getTime()) || d.getTime() < today.getTime()) {
-              throw new AppError(E.INVALID_ANNOUNCEMENT_DATE, 400, { value })
-            }
+        // 公告按记录的日历日过期，与 getAnnouncement 的前十位读取规则保持一致。
+        // 兼容旧 ISO 时间戳，仍须校验其原始日历日，避免 Date 自动滚月后保存不可见公告。
+        const raw = value == null ? '' : String(value).trim()
+        if (raw) {
+          const datePart = raw.slice(0, 10)
+          const validFormat = raw.length === 10 || (raw[10] === 'T' && Number.isFinite(Date.parse(raw)))
+          if (!validFormat || !isValidLocalDateString(datePart) || datePart < toLocalDateString(new Date())) {
+            throw new AppError(E.INVALID_ANNOUNCEMENT_DATE, 400, { value })
           }
         }
         updates.push('announcement_expires_at = ?')
-        values.push(value || null)
+        values.push(raw || null)
       } else {
         // 输入校验：name 空值保护
         if (key === 'name' && !String(value || '').trim()) {

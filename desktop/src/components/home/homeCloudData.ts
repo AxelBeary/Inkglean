@@ -4,7 +4,7 @@
 // 纪律照旧、一字未改：本地模式一律不调云端接口（§4.3 双模式纪律）；单节失败只红那一节，
 // 不整页拖垮；留言待审首次只记基线不通知（防开机打扰）；截稿提醒每日按条目去重。
 // 依赖方向：components/home → api / bridge / tools，不回指 views（视图反过来引它）。
-import { ref, watch } from 'vue'
+import { onScopeDispose, ref, watch } from 'vue'
 import type { ComputedRef } from 'vue'
 import type {
   ArtistOrderItem,
@@ -31,8 +31,12 @@ import {
   buildDeadlineAlerts, loadAlertedIds, saveAlertedIds
 } from '../../tools/deadlineAlert'
 import type { DeadlineAlertItem } from '../../tools/deadlineAlert'
+import { useAuthStore } from '../../stores/auth'
 
 export function useHomeCloudData(cloud: ComputedRef<boolean>) {
+  const auth = useAuthStore()
+  let requestSeq = 0
+  let disposed = false
   // ─── 云端数据（本页统一取数，失败按节静默） ───
   const schedule = ref<ScheduleBar[] | null>(null)
   const todos = ref<TodoItem[] | null>(null)
@@ -73,8 +77,14 @@ export function useHomeCloudData(cloud: ComputedRef<boolean>) {
     prevPending.value = null
   }
 
-  watch(cloud, (isCloud) => {
-    if (!isCloud) resetCloudData()
+  // 同步失效，覆盖同一帧退出再登录，以及其他窗口直接切换云端账号的情况。
+  watch([cloud, () => auth.token, () => auth.artist?.id], () => {
+    requestSeq++
+    resetCloudData()
+  }, { flush: 'sync' })
+  onScopeDispose(() => {
+    disposed = true
+    requestSeq++
   })
 
   function isArtistStatus(v: string | undefined | null): v is ArtistStatus {
@@ -82,7 +92,8 @@ export function useHomeCloudData(cloud: ComputedRef<boolean>) {
   }
 
   async function loadAll() {
-    if (!cloud.value) return // 本地模式：不调云端接口（双模式纪律）
+    if (!cloud.value || disposed) return // 本地模式：不调云端接口（双模式纪律）
+    const seq = ++requestSeq
     const [sch, td, inc, rev, msg, ord, dl, pf] = await Promise.allSettled([
       fetchSchedule(),
       fetchTodos(),
@@ -93,6 +104,7 @@ export function useHomeCloudData(cloud: ComputedRef<boolean>) {
       fetchDeadlineSoon(14, 6),
       fetchProfile()
     ])
+    if (disposed || !cloud.value || seq !== requestSeq) return
     todayFailed.value = sch.status === 'rejected' || td.status === 'rejected'
     if (sch.status === 'fulfilled') schedule.value = sch.value.bars
     if (td.status === 'fulfilled') todos.value = td.value.items
