@@ -195,8 +195,8 @@ async function onDiscard(): Promise<void> {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 16px;
-  padding: 10px 14px;
+  gap: 12px 16px;
+  padding: 12px 16px;
   border: 1px solid var(--line);
   border-radius: var(--r-m);
   background: var(--card);
@@ -216,7 +216,7 @@ async function onDiscard(): Promise<void> {
 }
 .slp-action {
   min-height: 40px;
-  padding: 6px 14px;
+  padding: 8px 16px;
   border: 1px solid var(--line);
   border-radius: var(--r-m);
   background: var(--paper2);

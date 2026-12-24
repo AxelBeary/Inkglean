@@ -247,12 +247,12 @@ async function onDiscard(): Promise<void> {
   max-width: 1120px;
   padding: 16px 20px;
   border: 1px solid var(--pal-border, #d8cfc0);
-  border-radius: 12px;
+  border-radius: var(--r-l, 12px);
   background: var(--pal-surface, #fffdf8);
   color: var(--pal-text, #1f2429);
   display: flex;
   flex-direction: column;
-  gap: 14px;
+  gap: 16px;
 }
 .ose-head {
   display: flex;
@@ -268,8 +268,8 @@ async function onDiscard(): Promise<void> {
   font-size: 15px;
 }
 .ose-pill {
-  padding: 2px 8px;
-  border-radius: 999px;
+  padding: 4px 8px;
+  border-radius: var(--r-pill, 999px);
   font-size: 12px;
   background: var(--pal-bg-alt, #f1eadc);
   color: var(--pal-text-dim, #59554d);
@@ -287,7 +287,7 @@ async function onDiscard(): Promise<void> {
 .ose-section {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 8px;
 }
 .ose-label {
   font-size: 12.5px;
@@ -297,13 +297,13 @@ async function onDiscard(): Promise<void> {
 .ose-chips {
   display: flex;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 8px;
 }
 .ose-chip {
   min-height: 36px;
   padding: 4px 12px;
   border: 1px solid var(--pal-border, #d8cfc0);
-  border-radius: 8px;
+  border-radius: var(--r-m, 8px);
   background: transparent;
   color: inherit;
   font: inherit;
@@ -326,9 +326,9 @@ async function onDiscard(): Promise<void> {
 }
 .ose-btn {
   min-height: 40px;
-  padding: 6px 14px;
+  padding: 8px 16px;
   border: 1px solid var(--pal-border, #d8cfc0);
-  border-radius: 8px;
+  border-radius: var(--r-m, 8px);
   background: transparent;
   color: inherit;
   font: inherit;
