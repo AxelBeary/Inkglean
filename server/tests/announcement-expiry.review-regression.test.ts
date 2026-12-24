@@ -36,7 +36,9 @@ describeWithFixedNow('2026-12-24T12:00:00+08:00', 'Announcement expiry calendar 
     '2027-02-31T00:00:00Z',
     '2027-02-29T10:00:00+08:00',
     '2026-12-23T23:59:00-12:00',
-    '2027-03-01Tinvalid'
+    '2027-03-01Tinvalid',
+    '2027-02-31 23:59:59',
+    '2027-03-01 25:00:00'
   ])('rejects invalid or expired calendar date %s without persisting it', async (expiry) => {
     const response = await saveAnnouncement(expiry)
     expect(response.statusCode).toBe(400)
@@ -50,8 +52,10 @@ describeWithFixedNow('2026-12-24T12:00:00+08:00', 'Announcement expiry calendar 
     '2027-03-01',
     '2026-12-24T00:00:00+14:00',
     '2027-03-01T00:00:00.000Z',
+    '2026-12-24 23:59:59',
+    '2027-03-01 00:00:00',
     null
-  ])('preserves valid date or legacy ISO expiry %s and keeps the announcement visible', async (expiry) => {
+  ])('preserves valid date, ISO or legacy SQLite expiry %s and keeps the announcement visible', async (expiry) => {
     const response = await saveAnnouncement(expiry)
     expect(response.statusCode).toBe(200)
     expect(response.json().announcement_expires_at).toBe(expiry)
