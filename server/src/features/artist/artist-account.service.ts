@@ -253,11 +253,13 @@ export function updateArtist(id: number, fields: Record<string, unknown>): Artis
         values.push(value)
       } else if (key === 'announcement_expires_at') {
         // 公告按记录的日历日过期，与 getAnnouncement 的前十位读取规则保持一致。
-        // 兼容旧 ISO 时间戳，仍须校验其原始日历日，避免 Date 自动滚月后保存不可见公告。
+        // 兼容 ISO 与旧 SQLite 时间戳，校验原始日历日以防 Date 自动滚月。
         const raw = value == null ? '' : String(value).trim()
         if (raw) {
           const datePart = raw.slice(0, 10)
-          const validFormat = raw.length === 10 || (raw[10] === 'T' && Number.isFinite(Date.parse(raw)))
+          const validIsoTimestamp = raw[10] === 'T' && Number.isFinite(Date.parse(raw))
+          const validLegacyTimestamp = /^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(raw)
+          const validFormat = raw.length === 10 || validIsoTimestamp || validLegacyTimestamp
           if (!validFormat || !isValidLocalDateString(datePart) || datePart < toLocalDateString(new Date())) {
             throw new AppError(E.INVALID_ANNOUNCEMENT_DATE, 400, { value })
           }
