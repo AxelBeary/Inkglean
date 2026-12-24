@@ -109,7 +109,7 @@ function clearTimezone() {
   gap: 0 16px;
 }
 .order-tz-date-item {
-  margin-bottom: 18px;
+  margin-bottom: 16px;
 }
 .otd-control {
   display: inline-flex;
@@ -118,9 +118,9 @@ function clearTimezone() {
 }
 .otd-input {
   height: 36px;
-  padding: 0 10px;
+  padding: 0 12px;
   border: 1px solid var(--el-border-color, #dcdfe6);
-  border-radius: var(--el-border-radius-base, 4px);
+  border-radius: var(--r-m, 4px);
   background: var(--el-fill-color-blank, #fff);
   color: var(--el-text-color-regular, #303133);
   font: inherit;
@@ -141,7 +141,7 @@ function clearTimezone() {
   cursor: pointer;
   font-size: 15px;
   line-height: 1;
-  padding: 4px 6px;
+  padding: 4px 8px;
 }
 .otd-clear:hover {
   color: var(--el-text-color-primary, #303133);
