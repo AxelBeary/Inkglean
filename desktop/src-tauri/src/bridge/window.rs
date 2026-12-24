@@ -125,6 +125,7 @@ fn clamped_main_size_with_limits(
     ))
 }
 
+#[cfg(test)]
 fn clamped_main_size(current: LogicalSize<f64>) -> Option<LogicalSize<f64>> {
     clamped_main_size_with_limits(current, MAIN_MIN_LOGICAL_WIDTH, MAIN_MIN_LOGICAL_HEIGHT)
 }
