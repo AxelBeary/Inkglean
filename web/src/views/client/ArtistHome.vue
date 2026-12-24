@@ -124,6 +124,18 @@ const { viewer, workbench } = usePublicViewer()
 const { enabled, state, refresh } = useDirectoryCapability()
 const subdomain = route.params.subdomain as string
 
+const TEMPLATES: Record<string, Component> = {
+  classic: defineAsyncComponent(() => import('./templates/ArtistHomeClassic.vue')),
+  gallery: defineAsyncComponent(() => import('./templates/ArtistHomeGallery.vue')),
+  folio: defineAsyncComponent(() => import('./templates/ArtistHomeFolio.vue')),
+  atelier: defineAsyncComponent(() => import('./templates/ArtistHomeAtelier.vue'))
+}
+const LEGACY_TEMPLATE_MAP: Record<string, string> = {
+  default: 'classic',
+  'dark-gallery': 'gallery',
+  'single-page': 'folio'
+}
+
 const artist = ref<ArtistPublicProfile | null>(null)
 const isOwner = computed(() => !!viewer.value && viewer.value.id === artist.value?.id
   && viewer.value.subdomain === artist.value.subdomain && viewer.value.subdomain === subdomain)
@@ -133,9 +145,16 @@ const draftPreview = ref<ShowcaseConfig | null>(null)
 // 标签页重新可见时会短暂清空核验结果。同一位画师核验通过后仍处于买家视角。
 const buyerView = computed(() => isOwner.value && buyerRequested.value)
 const activeDraft = computed<ShowcaseConfig | null>(() => (isOwner.value && !buyerView.value ? draftPreview.value : null))
-const effectiveShowcaseConfig = computed<ShowcaseConfig | null>(() => activeDraft.value ?? (artist.value && 'showcaseConfig' in artist.value ? artist.value.showcaseConfig ?? null : null))
+const effectiveShowcaseConfig = computed<ShowcaseConfig | null>(() => {
+  const config = activeDraft.value ?? (artist.value && 'showcaseConfig' in artist.value ? artist.value.showcaseConfig ?? null : null)
+  return config && previewTpl.value ? { ...config, templateId: previewTpl.value } : config
+})
 watch(viewer, current => {
-  if (current && !isOwner.value) {
+  if (!current) {
+    draftPreview.value = null
+    return
+  }
+  if (!isOwner.value) {
     buyerRequested.value = false
     inlineEditorOpen.value = false
     draftPreview.value = null
@@ -148,11 +167,7 @@ function onOwnerStatusUpdated(nextStatus: ArtistStatus) {
     artist.value = { id: artist.value.id, name: artist.value.name, subdomain: artist.value.subdomain, status: 'hidden' }
     return
   }
-  if (artist.value.status === 'hidden') {
-    void loadProfile()
-    return
-  }
-  artist.value = { ...artist.value, status: nextStatus }
+  void loadProfile()
 }
 
 function onOwnerShowcasePublished() {
@@ -226,7 +241,12 @@ const displayArtist = computed(() => {
 })
 
 // ─── R50: 预览参数（_tpl/_pal/_accent 只覆盖渲染层，不碰数据层；单点分支，不扩散到模板内部） ───
-const previewTpl = computed(() => route.query._tpl || null)
+const previewTpl = computed(() => {
+  const raw = route.query._tpl
+  if (typeof raw !== 'string') return null
+  const id = LEGACY_TEMPLATE_MAP[raw] ?? raw
+  return Object.hasOwn(TEMPLATES, id) ? id : null
+})
 const previewPal = computed(() => route.query._pal || null)
 const previewAccent = computed(() => {
   const value = route.query._accent
@@ -277,22 +297,11 @@ const ctaRaised = ref(false)
 provide('ctaRaised', ctaRaised)
 
 // R49: 画师强调色在主页、下单和查单保持一致；离开公开流程时恢复访客当前偏好。
-const effectiveAccentPreview = computed(() => previewAccent.value ?? effectiveShowcaseConfig.value?.accentColor ?? null)
-useArtistAccent(computed(() => (artist.value as VisibleArtistProfile | null)?.accentColor), effectiveAccentPreview)
-
-// ─── 模板注册表（defineAsyncComponent 自动处理懒加载）───
-// 布局 ID：classic / gallery / folio；旧值 default / dark-gallery / single-page 做映射兼容
-const TEMPLATES: Record<string, Component> = {
-  'classic': defineAsyncComponent(() => import('./templates/ArtistHomeClassic.vue')),
-  'gallery': defineAsyncComponent(() => import('./templates/ArtistHomeGallery.vue')),
-  'folio':   defineAsyncComponent(() => import('./templates/ArtistHomeFolio.vue')),
-  'atelier': defineAsyncComponent(() => import('./templates/ArtistHomeAtelier.vue'))
-}
-const LEGACY_TEMPLATE_MAP: Record<string, string> = {
-  'default': 'classic',
-  'dark-gallery': 'gallery',
-  'single-page': 'folio'
-}
+const artistAccent = computed(() => {
+  const accent = effectiveShowcaseConfig.value?.accentColor
+  return accent !== undefined ? accent : (artist.value as VisibleArtistProfile | null)?.accentColor
+})
+useArtistAccent(artistAccent, previewAccent)
 
 const templateComponent = computed(() => {
   const raw = (previewTpl.value || activeDraft.value?.templateId || (artist.value as VisibleArtistProfile | null)?.templateId || 'classic') as string

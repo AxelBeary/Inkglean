@@ -85,8 +85,8 @@ const visibleBlocks = computed(() => props.config.blocks.filter(block => !block.
 </script>
 
 <style scoped>
-.showcase-config { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(20px, 4vw, 48px); max-width: 1200px; margin: 0 auto; padding: clamp(20px, 5vw, 64px) 24px; }
-.showcase-config--gallery { gap: clamp(28px, 5vw, 64px); }
+.showcase-config { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px; max-width: 1200px; margin: 0 auto; padding: 48px 24px; }
+.showcase-config--gallery { gap: 48px; }
 .showcase-config--brand { max-width: 920px; }
 .showcase-config--shop { max-width: 1080px; }
 .showcase-config__block { min-width: 0; }
@@ -96,5 +96,5 @@ const visibleBlocks = computed(() => props.config.blocks.filter(block => !block.
 .showcase-config__contact nav { display: flex; flex-wrap: wrap; gap: 12px; }
 .showcase-config__contact a { color: var(--color-primary); }
 .showcase-config__footer { display: grid; gap: 16px; }
-@media (max-width: 720px) { .showcase-config { grid-template-columns: minmax(0, 1fr); } .showcase-config__block--half { grid-column: 1; } }
+@media (max-width: 720px) { .showcase-config { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 24px 16px; } .showcase-config__block--half { grid-column: 1; } }
 </style>
