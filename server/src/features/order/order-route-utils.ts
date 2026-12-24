@@ -7,6 +7,14 @@ import * as orderService from './order.service.js'
 import * as orderWorkflowService from './order-workflow.service.js'
 import { getRevisionRecords } from './activity-log.service.js'
 import { listOrderDateEvents } from './order-date-events.service.js'
+import {
+  buildDesensitizedOrderSummary,
+  formatDateEventStatement,
+  resolveOrderSummaryLocale,
+  type DesensitizedOrderSummaryV1
+} from './order-summary.serializer.js'
+import { getSiteInfo } from '../legal/site-info.service.js'
+import { resolvePriceCents } from '../../utils/price.js'
 import db from '../../db/connection.js'
 import type { OrderDetail } from '../../types/entities.js'
 import type { FastifyRequest } from 'fastify'
@@ -113,4 +121,44 @@ export function parseOptionalVersion(body: unknown): number | undefined {
     throw new AppError(E.VALIDATION, 400, { field: 'version', message: 'version 须为正整数' })
   }
   return v
+}
+
+/**
+ * REQ-045（I23 · T21）：画师与买家查单共用的脱敏订单摘要构造入口。
+ * 严格走 buildDesensitizedOrderSummary 白名单（零 PII / 零令牌 / 零私密直链）。
+ */
+export function buildOrderSummaryForRow(
+  order: OrderDetail,
+  fallbackArtistName: string,
+  rawLocale?: string
+): DesensitizedOrderSummaryV1 {
+  const locale = resolveOrderSummaryLocale(rawLocale)
+  const events = listOrderDateEvents(db, order.id)
+  const stageRow = order.current_stage_id
+    ? db.prepare('SELECT name FROM artist_workflow_stages WHERE id = ? AND artist_id = ?')
+        .get(order.current_stage_id, order.artist_id) as { name: string } | undefined
+    : undefined
+  const statements = events.map(e => formatDateEventStatement(e, locale))
+  const siteInfo = getSiteInfo()
+  const finalPriceCents = order.final_price_cents ?? order.total_price_cents ?? resolvePriceCents(order)
+  const paidTotalCents = finalPriceCents === null && (order.paid_total_cents ?? 0) === 0
+    ? null
+    : (order.paid_total_cents ?? null)
+  return buildDesensitizedOrderSummary({
+    siteName: siteInfo.operatorName ?? (locale === 'en' ? 'Inkglean' : '拾绘'),
+    orderNo: order.order_no,
+    status: order.status,
+    tierName: order.tier_name ?? null,
+    artistName: order.artist_name ?? fallbackArtistName,
+    createdAt: order.created_at,
+    updatedAt: order.updated_at,
+    currentStageName: stageRow?.name ?? null,
+    finalPriceCents,
+    paidTotalCents,
+    extraItems: (order.extraItems ?? []).map(item => ({ name: item.name, priceCents: item.price_cents })),
+    rawDeadline: order.deadline ?? null,
+    rawStartDate: order.start_date ?? null,
+    orderTimezone: order.order_timezone ?? null,
+    statements
+  }, { locale })
 }

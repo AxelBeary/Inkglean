@@ -159,9 +159,11 @@ export function useOrderDeadline({ order, routeId, applyOrder, onConflict }: {
     } catch (err) {
       const e = err as ApiError
       if (e?.code === 'ORDER_CONFLICT') {
-        // 409：开工日已入库但自动回填截稿日撞上并发——重拉真相，不让旧 version 留在快照里反复撞
+        // 409：开工日已入库但自动回填截稿日撞上并发——重拉真相，并同步 picker 避免服务端值未变时界面停在被拒日期
         ElMessage.warning(t('common.orderConflict'))
         await onConflict?.()
+        startDatePicker.value = order.value?.startDate ?? order.value?.start_date ?? null
+        deadlinePicker.value = displayDay.value
         return
       }
       // T1: 保存失败时回弹显示值。第一个 PUT 可能已成功（开工日已入库），两个 picker 都从 order 同步

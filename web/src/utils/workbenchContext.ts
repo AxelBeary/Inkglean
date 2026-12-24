@@ -4,7 +4,8 @@ import { safeGetItem, safeSetItem } from './storage'
 
 const DEFAULT_ROUTE = '/dashboard'
 const paths = new Set([
-  DEFAULT_ROUTE, '/orders', '/queue', '/settings', '/preferences', '/tools',
+  DEFAULT_ROUTE, '/orders', '/queue', '/tiers', '/artworks', '/slots',
+  '/guestbook', '/stats', '/account', '/settings', '/preferences', '/tools',
   '/tools/food', '/tools/watermark', '/tools/export', '/tools/income', '/tools/puzzle',
   '/tools/schedule', '/tools/clients', '/tools/returning', '/tools/price-calc', '/tools/reply',
   '/tools/note', '/tools/price-card', '/tools/receipt', '/tools/delivery-checklist',

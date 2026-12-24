@@ -125,14 +125,15 @@ export function buildBuyerOrderIcs(input: BuyerOrderIcsInput): BuyerIcsResult {
         '本提醒按下单时选择的订单时区生成；若订单后续改期，请回到查单页重新添加日历提醒。',
       ].join('\n')
 
+  const nowUtc = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d{3}Z$/, 'Z')
   const lines = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
     prodId,
     'CALSCALE:GREGORIAN',
     'BEGIN:VEVENT',
-    `UID:${escapeIcsText(input.orderNo)}-${toIcsDate(date)}@inkglean`,
-    `DTSTAMP:${toIcsDate(date)}T000000Z`,
+    `UID:${escapeIcsText(input.orderNo)}@inkglean`,
+    `DTSTAMP:${nowUtc}`,
     `DTSTART;VALUE=DATE:${toIcsDate(date)}`,
     `DTEND;VALUE=DATE:${toIcsDate(nextCalendarDate(date))}`,
     `SUMMARY:${escapeIcsText(summary)}`,
@@ -149,12 +150,13 @@ export function buildBuyerOrderIcs(input: BuyerOrderIcsInput): BuyerIcsResult {
  * 文件名含订单号，便于买家在下载目录中辨认。
  */
 export function downloadBuyerOrderIcs(icsContent: string, orderNo: string): void {
+  const safeNo = orderNo.replace(/[^\w.-]+/g, '_').replace(/^_+|_+$/g, '') || 'order'
   const blob = new Blob([icsContent], { type: 'text/calendar;charset=utf-8' })
   const objectUrl = URL.createObjectURL(blob)
   try {
     const a = document.createElement('a')
     a.href = objectUrl
-    a.download = `inkglean-order-${orderNo}.ics`
+    a.download = `inkglean-order-${safeNo}.ics`
     a.click()
   } catch (err) {
     URL.revokeObjectURL(objectUrl)

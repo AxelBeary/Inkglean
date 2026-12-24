@@ -613,18 +613,23 @@ export function deleteExtraItem(orderId: number, itemId: number): OrderDetail {
       // 条目账本由 applyDeltaToInstallments 按去向落账（refund_item / 全锁=额外应退）；
       // 节点联动只摊未锁节点（recalcInstallmentAmounts 已退役删除）
       if (item.price_cents !== 0) {
-        applyDeltaToInstallments(orderId, -item.price_cents, 'refund_item', `移除「${item.name}」`)
+        const entryType = item.price_cents > 0 ? 'refund_item' : 'extra_item'
+        applyDeltaToInstallments(orderId, -item.price_cents, entryType, `移除「${item.name}」`)
       }
 
       // v0.31 REQ-021 F1: 操作日志
       logActivity(orderId, 'extra_item', 'artist', { action: 'delete', name: item.name, priceCents: item.price_cents })
 
-      // 系统备注
-      const priceStr = item.price_cents > 0 ? `-${formatCents(item.price_cents)}` : '（不计费）'
+      // 系统备注（正价删项为减价，负价减项移除为加回金额）
+      const priceStr = item.price_cents > 0
+        ? `-${formatCents(item.price_cents)}`
+        : item.price_cents < 0
+          ? `+${formatCents(-item.price_cents)}`
+          : '（不计费）'
       let noteContent = `📎 移除附加工作项「${item.name}」${priceStr}`
       const order = getOrder(orderId)
       const paidTotal = order?.paid_total_cents ?? 0
-      if (finalCents !== null && paidTotal >= finalCents) {
+      if (finalCents !== null && finalCents > 0 && paidTotal >= finalCents) {
         noteContent += '（已付清订单移除，线下结算）'
       }
       db.prepare("INSERT INTO order_notes (order_id, content, created_by) VALUES (?, ?, 'system')")

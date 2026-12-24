@@ -140,6 +140,14 @@
               </router-link>
             </el-tooltip>
             <div class="collapsed-tools">
+              <button
+                type="button" class="mode-toggle-btn mode-toggle-btn--icon"
+                :aria-label="$t('workbenchMode.toggleAria', { mode: $t(isStandardMode ? 'workbenchMode.currentStandard' : 'workbenchMode.currentFull') })"
+                :title="$t('workbenchMode.toggleHint')"
+                @click="toggleMode"
+              >
+                <el-icon><Switch /></el-icon>
+              </button>
               <LayoutTools :announcement="announcement" :announcement-unread="announcementUnread" :open-announcement="openAnnouncement" />
             </div>
           </template>
@@ -394,10 +402,11 @@ const pendingMsgCount = ref(0)
 const announcement = ref<PlatformAnnouncement | null>(null)
 const announcementOpen = ref(false)
 const ANNOUNCEMENT_READ_KEY = 'inkglean_announcement_read_at'
+const announcementReadAt = ref<string | null>(safeGetItem(ANNOUNCEMENT_READ_KEY))
 const announcementUnread = computed(() => {
   const a = announcement.value
   if (!a?.updatedAt) return false
-  const readAt = safeGetItem(ANNOUNCEMENT_READ_KEY)
+  const readAt = announcementReadAt.value
   return !readAt || readAt < a.updatedAt
 })
 
@@ -415,6 +424,7 @@ function openAnnouncement() {
   announcementOpen.value = true
   // 点开即已读：本地记已读时间戳（拍板：本地会话记已读，后端不做已读表）
   if (announcement.value?.updatedAt) {
+    announcementReadAt.value = announcement.value.updatedAt
     safeSetItem(ANNOUNCEMENT_READ_KEY, announcement.value.updatedAt)
   }
 }

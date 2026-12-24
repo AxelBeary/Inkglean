@@ -10,7 +10,7 @@
 // ============================================
 import { verifySession } from '../../features/auth/auth.service.js'
 import type { SessionPayload } from '../../features/auth/auth.service.js'
-import { requireAdmin } from './auth.js'
+import { requireAdmin, extractToken } from './auth.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 
 /** REQ-041：需要管理员二次验证（前端据此弹 StepUpDialog） */
@@ -26,18 +26,6 @@ export const STEP_UP_WINDOW_MS = 30 * 60 * 1000
  * 5 分钟兼顾安全（刚验证过）与可操作性。
  */
 export const ACTION_REAUTH_WINDOW_MS = 5 * 60 * 1000
-
-/**
- * 提取 token：httpOnly cookie 优先，Authorization: Bearer *** 兜底
- * 与 shared/middleware/auth.ts 的 extractToken 同规则（该函数未导出，此处镜像保持一致）
- */
-function extractToken(request: FastifyRequest): string | null {
-  const cookieToken = request.cookies?.artist_token
-  if (cookieToken) return cookieToken
-  const authHeader = request.headers.authorization
-  if (authHeader?.startsWith('Bearer ')) return authHeader.slice(7)
-  return null
-}
 
 /** A01-04: 允许的最大时钟超前容差（5 秒），超过即 fail-closed 防时钟回拨/未来时间戳绕过 */
 const STEP_UP_MAX_CLOCK_SKEW_MS = 5_000

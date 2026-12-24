@@ -9,7 +9,7 @@ import { broadcastCloseAllDb, deleteDbSidecar, validateBackupDb } from '../bridg
 import { holdTimerWrites } from '../stores/timer'
 import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
-import { buildBackupBlob, dumpLocalPrefs, importBackupFileName } from './exportData'
+import { buildBackupBlob, dumpLocalPrefs, importBackupFileName, NON_PORTABLE_PREF_KEYS } from './exportData'
 
 import { b64ToBytes, failedBackupPreview, hasSqliteHeader, inspectBackup, INVALID_PREFS, isPreferenceSnapshot } from './backupPreview'
 import type { BackupPreview } from './backupPreview'
@@ -63,9 +63,11 @@ export function restorePrefs(prefs: Record<string, string>, storage: Storage, mo
     }
   }
   for (const [key, value] of Object.entries(current)) {
+    if (NON_PORTABLE_PREF_KEYS.has(key)) continue
     if (prefs[key] !== value) apply(() => storage.removeItem(key))
   }
   for (const [key, value] of Object.entries(prefs)) {
+    if (NON_PORTABLE_PREF_KEYS.has(key)) continue
     if (current[key] !== value) apply(() => storage.setItem(key, value))
   }
   if (failed) throw new Error('原设置未完全恢复')

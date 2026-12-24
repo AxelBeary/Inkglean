@@ -119,6 +119,8 @@ export async function orderActionRoutes(fastify: FastifyInstance) {
           // REQ-045（v90）：订单时区（合法 IANA；显式 null = 清除；不传 = 不碰）；
           // 非法值由服务层 isValidIanaTimezone 拒为 400 VALIDATION
           orderTimezone: { type: ['string', 'null'], maxLength: 64 },
+          // REQ-045（v90）：双方确认交付日（YYYY-MM-DD；显式 null = 清除；不传 = 绝不碰）
+          confirmedDeliveryDate: { type: ['string', 'null'], maxLength: 20 },
           // REQ-045：日期变更附言（只进 order_date_events，不影响任何列值）
           dateNote: { type: ['string', 'null'], maxLength: 200 }
         },
@@ -126,8 +128,17 @@ export async function orderActionRoutes(fastify: FastifyInstance) {
       }
     }
   }, async (request: FastifyRequest) => {
-    const { deadline, version, orderTimezone, dateNote } = request.body as { deadline: string | null; version?: number; orderTimezone?: string | null; dateNote?: string | null }
-    return enrichOrderForArtist(orderService.updateDeadline(request.order.id, deadline, version, { orderTimezone, dateNote }), request.artist.id)
+    const { deadline, version, orderTimezone, confirmedDeliveryDate, dateNote } = request.body as {
+      deadline: string | null
+      version?: number
+      orderTimezone?: string | null
+      confirmedDeliveryDate?: string | null
+      dateNote?: string | null
+    }
+    return enrichOrderForArtist(
+      orderService.updateDeadline(request.order.id, deadline, version, { orderTimezone, confirmedDeliveryDate, dateNote }),
+      request.artist.id
+    )
   })
 
   /**

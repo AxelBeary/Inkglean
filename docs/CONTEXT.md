@@ -75,8 +75,10 @@
 | 后端运行时 | tsx | 支持 .ts 直跑；全仓 TS 收尾后已无 .js 混存 |
 | 类型系统 | TypeScript strict（全仓） | 2026-08-19 一次性收尾：后端/前端/测试/脚本/配置全 TS，allowJs 已关；测试与脚本分别经 tsconfig.tests.json / tsconfig.scripts.json / e2e/tsconfig.json 纳入类型门禁；禁 any/@ts-ignore，类型缺口用局部 interface + as 断言 |
 | 前端 | Vue 3 + Element Plus + Pinia | SPA；api 层 161 DTO；全量 .ts + vue script lang="ts"，vue-tsc 进 lint/CI |
+| 桌面端 | Tauri 2 + Vue 3 + Rust（Windows 首发） | `desktop/` 本地脱网 + 云端双模式伴侣应用，本地 SQLite + DPAPI 凭证保险箱 + 沙箱模块 |
+| 共享层 | `@inkglean/shared`（`shared/`） | Web 与桌面端共用纯逻辑与哑组件（`PriceCard` / `ReceiptPrinter` / 金额与导出工具） |
 | 前端 i18n | vue-i18n@11 | zh-CN + en 双键，check-i18n 门禁 |
-| 数据库 | SQLite（better-sqlite3 单连接，同步 API），迁移当前 **v89**（v87 法律合规 / v88 门户展示位 / v89 画师悄悄话；各版本明细与条数以 `server/src/db/migrations/index.ts` 末尾为准） | 单进程单连接同步模型——不支持多实例共享同一 DB；DDL 双轨（完整 schema + 迁移链）由一致性测试锁定 |
+| 数据库 | SQLite（better-sqlite3 单连接，同步 API），迁移当前 **v90**（v87 法律合规 / v88 门户展示位 / v89 画师悄悄话 / v90 订单时区与日期变更留痕；各版本明细与条数以 `server/src/db/migrations/index.ts` 末尾为准） | 单进程单连接同步模型——不支持多实例共享同一 DB；DDL 双轨（完整 schema + 迁移链）由一致性测试锁定 |
 | 部署 | Docker Compose + Caddy（自动 HTTPS） | entrypoint 带 DB 损坏自愈（自动恢复最新备份）；生产弱会话密钥拒绝启动（815 拍板 #12） |
 | 备份 | DB 三档分层（每日 7 份 / 部署前 2 份 / 每周 4 份，815 拍板 #10）+ uploads tar 备份（2 份轮转）+ restore-db/rollback 恢复脚本（支持 -Tier 选档） | OPS.md「备份与恢复」章节 |
 | 测试 | Vitest（后端/前端用例数易随批次变动，**以私有台账仓 Inkglean-ledger 的 `docs/comms/STATUS.md` 最新条目的基线为准，不在此写死**）+ Playwright E2E（条数同以上述基线为准，接入 CI；global-setup 含管理员 step-up） | |

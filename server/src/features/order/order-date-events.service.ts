@@ -93,8 +93,8 @@ export interface RecordOrderDateEventParams {
   orderTimezone?: string | null
 }
 
-/** note 防御：剥除控制字符（保留换行/制表，与序列化器 scrubStatementText 同口径）+ 截断 200 字 */
-function stripControlChars(input: string): string {
+/** note/摘要共用防御：剥除控制字符（保留换行/制表） */
+export function stripControlChars(input: string): string {
   let out = ''
   for (let i = 0; i < input.length; i++) {
     const code = input.charCodeAt(i)

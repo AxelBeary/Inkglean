@@ -106,6 +106,6 @@ describe('parseManifest（加载强制点）', () => {
 
   it('宿主版本区间常量口径', () => {
     expect(SUPPORTED_SPECS).toContain('1.0')
-    expect(semverCompare(HOST_VERSION, '0.1.0')).toBe(0)
+    expect(semverCompare(HOST_VERSION, '0.4.0')).toBe(0)
   })
 })

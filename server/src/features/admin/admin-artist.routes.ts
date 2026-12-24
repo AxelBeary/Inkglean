@@ -3,8 +3,7 @@ import * as artistService from '../artist/artist.service.js'
 import * as orderService from '../order/order.service.js'
 import * as complianceService from '../compliance/compliance.service.js'
 import { publicArtistDTO } from '../../shared/dto.js'
-import { clamp } from '../../shared/validate.js'
-import { RESERVED_SUBDOMAINS } from '../../shared/validate.js'
+import { clamp, clampInt, RESERVED_SUBDOMAINS } from '../../shared/validate.js'
 import { AppError } from '../../shared/errors.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import type { ArtistOrderRow } from '../../types/entities.js'
@@ -152,8 +151,8 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
     if (!artist) return reply.code(404).send({ error: '画师不存在' })
     const { page, pageSize } = (request.query as { page?: number; pageSize?: number }) || {}
     const result = orderService.getArtistOrders(artist.id, undefined, {
-      page: page ?? 1,
-      pageSize: pageSize ?? 50
+      page: clampInt(page, 1, 1, 100000),
+      pageSize: clampInt(pageSize, 50, 1, 200)
     })
     // B7: 补充 camelCase 付款字段 + 分期三态（管理端行展开用）
     // 815 P-2: 批量预取分期——一次 IN 取全部分期/已付额度，内存按 order_id 分组，替代逐单 N+1

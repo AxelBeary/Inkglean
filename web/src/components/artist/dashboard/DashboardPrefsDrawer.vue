@@ -156,7 +156,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, watch, inject } from 'vue'
+import { ref, computed, watch, inject, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { motionScrollBehavior } from '../../../utils/animSpeed'
 import {
@@ -333,6 +333,12 @@ function locateItem(id: string) {
   if (hlTimer) clearTimeout(hlTimer)
   hlTimer = setTimeout(() => { highlightId.value = null }, 1200)
 }
+onUnmounted(() => {
+  if (hlTimer) {
+    clearTimeout(hlTimer)
+    hlTimer = null
+  }
+})
 </script>
 
 <style scoped>
@@ -520,7 +526,7 @@ function locateItem(id: string) {
   transition: background var(--dur-fast), color var(--dur-fast);
 }
 .seg button + button { border-left: 1px solid var(--line); }
-.seg button.on { background: var(--hq); color: #fff; }
+.seg button.on { background: var(--hq); color: var(--on-accent, #fff); }
 
 /* 纸墨开关（替代 el-switch，照原型 ink-switch） */
 .ink-switch {
@@ -618,8 +624,8 @@ function locateItem(id: string) {
 .dp-btn:disabled { opacity: 0.5; cursor: not-allowed; }
 /* I11：撤销按钮 ≥44px 触控友好（flex 拉伸使底部三键同高） */
 .dp-btn-undo { min-height: 44px; }
-.dp-btn-primary { background: var(--hq); border-color: var(--hq); color: #fff; }
-.dp-btn-primary:hover:not(:disabled) { background: #28425B; box-shadow: none; }
+.dp-btn-primary { background: var(--hq); border-color: var(--hq); color: var(--on-accent, #fff); }
+.dp-btn-primary:hover:not(:disabled) { background: var(--hq-d, #28425B); box-shadow: none; }
 
 /* 窄屏：抽屉占满（左右各留 12px），防 390px 屏挤出视口 */
 @media (max-width: 600px) {

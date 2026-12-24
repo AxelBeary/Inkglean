@@ -16,7 +16,9 @@ export type BandTone = 'nodeadline' | 'done' | 'over' | 'soon' | 'buffer' | 'for
  *  但桌面版是装在画师机器上的，不能赌时区。 */
 export function parseDate(s: string | null | undefined): Date | null {
   if (!s) return null
-  const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s)
+  const trimmed = s.trim()
+  if (!trimmed) return null
+  const ymd = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed)
   if (ymd) {
     // F0030: 非法日历日（如 2026-02-31）会被 Date 静默滚到 3 月，必须回读年月日校验，脏串一律判非法
     const y = Number(ymd[1]), m = Number(ymd[2]), day = Number(ymd[3])
@@ -25,8 +27,8 @@ export function parseDate(s: string | null | undefined): Date | null {
     return d
   }
   // SQLite 空格时间串是 UTC；已有时区的 ISO 和无时区的本地 T 串保持原义。
-  const sqlite = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(s)
-  const d = new Date(sqlite ? s.replace(' ', 'T') + 'Z' : s)
+  const sqlite = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(?:\.\d+)?$/.test(trimmed)
+  const d = new Date(sqlite ? trimmed.replace(' ', 'T') + 'Z' : trimmed)
   return Number.isNaN(d.getTime()) ? null : d
 }
 

@@ -13,7 +13,7 @@ export const HEARTBEAT_MISS_LIMIT = 3
 export const LOAD_TIMEOUT_MS = 5000
 
 // ─── 壳的版本与规范区间（规范 §3.1/七） ───
-export const HOST_VERSION = '0.1.0'
+export const HOST_VERSION = '0.4.0'
 export const SUPPORTED_SPECS = ['1.0']
 /** 首发可订阅视图（826 拍板一）：来源标签随壳层模式过滤 */
 export const KNOWN_VIEWS: Record<string, 'cloud' | 'local'> = {

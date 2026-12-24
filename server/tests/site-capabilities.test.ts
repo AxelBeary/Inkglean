@@ -207,7 +207,7 @@ describe('站点目录开关', () => {
       expect((await app.inject({ method: 'GET', url: publicUrl })).json()).toEqual({ directoryEnabled })
     }
     const rows = db.prepare('SELECT admin_id, action, target_type, target_id, reason, admin_ip FROM admin_actions ORDER BY id').all()
-    const action = { admin_id: admin.id, action: 'site_capabilities_set', target_type: 'site', target_id: 0, admin_ip: null }
+    const action = { admin_id: admin.id, action: 'site_capabilities_set', target_type: 'site', target_id: 0, admin_ip: '127.0.0.1' }
     expect(rows).toEqual([
       { ...action, reason: 'directoryEnabled: true → false' },
       { ...action, reason: 'directoryEnabled: false → true' }

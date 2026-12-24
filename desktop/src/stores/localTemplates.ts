@@ -55,6 +55,7 @@ export const useLocalTemplatesStore = defineStore('desktop-local-templates', () 
         }
       }
       bindings.value = map
+      unavailable.value = false
     } catch {
       unavailable.value = true
     } finally {

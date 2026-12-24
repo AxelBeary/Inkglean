@@ -33,13 +33,18 @@ export function useWorkbenchPage(path: string, ready: () => boolean) {
   let paused = false
   let stopRestore: (() => void) | undefined
   function restorePosition() {
+    stopRestore?.()
+    cancelAnimationFrame(frame)
     const saved = context.scroll.get(key)
     if (!saved || (!saved.main && !saved.windowY)) return
     // 等数据及 Vue 更新结束。图片、付款卡等异步撑高时再试，用户主动滚动则让出控制。
     let cancelled = false
     const stop = () => { cancelled = true }
     const events = ['wheel', 'touchmove', 'keydown', 'pointerdown']
-    const cleanup = () => events.forEach(event => window.removeEventListener(event, stop))
+    const cleanup = () => {
+      events.forEach(event => window.removeEventListener(event, stop))
+      stopRestore = undefined
+    }
     events.forEach(event => window.addEventListener(event, stop, { passive: true }))
     stopRestore = cleanup
     const schedule = () => {

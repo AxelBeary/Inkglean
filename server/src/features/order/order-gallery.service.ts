@@ -3,6 +3,7 @@ import type { ServerResponse } from 'http'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import { getOrder, compactQueue, tryAutoPromote, assertStatusTransition, updateOrderChecked, formatCents } from './order.service.js'
+import { refreshInstallmentLocks } from './order-pricing.js'
 import { getRevisionRecords, logActivity } from './activity-log.service.js'
 import { createArtwork } from '../artist/artist.service.js'
 import type { OrderDetail } from '../../types/entities.js'
@@ -76,6 +77,7 @@ export function deliverOrder(orderId: number, filePath: string, fileName: string
       logActivity(orderId, 'status_change', 'artist', { from: order.status, to: 'delivered', withFile: true })
       // D-1: 交付状态迁移带版本守卫（防双标签页旧快照覆盖）
       updateOrderChecked(orderId, expectedVersion, "status = ?, completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)", 'delivered')
+      refreshInstallmentLocks(orderId)
       compactQueue(order.artist_id)
       // SPEC-004: 交付释放名额后尝试自动递补
       tryAutoPromote(order.artist_id)
@@ -107,6 +109,7 @@ export function deliverOrderWithoutFile(orderId: number, expectedVersion?: numbe
     // 已交付短路后此处 status 必非 delivered：状态迁移 + 队列压缩 + 自动递补
     // D-1: 交付状态迁移带版本守卫（与 deliverOrder 同款）
     updateOrderChecked(orderId, expectedVersion, "status = ?, completed_at = COALESCE(completed_at, CURRENT_TIMESTAMP)", 'delivered')
+    refreshInstallmentLocks(orderId)
     compactQueue(order.artist_id)
     // SPEC-004: 交付释放名额后尝试自动递补
     tryAutoPromote(order.artist_id)

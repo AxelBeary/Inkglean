@@ -132,6 +132,8 @@ web/                    # 前端（Vue 3）
     api/                # 接口封装
     stores/             # Pinia
     locales/            # 中英文语言包
+desktop/                # 桌面端（Tauri 2 + Vue 3 + Rust，Windows 首发）
+shared/                 # Web 与桌面端共享层（@inkglean/shared）
 docs/                   # 用户与运维文档
 ```
 

@@ -276,12 +276,14 @@ async function checkStepUp() {
       stepUpTimedOut.value = true
       return
     }
-    // 只响应后端 401 码；其余（网络/权限等）交由 useSessionGuard 兜底，不阻塞骨架
     const e = err as ApiError
     if (e.status === 401 && e.code === 'STEP_UP_REQUIRED') {
       stepUpTimedOut.value = false
       stepUpVisible.value = true
+      return
     }
+    // 其余非 401（网络失败/5xx）同样按「无法确认」从严阻断，展示重试出口而不放行子路由乱发请求
+    stepUpTimedOut.value = true
   } finally {
     if (stepUpProbeTimer) { clearTimeout(stepUpProbeTimer); stepUpProbeTimer = null }
     if (seq === stepUpProbeSeq) {

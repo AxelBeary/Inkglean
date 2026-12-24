@@ -131,9 +131,9 @@ describe('孤儿文件回收 GC（黑名单 + 回收站 TTL）', () => {
     // 过期/近期 events（created_at 与写入方同口径：SQLite datetime 文本 UTC）
     db.prepare("INSERT INTO events (name, ts, artist_id, payload_json, created_at) VALUES ('dashboard_view', 1, ?, '{}', datetime('now', '-200 days'))").run(artist.id)
     db.prepare("INSERT INTO events (name, ts, artist_id, payload_json, created_at) VALUES ('queue_view', 2, ?, '{}', datetime('now', '-10 days'))").run(artist.id)
-    // 过期/近期 anon_tokens
-    db.prepare("INSERT INTO anon_tokens (token, created_at) VALUES ('old-token', datetime('now', '-40 days'))").run()
-    db.prepare("INSERT INTO anon_tokens (token, created_at) VALUES ('fresh-token', datetime('now', '-5 days'))").run()
+    // 过期/近期 anon_tokens（滚动续期口径按 last_seen_at 判过期）
+    db.prepare("INSERT INTO anon_tokens (token, created_at, last_seen_at) VALUES ('old-token', datetime('now', '-40 days'), datetime('now', '-40 days'))").run()
+    db.prepare("INSERT INTO anon_tokens (token, created_at, last_seen_at) VALUES ('fresh-token', datetime('now', '-5 days'), datetime('now', '-5 days'))").run()
     // 业务/审计表不得被 TTL 清理（guestbook 为业务数据、order_activity_logs 永久保留）
     db.prepare("INSERT INTO guestbook_messages (artist_id, nickname, content, created_at) VALUES (?, 'old', '业务数据', datetime('now', '-200 days'))").run(artist.id)
     const order = seedOrder(artist.id, { order_no: 'GC-TTL-ORD' })

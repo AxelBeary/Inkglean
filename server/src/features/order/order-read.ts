@@ -99,10 +99,11 @@ export function getArtistOrders(artistId: number, status: string | undefined, { 
     where += ' AND o.status = ?'
     params.push(status)
   }
-  // REQ-020 F1: 关键字搜索（客户昵称、QQ号、订单号、画风/尺寸名）
+  // REQ-020 F1: 关键字搜索（客户昵称、QQ号、订单号、画风/尺寸名；转义 LIKE 通配符防 %/_ 误匹配全表）
   if (q && q.trim()) {
-    where += ' AND (o.client_name LIKE ? OR o.client_qq LIKE ? OR o.order_no LIKE ? OR ast.name LIKE ? OR ss.name LIKE ?)'
-    const like = `%${q.trim()}%`
+    where += " AND (o.client_name LIKE ? ESCAPE '\\' OR o.client_qq LIKE ? ESCAPE '\\' OR o.order_no LIKE ? ESCAPE '\\' OR ast.name LIKE ? ESCAPE '\\' OR ss.name LIKE ? ESCAPE '\\')"
+    const escaped = q.trim().replace(/[\\%_]/g, '\\$&')
+    const like = `%${escaped}%`
     params.push(like, like, like, like, like)
   }
 

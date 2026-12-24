@@ -6,6 +6,7 @@ import { rederivePlatformId } from '../platform/platform.service.js'
 import { sanitizeStoredText } from '../../shared/sanitize.js'
 import type { Artist } from '../../types/entities.js'
 import { getArtistById } from './artist-lookup.service.js'
+import { isValidLocalDateString, toLocalDateString } from '../../utils/date.js'
 
 // ============================================
 // 画师服务 - 账号生命周期（建号 / 资料更新 / 软删与恢复）
@@ -244,24 +245,27 @@ export function updateArtist(id: number, fields: Record<string, unknown>): Artis
         updates.push(`${key} = ?`)
         values.push(value ? 1 : 0)
       } else if (key === 'avatar') {
-        // M-1 修复：头像路径校验 — 必须在 images/ 目录下，拒绝路径穿越
-        if (value && (String(value).includes('..') || !String(value).startsWith('images/'))) {
+        // M-1 + 跨画师属主校验：头像路径必须归属本人 images/{id}/ 目录，防路径穿越及引用他人文件阻断清理
+        if (value && (String(value).includes('..') || !String(value).startsWith(`images/${id}/`))) {
           throw new AppError(E.ILLEGAL_PATH)
         }
         updates.push('avatar = ?')
         values.push(value)
       } else if (key === 'announcement_expires_at') {
-        // #36: 公告过期日不得早于今天（否则公告立即不可见，等于"倒设"）
-        if (value !== null && value !== '') {
-          const d = new Date(String(value))
-          const today = new Date()
-          today.setHours(0, 0, 0, 0)
-          if (isNaN(d.getTime()) || d.getTime() < today.getTime()) {
+        // 公告按记录的日历日过期，与 getAnnouncement 的前十位读取规则保持一致。
+        // 兼容 ISO 与旧 SQLite 时间戳，校验原始日历日以防 Date 自动滚月。
+        const raw = value == null ? '' : String(value).trim()
+        if (raw) {
+          const datePart = raw.slice(0, 10)
+          const validIsoTimestamp = raw[10] === 'T' && Number.isFinite(Date.parse(raw))
+          const validLegacyTimestamp = /^\d{4}-\d{2}-\d{2} (?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(raw)
+          const validFormat = raw.length === 10 || validIsoTimestamp || validLegacyTimestamp
+          if (!validFormat || !isValidLocalDateString(datePart) || datePart < toLocalDateString(new Date())) {
             throw new AppError(E.INVALID_ANNOUNCEMENT_DATE, 400, { value })
           }
         }
         updates.push('announcement_expires_at = ?')
-        values.push(value || null)
+        values.push(raw || null)
       } else {
         // 输入校验：name 空值保护
         if (key === 'name' && !String(value || '').trim()) {

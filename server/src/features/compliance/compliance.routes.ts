@@ -64,7 +64,8 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
     'admin_transfer',
     // R-2：导出留痕自身也写一条 admin_action，若不登记白名单，
     // ?action=admin_actions_export 精确筛不到「谁导出过」（同 GHSA-6pf3 S3 漏登教训）
-    'admin_actions_export'
+    'admin_actions_export',
+    'showcase_set'
   ]
 
   /** 导出列序（表头与数据行同源，改列只改这一处） */

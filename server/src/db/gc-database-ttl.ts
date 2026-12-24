@@ -50,7 +50,7 @@ export function gcDatabaseTtl(log: FastifyBaseLogger, windows: DatabaseTtlWindow
     // created_at 与 tracking.service 写入/续期口径一致（SQLite datetime('now') 文本，UTC），
     // 用 datetime('now', ?) 同款表达式比较，避免 JS ISO 字符串与库内格式混比。
     const eventsDeleted = db.prepare("DELETE FROM events WHERE created_at < datetime('now', ?)").run(`-${EVENTS_TTL_DAYS} days`).changes
-    const anonDeleted = db.prepare("DELETE FROM anon_tokens WHERE created_at < datetime('now', ?)").run(`-${ANON_TOKENS_TTL_DAYS} days`).changes
+    const anonDeleted = db.prepare("DELETE FROM anon_tokens WHERE COALESCE(last_seen_at, created_at) < datetime('now', ?)").run(`-${ANON_TOKENS_TTL_DAYS} days`).changes
     if (eventsDeleted > 0 || anonDeleted > 0) {
       log.info(`埋点 TTL 清理: events 删除 ${eventsDeleted} 条, anon_tokens 删除 ${anonDeleted} 条`)
     }

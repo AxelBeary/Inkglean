@@ -163,6 +163,9 @@ fn resolve_within_dir(raw: &str, dir: &Path) -> Result<PathBuf, String> {
 /// 目标被其他进程占用（悬浮窗仍持 SQLite 句柄）时 rename 会失败，这正是想要的失败方向：
 /// 报错、原文件保留，绝不「截断一半」。fsync 在 rename 之前，掉电时不会出现「名字换了但内容是空的」。
 pub(super) fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+
     let parent = target
         .parent()
         .ok_or_else(|| "目标路径缺少父目录".to_string())?;
@@ -175,10 +178,11 @@ pub(super) fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or_default();
-    // 临时件与目标同目录：跨卷 rename 不原子（std 会退化成复制+删除）
-    let tmp = parent.join(format!(".{file_name}.{}.{nanos}.tmp", std::process::id()));
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    // 临时件与目标同目录：跨卷 rename 不原子（std 会退化成复制+删除）；加原子序号 + create_new 防并发同 tick 撞名
+    let tmp = parent.join(format!(".{file_name}.{}.{nanos}.{seq}.tmp", std::process::id()));
     let outcome = (|| -> std::io::Result<()> {
-        let mut file = fs::File::create(&tmp)?;
+        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);

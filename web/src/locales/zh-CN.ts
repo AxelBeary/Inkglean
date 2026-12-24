@@ -3575,7 +3575,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
         admin_transfer: '更换管理员',
         // R-2：导出动作自身的留痕词条
         admin_actions_export: '导出留痕',
-        site_capabilities_set: '设置站点能力'
+        site_capabilities_set: '设置站点能力',
+        showcase_set: '设置画师橱窗'
       },
       targetType: {
         report: '举报',

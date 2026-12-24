@@ -2,6 +2,8 @@ import { requireAuth } from '../../shared/middleware/auth.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { AppError } from '../../shared/errors.js'
 import * as exposureService from './exposure.service.js'
+import { getSiteCapabilities } from '../portal/site-capabilities.service.js'
+import { getStatsMode } from '../tracking/tracking.service.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
 
 // ============================================
@@ -85,6 +87,9 @@ export default async function exposureRoutes(fastify: FastifyInstance) {
     }
 
     const submitted = ((request.body as { events?: unknown[] }).events ?? []).length
+    if (!getSiteCapabilities().directoryEnabled || getStatsMode() === 'off') {
+      return { ok: true, received: 0, ignored: submitted }
+    }
     const events = exposureService.parseExposureEvents(request.body)
     const received = exposureService.recordExposure(events)
     // ignored = 提交里没有真正落成计数的条数（含被截断的、枚举非法、未知 slug）

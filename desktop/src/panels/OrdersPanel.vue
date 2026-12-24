@@ -31,7 +31,7 @@ const STATUS_TEXT: Record<OrderStatus, string> = {
   confirmed: '已确认',
   wip: '进行中',
   revision: '修改中',
-  delivered: '待交付',
+  delivered: '已交付',
   done: '已完稿',
   cancelled: '已取消'
 }
@@ -40,7 +40,7 @@ const STATUS_DOT: Record<OrderStatus, 'hq' | 'th' | 'sl' | 'buf'> = {
   confirmed: 'th',
   wip: 'hq',
   revision: 'th',
-  delivered: 'th',
+  delivered: 'sl',
   done: 'sl',
   cancelled: 'buf'
 }

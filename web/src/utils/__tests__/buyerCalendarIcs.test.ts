@@ -101,7 +101,7 @@ describe('buildBuyerOrderIcs 的合法生成路径', () => {
     expect(special.ok).toBe(true)
     if (!special.ok) return
     expect(special.content).toContain('INK\\;逗号\\,反斜\\\\杠')
-    expect(special.content).toContain('UID:INK\\;逗号\\,反斜\\\\杠-20261224@inkglean')
+    expect(special.content).toContain('UID:INK\\;逗号\\,反斜\\\\杠@inkglean')
   })
 
   it('绝不包含私密查单 token 或联系方式', () => {
