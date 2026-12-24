@@ -18,7 +18,9 @@
           class="otd-clear"
           :aria-label="$t('common.clear')"
           @click="buyerExpectedDate = null"
-        >×</button>
+        >
+          ×
+        </button>
       </div>
     </el-form-item>
     <el-form-item :label="$t('orderDetail.orderTimezoneLabel')" class="order-tz-date-item">
@@ -42,7 +44,9 @@
           class="otd-clear"
           :aria-label="$t('common.clear')"
           @click="clearTimezone"
-        >×</button>
+        >
+          ×
+        </button>
       </div>
     </el-form-item>
   </div>
