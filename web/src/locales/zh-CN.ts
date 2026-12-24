@@ -2543,6 +2543,32 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     // 819-G: 暗色模式 / 动画速度 / 减少动效
     darkModeLabel: '暗色模式',
     darkModeDesc: '后台配色在宣纸与墨黑之间切换。',
+    themePresets: {
+      title: '后台主题预设',
+      switched: '已切换主题',
+      paperAtelierName: '宣纸工坊',
+      paperAtelierDesc: '暖纸朱砂与题签，保留原有书写手感',
+      modernStudioName: '现代工作室',
+      modernStudioDesc: '清晰分区、轻边框与现代常规字体',
+      midnightStudioName: '午夜画室',
+      midnightStudioDesc: '深灰分层、低亮度与克制蓝灰点缀',
+      creamJournalName: '暖纸手账',
+      creamJournalDesc: '温暖纸片与圆润卡片，轻松明快',
+      neonTerminalName: '暗夜终端',
+      neonTerminalDesc: '深色底板、数字排版与鲜明强调色',
+      minimalOfficeName: '简约事务所',
+      minimalOfficeDesc: '净白低饰、精简列表与高信息密度'
+    },
+    layoutPresets: {
+      title: '工作台布局预设',
+      applied: '已应用布局预设',
+      dailyName: '日常接稿',
+      dailyDesc: '突出今日待办、近七日排期与快速录单',
+      commercialName: '商稿工作室',
+      commercialDesc: '展开数据统计、收入概览与高效排期',
+      hobbyName: '自由创作',
+      hobbyDesc: '保留核心订单与问候卡片，精简面板干扰'
+    },
     animSpeedLabel: '动画速度',
     animSpeedDesc: '调整界面过渡动画的快慢。',
     reduceMotionLabel: '减少动效',

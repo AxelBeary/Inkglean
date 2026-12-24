@@ -2,15 +2,28 @@
 // 覆盖：两页正常挂载、「返回工作台」链接、实验室双页签切换（含 aria 状态）。
 // 口径对齐 Dashboard.workbenchMode.test.ts：vue-i18n 打桩返回键名，子组件打桩为占位节点，
 // router-link 打桩为锚点（只验证 to 指向，不引入真路由）。
-import { describe, it, expect, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+
+const apiMock = vi.hoisted(() => ({
+  getArtStyles: vi.fn(),
+  getWorkflow: vi.fn()
+}))
+
+vi.mock('../../../api/index', () => ({
+  artistApi: apiMock
+}))
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key })
 }))
 
 vi.mock('../../../components/artist/demo-order/SelfDemoOrderWalkthrough.vue', () => ({
-  default: { name: 'SelfDemoOrderWalkthrough', template: '<section class="stub-walkthrough" />' }
+  default: {
+    name: 'SelfDemoOrderWalkthrough',
+    props: ['customSizes', 'customStages'],
+    template: '<section class="stub-walkthrough" />'
+  }
 }))
 
 vi.mock('../../../components/client/showcase-preview/ShowcaseSkeletonComparator.vue', () => ({
@@ -36,6 +49,11 @@ function mountPage(page: typeof DemoOrderPage | typeof ShowcaseLabPage) {
 }
 
 describe('DemoOrderPage（自助演练单薄壳）', () => {
+  beforeEach(() => {
+    apiMock.getArtStyles.mockReset().mockResolvedValue([])
+    apiMock.getWorkflow.mockReset().mockResolvedValue({ stages: [] })
+  })
+
   it('正常挂载：页面头 + 返回工作台 + 演练组件', () => {
     const wrapper = mountPage(DemoOrderPage)
     expect(wrapper.find('.stub-walkthrough').exists()).toBe(true)
@@ -47,6 +65,41 @@ describe('DemoOrderPage（自助演练单薄壳）', () => {
     const links = wrapper.findAll('a')
     expect(links.some(a => a.attributes('href') === '/dashboard')).toBe(true)
     expect(wrapper.text()).toContain('showcaseLab.backToWorkbench')
+  })
+
+  it('只读加载画师真实档位与流程节点并透传给演练组件（跳过非 available 与停用画风）', async () => {
+    apiMock.getArtStyles.mockResolvedValue([
+      {
+        id: 1, name: '厚涂', is_active: 1,
+        sizes: [
+          { id: 10, name: '胸像', base_price: 160, sort_order: 2, display_status: 'available' },
+          { id: 11, name: '头像', base_price: 90, sort_order: 1, display_status: 'available' },
+          { id: 12, name: '仅展示', base_price: 300, sort_order: 3, display_status: 'showcase' }
+        ]
+      },
+      {
+        id: 2, name: '停用画风', is_active: 0,
+        sizes: [{ id: 20, name: '旧款', base_price: 50, sort_order: 1, display_status: 'available' }]
+      }
+    ])
+    apiMock.getWorkflow.mockResolvedValue({
+      stages: [
+        { id: 2, name: '成图', sortOrder: 2 },
+        { id: 1, name: '草图', sortOrder: 1 }
+      ]
+    })
+
+    const wrapper = mountPage(DemoOrderPage)
+    await flushPromises()
+    const child = wrapper.findComponent({ name: 'SelfDemoOrderWalkthrough' })
+    expect(child.props('customSizes')).toEqual([
+      { id: 'size-11', label: '头像', price: 90 },
+      { id: 'size-10', label: '胸像', price: 160 }
+    ])
+    expect(child.props('customStages')).toEqual([
+      { id: 'stage-1', label: '草图' },
+      { id: 'stage-2', label: '成图' }
+    ])
   })
 })
 

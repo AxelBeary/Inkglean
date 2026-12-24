@@ -116,12 +116,19 @@
           />
         </div>
 
+        <div class="pref-group">
+          <div class="pref-group-head">{{ $t('preferences.layoutPresets.title') }}</div>
+          <div class="pref-row pref-row--stack">
+            <WorkbenchPresetPicker :disabled="!prefs" @apply="onApplyLayoutPreset" />
+          </div>
+        </div>
+
         <div class="pref-save-bar">
           <el-button type="primary" @click="save" :loading="saving" :disabled="loadFailed">{{ $t('settings.save') }}</el-button>
         </div>
       </el-tab-pane>
 
-      <!-- ── Tab 显示与字号：字号（818-A 保留不动）/ 页面宽度（v70）/ 暗色模式 / 动画速度 + 减少动效 ── -->
+      <!-- ── Tab 显示与字号：字号（818-A 保留不动）/ 页面宽度（v70）/ 暗色模式 / 6 套主题预设 / 动画速度 + 减少动效 ── -->
       <el-tab-pane :label="$t('preferences.tabDisplay')" name="display">
         <div class="pref-group">
           <div class="pref-group-head">{{ $t('preferences.groupFont') }}</div>
@@ -195,6 +202,15 @@
               <el-switch :model-value="themeStore.isArtistInk" @change="toggleDarkMode" />
             </div>
           </div>
+          <div class="pref-row pref-row--stack">
+            <div class="pref-row-text">
+              <div class="pref-row-label">{{ $t('preferences.themePresets.title') }}</div>
+            </div>
+            <WorkbenchThemePicker
+              :model-value="themeStore.artistPreset ?? 'paper-atelier'"
+              @select="onSelectThemePreset"
+            />
+          </div>
         </div>
 
         <div class="pref-group">
@@ -257,6 +273,9 @@ import { ANIM_SPEED_MIN, ANIM_SPEED_MAX, ANIM_SPEED_STEP, readAnimSpeed, applyAn
 // 自定义首页批一（v70）：抽屉入口 + 页面宽度控件（与抽屉共用同一份 prefs 控制器）
 import DashboardPrefsDrawer from '../../components/artist/dashboard/DashboardPrefsDrawer.vue'
 import TemplateTransferPanel from '../../components/artist/dashboard/TemplateTransferPanel.vue'
+import WorkbenchThemePicker from '../../components/artist/preferences/WorkbenchThemePicker.vue'
+import WorkbenchPresetPicker from '../../components/artist/preferences/WorkbenchPresetPicker.vue'
+import type { ArtistThemePresetId, WorkbenchLayoutPreset } from '../../constants/workbenchThemes'
 import type { TemplateSharePackageV1 } from '../../utils/templateTransfer'
 import { DASHBOARD_PREFS_KEY, useDashboardPrefs, PAGE_MAX_MIN, PAGE_MAX_MAX, PAGE_MAX_STEP, PAGE_MAX_DEFAULT, clampPageMax } from '../../utils/dashboard-prefs'
 
@@ -365,6 +384,24 @@ function formatSpeed(v: number) {
 function toggleDarkMode() {
   themeStore.toggleArtistTheme()
   ElMessage.success(themeStore.isArtistInk ? t('pref.artistToastInk') : t('pref.artistToastPaper'))
+}
+
+/** REQ-045 §5：切换 6 套后台主题预设（不改公开门面） */
+function onSelectThemePreset(id: ArtistThemePresetId) {
+  themeStore.setArtistPreset?.(id)
+  ElMessage.success(t('preferences.themePresets.switched'))
+}
+
+/** REQ-045 §4：一键应用 3 套工作台布局预设（走 prefsCtrl.mutate，支持撤销且不改价格/规则/登录） */
+async function onApplyLayoutPreset(preset: WorkbenchLayoutPreset) {
+  const ok = await prefsCtrl.mutate(draft => {
+    draft.order = [...preset.patch.order]
+    draft.hidden = [...preset.patch.hidden]
+    draft.width = { ...preset.patch.width }
+    draft.scheduleStyle = preset.patch.scheduleStyle
+    draft.greetStyle = preset.patch.greetStyle
+  })
+  if (ok) ElMessage.success(t('preferences.layoutPresets.applied'))
 }
 
 function runAnimDemo() {

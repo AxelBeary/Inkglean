@@ -31,6 +31,7 @@
         </div>
       </div>
       <div class="ob-tools">
+        <button type="button" class="ob-demo-btn" @click="openDemoOrder">{{ $t('menu.demoOrder') }}</button>
         <button type="button" class="ob-tour-btn" @click="startTour">{{ $t('onboarding.tourBtn') }}</button>
         <button type="button" class="ob-skip" :disabled="dismissing" @click="skipped = true">{{ $t('onboarding.skip') }}</button>
         <button type="button" class="ob-dismiss" :disabled="dismissing" @click="dismiss">{{ $t('onboarding.dismiss') }}</button>
@@ -42,6 +43,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { useRouter } from 'vue-router'
 import { EditPen } from '@element-plus/icons-vue'
 import { artistApi } from '../../../api/index'
 import type { OnboardingState } from '../../../api/types'
@@ -49,6 +51,7 @@ import { useArtistStore } from '../../../stores/artist'
 import { trackEvent } from '../../../utils/track'
 import { useTour } from '../../../composables/useTour'
 
+const router = useRouter()
 const store = useArtistStore()
 const tour = useTour()
 const state = ref<OnboardingState | null>(null)
@@ -79,6 +82,11 @@ async function load() {
   } catch {
     if (!disposed) loadError.value = true
   }
+}
+
+function openDemoOrder() {
+  trackEvent('demo_order_open', { from: 'onboarding' })
+  void router.push('/tools/demo-order')
 }
 
 function startTour() {

@@ -43,7 +43,7 @@
         @keydown="onSizeKeydown"
       >
         <button
-          v-for="size in DEMO_SIZE_OPTIONS"
+          v-for="size in sizeOptions"
           :key="size.id"
           type="button"
           role="radio"
@@ -54,7 +54,7 @@
           :tabindex="sizeTabIndex(size.id)"
           @click="onSizeClick(size.id)"
         >
-          <span class="demo-size-name">{{ t(size.labelKey) }}</span>
+          <span class="demo-size-name">{{ resolveLabel(size) }}</span>
           <b class="demo-size-price">{{ t('selfDemoOrder.priceDisplay', { amount: size.price }) }}</b>
         </button>
       </div>
@@ -85,7 +85,7 @@
         </div>
         <div class="demo-receipt-row">
           <dt>{{ t('selfDemoOrder.receiptSizeLabel') }}</dt>
-          <dd>{{ t(selectedSize?.labelKey ?? '') }}</dd>
+          <dd>{{ resolveLabel(selectedSize) }}</dd>
         </div>
         <div v-if="receipt?.brief" class="demo-receipt-row">
           <dt>{{ t('selfDemoOrder.receiptBriefLabel') }}</dt>
@@ -115,13 +115,13 @@
       <p class="demo-hint">{{ t('selfDemoOrder.progressHint') }}</p>
       <ol class="demo-stages" :aria-label="t('selfDemoOrder.stagesLabel')">
         <li
-          v-for="(stageId, idx) in DEMO_STAGE_IDS"
-          :key="stageId"
+          v-for="(stage, idx) in stageOptions"
+          :key="stage.id"
           class="demo-stage"
           :class="stageClass(idx)"
         >
           <span class="demo-stage-dot" aria-hidden="true"></span>
-          <span>{{ t(demoStageLabelKey(stageId)) }}</span>
+          <span>{{ resolveLabel(stage) }}</span>
         </li>
       </ol>
       <p class="demo-stage-live" role="status">
@@ -130,7 +130,7 @@
             ? t('selfDemoOrder.trackNotStarted')
             : isProgressComplete
               ? t('selfDemoOrder.progressDone')
-              : t('selfDemoOrder.currentStage', { name: t(demoStageLabelKey(currentStageId)) })
+              : t('selfDemoOrder.currentStage', { name: resolveLabel(currentStageOption) })
         }}
       </p>
       <div class="demo-actions">
@@ -155,19 +155,19 @@
       <p v-if="receipt?.brief" class="demo-receipt-brief">{{ receipt.brief }}</p>
       <ol class="demo-stages" :aria-label="t('selfDemoOrder.stagesLabel')">
         <li
-          v-for="(stageId, idx) in DEMO_STAGE_IDS"
-          :key="stageId"
+          v-for="(stage, idx) in stageOptions"
+          :key="stage.id"
           class="demo-stage"
           :class="stageClass(idx)"
         >
           <span class="demo-stage-dot" aria-hidden="true"></span>
-          <span>{{ t(demoStageLabelKey(stageId)) }}</span>
+          <span>{{ resolveLabel(stage) }}</span>
         </li>
       </ol>
       <p class="demo-stage-live" role="status">
         {{
           currentStageIndex >= 0
-            ? t('selfDemoOrder.currentStage', { name: t(demoStageLabelKey(currentStageId)) })
+            ? t('selfDemoOrder.currentStage', { name: resolveLabel(currentStageOption) })
             : t('selfDemoOrder.trackNotStarted')
         }}
       </p>
@@ -181,22 +181,53 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import {
   DEMO_SIZE_OPTIONS,
-  DEMO_STAGE_IDS,
+  DEMO_STAGE_OPTIONS,
   createDemoOrderModel,
-  demoStageLabelKey,
-  type DemoSizeId,
-  type DemoStageId
+  type DemoSizeOption,
+  type DemoStageOption
 } from './demoOrderModel'
+
+const props = defineProps<{
+  customSizes?: readonly DemoSizeOption[]
+  customStages?: readonly DemoStageOption[]
+}>()
 
 const { t } = useI18n()
 
+const sizeOptions = computed<readonly DemoSizeOption[]>(() =>
+  props.customSizes && props.customSizes.length > 0 ? props.customSizes : DEMO_SIZE_OPTIONS
+)
+const stageOptions = computed<readonly DemoStageOption[]>(() =>
+  props.customStages && props.customStages.length > 0 ? props.customStages : DEMO_STAGE_OPTIONS
+)
+
 // 纯内存演示状态：不接 api、不进 store、不落任何存储
-const demo = createDemoOrderModel()
+const demo = createDemoOrderModel({
+  sizes: () => sizeOptions.value,
+  stages: () => stageOptions.value
+})
 const { phase, selectedSizeId, brief, receipt, currentStageIndex, selectedSize, isProgressComplete } = demo
+
+watch(sizeOptions, (list) => {
+  if (phase.value === 'select' && selectedSizeId.value && !list.some(s => s.id === selectedSizeId.value)) {
+    selectedSizeId.value = null
+  }
+})
+
+watch(stageOptions, (list) => {
+  if (currentStageIndex.value >= list.length) {
+    currentStageIndex.value = list.length - 1
+  }
+})
+
+function resolveLabel(item: { label?: string; labelKey?: string } | null | undefined): string {
+  if (!item) return ''
+  return item.label ?? (item.labelKey ? t(item.labelKey) : '')
+}
 
 /** 选款未选就点提交的软提示；任何选择/提交动作都会清掉 */
 const sizeRequiredVisible = ref(false)
@@ -223,20 +254,21 @@ const stepIndex = computed<number>(() => {
   }
 })
 
-/** 当前节点 id；-1（未开始）时给第一个节点占位，仅用于 currentStage 文案兜底 */
-const currentStageId = computed<DemoStageId>(() => {
+/** 当前节点对象；-1（未开始）时给第一个节点占位，仅用于 currentStage 文案兜底 */
+const currentStageOption = computed<DemoStageOption>(() => {
+  const list = stageOptions.value
   const idx = currentStageIndex.value
-  return DEMO_STAGE_IDS[idx >= 0 ? idx : 0]
+  return list[idx >= 0 && idx < list.length ? idx : 0] ?? DEMO_STAGE_OPTIONS[0]
 })
 
 /** roving tabindex：选中项可聚焦，未选任何项时第一个可聚焦，其余移出 Tab 序 */
-function sizeTabIndex(id: DemoSizeId): number {
+function sizeTabIndex(id: string): number {
   if (selectedSizeId.value === id) return 0
-  if (selectedSizeId.value == null && DEMO_SIZE_OPTIONS[0].id === id) return 0
+  if (selectedSizeId.value == null && sizeOptions.value[0]?.id === id) return 0
   return -1
 }
 
-function onSizeClick(id: DemoSizeId): void {
+function onSizeClick(id: string): void {
   demo.selectSize(id)
   sizeRequiredVisible.value = false
   justExited.value = false
@@ -246,8 +278,9 @@ function onSizeClick(id: DemoSizeId): void {
 function onSizeKeydown(e: KeyboardEvent): void {
   if (e.key !== 'ArrowRight' && e.key !== 'ArrowDown' && e.key !== 'ArrowLeft' && e.key !== 'ArrowUp') return
   e.preventDefault()
-  const ids: DemoSizeId[] = DEMO_SIZE_OPTIONS.map(s => s.id)
+  const ids = sizeOptions.value.map(s => s.id)
   const cur = selectedSizeId.value ?? ids[0]
+  if (cur == null) return
   const curIdx = ids.indexOf(cur)
   const delta = e.key === 'ArrowRight' || e.key === 'ArrowDown' ? 1 : -1
   const next = ids[(curIdx + delta + ids.length) % ids.length]

@@ -1,0 +1,182 @@
+/* ============================================
+   REQ-045 §5：6 套画师后台主题预设令牌（模块化独立表，挂在 artist-tokens.css 之后）
+   - 作用域严格锁死在 html[data-artist-theme][data-artist-preset="..."]，客户端零泄漏；
+   - paper-atelier（宣纸工坊）100% 沿用 artist-tokens.css 宣纸默认，无需重复覆写；
+   - 暗色系（midnight-studio / neon-terminal）叠加在 data-artist-theme="ink" 之上，
+     自动继承全部暗色组件基座与对比度守卫（--on-accent ≥ 4.5:1）。
+   ============================================ */
+
+/* ── 现代工作室（亮色 · 清晰分区、轻边框、无衬线通用字体） ── */
+html[data-artist-theme="paper"][data-artist-preset="modern-studio"] {
+  --paper: #F4F6F9;
+  --paper2: #EBF0F5;
+  --card: #FFFFFF;
+  --ink: #1E293B;
+  --ink2: #475569;
+  --ink3: #64748B;
+  --ink4: #7C8CA0;
+  --line: #DCE3EC;
+  --line2: #CBD5E1;
+  --hq: #2B5B84;
+  --hq-d: #1F4566;
+  --hq-t: #E6F0F8;
+  --hq-t2: #CFE1F0;
+  --zs: #C83E32;
+  --zs-d: #A83026;
+  --zs-t: #FCEBE9;
+  --sl: #257A52;
+  --sl-t: #E6F4ED;
+  --th: #9A6700;
+  --th-t: #FEF4DB;
+  --on-accent: #FFFFFF;
+  --r-s: 6px;
+  --r-m: 8px;
+  --r-l: 12px;
+  --r-paper: 8px;
+  --sh-1: 0 1px 2px rgba(15, 23, 42, .05);
+  --sh-2: 0 4px 12px rgba(15, 23, 42, .07);
+  --f-d: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sb-bg: #FFFFFF;
+  --sb-border: #DCE3EC;
+  --sb-text: #475569;
+  --sb-text-dim: #7C8CA0;
+  --sb-text-on: #1E293B;
+}
+
+/* ── 午夜画室（暗色 · 深灰分层、低亮度、克制蓝灰点缀） ── */
+html[data-artist-theme="ink"][data-artist-preset="midnight-studio"] {
+  --paper: #14171F;
+  --paper2: #1B1F29;
+  --card: #212633;
+  --ink: #E6EAF2;
+  --ink2: #B0B8C8;
+  --ink3: #8D96AA;
+  --ink4: #768096;
+  --line: #2D3445;
+  --line2: #3A4358;
+  --hq: #7FA6CC;
+  --hq-d: #96B8DA;
+  --hq-t: #1E2B3A;
+  --hq-t2: #283A4E;
+  --zs: #E07B6B;
+  --zs-d: #EA9384;
+  --zs-t: #362220;
+  --sl: #63B389;
+  --sl-t: #1C3127;
+  --th: #D4A446;
+  --th-t: #332B19;
+  --on-accent: #14171F;
+  --sb-bg: #181C25;
+  --sb-border: #2D3445;
+  --sb-text: #B0B8C8;
+  --sb-text-dim: #7E889D;
+  --sb-text-on: #E6EAF2;
+}
+
+/* ── 暖纸手账（亮色 · 淡暖纸片、圆润卡片、温润陶红） ── */
+html[data-artist-theme="paper"][data-artist-preset="cream-journal"] {
+  --paper: #FBF4E8;
+  --paper2: #F5EAD8;
+  --card: #FFFDF9;
+  --ink: #342B24;
+  --ink2: #68584B;
+  --ink3: #7A695B;
+  --ink4: #8A796A;
+  --line: #E8D9C5;
+  --line2: #DCC8AE;
+  --hq: #A64E3C;
+  --hq-d: #8B3E2E;
+  --hq-t: #F8E8E3;
+  --hq-t2: #F1D6CE;
+  --zs: #B83A2F;
+  --zs-d: #962C23;
+  --zs-t: #F9E6E4;
+  --sl: #357A57;
+  --sl-t: #E6F2EB;
+  --th: #996A0A;
+  --th-t: #F8EED6;
+  --on-accent: #FFFFFF;
+  --r-s: 8px;
+  --r-m: 14px;
+  --r-l: 18px;
+  --r-paper: 14px;
+  --sh-1: 0 2px 6px rgba(104, 88, 75, .07);
+  --sh-2: 0 6px 18px rgba(104, 88, 75, .10);
+  --sb-bg: #F6ECDD;
+  --sb-border: #E8D9C5;
+  --sb-text: #68584B;
+  --sb-text-dim: #8A796A;
+  --sb-text-on: #342B24;
+}
+
+/* ── 暗夜终端（暗色 · 深炭蓝底、数字等宽倾向、鲜明电青强调） ── */
+html[data-artist-theme="ink"][data-artist-preset="neon-terminal"] {
+  --paper: #0E141B;
+  --paper2: #141C26;
+  --card: #192330;
+  --ink: #E2ECF7;
+  --ink2: #9EB3C8;
+  --ink3: #7E96AE;
+  --ink4: #6B839B;
+  --line: #253445;
+  --line2: #32465D;
+  --hq: #38BDF8;
+  --hq-d: #60CCF9;
+  --hq-t: #142B3B;
+  --hq-t2: #1C3C52;
+  --zs: #FB7185;
+  --zs-d: #FC8FA0;
+  --zs-t: #361C24;
+  --sl: #34D399;
+  --sl-t: #14322A;
+  --th: #FBBF24;
+  --th-t: #332B14;
+  --on-accent: #0E141B;
+  --r-s: 3px;
+  --r-m: 5px;
+  --r-l: 8px;
+  --r-paper: 4px;
+  --f-d: 'JetBrains Mono', 'Cascadia Mono', 'Noto Sans SC', monospace;
+  --sb-bg: #111821;
+  --sb-border: #253445;
+  --sb-text: #9EB3C8;
+  --sb-text-dim: #70879E;
+  --sb-text-on: #E2ECF7;
+}
+
+/* ── 简约事务所（亮色 · 净白低饰、低圆角、高信息密度） ── */
+html[data-artist-theme="paper"][data-artist-preset="minimal-office"] {
+  --paper: #F7F7F7;
+  --paper2: #EFEFEF;
+  --card: #FFFFFF;
+  --ink: #1F2328;
+  --ink2: #525860;
+  --ink3: #686F78;
+  --ink4: #7A828C;
+  --line: #E0E2E5;
+  --line2: #CFD3D8;
+  --hq: #2E3440;
+  --hq-d: #1F242D;
+  --hq-t: #ECEEF0;
+  --hq-t2: #DFE2E6;
+  --zs: #B83B3B;
+  --zs-d: #962E2E;
+  --zs-t: #F9EBEB;
+  --sl: #246F4B;
+  --sl-t: #E8F2EC;
+  --th: #8F6408;
+  --th-t: #F6EFE0;
+  --on-accent: #FFFFFF;
+  --r-s: 2px;
+  --r-m: 4px;
+  --r-l: 6px;
+  --r-paper: 4px;
+  --sh-1: none;
+  --sh-2: 0 1px 3px rgba(0, 0, 0, .06);
+  --f-d: 'Noto Sans SC', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  --sb-bg: #FFFFFF;
+  --sb-border: #E0E2E5;
+  --sb-text: #525860;
+  --sb-text-dim: #7A828C;
+  --sb-text-on: #1F2328;
+}
