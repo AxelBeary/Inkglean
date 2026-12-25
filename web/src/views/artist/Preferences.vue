@@ -461,7 +461,12 @@ async function loadPreferences() {
   loading.value = true
   loadFailed.value = false
   try {
-    const profile = await artistApi.getProfile()
+    // 并行拉取资料与门面快照：避免 getProfile 结束后再发起第二个私有请求，
+    // 否则组件在会话核验期卸载时会卡在 session-ownership 门闩，loading 遮罩无法释放（E16 回归）。
+    const showcasePromise = typeof artistApi.getShowcase === 'function'
+      ? artistApi.getShowcase().catch(() => null)
+      : Promise.resolve(null)
+    const [profile, showcaseState] = await Promise.all([artistApi.getProfile(), showcasePromise])
     form.notifyEnabled = !!profile.notify_enabled
     // REQ-045 W6/W7：从已拉取的资料与门面快照摘出门店样式（无隐私/原图字段）
     const baseShowcase: Record<string, unknown> = {
@@ -469,9 +474,6 @@ async function loadPreferences() {
       paletteId: profile.palette_id,
       accentColor: profile.accent_color
     }
-    const showcaseState = typeof artistApi.getShowcase === 'function'
-      ? await artistApi.getShowcase().catch(() => null)
-      : null
     const activeShowcase = showcaseState?.draft ?? showcaseState?.published
     if (activeShowcase) {
       baseShowcase.skeleton = activeShowcase.skeleton
