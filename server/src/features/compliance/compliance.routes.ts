@@ -2,6 +2,8 @@ import * as complianceService from './compliance.service.js'
 // v86（事件流水幕布步 1）：举报提交落流水（匿名但有后果的动作）
 import { recordEvent, ACTIONS } from '../activity/activity.service.js'
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
+import { isProtectedAdminTarget, type AdminAccessContext } from '../admin/admin-rbac.js'
+import { redactAdminActionForAdmin, redactReportForAdmin } from '../admin/admin-redaction.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { E } from '../../shared/errors.js'
@@ -60,6 +62,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
     // GHSA-6pf3 S3：画师资料更新已写留痕，白名单漏它会让 ?action= 精确筛不到
     'artist_profile_update', 'delivery_link_reissue',
     'site_capabilities_set', 'site_preset_apply', 'site_config_reset',
+    'admin_role_grant', 'admin_role_update', 'admin_role_revoke',
     // B7-F0111：更换管理员（admin_qq）已写留痕，同步登记白名单
     'admin_transfer',
     // R-2：导出留痕自身也写一条 admin_action，若不登记白名单，
@@ -125,7 +128,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
    * 读库仍是同步 better-sqlite3——单批 500 行的查询是毫秒级，不构成事件循环压力；
    * 分页本身（而不是异步 IO）才是这里要解决的内存问题。
    */
-  function csvRowsStream(filters: complianceService.AdminActionFilters): Readable {
+  function csvRowsStream(filters: complianceService.AdminActionFilters, access?: AdminAccessContext): Readable {
     let cursor: { createdAt: string; id: number } | null = null
     let sentHeader = false
     let done = false
@@ -143,10 +146,13 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
             this.push(null)
             return
           }
-          this.push(batch.map(row => csvLine([
-            row.id, row.created_at, row.admin_id, row.action,
-            row.target_type, row.target_id, row.admin_ip, row.reason
-          ])).join(CSV_CRLF) + CSV_CRLF)
+          this.push(batch.map(raw => {
+            const row = redactAdminActionForAdmin(raw, access)
+            return csvLine([
+              row.id, row.created_at, row.admin_id, row.action,
+              row.target_type, row.target_id, row.admin_ip, row.reason
+            ])
+          }).join(CSV_CRLF) + CSV_CRLF)
           const lastRow = batch[batch.length - 1]
           cursor = { createdAt: lastRow.created_at, id: lastRow.id }
           // 不足一批 = 已到末尾；下一轮 read() 会走到 batch.length === 0 或这里提前收尾
@@ -233,7 +239,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
     }
   }, async (request: FastifyRequest) => {
     const { status } = (request.query as { status?: string }) || {}
-    return complianceService.getReports(status)
+    return complianceService.getReports(status).map(r => redactReportForAdmin(r, request.adminAccess))
   })
 
   /**
@@ -269,7 +275,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
     const filters = buildActionFilters(q)
     if (Number.isFinite(q.limit)) filters.limit = q.limit
     return {
-      rows: complianceService.getAdminActions(filters),
+      rows: complianceService.getAdminActions(filters).map(row => redactAdminActionForAdmin(row, request.adminAccess)),
       total: complianceService.countAdminActions(filters)
     }
   })
@@ -337,7 +343,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
     // 响应体是 Readable：fastify 会把它 pipe 到 socket，批次产出 → 立刻发出，
     // 内存里任何时候只有一批（ADMIN_ACTIONS_EXPORT_BATCH 行）的字符串。
     // 不用 reply.send(大字符串)——那会把整份 CSV 连同中间拼接副本一起堆进常驻内存。
-    return reply.send(csvRowsStream(filters))
+    return reply.send(csvRowsStream(filters, request.adminAccess))
   })
 
   /**
@@ -448,8 +454,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
       if (!artist) return reply.code(404).send({ error: '画师不存在' })
       const { reason } = (request.body as { reason?: string | null }) || {}
       if (isTakedown) {
-        if (isAdminQq(artist.qq_number)) {
-          // 与 ban 同口径（见本文件 :160 附近的封禁守卫）：管理员账号不可被主页下架，防锁死平台
+        if (isAdminQq(artist.qq_number) || (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist))) {
           return reply.code(403).send({ error: `不能${actionLabel}管理员账号` })
         }
         const result = complianceService.takedownArtistHome(artistId, request.artist.id, reason, request.ip)
@@ -487,8 +492,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
       const artistId = Number((request.params as { id: string }).id)
       const artist = artistService.getArtistById(artistId)
       if (!artist) return reply.code(404).send({ error: '画师不存在' })
-      if (isAdminQq(artist.qq_number)) {
-        // 与「不能删除管理员账号」同口径：管理员账号不可封禁，防锁死平台
+      if (isAdminQq(artist.qq_number) || (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist))) {
         return reply.code(403).send({ error: `不能${actionLabel}管理员账号` })
       }
       const { reason } = (request.body as { reason?: string | null }) || {}

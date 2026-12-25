@@ -8,6 +8,7 @@ import { adminWorkflowRoutes } from './admin-workflow.routes.js'
 import { adminArtistSettingsRoutes } from './admin-artist-settings.routes.js'
 import { adminPlatformRoutes } from './admin-platform.routes.js'
 import { adminDeliveryRoutes } from './admin-delivery.routes.js'
+import { adminRolesRoutes } from './admin-roles.routes.js'
 import type { FastifyInstance } from 'fastify'
 
 // ============================================
@@ -26,13 +27,14 @@ import type { FastifyInstance } from 'fastify'
 //   7. admin-artist-settings.routes.ts   画师全设置代理（资料/价格概览/作品/须知）
 //   8. admin-platform.routes.ts          社交平台字典 CRUD
 //   9. admin-delivery.routes.ts          历史交付查询与单文件补发
+//  10. admin-roles.routes.ts             多管理员角色与隐私边界授权（REQ-045 T16）
 // 统一 params schema 与 requireExistingArtist 见 admin-route-utils.ts
 // ============================================
 
 export default async function adminRoutes(fastify: FastifyInstance) {
 
   // REQ-041：批量挂载 step-up 守卫（所有 /api/admin 路由，追加在 requireAdmin 之后；
-  // /api/admin/transfer 自动改用动作级 requireAdminReauth——60 秒强制再验）
+  // /api/admin/transfer 与 /api/admin/roles 写操作自动改用动作级 requireAdminReauth——5 分钟强制再验）
   registerAdminStepUpHooks(fastify)
 
   await adminSystemRoutes(fastify)
@@ -44,4 +46,5 @@ export default async function adminRoutes(fastify: FastifyInstance) {
   await adminArtistSettingsRoutes(fastify)
   await adminPlatformRoutes(fastify)
   await adminDeliveryRoutes(fastify)
+  await adminRolesRoutes(fastify)
 }

@@ -1,4 +1,6 @@
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
+import { isProtectedAdminTarget, resolveAdminAccess } from './admin-rbac.js'
+import { maskIp, redactArtistContacts, redactOrderForAdmin } from './admin-redaction.js'
 import * as artistService from '../artist/artist.service.js'
 import * as orderService from '../order/order.service.js'
 import * as complianceService from '../compliance/compliance.service.js'
@@ -20,21 +22,23 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/admin/artists
-   * 获取所有画师（含 isAdmin 标记）
+   * 获取所有画师（含 isAdmin 与 adminRole 标记；按调用方隐私边界脱敏联系方式与登录 IP）
    */
-  fastify.get('/api/admin/artists', { preHandler: requireAdmin }, async () => {
-    // 安全加固批 F1: getAllArtists 已显式列（不含密钥），再经 DTO 双重防御；
-    // 登录留痕批（v72）：last_login_at/last_login_ip 被 DTO 剔除，此处显式重新附带（仅管理端可见）
-    // 内容下架批（v76）：home_takedown_at 不被 DTO 剔除（状态位），但 reason 被剔除，
-    //   同 last_login_ip 范式在此显式重附，管理列表才能直接说出「为什么下架」
-    return artistService.getAllArtists().map(a => ({
-      ...publicArtistDTO(a),
-      isAdmin: isAdminQq(a.qq_number),
-      last_login_at: a.last_login_at,
-      last_login_ip: a.last_login_ip,
-      home_takedown_at: a.home_takedown_at,
-      home_takedown_reason: a.home_takedown_reason
-    }))
+  fastify.get('/api/admin/artists', { preHandler: requireAdmin }, async (request: FastifyRequest) => {
+    const access = request.adminAccess
+    const showContacts = !access || access.privacy.contacts
+    return artistService.getAllArtists().map(a => {
+      const targetAccess = resolveAdminAccess(a)
+      return redactArtistContacts({
+        ...publicArtistDTO(a),
+        isAdmin: targetAccess !== null,
+        adminRole: targetAccess?.role ?? null,
+        last_login_at: a.last_login_at,
+        last_login_ip: showContacts ? a.last_login_ip : maskIp(a.last_login_ip),
+        home_takedown_at: a.home_takedown_at,
+        home_takedown_reason: a.home_takedown_reason
+      }, access)
+    })
   })
 
   /**
@@ -90,7 +94,7 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
     const artist = artistService.getArtistById(Number((request.params as { id: string }).id))
     if (!artist) return reply.code(404).send({ error: '画师不存在' })
 
-    if (isAdminQq(artist.qq_number)) {
+    if (isAdminQq(artist.qq_number) || (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist))) {
       return reply.code(403).send({ error: '不能删除管理员账号。如需更换管理员，请使用「更换管理员」功能。' })
     }
 
@@ -104,15 +108,19 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
    * GET /api/admin/artists/deleted
    * 0817 用户拍板：已移除画师清单（软删兜底，可恢复）——仅回管理所需字段，DTO 口径同列表
    */
-  fastify.get('/api/admin/artists/deleted', { preHandler: requireAdmin }, async () => {
-    return artistService.getDeletedArtists().map(a => ({
-      id: a.id,
-      name: a.name,
-      subdomain: a.subdomain,
-      qqNumber: a.qq_number,
-      isBanned: !!a.is_banned,
-      deletedAt: a.deleted_at
-    }))
+  fastify.get('/api/admin/artists/deleted', { preHandler: requireAdmin }, async (request: FastifyRequest) => {
+    const access = request.adminAccess
+    return artistService.getDeletedArtists().map(a => {
+      const safe = redactArtistContacts({ qq_number: a.qq_number }, access)
+      return {
+        id: a.id,
+        name: a.name,
+        subdomain: a.subdomain,
+        qqNumber: safe.qq_number ?? '',
+        isBanned: !!a.is_banned,
+        deletedAt: a.deleted_at
+      }
+    })
   })
 
   /**
@@ -132,7 +140,7 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/admin/artists/:id/orders
-   * 查看指定画师的订单列表（支持分页）
+   * 查看指定画师的订单列表（支持分页；无私稿/联系隐私边界时自动脱敏）
    */
   fastify.get('/api/admin/artists/:id/orders', {
     preHandler: requireAdmin,
@@ -157,12 +165,12 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
     // B7: 补充 camelCase 付款字段 + 分期三态（管理端行展开用）
     // 815 P-2: 批量预取分期——一次 IN 取全部分期/已付额度，内存按 order_id 分组，替代逐单 N+1
     const installmentsByOrder = orderService.getOrdersInstallments(result.items.map((o: ArtistOrderRow) => o.id))
-    result.items = result.items.map((o: ArtistOrderRow) => ({
+    result.items = result.items.map((o: ArtistOrderRow) => redactOrderForAdmin({
       ...o,
       paidTotalCents: o.paid_total_cents ?? 0,
       finalPriceCents: o.final_price_cents ?? 0,
       installments: installmentsByOrder.get(o.id) ?? []
-    }))
+    }, request.adminAccess))
     return result
   })
 
@@ -189,11 +197,7 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
 
     const { status } = (request.body as { status?: string }) || {}
 
-    // GHSA-6pf3-g4xq-854w Wave1（S3）敏感自改守卫：管理端把管理员自己的主页置 hidden 会被
-    // 误当「平台对外不存在」的处置动作。与删除/封禁自守卫同级（本文件 DELETE 与
-    // compliance.routes.ts ban）：只禁自指方向的 hidden；open/full/break 属管理员对自己店铺的
-    // 正常自助运营，放行且照常留痕。想隐藏自己的主页请走画师端自助状态切换（requireAuth 口径）。
-    if (isAdminQq(artist.qq_number) && status === 'hidden') {
+    if ((isAdminQq(artist.qq_number) || (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist))) && status === 'hidden') {
       return reply.code(403).send({ error: '不能从管理端隐藏管理员账号的主页，如需隐藏请使用画师端自助状态切换' })
     }
 

@@ -196,3 +196,42 @@ export interface SaveShowcaseResult {
   count: number
   items: number[]
 }
+
+/** REQ-045 Wave 8（T16）：多管理员角色与隐私边界 DTO */
+export interface AdminRoleDefinition {
+  role: import('./auth').AdminRole
+  assignable: boolean
+  permissions: import('./auth').AdminPermission[]
+  defaultPrivacy: import('./auth').AdminPrivacyScopes
+}
+
+export interface AdminRoleMember {
+  artistId: number
+  name: string
+  subdomain: string
+  role: import('./auth').AdminRole
+  isSiteOwner: boolean
+  privacy: import('./auth').AdminPrivacyScopes
+  note: string | null
+  grantedBy: number | null
+  updatedAt: string | null
+}
+
+export interface AdminRoleCandidate {
+  artistId: number
+  name: string
+  subdomain: string
+}
+
+export interface AdminRolesSnapshot {
+  roles: AdminRoleDefinition[]
+  owner: AdminRoleMember | null
+  members: AdminRoleMember[]
+  candidates: AdminRoleCandidate[]
+}
+
+export interface UpsertAdminRolePayload {
+  role: import('./auth').AssignableAdminRole
+  privacy?: Partial<import('./auth').AdminPrivacyScopes>
+  note?: string | null
+}

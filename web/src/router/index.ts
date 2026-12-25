@@ -143,27 +143,29 @@ const routes: RouteRecordRaw[] = [
     component: () => loadWithLoginPage(import('../components/admin/AdminLayout.vue')),
     meta: { requiresAdmin: true },
     children: [
-      { path: '', name: 'AdminDashboard', component: () => import('../views/admin/AdminDashboard.vue'), meta: { titleKey: 'admin.panelTitle', requiresAdmin: true } },
-      { path: 'artists', name: 'AdminArtists', component: () => import('../views/admin/ArtistManage.vue'), meta: { titleKey: 'admin.manageArtists', requiresAdmin: true } },
-      { path: 'greetings', name: 'AdminGreetings', component: () => import('../views/admin/GreetingManage.vue'), meta: { titleKey: 'admin.greetingManage', requiresAdmin: true } },
-      { path: 'default-workflow', name: 'AdminDefaultWorkflow', component: () => import('../views/admin/DefaultWorkflowEditor.vue'), meta: { titleKey: 'admin.defaultWorkflow', requiresAdmin: true } },
+      { path: '', name: 'AdminDashboard', component: () => import('../views/admin/AdminDashboard.vue'), meta: { titleKey: 'admin.panelTitle', requiresAdmin: true, adminPermission: 'dashboard:read' } },
+      { path: 'artists', name: 'AdminArtists', component: () => import('../views/admin/ArtistManage.vue'), meta: { titleKey: 'admin.manageArtists', requiresAdmin: true, adminPermission: 'artists:read' } },
+      { path: 'greetings', name: 'AdminGreetings', component: () => import('../views/admin/GreetingManage.vue'), meta: { titleKey: 'admin.greetingManage', requiresAdmin: true, adminPermission: 'content:manage' } },
+      { path: 'default-workflow', name: 'AdminDefaultWorkflow', component: () => import('../views/admin/DefaultWorkflowEditor.vue'), meta: { titleKey: 'admin.defaultWorkflow', requiresAdmin: true, adminPermission: 'templates:manage' } },
       // REQ-022 F2: 社交平台管理
-      { path: 'platforms', name: 'AdminPlatforms', component: () => import('../views/admin/PlatformManage.vue'), meta: { titleKey: 'admin.platformManage', requiresAdmin: true } },
+      { path: 'platforms', name: 'AdminPlatforms', component: () => import('../views/admin/PlatformManage.vue'), meta: { titleKey: 'admin.platformManage', requiresAdmin: true, adminPermission: 'templates:manage' } },
       // 815 第三批 I 路: 系统增项模板管理
-      { path: 'addon-templates', name: 'AdminAddonTemplates', component: () => import('../views/admin/AddonTemplateManage.vue'), meta: { titleKey: 'admin.addonTemplates', requiresAdmin: true } },
+      { path: 'addon-templates', name: 'AdminAddonTemplates', component: () => import('../views/admin/AddonTemplateManage.vue'), meta: { titleKey: 'admin.addonTemplates', requiresAdmin: true, adminPermission: 'templates:manage' } },
       // HC: 系统自检
-      { path: 'health', name: 'AdminHealthCheck', component: () => import('../views/admin/HealthCheck.vue'), meta: { titleKey: 'pageTitle.healthCheck', requiresAdmin: true } },
+      { path: 'health', name: 'AdminHealthCheck', component: () => import('../views/admin/HealthCheck.vue'), meta: { titleKey: 'pageTitle.healthCheck', requiresAdmin: true, adminPermission: 'system:health' } },
       // REQ-033 埋点看板
-      { path: 'analytics', name: 'AdminAnalytics', component: () => import('../views/admin/TrackingAnalytics.vue'), meta: { titleKey: 'admin.tracking.title', requiresAdmin: true } },
+      { path: 'analytics', name: 'AdminAnalytics', component: () => import('../views/admin/TrackingAnalytics.vue'), meta: { titleKey: 'admin.tracking.title', requiresAdmin: true, adminPermission: 'analytics:read' } },
       // REQ-042: 举报处理
-      { path: 'reports', name: 'AdminReports', component: () => import('../views/admin/ReportManage.vue'), meta: { titleKey: 'compliance.admin.reportManage', requiresAdmin: true } },
+      { path: 'reports', name: 'AdminReports', component: () => import('../views/admin/ReportManage.vue'), meta: { titleKey: 'compliance.admin.reportManage', requiresAdmin: true, adminPermission: 'reports:read' } },
       // v75 W1: 管理动作处置留痕
-      { path: 'admin-actions', name: 'AdminActions', component: () => import('../views/admin/AdminActions.vue'), meta: { titleKey: 'compliance.admin.adminActions', requiresAdmin: true } },
-      { path: 'delivery', name: 'AdminDelivery', component: () => import('../views/admin/AdminDelivery.vue'), meta: { titleKey: 'admin.delivery.title', requiresAdmin: true } },
+      { path: 'admin-actions', name: 'AdminActions', component: () => import('../views/admin/AdminActions.vue'), meta: { titleKey: 'compliance.admin.adminActions', requiresAdmin: true, adminPermission: 'audit:read' } },
+      { path: 'delivery', name: 'AdminDelivery', component: () => import('../views/admin/AdminDelivery.vue'), meta: { titleKey: 'admin.delivery.title', requiresAdmin: true, adminPermission: 'delivery:read' } },
       // REQ-043 I4: 公告编辑
-      { path: 'announcement', name: 'AdminAnnouncement', component: () => import('../views/admin/AnnouncementManage.vue'), meta: { titleKey: 'announcement.admin.manage', requiresAdmin: true } },
+      { path: 'announcement', name: 'AdminAnnouncement', component: () => import('../views/admin/AnnouncementManage.vue'), meta: { titleKey: 'announcement.admin.manage', requiresAdmin: true, adminPermission: 'content:manage' } },
       // 2026-11-29 合规整改：站方信息（运营者/邮箱/地区/云商；条款出境章与追踪页告知的数据源）
-      { path: 'site-info', name: 'AdminSiteInfo', component: () => import('../views/admin/SiteInfoManage.vue'), meta: { titleKey: 'admin.siteInfo.title', requiresAdmin: true } }
+      { path: 'site-info', name: 'AdminSiteInfo', component: () => import('../views/admin/SiteInfoManage.vue'), meta: { titleKey: 'admin.siteInfo.title', requiresAdmin: true, adminPermission: 'system:config_read' } },
+      // REQ-045 Wave 8（T16）：多管理员角色与隐私边界授权（仅站点所有者）
+      { path: 'roles', name: 'AdminRoles', component: () => import('../views/admin/AdminRolesManage.vue'), meta: { titleKey: 'admin.roles.title', requiresAdmin: true, adminPermission: 'roles:manage' } }
     ]
   },
 
@@ -374,6 +376,11 @@ router.beforeEach(async (to, _from, next) => {
     // U28(b)：已登录非管理员进管理后台不再静默踢回，先给一条明确提示
     ElMessage.warning(i18n.global.t('router.insufficientPermission'))
     return next({ name: 'ArtistDashboard' })
+  }
+
+  if (to.meta.requiresAdmin && to.meta.adminPermission && !artistStore.hasAdminPermission(to.meta.adminPermission as import('../api/types').AdminPermission)) {
+    ElMessage.warning(i18n.global.t('router.insufficientPermission'))
+    return next({ name: 'AdminDashboard' })
   }
 
   // 反向守卫：已登录访问 /login 直接回后台（不在登录页逗留）；

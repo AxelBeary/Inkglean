@@ -10,6 +10,7 @@
 // ============================================
 import { verifySession } from '../../features/auth/auth.service.js'
 import type { SessionPayload } from '../../features/auth/auth.service.js'
+import { evaluateRoutePolicy, lookupRoutePolicy } from '../../features/admin/admin-rbac.js'
 import { requireAdmin, extractToken } from './auth.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 
@@ -20,10 +21,8 @@ export const STEP_UP_REQUIRED = 'STEP_UP_REQUIRED'
 export const STEP_UP_WINDOW_MS = 30 * 60 * 1000
 
 /**
- * 动作级强制窗口：「更换管理员」无视 30 分钟窗口，必须近期验证过。
- * SRV-09 修复（2026-09-17）：60s→5min。原窗口过短——transfer 需要跨人协调 3 个码
- * （step-up 1 码 + currentCode + newCode 需向新管理员实时索取），60 秒内完成几乎不可能。
- * 5 分钟兼顾安全（刚验证过）与可操作性。
+ * 动作级强制窗口：「更换管理员」与「多管理员角色授权/撤销」无视 30 分钟窗口，必须近期验证过。
+ * SRV-09 修复（2026-09-17）：60s→5min。
  */
 export const ACTION_REAUTH_WINDOW_MS = 5 * 60 * 1000
 
@@ -82,7 +81,7 @@ export async function requireAdminStepUp(request: FastifyRequest, reply: Fastify
 }
 
 /**
- * 动作级守卫：仅「更换管理员」（改 admin_qq）
+ * 动作级守卫：「更换管理员」与「多管理员角色授权/撤销」
  * 强制 admin_verified_at 距今 ≤5 分钟（刚刚验证过，无视 30 分钟窗口），否则 401 STEP_UP_REQUIRED
  */
 export async function requireAdminReauth(request: FastifyRequest, reply: FastifyReply) {
@@ -93,25 +92,39 @@ export async function requireAdminReauth(request: FastifyRequest, reply: Fastify
 }
 
 /**
- * 批量挂载：在本插件内所有 /api/admin 路由的 preHandler 中，把 step-up 守卫
- * 插入 requireAdmin 之后（其他 preHandler 之后不再追加，保证 401/403 语义顺序稳定）。
- * transfer 单独使用 requireAdminReauth（动作级强制再验）。
+ * 批量挂载：在本插件内所有 /api/admin 路由的 preHandler 中，紧随 requireAdmin 插入：
+ *   1) step-up 守卫（transfer / roles 写路由自动升级为 5 分钟动作级 requireAdminReauth）；
+ *   2) RBAC 路由策略与隐私边界守卫（fail-closed：未登记路由仅允许站点所有者访问）。
  */
 export function registerAdminStepUpHooks(fastify: FastifyInstance): void {
   fastify.addHook('onRoute', (routeOptions) => {
     if (!routeOptions.url.startsWith('/api/admin')) return
-    const extra = routeOptions.url === '/api/admin/transfer' ? requireAdminReauth : requireAdminStepUp
+    const methods = Array.isArray(routeOptions.method) ? routeOptions.method : [routeOptions.method]
+    const primaryMethod = String(methods.find(m => m !== 'HEAD') ?? methods[0] ?? 'GET').toUpperCase()
+    const policy = lookupRoutePolicy(primaryMethod, routeOptions.url)
+    const needsReauth = routeOptions.url === '/api/admin/transfer' || Boolean(policy?.requireReauth)
+    const stepUpGuard = needsReauth ? requireAdminReauth : requireAdminStepUp
+
+    const rbacGuard = async (request: FastifyRequest, reply: FastifyReply) => {
+      const access = request.adminAccess
+      if (!access) {
+        return reply.code(403).send({ code: 'ADMIN_REQUIRED', error: '需要管理员权限' })
+      }
+      const verdict = evaluateRoutePolicy(access, policy)
+      if (!verdict.allowed) {
+        return reply.code(403).send({ code: verdict.code, error: verdict.error })
+      }
+    }
+
     const existing = routeOptions.preHandler
     const list = Array.isArray(existing) ? [...existing] : existing ? [existing] : []
     const adminIdx = list.findIndex(h => h === requireAdmin)
     if (adminIdx >= 0) {
-      // 契约：step-up 必须紧随 requireAdmin（在现有 requireAdmin 之后）
-      list.splice(adminIdx + 1, 0, extra)
+      // 契约：step-up 与 RBAC 紧随 requireAdmin（保证 401 未登录/未 step-up 优先于 403 细粒度权限拒绝）
+      list.splice(adminIdx + 1, 0, stepUpGuard, rbacGuard)
     } else {
-      // L-8（审计 五#5）：未挂 requireAdmin 的 /api/admin 路由用 console.warn 暴露接线问题；
-      // 但守卫本身必须照挂（纵深防御不得因告警而削弱——step-up 端点自身就靠这个兜底）
       console.warn(`[step-up] ${routeOptions.method ?? ''} ${routeOptions.url} 未挂 requireAdmin——step-up 守卫已兜底追加，请检查接线`)
-      list.push(extra)
+      list.push(stepUpGuard, rbacGuard)
     }
     routeOptions.preHandler = list as typeof routeOptions.preHandler
   })

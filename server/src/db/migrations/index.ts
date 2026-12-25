@@ -96,6 +96,7 @@ import { migration as v89 } from './v89-artist-exposure-daily.js'
 import { migration as v90 } from './v90-order-timezone-and-date-events.js'
 import { migration as v91 } from './v91-artists-showcase-draft.js'
 import { migration as v92 } from './v92-artists-showcase-history.js'
+import { migration as v93 } from './v93-admin-roles.js'
 
 export const MIGRATIONS: Migration[] = [
   v01, v02, v03, v04, v05, v06, v07, v08, v09, v10,
@@ -146,6 +147,8 @@ export const MIGRATIONS: Migration[] = [
   v91,
   // REQ-045 Wave 6：画师门面发布历史快照（v92）
   v92,
+  // REQ-045 Wave 8（T16）：多管理员角色与隐私边界（v93）
+  v93,
 ]
 
 // 升序唯一性断言（构建期简单校验）：version 必须严格递增，重复/乱序直接抛错

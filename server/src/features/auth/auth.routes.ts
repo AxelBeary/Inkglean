@@ -3,6 +3,7 @@ import type { CreateSessionOptions } from './auth.service.js'
 import { verifyTotp, verifyTotpWithCounter, hashTotpCode } from './totp.js'
 import { registerDesktopDevice } from './devices.service.js'
 import { requireAuth, isAdminQq } from '../../shared/middleware/auth.js'
+import { resolveAdminAccess } from '../admin/admin-rbac.js'
 import { bumpTokenVersion, recordLastLogin, getArtistById } from '../artist/artist.service.js'
 import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { AppError, E } from '../../shared/errors.js'
@@ -140,7 +141,8 @@ export default async function authRoutes(fastify: FastifyInstance) {
   // step-up 验证通过后传入升级参数重签 token 覆盖 cookie
   function signSession(artist: Artist, reply: FastifyReply, options: CreateSessionOptions = {}) {
     const token = createSession(artist.id, artist.token_version, options)
-    const isAdmin = isAdminQq(artist.qq_number)
+    const adminAccess = resolveAdminAccess(artist)
+    const isAdmin = adminAccess !== null
     reply.setCookie('artist_token', token, {
       path: '/',
       httpOnly: true,
@@ -150,6 +152,9 @@ export default async function authRoutes(fastify: FastifyInstance) {
     })
     return {
       isAdmin,
+      adminRole: adminAccess?.role ?? null,
+      adminPermissions: adminAccess ? [...adminAccess.permissions] : [],
+      adminPrivacy: adminAccess?.privacy ?? null,
       artist: {
         id: artist.id,
         name: artist.name,
@@ -195,8 +200,8 @@ export default async function authRoutes(fastify: FastifyInstance) {
   }, async (request, reply) => {
     guardRateLimit(`step-up:${request.ip}`, 10, 5 * 60_000)
 
-    // 仅管理员可用（非管理员 403，与 requireAdmin 同语义；画师无 step-up 能力）
-    if (!isAdminQq(request.artist.qq_number)) {
+    // 仅管理员（站点所有者或已授权多管理员角色）可用，与 requireAdmin 同语义；普通画师无 step-up 能力
+    if (!resolveAdminAccess(request.artist)) {
       throw new AppError(E.ADMIN_REQUIRED, 403)
     }
 
@@ -376,11 +381,17 @@ export default async function authRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/auth/me
-   * 返回当前画师信息 + isAdmin 标记
+   * 返回当前画师信息 + isAdmin 与多管理员角色/权限/隐私边界
    */
   fastify.get('/api/auth/me', { preHandler: requireAuth }, async (request) => {
-    const isAdmin = isAdminQq(request.artist.qq_number)
-    return { ...publicArtistDTO(request.artist), isAdmin }
+    const adminAccess = resolveAdminAccess(request.artist)
+    return {
+      ...publicArtistDTO(request.artist),
+      isAdmin: adminAccess !== null,
+      adminRole: adminAccess?.role ?? null,
+      adminPermissions: adminAccess ? [...adminAccess.permissions] : [],
+      adminPrivacy: adminAccess?.privacy ?? null
+    }
   })
 
   /**
