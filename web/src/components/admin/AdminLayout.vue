@@ -11,7 +11,7 @@
           <span class="brand-seal" aria-hidden="true">{{ $t('menu.logoSeal') }}</span>
           <div v-show="!collapsed" class="brand-text">
             <span class="brand-name font-display">{{ $t('menu.logo') }}</span>
-            <span class="brand-sub">ADMIN</span>
+            <span class="brand-sub">{{ roleBadgeLabel }}</span>
           </div>
         </div>
 
@@ -126,58 +126,81 @@
 import { ref, computed, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
+import { getActivePinia } from 'pinia'
 import { useThemeStore } from '../../stores/theme'
+import { useArtistStore } from '../../stores/artist'
 // REQ-037 批2 A4: 会话强校验 composable（与 ArtistLayout 共用单一实现；
 // 原内联版依赖的 useArtistStore/safeSetItem/artistApi 随之收敛进 composable）
 import { useSessionGuard } from '../../composables/useSessionGuard'
 // REQ-041: 管理后台二次验证对话框（入口级守卫）
 import StepUpDialog from './StepUpDialog.vue'
 import { stepUpApi, type ApiError } from '../../api/index'
-import { Management, User, ChatLineSquare, SetUp, Share, Files, Monitor, TrendCharts, Operation, Back, Warning, Bell, Document, FolderOpened, Postcard } from '@element-plus/icons-vue'
+import type { AdminPermission } from '../../api/types'
+import { Management, User, ChatLineSquare, SetUp, Share, Files, Monitor, TrendCharts, Operation, Back, Warning, Bell, Document, FolderOpened, Postcard, Key } from '@element-plus/icons-vue'
 
 const route = useRoute()
 const router = useRouter()
 const { t } = useI18n()
 const themeStore = useThemeStore()
+const artistStore = getActivePinia() ? useArtistStore() : null
 
 // 纸墨 token 作用域（REQ-026）：挂载挂 html[data-artist-theme]，卸载摘除
 // 挂/摘已由路由守卫统一管理（router/index.js beforeEach）——进入 /admin 提前挂 token，
 // 切页间隙不闪白；离开后台摘除。此处仅保留幂等挂载双保险，不再卸载时摘除。
 onMounted(() => themeStore.enterArtistScope())
 
-// ─── 导航注册表（侧栏与抽屉共用，分组渲染） ───
+// ─── 导航注册表（侧栏与抽屉共用，按当前角色权限过滤，与服务端 RBAC 同源） ───
 const NAV_GROUPS = [
   { key: 'overview', labelKey: 'admin.navGroupOverview' },
   { key: 'ops', labelKey: 'admin.navGroupOps' },
   { key: 'config', labelKey: 'admin.navGroupConfig' }
 ]
-const navItems = [
-  { path: '/admin', icon: Management, labelKey: 'admin.panelTitle', group: 'overview' },
-  { path: '/admin/artists', icon: User, labelKey: 'admin.artistManage', group: 'ops' },
-  { path: '/admin/delivery', icon: FolderOpened, labelKey: 'admin.delivery.title', group: 'ops' },
+const navItems: Array<{
+  path: string
+  icon: unknown
+  labelKey: string
+  group: string
+  permission: AdminPermission
+}> = [
+  { path: '/admin', icon: Management, labelKey: 'admin.panelTitle', group: 'overview', permission: 'dashboard:read' },
+  { path: '/admin/artists', icon: User, labelKey: 'admin.artistManage', group: 'ops', permission: 'artists:read' },
+  { path: '/admin/delivery', icon: FolderOpened, labelKey: 'admin.delivery.title', group: 'ops', permission: 'delivery:read' },
   // REQ-042: 举报处理
-  { path: '/admin/reports', icon: Warning, labelKey: 'compliance.admin.reportManage', group: 'ops' },
+  { path: '/admin/reports', icon: Warning, labelKey: 'compliance.admin.reportManage', group: 'ops', permission: 'reports:read' },
   // v75 W1: 管理动作处置留痕
-  { path: '/admin/admin-actions', icon: Document, labelKey: 'compliance.admin.adminActions', group: 'ops' },
+  { path: '/admin/admin-actions', icon: Document, labelKey: 'compliance.admin.adminActions', group: 'ops', permission: 'audit:read' },
   // REQ-043 I4: 公告编辑（与举报处理并存）
-  { path: '/admin/announcement', icon: Bell, labelKey: 'announcement.admin.manage', group: 'ops' },
-  { path: '/admin/greetings', icon: ChatLineSquare, labelKey: 'admin.greetingManage', group: 'ops' },
-  { path: '/admin/default-workflow', icon: SetUp, labelKey: 'admin.defaultWorkflow', group: 'ops' },
-  { path: '/admin/platforms', icon: Share, labelKey: 'admin.platformManage', group: 'config' },
+  { path: '/admin/announcement', icon: Bell, labelKey: 'announcement.admin.manage', group: 'ops', permission: 'content:manage' },
+  { path: '/admin/greetings', icon: ChatLineSquare, labelKey: 'admin.greetingManage', group: 'ops', permission: 'content:manage' },
+  { path: '/admin/default-workflow', icon: SetUp, labelKey: 'admin.defaultWorkflow', group: 'ops', permission: 'templates:manage' },
+  { path: '/admin/platforms', icon: Share, labelKey: 'admin.platformManage', group: 'config', permission: 'templates:manage' },
   // 815 第三批 I 路: 系统增项模板管理
-  { path: '/admin/addon-templates', icon: Files, labelKey: 'admin.addonTemplates', group: 'config' },
-  { path: '/admin/health', icon: Monitor, labelKey: 'admin.health.title', group: 'config' },
-  { path: '/admin/analytics', icon: TrendCharts, labelKey: 'admin.tracking.title', group: 'config' },
+  { path: '/admin/addon-templates', icon: Files, labelKey: 'admin.addonTemplates', group: 'config', permission: 'templates:manage' },
+  { path: '/admin/health', icon: Monitor, labelKey: 'admin.health.title', group: 'config', permission: 'system:health' },
+  { path: '/admin/analytics', icon: TrendCharts, labelKey: 'admin.tracking.title', group: 'config', permission: 'analytics:read' },
   // 2026-11-29 合规整改：站方信息编辑（条款出境章 / 追踪页告知 / 下单页 B 夹注的数据源）
-  { path: '/admin/site-info', icon: Postcard, labelKey: 'admin.siteInfo.title', group: 'config' }
+  { path: '/admin/site-info', icon: Postcard, labelKey: 'admin.siteInfo.title', group: 'config', permission: 'system:config_read' },
+  // REQ-045 Wave 8（T16）：多管理员角色授权（仅站点所有者可见）
+  { path: '/admin/roles', icon: Key, labelKey: 'admin.roles.navLabel', group: 'config', permission: 'roles:manage' }
 ]
 
-// 分组渲染：按 NAV_GROUPS 顺序展平为 [{ group, items }]
+const roleBadgeLabel = computed(() =>
+  artistStore?.adminRole ? t(`admin.roles.roleNames.${artistStore.adminRole}`) : 'ADMIN'
+)
+
+function canSeeNav(permission: AdminPermission): boolean {
+  if (!artistStore || typeof artistStore.hasAdminPermission !== 'function') return true
+  return artistStore.hasAdminPermission(permission)
+}
+
+// 分组渲染：按当前角色权限过滤条目，自动隐去空分组
 const groupedNav = computed(() =>
-  NAV_GROUPS.map(group => ({
-    ...group,
-    items: navItems.filter(item => item.group === group.key)
-  }))
+  NAV_GROUPS
+    .map(group => ({
+      ...group,
+      items: navItems.filter(item => item.group === group.key && canSeeNav(item.permission))
+    }))
+    .filter(group => group.items.length > 0)
 )
 
 // 导航高亮：精确命中导航项 → 该路径；其余 /admin/*（含详情子路由）统一归管理员面板

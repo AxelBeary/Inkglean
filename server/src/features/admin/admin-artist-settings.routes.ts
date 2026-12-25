@@ -1,4 +1,5 @@
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
+import { maskIp, redactArtistContacts } from './admin-redaction.js'
 import * as artistService from '../artist/artist.service.js'
 import * as styleService from '../pricing/style.service.js'
 import * as complianceService from '../compliance/compliance.service.js'
@@ -26,16 +27,15 @@ export async function adminArtistSettingsRoutes(fastify: FastifyInstance) {
   fastify.get('/api/admin/artists/:id/profile', { preHandler: requireAdmin, schema: intId }, async (request: FastifyRequest, reply: FastifyReply) => {
     const a = artistService.getArtistById(Number((request.params as { id: string }).id))
     if (!a) return reply.code(404).send({ error: '画师不存在' })
-    // 安全加固批 F1: 完整行含 totp_secret，走 DTO 剔除敏感列；
-    // 登录留痕批（v72）：last_login_at/last_login_ip 被 DTO 剔除，此处显式重新附带（抽屉展示）
-    // 内容下架批（v76）：home_takedown_reason 被 DTO 剔除，同范式显式重附（抽屉要能说下架原因）
-    return {
+    const access = request.adminAccess
+    const showContacts = !access || access.privacy.contacts
+    return redactArtistContacts({
       ...publicArtistDTO(a),
       last_login_at: a.last_login_at,
-      last_login_ip: a.last_login_ip,
+      last_login_ip: showContacts ? a.last_login_ip : maskIp(a.last_login_ip),
       home_takedown_at: a.home_takedown_at,
       home_takedown_reason: a.home_takedown_reason
-    }
+    }, access)
   })
 
   /** PUT /api/admin/artists/:id/profile — 更新画师资料（P1-2: 字段白名单） */

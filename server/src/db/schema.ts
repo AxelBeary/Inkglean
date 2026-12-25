@@ -700,6 +700,21 @@ CREATE TABLE IF NOT EXISTS anon_tokens (
   created_at TEXT NOT NULL DEFAULT (datetime('now')),
   last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
+
+-- v93（REQ-045 T16）：多管理员角色与三条独立隐私边界（owner 仍由 platform_config.admin_qq 唯一隐式决定）
+CREATE TABLE IF NOT EXISTS admin_roles (
+  artist_id INTEGER PRIMARY KEY,
+  role TEXT NOT NULL CHECK(role IN ('sysadmin', 'operator', 'user_manager', 'support', 'observer')),
+  can_view_private_orders INTEGER NOT NULL DEFAULT 0 CHECK(can_view_private_orders IN (0, 1)),
+  can_view_contacts INTEGER NOT NULL DEFAULT 0 CHECK(can_view_contacts IN (0, 1)),
+  can_access_files INTEGER NOT NULL DEFAULT 0 CHECK(can_access_files IN (0, 1)),
+  note TEXT,
+  granted_by INTEGER,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  FOREIGN KEY (artist_id) REFERENCES artists(id) ON DELETE CASCADE,
+  FOREIGN KEY (granted_by) REFERENCES artists(id) ON DELETE SET NULL
+);
 `
 
 /**
@@ -764,4 +779,5 @@ CREATE INDEX IF NOT EXISTS idx_installments_order ON order_payment_installments(
 CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
 CREATE INDEX IF NOT EXISTS idx_anon_tokens_created ON anon_tokens(created_at);
 CREATE INDEX IF NOT EXISTS idx_reference_uploads_created ON reference_uploads(created_at);
+CREATE INDEX IF NOT EXISTS idx_admin_roles_role ON admin_roles(role);
 `

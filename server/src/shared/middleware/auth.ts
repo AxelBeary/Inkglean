@@ -1,6 +1,7 @@
 import { verifySession } from '../../features/auth/auth.service.js'
 import { getDesktopDevice, touchDesktopDevice, evictExpiredDesktopDeviceCache } from '../../features/auth/devices.service.js'
 import { getArtistById } from '../../features/artist/artist.service.js'
+import { resolveAdminAccess } from '../../features/admin/admin-rbac.js'
 import db from '../../db/connection.js'
 import { E, ERROR_MESSAGES } from '../errors.js'
 import type { FastifyRequest, FastifyReply } from 'fastify'
@@ -175,10 +176,12 @@ export async function requireAdmin(request: FastifyRequest, reply: FastifyReply)
     return reply.code(401).send(desktopReject)
   }
 
-  if (!isAdminQq(artist.qq_number)) {
+  const adminAccess = resolveAdminAccess(artist)
+  if (!adminAccess) {
     return reply.code(403).send({ code: 'ADMIN_REQUIRED', error: '需要管理员权限' })
   }
 
   request.artist = artist
   request.isAdmin = true
+  request.adminAccess = adminAccess
 }
