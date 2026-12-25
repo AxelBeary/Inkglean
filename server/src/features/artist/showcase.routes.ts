@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyRequest } from 'fastify'
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { requireAuth } from '../../shared/middleware/auth.js'
 import * as showcaseService from './showcase-config.service.js'
 
@@ -69,5 +69,30 @@ export default async function showcaseRoutes(fastify: FastifyInstance) {
 
   fastify.delete('/api/artist/showcase/draft', { preHandler: requireAuth }, async (request: FastifyRequest) => {
     return showcaseService.discardShowcaseDraft(request.artist.id, request.headers['if-match'])
+  })
+
+  /** 归属守卫：确认目标历史快照确属当前登录画师本人（防跨画师探测/误恢复） */
+  async function requireOwnShowcaseHistory(request: FastifyRequest, reply: FastifyReply) {
+    const { historyId } = request.params as { historyId: string }
+    const state = showcaseService.getShowcaseState(request.artist.id)
+    if (!state.history.some(entry => entry.id === historyId)) {
+      return reply.code(404).send({ code: 'SHOWCASE_HISTORY_NOT_FOUND', error: '找不到指定的历史版本' })
+    }
+  }
+
+  fastify.post('/api/artist/showcase/history/:historyId/restore', {
+    preHandler: [requireAuth, requireOwnShowcaseHistory],
+    schema: {
+      params: {
+        type: 'object',
+        required: ['historyId'],
+        properties: {
+          historyId: { type: 'string', minLength: 1, maxLength: 64 }
+        }
+      }
+    }
+  }, async (request: FastifyRequest) => {
+    const { historyId } = request.params as { historyId: string }
+    return showcaseService.restoreShowcaseHistoryToDraft(request.artist.id, historyId, request.headers['if-match'])
   })
 }

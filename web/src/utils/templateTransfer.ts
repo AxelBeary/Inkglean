@@ -118,11 +118,27 @@ export type SanitizedDashboardPrefs = Partial<
   Pick<DashboardPrefs, 'order' | 'hidden' | 'width' | 'density' | 'scheduleStyle' | 'greetStyle' | 'pageAlign' | 'pageMax'>
 >
 
-/** 分享包中的 showcase 子集（模板/配色/五色 hex 全部白名单化） */
+/** 公开主页骨架与积木类型白名单（与后端 showcase-config.service 同口径） */
+export const SHOWCASE_SKELETON_IDS: readonly string[] = ['gallery', 'brand', 'shop']
+export type TemplateShowcaseSkeletonId = 'gallery' | 'brand' | 'shop'
+export const SHOWCASE_BLOCK_TYPE_IDS: readonly string[] = ['intro', 'gallery', 'pricing', 'contact', 'guestbook']
+export type TemplateShowcaseBlockType = 'intro' | 'gallery' | 'pricing' | 'contact' | 'guestbook'
+const MAX_SHOWCASE_BLOCKS = 24
+
+export interface TemplateShowcaseBlock {
+  id: string
+  type: TemplateShowcaseBlockType
+  span: 'half' | 'full'
+  hidden: boolean
+}
+
+/** 分享包中的 showcase 子集（模板/配色/五色 hex/骨架/积木全部白名单化） */
 export interface TemplateShowcasePrefs {
   templateId?: ShowcaseTemplateId
   paletteId?: ShowcasePaletteId
   accentColor?: string
+  skeleton?: TemplateShowcaseSkeletonId
+  blocks?: TemplateShowcaseBlock[]
 }
 
 /** 布局模板分享包 v1（导出产物与导入解析后的草稿预览对象同形） */
@@ -315,6 +331,8 @@ interface ShowcaseSanitizeOutcome {
   strippedFields: string[]
 }
 
+const SHOWCASE_ALLOWED_KEYS: readonly string[] = ['templateId', 'paletteId', 'accentColor', 'skeleton', 'blocks']
+
 function sanitizeShowcasePrefs(raw: unknown): ShowcaseSanitizeOutcome {
   const strippedFields: string[] = []
   if (raw === undefined || raw === null) return { strippedFields }
@@ -323,7 +341,7 @@ function sanitizeShowcasePrefs(raw: unknown): ShowcaseSanitizeOutcome {
   const cleaned: TemplateShowcasePrefs = {}
 
   for (const key of Object.keys(raw)) {
-    if (key !== 'templateId' && key !== 'paletteId' && key !== 'accentColor') strippedFields.push(`showcase.${key}`)
+    if (!SHOWCASE_ALLOWED_KEYS.includes(key)) strippedFields.push(`showcase.${key}`)
   }
 
   if (Object.hasOwn(raw, 'templateId')) {
@@ -355,6 +373,56 @@ function sanitizeShowcasePrefs(raw: unknown): ShowcaseSanitizeOutcome {
       else strippedFields.push('showcase.accentColor')
     }
     // null/undefined = 合法「未设强调色」，静默省略（Settings 清空按钮同语义），不记剥离
+  }
+
+  if (Object.hasOwn(raw, 'skeleton')) {
+    if (typeof raw.skeleton === 'string' && SHOWCASE_SKELETON_IDS.includes(raw.skeleton)) {
+      cleaned.skeleton = raw.skeleton as TemplateShowcaseSkeletonId
+    } else {
+      strippedFields.push('showcase.skeleton')
+    }
+  }
+
+  if (Object.hasOwn(raw, 'blocks')) {
+    if (Array.isArray(raw.blocks)) {
+      const blocks: TemplateShowcaseBlock[] = []
+      const seenIds = new Set<string>()
+      let dropped = raw.blocks.length > MAX_SHOWCASE_BLOCKS
+      for (let i = 0; i < raw.blocks.length && blocks.length < MAX_SHOWCASE_BLOCKS; i++) {
+        const item = raw.blocks[i]
+        if (!isPlainRecord(item)) {
+          dropped = true
+          continue
+        }
+        if (typeof item.type !== 'string' || !SHOWCASE_BLOCK_TYPE_IDS.includes(item.type)) {
+          dropped = true
+          continue
+        }
+        for (const k of Object.keys(item)) {
+          if (k !== 'id' && k !== 'type' && k !== 'span' && k !== 'hidden') dropped = true
+        }
+        const rawId = typeof item.id === 'string' && item.id.trim().length > 0 && item.id.length <= 64
+          ? item.id.trim()
+          : `block-${i + 1}`
+        let id = rawId
+        let suffix = 1
+        while (seenIds.has(id)) {
+          const tail = `-${suffix++}`
+          id = `${rawId.slice(0, 64 - tail.length)}${tail}`
+        }
+        seenIds.add(id)
+        blocks.push({
+          id,
+          type: item.type as TemplateShowcaseBlockType,
+          span: item.span === 'half' ? 'half' : 'full',
+          hidden: Boolean(item.hidden)
+        })
+      }
+      if (dropped) strippedFields.push('showcase.blocks')
+      cleaned.blocks = blocks
+    } else {
+      strippedFields.push('showcase.blocks')
+    }
   }
 
   if (Object.keys(cleaned).length === 0) return { strippedFields }

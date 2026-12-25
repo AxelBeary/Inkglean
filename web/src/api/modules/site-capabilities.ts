@@ -38,19 +38,75 @@ function publicCapabilities(): Promise<SiteCapabilities> {
   return request
 }
 
+export type SitePresetId = 'personal' | 'studio' | 'platform'
+export type SitePresetResolution = SitePresetId | 'custom'
+export type SiteStatsMode = 'off' | 'hidden' | 'on'
+export type SiteOnboardingMode = 'invite' | 'manual'
+
+export interface SiteConfigValues {
+  directoryEnabled: boolean
+  onboardingMode: SiteOnboardingMode
+  statsMode: SiteStatsMode
+  statsEnabled: boolean
+}
+
+export interface SitePresetDefinition {
+  id: SitePresetId
+  values: SiteConfigValues
+}
+
+export interface SiteConfigItemDescriptor {
+  key: keyof SiteConfigValues
+  current: boolean | string
+  defaultValue: boolean | string
+  effectiveTiming: 'immediate'
+  isDefault: boolean
+}
+
+export interface SiteConfigSnapshot {
+  preset: SitePresetResolution
+  values: SiteConfigValues
+  defaults: SiteConfigValues
+  items: SiteConfigItemDescriptor[]
+  presets: SitePresetDefinition[]
+}
+
+function broadcastDirectoryCapability(directoryEnabled: boolean): SiteCapabilities {
+  const value = validate({ directoryEnabled })
+  ++revision
+  latest = value
+  publicRequest = undefined
+  for (const listener of listeners) listener(value)
+  return value
+}
+
 export const siteCapabilitiesApi = {
   public: publicCapabilities,
   get: () => getJson<SiteCapabilities>('/admin/site-capabilities'),
   async update(directoryEnabled: boolean) {
     const value = validate(await putJson<SiteCapabilities>('/admin/site-capabilities', { directoryEnabled }))
-    ++revision
-    latest = value
-    publicRequest = undefined
-    for (const listener of listeners) listener(value)
-    return value
+    return broadcastDirectoryCapability(value.directoryEnabled)
   },
   subscribe(listener: CapabilityListener) {
     listeners.add(listener)
     return () => { listeners.delete(listener) }
   }
+}
+
+export const siteConfigApi = {
+  get: () => getJson<SiteConfigSnapshot>('/admin/site-config'),
+  async applyPreset(preset: SitePresetId) {
+    const snapshot = await putJson<SiteConfigSnapshot>('/admin/site-config/preset', { preset })
+    broadcastDirectoryCapability(snapshot.values.directoryEnabled)
+    return snapshot
+  },
+  async reset() {
+    const snapshot = await putJson<SiteConfigSnapshot>('/admin/site-config/reset', {})
+    broadcastDirectoryCapability(snapshot.values.directoryEnabled)
+    return snapshot
+  }
+}
+
+export const publicStatusApi = {
+  get: () => getJson<import('../types/admin').PublicStatusSnapshot>('/public/status', { redirectOnUnauthorized: false })
 }

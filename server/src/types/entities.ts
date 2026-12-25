@@ -74,6 +74,8 @@ export interface Artist {
   // REQ-045 Wave 5（v91）: 画师门面已发布与未发布草稿 JSON
   showcase_published: string | null
   showcase_draft: string | null
+  // REQ-045 Wave 6（v92）: 画师门面发布历史快照 JSON
+  showcase_history: string | null
   created_at: string
 }
 

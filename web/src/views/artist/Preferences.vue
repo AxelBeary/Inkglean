@@ -340,10 +340,24 @@ async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV
     if (!ok) return // 失败时 mutate 内部已报错并回滚快照，这里不继续半写也不重复弹
   }
 
+  let appliedToShowcaseDraft = false
   if (showcase) {
     try {
-      await artistApi.updateProfile({ ...showcase })
-      profileShowcase.value = { ...profileShowcase.value, ...showcase }
+      if (showcase.skeleton !== undefined || showcase.blocks !== undefined) {
+        const draftPayload = {
+          skeleton: showcase.skeleton ?? 'gallery',
+          blocks: showcase.blocks ?? [],
+          ...(showcase.templateId ? { templateId: showcase.templateId } : {}),
+          ...(showcase.paletteId ? { paletteId: showcase.paletteId } : {}),
+          ...(showcase.accentColor !== undefined ? { accentColor: showcase.accentColor } : {})
+        }
+        await artistApi.saveShowcaseDraft(draftPayload)
+        profileShowcase.value = { ...profileShowcase.value, ...showcase }
+        appliedToShowcaseDraft = true
+      } else {
+        await artistApi.updateProfile({ ...showcase })
+        profileShowcase.value = { ...profileShowcase.value, ...showcase }
+      }
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err)
       ElMessage.error(d ? t('preferences.templatePartial', { reason }) : reason)
@@ -351,7 +365,7 @@ async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV
     }
   }
 
-  ElMessage.success(t('preferences.templateApplied'))
+  ElMessage.success(t(appliedToShowcaseDraft ? 'templateTransfer.showcaseDraftApplied' : 'preferences.templateApplied'))
 }
 
 // ─── 818-A: 后台字号滑块（localStorage 持久化，watch 即时生效，默认 15px） ───
@@ -447,14 +461,25 @@ async function loadPreferences() {
   loading.value = true
   loadFailed.value = false
   try {
-    const profile = await artistApi.getProfile()
+    // 并行拉取资料与门面快照：避免 getProfile 结束后再发起第二个私有请求，
+    // 否则组件在会话核验期卸载时会卡在 session-ownership 门闩，loading 遮罩无法释放（E16 回归）。
+    const showcasePromise = typeof artistApi.getShowcase === 'function'
+      ? artistApi.getShowcase().catch(() => null)
+      : Promise.resolve(null)
+    const [profile, showcaseState] = await Promise.all([artistApi.getProfile(), showcasePromise])
     form.notifyEnabled = !!profile.notify_enabled
-    // REQ-045 W6：从已拉取的资料摘出门店样式
-    profileShowcase.value = {
+    // REQ-045 W6/W7：从已拉取的资料与门面快照摘出门店样式（无隐私/原图字段）
+    const baseShowcase: Record<string, unknown> = {
       templateId: profile.template_id,
       paletteId: profile.palette_id,
       accentColor: profile.accent_color
     }
+    const activeShowcase = showcaseState?.draft ?? showcaseState?.published
+    if (activeShowcase) {
+      baseShowcase.skeleton = activeShowcase.skeleton
+      baseShowcase.blocks = activeShowcase.blocks
+    }
+    profileShowcase.value = baseShowcase
     // 822 批：null/空 = 仪表盘（默认行为），不再回退 queue（旧口径下 queue 实为死值）
     form.dashboardDefaultPanel = profile.dashboard_default_panel || 'dashboard'
 

@@ -91,6 +91,35 @@
         </div>
         <el-button :loading="downloading" :disabled="!checks.length" @click="downloadReport">{{ $t('admin.health.download') }}</el-button>
       </div>
+      <div class="row">
+        <div class="health-action-text">
+          <div class="lab">{{ $t('publicStatus.pageTitle') }}</div>
+          <div class="desc">{{ $t('publicStatus.adminEntryHint') }}</div>
+        </div>
+        <router-link to="/status" class="health-public-link">{{ $t('publicStatus.openPage') }}</router-link>
+      </div>
+    </div>
+
+    <!-- REQ-045 §7 / T12：五条无副作用业务链路探针（主页/下单/查单/上传/交付独立判定） -->
+    <div v-if="businessProbes.length" class="group health-probes-group" data-health-probes>
+      <div class="probes-head">{{ $t('publicStatus.servicesLabel') }}</div>
+      <div class="probes-grid">
+        <div
+          v-for="probe in businessProbes"
+          :key="probe.id"
+          class="probe-item"
+          :data-probe-id="probe.id"
+          :data-probe-status="probe.status"
+        >
+          <span class="probe-name">{{ $t(`publicStatus.services.${probe.id}.name`) }}</span>
+          <span class="probe-meta">
+            <span class="probe-ms">{{ probe.latencyMs }}ms</span>
+            <el-tag size="small" effect="light" :type="probeTagType(probe.status)">
+              {{ $t(`publicStatus.state.${probe.status}`) }}
+            </el-tag>
+          </span>
+        </div>
+      </div>
     </div>
 
     <!-- 未检查：空状态 -->
@@ -180,7 +209,7 @@
 import { ref, markRaw, computed, onMounted, onBeforeUnmount } from 'vue'
 import type { Component } from 'vue'
 import { adminApi } from '../../api/index'
-import type { HealthCheckItem, SystemVersionResult } from '../../api/types'
+import type { BusinessProbeItem, HealthCheckItem, SystemVersionResult } from '../../api/types'
 import type { EpTagType } from '../../constants/order'
 // REQ-045 I06: 分项健康展示纯逻辑（五态映射 / 未覆盖占位 / 快照新鲜度）
 import { presentHealthChecks, uncoveredHealthChecks, snapshotIsStale, snapshotToMs } from '../../utils/healthPresentation'
@@ -197,6 +226,7 @@ import { CircleCheck, Warning, CircleClose, QuestionFilled, Clock, ArrowDown } f
 const store = useArtistStore()
 const { t } = useI18n()
 const checks = ref<HealthCheckItem[]>([])
+const businessProbes = ref<BusinessProbeItem[]>([])
 // REQ-045 I06: 检查时点/新鲜度；checks 保留原始项，presented 为 computed（见下）随新鲜度实时重映射
 const uncovered = uncoveredHealthChecks()
 const checkedAtMs = ref<number | null>(null)
@@ -319,6 +349,13 @@ function tagType(status: PresentedHealthCheck['status']): EpTagType {
   return TAG_TYPE[status] ?? 'info'
 }
 
+function probeTagType(status: BusinessProbeItem['status']): EpTagType {
+  if (status === 'operational') return 'success'
+  if (status === 'degraded') return 'warning'
+  if (status === 'outage') return 'danger'
+  return 'info'
+}
+
 function isExpanded(id: string) { return expanded.value.includes(id) }
 function toggleExpand(id: string) {
   expanded.value = expanded.value.includes(id)
@@ -335,6 +372,7 @@ async function runChecks() {
     const res = await adminApi.getHealth()
     if (seq !== checkSeq) return
     checks.value = res.checks || []
+    businessProbes.value = res.businessProbes || []
     // REQ-045 I06: 优先采信服务端快照 timestamp，不可解析时退回本地时钟，与 AdminDashboard 同口径
     checkedAtMs.value = snapshotToMs(res.timestamp ?? null) ?? Date.now()
     nowTick.value = Date.now()
@@ -343,6 +381,7 @@ async function runChecks() {
     if (seq !== checkSeq) return
     ElMessage.error((err as Error).message)
     checks.value = []
+    businessProbes.value = []
     checkedAtMs.value = null
   } finally {
     if (seq === checkSeq) checking.value = false
@@ -515,6 +554,37 @@ async function downloadReport() {
   white-space: pre-wrap;
   word-break: break-all;
 }
+
+.health-public-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  color: var(--hq);
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color var(--dur-fast) var(--ease-out), background-color var(--dur-fast) var(--ease-out);
+}
+.health-public-link:hover { border-color: var(--hq); background: var(--hq-t); }
+.health-probes-group { padding: 16px 24px; display: grid; gap: 12px; }
+.probes-head { font-size: 15px; font-weight: 700; color: var(--ink); }
+.probes-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }
+.probe-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-m);
+  background: var(--paper2);
+}
+.probe-name { font-size: 13px; font-weight: 600; color: var(--ink); }
+.probe-meta { display: inline-flex; align-items: center; gap: 8px; }
+.probe-ms { font-size: 12px; color: var(--ink3); font-variant-numeric: tabular-nums; }
 
 @media (max-width: 720px) {
   .row { grid-template-columns: 1fr; }

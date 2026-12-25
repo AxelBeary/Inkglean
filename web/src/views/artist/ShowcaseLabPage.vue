@@ -50,8 +50,8 @@
       </div>
     </div>
 
-    <div v-if="error" role="alert">
-      {{ t('showcaseEditor.saveFailed') }}
+    <div v-if="error" class="slp-alert" role="alert">
+      <span>{{ error === 'conflict' ? t('showcaseEditor.conflictWarning') : t('showcaseEditor.saveFailed') }}</span>
       <button v-if="error === 'load' || error === 'conflict'" type="button" class="slp-action" @click="load">{{ t('common.loadRetry') }}</button>
     </div>
     <fieldset :disabled="!editable" class="slp-fields">

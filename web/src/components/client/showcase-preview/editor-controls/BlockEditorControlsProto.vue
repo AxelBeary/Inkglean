@@ -34,18 +34,29 @@
 
     <p class="be-hint">{{ t('editorControlsProto.keyboardHint') }}</p>
 
-    <ol class="be-list">
+    <TransitionGroup tag="ol" name="be-flip" class="be-list">
       <li
         v-for="(block, index) in blocks"
         :key="block.id"
         :ref="(el) => setCardRef(block.id, el)"
         class="be-card"
-        :class="{ 'be-card--hidden': block.hidden }"
+        :class="{
+          'be-card--hidden': block.hidden,
+          'be-card--dragging': draggingId === block.id,
+          'be-card--drop-target': dragOverId === block.id && draggingId !== block.id
+        }"
+        draggable="true"
         tabindex="0"
         :aria-label="t('editorControlsProto.cardLabel', { pos: index + 1, title: t(block.titleKey) })"
         @keydown="onCardKeydown(block, index, $event)"
+        @dragstart="onDragStart(block.id, $event)"
+        @dragover.prevent="onDragOver(block.id)"
+        @dragleave="onDragLeave(block.id)"
+        @drop.prevent="onDrop(index)"
+        @dragend="onDragEnd"
       >
         <div class="be-card-head">
+          <span class="be-drag-grip" aria-hidden="true">⋮⋮</span>
           <span class="be-card-pos" aria-hidden="true">{{ index + 1 }}</span>
           <span class="be-card-title">{{ t(block.titleKey) }}</span>
           <span v-if="block.hidden" class="be-badge">{{ t('editorControlsProto.hiddenBadge') }}</span>
@@ -107,7 +118,7 @@
           </button>
         </div>
       </li>
-    </ol>
+    </TransitionGroup>
   </section>
 </template>
 
@@ -249,6 +260,43 @@ function onRemove(block: EditorBlock, index: number): void {
   announce('editorControlsProto.announce.removed', { title: t(block.titleKey) })
 }
 
+const draggingId = ref<string | null>(null)
+const dragOverId = ref<string | null>(null)
+
+function onDragStart(id: string, event: DragEvent): void {
+  draggingId.value = id
+  dragOverId.value = null
+  if (event.dataTransfer) {
+    event.dataTransfer.effectAllowed = 'move'
+    event.dataTransfer.setData('text/plain', id)
+  }
+}
+
+function onDragOver(id: string): void {
+  if (draggingId.value && draggingId.value !== id) dragOverId.value = id
+}
+
+function onDragLeave(id: string): void {
+  if (dragOverId.value === id) dragOverId.value = null
+}
+
+function onDrop(targetIndex: number): void {
+  const sourceId = draggingId.value
+  draggingId.value = null
+  dragOverId.value = null
+  if (!sourceId) return
+  const fromIndex = blocks.value.findIndex(b => b.id === sourceId)
+  if (fromIndex < 0 || fromIndex === targetIndex) return
+  const block = blocks.value[fromIndex]
+  if (!block) return
+  moveCard(block, fromIndex, targetIndex - fromIndex, { refocus: false })
+}
+
+function onDragEnd(): void {
+  draggingId.value = null
+  dragOverId.value = null
+}
+
 function onUndo(): void {
   if (!canUndo.value) return
   applyHistory(undoBlocks(history.value))
@@ -328,6 +376,19 @@ function onRedo(): void {
   min-width: 0;
 }
 .be-card--hidden { opacity: 0.55; }
+.be-card--dragging { opacity: 0.45; }
+.be-card--drop-target {
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 2px var(--color-primary-soft);
+}
+.be-drag-grip {
+  cursor: grab;
+  color: var(--pal-text-dim);
+  font-size: 14px;
+  letter-spacing: -1px;
+  user-select: none;
+}
+.be-card--dragging .be-drag-grip { cursor: grabbing; }
 
 .be-card-head {
   display: flex;
@@ -377,19 +438,40 @@ function onRedo(): void {
   font-size: var(--fs-aux);
   font-weight: 600;
   cursor: pointer;
-  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out);
+  transition: background var(--dur-fast) var(--ease-out), border-color var(--dur-fast) var(--ease-out),
+    transform var(--dur-fast) var(--ease-out);
 }
 .be-btn:hover:not(:disabled) { background: var(--bg-hover); border-color: var(--pal-text-dim); }
+.be-btn:active:not(:disabled) { transform: scale(0.97); }
 .be-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 .be-btn--remove { border-color: var(--color-danger); color: var(--color-danger); }
+
+/* 60fps Vue FLIP 积木重排 / 插入 / 移除动效（仅合成层 transform + opacity） */
+.be-flip-move,
+.be-flip-enter-active,
+.be-flip-leave-active {
+  transition: transform var(--dur-mid, 0.25s) var(--ease-out, cubic-bezier(.22, 1, .36, 1)),
+    opacity var(--dur-mid, 0.25s) var(--ease-out, cubic-bezier(.22, 1, .36, 1));
+}
+.be-flip-enter-from,
+.be-flip-leave-to {
+  opacity: 0;
+  transform: translateY(-6px) scale(0.98);
+}
 
 /* 减少动效：系统偏好与应用内开关（html[data-reduce-motion]）任一成立都归零 */
 @media (prefers-reduced-motion: reduce) {
   .be-btn,
-  .be-card { transition: none; }
+  .be-card,
+  .be-flip-move,
+  .be-flip-enter-active,
+  .be-flip-leave-active { transition: none; }
 }
-html[data-reduce-motion] .be-btn,
-html[data-reduce-motion] .be-card { transition: none; }
+:global(html[data-reduce-motion]) .be-btn,
+:global(html[data-reduce-motion]) .be-card,
+:global(html[data-reduce-motion]) .be-flip-move,
+:global(html[data-reduce-motion]) .be-flip-enter-active,
+:global(html[data-reduce-motion]) .be-flip-leave-active { transition: none; }
 
 /* 360px 窄屏：工具栏与卡片动作行已 flex-wrap；这里只收间距防挤压溢出 */
 @media (max-width: 360px) {
