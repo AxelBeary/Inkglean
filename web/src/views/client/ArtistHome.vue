@@ -74,6 +74,7 @@
         :rules="rules"
         :sanitized-rules="sanitizedRules"
         :editing="isOwner && !buyerView && inlineEditorOpen"
+        :compact="mobilePreviewActive"
       />
       <component
         v-else

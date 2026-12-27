@@ -235,4 +235,23 @@ describe('Preferences 布局模板分享面板挂接（W6）', () => {
     expect(h.msgSuccess).toHaveBeenCalledWith('templateTransfer.showcaseDraftApplied')
     wrapper.unmount()
   })
+
+  it('导入仅含骨架不含 blocks 的门面模板包时保留现有积木，绝不以空数组清空', async () => {
+    const existingBlocks = [{ id: 'b-keep', type: 'intro', span: 'full', hidden: false }]
+    h.getShowcase.mockResolvedValueOnce({
+      draft: null,
+      published: { skeleton: 'gallery', blocks: existingBlocks }
+    })
+    const wrapper = mountPreferences()
+    await flushPromises()
+
+    const panel = wrapper.findComponent(TemplateTransferPanel)
+    panel.vm.$emit('apply', { format: TEMPLATE_SHARE_FORMAT, showcase: { skeleton: 'brand' } })
+    await flushPromises()
+
+    expect(h.saveShowcaseDraft).toHaveBeenCalledTimes(1)
+    expect(h.saveShowcaseDraft).toHaveBeenCalledWith({ skeleton: 'brand', blocks: existingBlocks })
+    expect(h.updateProfile).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
 })

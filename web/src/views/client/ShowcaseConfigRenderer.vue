@@ -1,5 +1,9 @@
 <template>
-  <main class="showcase-config" :class="`showcase-config--${config.skeleton}`" :data-showcase-skeleton="config.skeleton">
+  <main
+    class="showcase-config"
+    :class="[`showcase-config--${config.skeleton}`, { 'showcase-config--compact': compact }]"
+    :data-showcase-skeleton="config.skeleton"
+  >
     <nav
       v-if="config.skeleton === 'brand' && visibleBlocks.length > 1"
       class="showcase-config__chapters"
@@ -90,7 +94,8 @@ const props = defineProps({
   platforms: { type: Array as PropType<PlatformDTO[]>, default: () => [] },
   rules: { type: String, default: '' },
   sanitizedRules: { type: String, default: '' },
-  editing: { type: Boolean, default: false }
+  editing: { type: Boolean, default: false },
+  compact: { type: Boolean, default: false }
 })
 
 const KNOWN_TYPES = new Set<ShowcaseBlockType>(['intro', 'gallery', 'pricing', 'contact', 'guestbook'])
@@ -141,9 +146,13 @@ const visibleBlocks = computed(() => props.config.blocks.filter(
 .showcase-config--gallery .showcase-config__grid { gap: 48px; }
 .showcase-config--brand { max-width: 920px; }
 .showcase-config--brand .showcase-config__grid { gap: 36px; }
-.showcase-config--brand .showcase-config__block + .showcase-config__block {
+.showcase-config--brand .showcase-config__block {
   padding-top: 24px;
   border-top: 1px solid var(--pal-border);
+}
+.showcase-config--brand .showcase-config__block:first-child.showcase-config__block--full {
+  padding-top: 0;
+  border-top: 0;
 }
 .showcase-config--shop { max-width: 1120px; }
 .showcase-config--shop .showcase-config__grid { gap: 20px; }
@@ -236,6 +245,11 @@ const visibleBlocks = computed(() => props.config.blocks.filter(
 .showcase-config__contact a { color: var(--color-primary); }
 .showcase-config__footer { display: grid; gap: 16px; }
 
+/* 桌面端手机模拟预览：不依赖视口媒体查询，强制走单列移动排布 */
+.showcase-config--compact { gap: 24px; padding: 24px 16px; }
+.showcase-config--compact .showcase-config__grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }
+.showcase-config--compact .showcase-config__block--half { grid-column: 1; }
+
 /* GPU-composited FLIP reorder & visibility transitions */
 .sc-block-move,
 .sc-block-enter-active,
@@ -249,12 +263,15 @@ const visibleBlocks = computed(() => props.config.blocks.filter(
   transform: translateY(8px);
 }
 @media (prefers-reduced-motion: reduce) {
-  .sc-block-move, .sc-block-enter-active, .sc-block-leave-active, .showcase-config__chapter { transition: none; }
+  .sc-block-move, .sc-block-enter-active, .sc-block-leave-active, .showcase-config__chapter, .showcase-config__edit-link { transition: none; }
+  .showcase-config__edit-link:hover { transform: none; }
 }
 :global(html[data-reduce-motion]) .sc-block-move,
 :global(html[data-reduce-motion]) .sc-block-enter-active,
 :global(html[data-reduce-motion]) .sc-block-leave-active,
-:global(html[data-reduce-motion]) .showcase-config__chapter { transition: none; }
+:global(html[data-reduce-motion]) .showcase-config__chapter,
+:global(html[data-reduce-motion]) .showcase-config__edit-link { transition: none; }
+:global(html[data-reduce-motion]) .showcase-config__edit-link:hover { transform: none; }
 @media (max-width: 720px) {
   .showcase-config { gap: 24px; padding: 24px 16px; }
   .showcase-config__grid { grid-template-columns: minmax(0, 1fr); gap: 24px; }

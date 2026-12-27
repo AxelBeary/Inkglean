@@ -139,4 +139,18 @@ describe('OwnerShowcaseDrawer Wave 6（强调色 / 双端预览 / 历史恢复 /
     expect(alert.exists()).toBe(true)
     expect(alert.text()).toContain('showcaseEditor.conflictWarning')
   })
+
+  it('历史条目展示本地化骨架名称，且外部 props.status 更新时同步营业状态高亮', async () => {
+    const wrapper = mount(OwnerShowcaseDrawer, {
+      props: { status: 'open', templateId: 'classic', paletteId: 'paper', accentColor: null }
+    })
+    await flushPromises()
+
+    await wrapper.find('[data-history-toggle]').trigger('click')
+    expect(wrapper.find('[data-history-id="sh-old-1"] strong').text()).toBe('showcasePreview.tabs.brand')
+
+    await wrapper.setProps({ status: 'break' })
+    const activeStatus = wrapper.findAll('.ose-chip.is-on').map(el => el.text().trim())
+    expect(activeStatus).toContain('showcaseEditor.statusBreak')
+  })
 })
