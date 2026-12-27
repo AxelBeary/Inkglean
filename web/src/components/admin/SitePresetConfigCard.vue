@@ -109,10 +109,9 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
-import { getActivePinia } from 'pinia'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
-import { useArtistStore } from '../../stores/artist'
+import { useAdminPerm } from '../../composables/useAdminPerm'
 import {
   siteConfigApi,
   type SiteConfigSnapshot,
@@ -126,12 +125,8 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const artistStore = getActivePinia() ? useArtistStore() : null
-const canEditPresets = computed(() => (
-  artistStore && typeof artistStore.hasAdminPermission === 'function'
-    ? artistStore.hasAdminPermission('system:presets')
-    : true
-))
+const { can } = useAdminPerm()
+const canEditPresets = computed(() => can('system:presets'))
 
 const snapshot = ref<SiteConfigSnapshot | null>(null)
 const loadFailed = ref(false)

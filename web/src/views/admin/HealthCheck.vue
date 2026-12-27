@@ -84,7 +84,7 @@
           {{ checking ? $t('admin.health.checking') : $t('admin.health.start') }}
         </el-button>
       </div>
-      <div class="row">
+      <div v-if="typeof store.hasAdminPermission !== 'function' || store.hasAdminPermission('system:health_export')" class="row">
         <div class="health-action-text">
           <div class="lab">{{ $t('admin.health.download') }}</div>
           <div class="desc">{{ $t('admin.health.downloadHint') }}</div>
