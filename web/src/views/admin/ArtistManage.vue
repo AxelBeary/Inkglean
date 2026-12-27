@@ -8,23 +8,18 @@
       </div>
     </div>
 
-    <!-- 819-I：画师操作收进分组卡片（组头朱砂小印点，按钮右对齐） -->
     <div class="group">
       <div class="group-head">{{ $t('admin.artistActions') }}</div>
       <div class="action-buttons">
-        <el-button type="primary" @click="dialogVisible = true">{{ $t('admin.addArtist') }}</el-button>
-        <el-button type="warning" plain @click="openTransfer">{{ $t('admin.transferAdmin') }}</el-button>
-        <!-- REQ-039: 邀请码管理入口 -->
-        <el-button plain @click="openInviteCodes">{{ $t('invite.manageTitle') }}</el-button>
-        <el-button plain @click="openRecycleBin">{{ $t('admin.recycleBin.title') }}</el-button>
-        <!-- 0817：已移除画师清单（软删兜底可恢复；回收站收文件，这里收画师） -->
+        <el-button v-if="can('artists:manage')" type="primary" @click="dialogVisible = true">{{ $t('admin.addArtist') }}</el-button>
+        <el-button v-if="can('owner:transfer')" type="warning" plain @click="openTransfer">{{ $t('admin.transferAdmin') }}</el-button>
+        <el-button v-if="can('invites:manage')" plain @click="openInviteCodes">{{ $t('invite.manageTitle') }}</el-button>
+        <el-button v-if="can('system:recycle_bin')" plain @click="openRecycleBin">{{ $t('admin.recycleBin.title') }}</el-button>
         <el-button plain @click="openDeletedArtists">{{ $t('admin.deletedArtists.title') }}</el-button>
       </div>
     </div>
 
     <el-card shadow="never" class="admin-section-card">
-      <!-- E14（2026-08-14）: 画师搜索 + 状态筛选（全量已拉取，客户端过滤，后端契约不动） -->
-      <!-- 819-I：一行一事——说明在左、筛选控件在右 -->
       <div class="row artist-filter-row">
         <div class="artist-filter-text">
           <div class="lab">{{ $t('admin.artistFilterLabel') }}</div>
@@ -53,9 +48,7 @@
           <template #default="{ row }">
             <span class="cell-name">{{ row.name }}</span>
             <el-tag v-if="row.isAdmin" type="danger" size="small" class="cell-tag">{{ $t('admin.adminTag') }}</el-tag>
-            <!-- 815-b3-ban：被封禁画师行显式标识（解封入口可定位） -->
             <el-tag v-if="row.is_banned" type="warning" size="small" class="cell-tag">{{ $t('compliance.admin.bannedTag') }}</el-tag>
-            <!-- v76：主页被平台下架画师行显式标识（恢复入口可定位） -->
             <el-tag v-if="row.home_takedown_at" type="info" size="small" class="cell-tag">{{ $t('compliance.admin.homeTakenDownTag') }}</el-tag>
           </template>
         </el-table-column>
@@ -64,7 +57,6 @@
         </el-table-column>
         <el-table-column prop="qq_number" :label="$t('admin.colQq')" width="120" />
         <el-table-column prop="bio" :label="$t('admin.colBio')" min-width="160" show-overflow-tooltip />
-        <!-- 登录留痕批（v72）：列表相对时间，悬浮看完整时间+IP，详情在抽屉 -->
         <el-table-column :label="$t('admin.colLastLogin')" width="120">
           <template #default="{ row }">
             <span :title="lastLoginTooltip(row)">{{ relativeLastLogin(row) }}</span>
@@ -74,7 +66,7 @@
           <template #default="{ row }">
             <el-select
               v-model="row.status" size="small" style="width: 100px"
-              :disabled="statusUpdatingId === row.id"
+              :disabled="statusUpdatingId === row.id || !can('artists:manage')"
               @change="(val: string | number | boolean) => changeStatus(row, val)"
             >
               <el-option value="open" :label="$t('common.statusShort.open')" />
@@ -84,107 +76,89 @@
             </el-select>
           </template>
         </el-table-column>
-        <!-- 813-fq-tail-shared 战役 S：≤760px 操作列收成图标按钮（aria-label/title 保留文案），
-             防止 360px 固定列在窄屏挤压、横向溢出；817-B2：封禁/解封/移除集中同一操作区（分隔片 4px），
-             窄屏宽度 176→180、宽屏 360→364（均 4px 倍数） -->
         <el-table-column :label="$t('common.actions')" :width="compactActions ? 208 : 428" fixed="right">
           <template #default="{ row }">
             <div class="row-actions">
               <template v-if="compactActions">
                 <el-button size="small" circle :icon="View" :title="$t('admin.manage')" :aria-label="$t('admin.manage')" @click="openDetail(row)" />
-                <el-button size="small" circle :icon="Tickets" :title="$t('admin.artistOrders')" :aria-label="$t('admin.artistOrders')" @click="viewOrders(row)" />
-                <!-- GHSA-6pf3-g4xq-854w 纵深：管理员行不显示管理端「绑定/重绑 TOTP」按钮，
-                     避免误触即发 bind-init 覆盖当前密钥（服务端 S3 已加 403，前端这层避免危险按钮可见） -->
+                <el-button v-if="can('orders:read')" size="small" circle :icon="Tickets" :title="$t('admin.artistOrders')" :aria-label="$t('admin.artistOrders')" @click="viewOrders(row)" />
                 <el-button
-                  v-if="!row.isAdmin"
+                  v-if="can('artists:manage') && !row.isAdmin"
                   size="small" circle type="success" plain :icon="Key"
                   :title="row.totp_verified ? $t('admin.totpRebind') : $t('admin.totpBind')"
                   :aria-label="row.totp_verified ? $t('admin.totpRebind') : $t('admin.totpBind')"
                   @click="openTotpBind(row)"
                 />
-                <!-- 817-B2：封禁/解封/移除统一操作区（分隔片后三键相邻；封禁参照举报管理页两步确认） -->
-                <span class="row-action-divider" aria-hidden="true" />
+                <span v-if="can('artists:manage') || can('content:moderate')" class="row-action-divider" aria-hidden="true" />
                 <el-button
-                  v-if="!row.is_banned && !row.isAdmin"
+                  v-if="can('artists:manage') && !row.is_banned && !row.isAdmin"
                   size="small" circle type="danger" plain :icon="Lock"
                   :title="$t('compliance.admin.ban')" :aria-label="$t('compliance.admin.ban')"
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="banArtist(row)"
                 />
                 <el-button
-                  v-else-if="row.is_banned && !row.isAdmin"
+                  v-else-if="can('artists:manage') && row.is_banned && !row.isAdmin"
                   size="small" circle type="success" plain :icon="Unlock"
                   :title="$t('compliance.admin.unban')" :aria-label="$t('compliance.admin.unban')"
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="unbanArtist(row)"
                 />
-                <!-- v76：主页内容级下架/恢复（与封禁并列的阶梯中间格，两步确认） -->
                 <el-button
-                  v-if="!row.home_takedown_at && !row.isAdmin"
+                  v-if="(can('artists:manage') || can('content:moderate')) && !row.home_takedown_at && !row.isAdmin"
                   size="small" circle type="warning" plain :icon="House"
                   :title="$t('compliance.admin.homeTakedown')" :aria-label="$t('compliance.admin.homeTakedown')"
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="homeTakedown(row)"
                 />
                 <el-button
-                  v-else-if="row.home_takedown_at && !row.isAdmin"
+                  v-else-if="(can('artists:manage') || can('content:moderate')) && row.home_takedown_at && !row.isAdmin"
                   size="small" circle type="success" plain :icon="House"
                   :title="$t('compliance.admin.homeRestore')" :aria-label="$t('compliance.admin.homeRestore')"
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="homeRestore(row)"
                 />
-                <el-button size="small" circle type="danger" plain :icon="Delete" :title="$t('common.remove')" :aria-label="$t('common.remove')" @click="remove(row)" :disabled="row.isAdmin" />
+                <el-button v-if="can('artists:manage')" size="small" circle type="danger" plain :icon="Delete" :title="$t('common.remove')" :aria-label="$t('common.remove')" @click="remove(row)" :disabled="row.isAdmin" />
               </template>
               <template v-else>
                 <el-button size="small" type="primary" @click="openDetail(row)">{{ $t('admin.manage') }}</el-button>
-                <el-button size="small" @click="viewOrders(row)">{{ $t('admin.artistOrders') }}</el-button>
-                <!-- REQ-027: TOTP 绑定入口（GHSA-6pf3-g4xq-854w 纵深：管理员行不显示，避免误发 bind-init 覆盖密钥） -->
-                <el-button v-if="!row.isAdmin" size="small" type="success" plain @click="openTotpBind(row)">
+                <el-button v-if="can('orders:read')" size="small" @click="viewOrders(row)">{{ $t('admin.artistOrders') }}</el-button>
+                <el-button v-if="can('artists:manage') && !row.isAdmin" size="small" type="success" plain @click="openTotpBind(row)">
                   {{ row.totp_verified ? $t('admin.totpRebind') : $t('admin.totpBind') }}
                 </el-button>
-                <!-- 817-B2：封禁/解封/移除统一操作区（分隔片后三键相邻；封禁两步确认） -->
-                <span class="row-action-divider" aria-hidden="true" />
+                <span v-if="can('artists:manage') || can('content:moderate')" class="row-action-divider" aria-hidden="true" />
                 <el-button
-                  v-if="!row.is_banned && !row.isAdmin"
+                  v-if="can('artists:manage') && !row.is_banned && !row.isAdmin"
                   size="small" type="danger" plain
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="banArtist(row)"
-                >
-                  {{ $t('compliance.admin.ban') }}
-                </el-button>
+                >{{ $t('compliance.admin.ban') }}</el-button>
                 <el-button
-                  v-else-if="row.is_banned && !row.isAdmin"
+                  v-else-if="can('artists:manage') && row.is_banned && !row.isAdmin"
                   size="small" type="success" plain
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="unbanArtist(row)"
-                >
-                  {{ $t('compliance.admin.unban') }}
-                </el-button>
-                <!-- v76：主页内容级下架/恢复（与封禁并列的阶梯中间格，两步确认） -->
+                >{{ $t('compliance.admin.unban') }}</el-button>
                 <el-button
-                  v-if="!row.home_takedown_at && !row.isAdmin"
+                  v-if="(can('artists:manage') || can('content:moderate')) && !row.home_takedown_at && !row.isAdmin"
                   size="small" type="warning" plain
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="homeTakedown(row)"
-                >
-                  {{ $t('compliance.admin.homeTakedown') }}
-                </el-button>
+                >{{ $t('compliance.admin.homeTakedown') }}</el-button>
                 <el-button
-                  v-else-if="row.home_takedown_at && !row.isAdmin"
+                  v-else-if="(can('artists:manage') || can('content:moderate')) && row.home_takedown_at && !row.isAdmin"
                   size="small" type="success" plain
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="homeRestore(row)"
-                >
-                  {{ $t('compliance.admin.homeRestore') }}
-                </el-button>
-                <el-button size="small" type="danger" plain @click="remove(row)" :disabled="row.isAdmin">{{ $t('common.remove') }}</el-button>
+                >{{ $t('compliance.admin.homeRestore') }}</el-button>
+                <el-button v-if="can('artists:manage')" size="small" type="danger" plain @click="remove(row)" :disabled="row.isAdmin">{{ $t('common.remove') }}</el-button>
               </template>
             </div>
           </template>
         </el-table-column>
       </el-table>
     </el-card>
-    <ShowcaseManageCard />
+    <ShowcaseManageCard v-if="can('content:manage')" />
 
     <!-- 添加画师弹窗 -->
     <el-dialog v-model="dialogVisible" :title="$t('admin.addTitle')" width="420px">
@@ -354,8 +328,10 @@ import RecycleBinDialog from '../../components/admin/artist-manage/RecycleBinDia
 import DeletedArtistsDialog from '../../components/admin/artist-manage/DeletedArtistsDialog.vue'
 import TotpBindDialog from '../../components/admin/artist-manage/TotpBindDialog.vue'
 import ShowcaseManageCard from '../../components/admin/showcase/ShowcaseManageCard.vue' // v88 展示位（逻辑全在组件内；本页贴 800 硬线不许回填）
+import { useAdminPerm } from '../../composables/useAdminPerm'
 
 const { t } = useI18n()
+const { can } = useAdminPerm()
 const artists = ref<AdminArtistItem[]>([])
 const loading = ref(true)
 

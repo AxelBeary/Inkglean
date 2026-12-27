@@ -1,4 +1,6 @@
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
+import { isProtectedAdminTarget } from './admin-rbac.js'
+import { maskIp, redactArtistContacts } from './admin-redaction.js'
 import * as artistService from '../artist/artist.service.js'
 import * as styleService from '../pricing/style.service.js'
 import * as complianceService from '../compliance/compliance.service.js'
@@ -26,16 +28,15 @@ export async function adminArtistSettingsRoutes(fastify: FastifyInstance) {
   fastify.get('/api/admin/artists/:id/profile', { preHandler: requireAdmin, schema: intId }, async (request: FastifyRequest, reply: FastifyReply) => {
     const a = artistService.getArtistById(Number((request.params as { id: string }).id))
     if (!a) return reply.code(404).send({ error: '画师不存在' })
-    // 安全加固批 F1: 完整行含 totp_secret，走 DTO 剔除敏感列；
-    // 登录留痕批（v72）：last_login_at/last_login_ip 被 DTO 剔除，此处显式重新附带（抽屉展示）
-    // 内容下架批（v76）：home_takedown_reason 被 DTO 剔除，同范式显式重附（抽屉要能说下架原因）
-    return {
+    const access = request.adminAccess
+    const showContacts = !access || access.privacy.contacts
+    return redactArtistContacts({
       ...publicArtistDTO(a),
       last_login_at: a.last_login_at,
-      last_login_ip: a.last_login_ip,
+      last_login_ip: showContacts ? a.last_login_ip : maskIp(a.last_login_ip),
       home_takedown_at: a.home_takedown_at,
       home_takedown_reason: a.home_takedown_reason
-    }
+    }, access)
   })
 
   /** PUT /api/admin/artists/:id/profile — 更新画师资料（P1-2: 字段白名单） */
@@ -63,21 +64,17 @@ export async function adminArtistSettingsRoutes(fastify: FastifyInstance) {
 
     const body = request.body as Record<string, unknown>
 
-    // GHSA-6pf3-g4xq-854w Wave1（S3）：profile 也能改 status，敏感自改（hidden 自己）守卫与
-    // PUT /:id/status 同口径——P3 默认「不一刀切禁止管理员自助运营资料」，只拦自指 hidden。
-    if (isAdminQq(a.qq_number) && body.status === 'hidden') {
+    // GHSA-6pf3-g4xq-854w Wave1（S3）+ Wave 8 多管理员保护：禁止经由 profile 隐藏站长或其他管理员主页
+    if ((isAdminQq(a.qq_number) || (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(a))) && body.status === 'hidden') {
       return reply.code(403).send({ error: '不能从管理端隐藏管理员账号的主页，如需隐藏请使用画师端自助状态切换' })
     }
 
-    // F1 补全：写路径回显同样走 DTO——updateArtist 内部返回完整行（含 totp_secret）
+    // F1 补全：写路径回显同样走 DTO 与隐私脱敏——防止无 contacts 边界的管理员通过空更新读取明文 QQ
     const updated = artistService.updateArtist(a.id, body)
-    // GHSA-6pf3-g4xq-854w Wave1（S3）留痕补全：管理端代改资料此前零留痕（对齐 status 端点的
-    // artist_status_set 口径）。reason 记本次改动字段——这条账要回答「改了什么维度」。
-    // 注：action 名 artist_profile_update 尚未进 compliance.routes.ts ADMIN_ACTIONS 筛选白名单
-    //（全量列表可见、?action= 精确筛不到），该文件不属本席领地，已上报主代理另行处理。
     const changedFields = Object.keys(body).sort().join(',')
     complianceService.writeAdminAction(request.artist.id, 'artist_profile_update', 'artist', a.id, changedFields ? `更新资料：${changedFields}` : '更新资料：（无字段）', request.ip)
-    return publicArtistDTO(updated)
+    const safe = publicArtistDTO(updated)
+    return safe ? redactArtistContacts(safe, request.adminAccess) : safe
   })
 
   // SPEC-PRICE-2（v50）：旧档位 CRUD 端点已随 price_tiers 表清退移除（画师价格统一走画风/尺寸/增项模型）

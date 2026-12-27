@@ -2,7 +2,17 @@
 // 由 api/index.ts（barrel）再导出，调用方 import 路径不变
 
 import { getJson, postJson, putJson, deleteJson } from './http'
-import type { AdminDeliveryLookupResult, AdminDeliveryReissueResult } from '../types'
+import type {
+  AdminDeliveryLookupResult,
+  AdminDeliveryReissueResult,
+  AdminRole,
+  AdminPermission,
+  AdminPrivacyScopes,
+  AdminRoleDefinition,
+  AdminRoleMember,
+  AdminRolesSnapshot,
+  UpsertAdminRolePayload
+} from '../types'
 import type { PublicArtistDTO, ArtistStatus, Artwork, CommissionRule, AdminGuestbookMessage, SimpleSuccessResult, PlatformDTO, DeletePlatformResult, WorkflowStageDTO, WorkflowResult, SavePaymentResult, DeleteStageResult, DefaultWorkflowNode, GreetingTemplate, SpecialDay, SpecialDayListItem, SpecialDayInput, AddonTemplate, AdminAddonTemplate, AdminAddonTemplateInput, AdminAddonTemplateUpdate, DeleteAdminAddonTemplateResult, AdminOrdersResult, StatsMode, TrackingSummary, TrackingConfig, AdminArtistItem, DeleteArtistResult, DeletedArtistItem, RestoreArtistResult, SystemVersionResult, GlobalStats, TotpBindInitResult, TotpActionResult, TransferAdminResult, RecycleBinResult, EmptyRecycleBinResult, ArtistPricingOverviewItem, HealthResult, SavePaymentNode, GreetingInput, CreateArtistRequest, TransferAdminRequest, PlatformInput, AdminMessageFilters, GenerateInviteCodesRequest, GenerateInviteCodesResult, AdminInviteCodeQuery, AdminInviteCodesResult, InviteCodeUsesResult, RevokeInviteCodeResult, PlatformAnnouncement, SaveAnnouncementRequest, ShowcaseAdminResult, SaveShowcaseResult } from '../types'
 // DTO 类型统一从 '../types'（barrel）按名取用；inline import('../types') 为原 import('./types') 的路径等价改写
 
@@ -131,5 +141,15 @@ export const adminApi = {
   // v88 门户展示位（编辑精选）：读编排面 + 整体覆盖写（后端 requireAdmin + step-up + 留痕）
   getShowcase: (): Promise<ShowcaseAdminResult> => getJson('/admin/showcase'),
   saveShowcase: (artistIds: number[]): Promise<SaveShowcaseResult> =>
-    putJson('/admin/showcase', { artistIds })
+    putJson('/admin/showcase', { artistIds }),
+  // REQ-045 Wave 8（T16）：多管理员角色与隐私边界管理
+  getRolesMeta: (): Promise<{
+    roles: AdminRoleDefinition[]
+    current: { role: AdminRole; isSiteOwner: boolean; permissions: AdminPermission[]; privacy: AdminPrivacyScopes } | null
+  }> => getJson('/admin/roles/meta'),
+  getRoles: (): Promise<AdminRolesSnapshot> => getJson('/admin/roles'),
+  upsertRole: (artistId: number, data: UpsertAdminRolePayload): Promise<{ member: AdminRoleMember; snapshot: AdminRolesSnapshot }> =>
+    putJson(`/admin/roles/${artistId}`, data),
+  revokeRole: (artistId: number): Promise<{ revoked: boolean; artistId: number; snapshot: AdminRolesSnapshot }> =>
+    deleteJson(`/admin/roles/${artistId}`)
 }

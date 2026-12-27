@@ -5,9 +5,47 @@ import type { ArtistStatus } from './artist'
 
 // ─── 认证（auth.routes.ts） ───
 
+/** 多管理员角色（owner 由 admin_qq 唯一决定，其余 5 类可由站长授权） */
+export type AdminRole = 'owner' | 'sysadmin' | 'operator' | 'user_manager' | 'support' | 'observer'
+export type AssignableAdminRole = Exclude<AdminRole, 'owner'>
+
+export type AdminPermission =
+  | 'dashboard:read'
+  | 'artists:read'
+  | 'artists:manage'
+  | 'invites:manage'
+  | 'orders:read'
+  | 'delivery:read'
+  | 'delivery:reissue'
+  | 'reports:read'
+  | 'reports:resolve'
+  | 'content:moderate'
+  | 'content:manage'
+  | 'templates:manage'
+  | 'analytics:read'
+  | 'analytics:write'
+  | 'audit:read'
+  | 'system:health'
+  | 'system:health_export'
+  | 'system:config_read'
+  | 'system:site_info'
+  | 'system:recycle_bin'
+  | 'system:presets'
+  | 'roles:manage'
+  | 'owner:transfer'
+
+export interface AdminPrivacyScopes {
+  privateOrders: boolean
+  contacts: boolean
+  files: boolean
+}
+
 /** POST /auth/verify 响应 */
 export interface AuthVerifyResult {
   isAdmin: boolean
+  adminRole?: AdminRole | null
+  adminPermissions?: AdminPermission[]
+  adminPrivacy?: AdminPrivacyScopes | null
   artist: {
     id: number
     name: string
@@ -79,7 +117,12 @@ export interface PublicArtistDTO {
 }
 
 /** GET /auth/me、GET /artist/profile 等登录态接口的画师信息基座 */
-export type AuthMeResult = PublicArtistDTO & { isAdmin: boolean }
+export type AuthMeResult = PublicArtistDTO & {
+  isAdmin: boolean
+  adminRole?: AdminRole | null
+  adminPermissions?: AdminPermission[]
+  adminPrivacy?: AdminPrivacyScopes | null
+}
 
 /** POST /auth/logout 响应 */
 export interface LogoutResult {

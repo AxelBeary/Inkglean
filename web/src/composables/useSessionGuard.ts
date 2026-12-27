@@ -46,12 +46,20 @@ export function useSessionGuard() {
       }
       const previousAdmin = store.isAdmin
       const identityChanged = !store.loggedIn || !store.profile || !matches(store.profile)
+      const accessPatch = me.isAdmin
+        ? {
+            role: me.adminRole ?? null,
+            permissions: me.adminPermissions ?? [],
+            privacy: me.adminPrivacy ?? null
+          }
+        : null
       if (identityChanged) {
         // Replace the previous account before any private child route can mount.
         store.applySession(confirmed ?? { id: me.id, name: me.name, subdomain: me.subdomain, qqNumber: me.qq_number }, !!me.isAdmin, false)
       } else if (confirmed) {
         store.profile = confirmed
       }
+      store.setAdminAccess?.(accessPatch)
       store.finishSessionVerification()
       const serverAdmin = !!me.isAdmin
       if (!identityChanged && serverAdmin !== previousAdmin) {
@@ -59,9 +67,18 @@ export function useSessionGuard() {
         // 与路由守卫 U28(b) 同款口径——requiresAdmin 路由上提示并踢回画师首页（画师页本就有权停留）。
         store.setAdminFlag(serverAdmin)
       }
-      if (previousAdmin && !serverAdmin && router.currentRoute.value?.meta?.requiresAdmin) {
+      const curRoute = router.currentRoute.value
+      if (previousAdmin && !serverAdmin && curRoute?.meta?.requiresAdmin) {
         ElMessage.warning(i18n.global.t('router.insufficientPermission'))
         router.push({ name: 'ArtistDashboard' })
+      } else if (
+        serverAdmin
+        && curRoute?.meta?.adminPermission
+        && typeof store.hasAdminPermission === 'function'
+        && !store.hasAdminPermission(curRoute.meta.adminPermission as import('../api/types').AdminPermission)
+      ) {
+        ElMessage.warning(i18n.global.t('router.insufficientPermission'))
+        router.push({ name: 'AdminDashboard' })
       }
       return true
     } catch (err) {

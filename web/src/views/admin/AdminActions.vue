@@ -94,7 +94,8 @@ const ACTION_OPTIONS = [
   // B7-F0111：更换管理员留痕动作（对齐后端白名单新登记项）
   'admin_transfer',
   // R-2：导出动作自身的留痕（对齐后端白名单；不列出来就筛不到「谁导出过」）
-  'admin_actions_export', 'site_capabilities_set', 'site_preset_apply', 'site_config_reset', 'showcase_set'
+  'admin_actions_export', 'site_capabilities_set', 'site_preset_apply', 'site_config_reset',
+  'admin_role_grant', 'admin_role_update', 'admin_role_revoke', 'showcase_set'
 ] as const
 /** 对象类型取值（后端 writeAdminAction 实际写入的 target_type） */
 const TARGET_TYPE_OPTIONS = ['report', 'artwork', 'message', 'artist', 'deliverable', 'admin_action', 'site'] as const

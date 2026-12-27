@@ -67,7 +67,7 @@
         <el-switch
           v-else
           :aria-label="$t('showcaseNav.setting')" :model-value="directory === true"
-          :disabled="directory === null || updatingDirectory" :loading="directory === null || updatingDirectory"
+          :disabled="directory === null || updatingDirectory || !canEditPresets" :loading="directory === null || updatingDirectory"
           @change="changeDirectory"
         />
       </div>
@@ -84,10 +84,13 @@ import { clearDirectoryCache } from '../../composables/useDirectoryCapability'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { adminSiteInfoApi } from '../../api/index'
+import { useAdminPerm } from '../../composables/useAdminPerm'
 import type { SiteInfo } from '../../api/types'
 import SitePresetConfigCard from '../../components/admin/SitePresetConfigCard.vue'
 
 const { t } = useI18n()
+const { can } = useAdminPerm()
+const canEditPresets = computed(() => can('system:presets'))
 
 /** 四个字段长度上限与服务端一致（SITE_INFO_MAX_LENGTH = 120；超长由服务端 VALIDATION 兜底） */
 const MAX_LEN = 120

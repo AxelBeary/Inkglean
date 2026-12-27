@@ -1,4 +1,5 @@
 import { requireAuth, requireAdmin } from '../../shared/middleware/auth.js'
+import { redactGuestbookMessageForAdmin } from '../admin/admin-redaction.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
 import { clampInt } from '../../shared/validate.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
@@ -215,7 +216,7 @@ export default async function guestbookRoutes(fastify: FastifyInstance) {
     // 可选服务端行数上限（钳制 1-1000；非有限/非安全整数忽略不入 SQLite）
     const limit = /^\d+$/.test(query.limit ?? '') ? Number(query.limit) : NaN
     if (Number.isSafeInteger(limit) && limit >= 1) filters.limit = Math.min(limit, 1000)
-    return guestbookService.getAdminMessages(filters)
+    return guestbookService.getAdminMessages(filters).map(msg => redactGuestbookMessageForAdmin(msg, request.adminAccess))
   })
 
   /** DELETE /api/admin/messages/:id — 管理员强制删除（软删除）；走 removeContent，删除与 admin_actions 留痕同事务 */

@@ -4,6 +4,7 @@
 // ============================================
 import type { Artist, OrderDetail } from './entities.js'
 import type { ArtStyle, AddonTemplate } from '../features/pricing/style.service.js'
+import type { AdminAccessContext } from '../features/admin/admin-rbac.js'
 
 declare module 'fastify' {
   // F0161（已知类型局限，low）: 以下注入属性声明为必填是为免去 200+ 处调用点的非空断言，
@@ -15,6 +16,8 @@ declare module 'fastify' {
     artist: Artist
     /** 管理员标记（requireAdmin 后可用） */
     isAdmin?: boolean
+    /** 多管理员角色与隐私边界上下文（requireAdmin 后可用） */
+    adminAccess?: AdminAccessContext
     /** requireOwnOrder preHandler 挂载的订单对象 */
     order: OrderDetail
     /** requireExistingArtist preHandler 挂载的画师对象（admin 路由） */

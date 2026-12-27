@@ -3250,6 +3250,59 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       incomplete: 'Compliance information not filled in',
       emailInvalid: 'Invalid email format'
     },
+    roles: {
+      navLabel: 'Roles & access',
+      title: 'Multi-admin roles & permissions',
+      subtitle: 'Delegate admin work by role. Private commission text, contact details, and delivery files stay off by default unless explicitly granted by the site owner.',
+      boundaryNotice: 'Permission ceiling: the site owner identity cannot be altered or revoked here. Role grants, updates, and revocations take effect immediately and are recorded in the audit log.',
+      presetCatalogTitle: 'Preset roles',
+      membersTitle: 'Assigned admins',
+      refresh: 'Refresh',
+      addMember: 'Add admin',
+      addDialogTitle: 'Grant admin role',
+      editDialogTitle: 'Update role & privacy scopes',
+      memberLabel: 'Artist account (must have TOTP enabled)',
+      memberPlaceholder: 'Select an artist account',
+      roleLabel: 'Role',
+      privacySectionTitle: 'Sensitive data scopes (off by default)',
+      noteLabel: 'Note (optional)',
+      notePlaceholder: 'e.g. Weekend support rotation or showcase curation',
+      permissionCount: '{count} permissions',
+      ownerPinnedHint: 'The site owner holds full site authority. Use Transfer Admin in Artist Management to hand over ownership.',
+      emptyMembers: 'Only the site owner manages this site right now. Single-person sites do not need extra roles.',
+      revoke: 'Revoke',
+      revokeConfirm: 'Revoke admin role for "{name}"? Their admin access will end immediately.',
+      savedSuccess: 'Role updated and recorded in audit log',
+      revokedSuccess: 'Admin role revoked and recorded in audit log',
+      loadFailed: 'Failed to load admin roles',
+      saveFailed: 'Failed to save role changes',
+      roleNames: {
+        owner: 'Site owner',
+        sysadmin: 'Sysadmin',
+        operator: 'Operator',
+        user_manager: 'User manager',
+        support: 'Support',
+        observer: 'Observer'
+      },
+      roleDescs: {
+        owner: 'Manages role grants, site presets, critical settings, and ownership transfer with full site authority.',
+        sysadmin: 'Handles health checks, version status, analytics config, site info, and recycle bin without role or preset write access.',
+        operator: 'Manages announcements, curated showcase, greetings, templates, and report content moderation without delivery file access.',
+        user_manager: 'Handles artist onboarding, invite codes, status, and TOTP assistance without modifying admin accounts or site settings.',
+        support: 'Investigates orders and resolves reports. Private commissions and contacts are masked by default; file reissue requires file scope.',
+        observer: 'Read-only access to dashboard stats, health status, analytics summary, and masked audit logs. All write actions are blocked.'
+      },
+      privacy: {
+        privateOrders: 'Private order details',
+        contacts: 'Contacts & IPs',
+        files: 'Delivery files'
+      },
+      privacyHints: {
+        privateOrders: 'When off, commission descriptions and WIP paths stay hidden while status and totals remain visible.',
+        contacts: 'When off, artist/buyer QQ numbers, report emails, and forensic IPs are masked.',
+        files: 'Required before looking up customer deliverables by order number or reissuing download links.'
+      }
+    },
     siteConfig: {
       title: 'Site presets & capability center',
       subtitle: 'Switch site-level capability defaults in one click. Switching never alters existing artist accounts, memberships, or published showcase visibility.',
@@ -3710,6 +3763,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         site_capabilities_set: 'Update site capabilities',
         site_preset_apply: 'Apply site preset',
         site_config_reset: 'Reset site defaults',
+        admin_role_grant: 'Grant admin role',
+        admin_role_update: 'Update admin role',
+        admin_role_revoke: 'Revoke admin role',
         showcase_set: 'Update artist showcase'
       },
       targetType: {

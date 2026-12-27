@@ -3268,6 +3268,59 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       incomplete: '合规信息未填写',
       emailInvalid: '邮箱格式不正确'
     },
+    roles: {
+      navLabel: '角色与权限',
+      title: '多管理员角色与权限',
+      subtitle: '按职责分工授予管理权限，私稿内容、联系方式与交付文件三条敏感范围默认关闭，需由站点所有者单独开启。',
+      boundaryNotice: '权限上限：站点所有者权限由系统固定标识决定，不可在此修改或撤销；任何已授权角色的权限变更与撤销实时生效，并写入管理留痕。',
+      presetCatalogTitle: '六类角色分工',
+      membersTitle: '当前管理员成员',
+      refresh: '刷新',
+      addMember: '添加管理员',
+      addDialogTitle: '授予管理员角色',
+      editDialogTitle: '调整角色与隐私范围',
+      memberLabel: '选择画师账号（需已完成动态口令绑定）',
+      memberPlaceholder: '请选择要授权的画师',
+      roleLabel: '角色分工',
+      privacySectionTitle: '敏感数据独立授权（默认全关）',
+      noteLabel: '分工备注（可选）',
+      notePlaceholder: '例如：日常客服协助、首页精选维护',
+      permissionCount: '{count} 项权限',
+      ownerPinnedHint: '站点所有者拥有全站最高权限，如需交接请前往画师管理使用更换管理员功能。',
+      emptyMembers: '当前仅站点所有者一人管理本站。小站可继续保持单人管理，需要分工时再按需授权。',
+      revoke: '撤销权限',
+      revokeConfirm: '确认撤销「{name}」的管理员角色吗？撤销后对方将立即失去管理后台访问权限。',
+      savedSuccess: '角色配置已生效并记入留痕',
+      revokedSuccess: '管理员权限已撤销并记入留痕',
+      loadFailed: '角色列表加载失败',
+      saveFailed: '角色保存失败',
+      roleNames: {
+        owner: '站点所有者',
+        sysadmin: '系统管理员',
+        operator: '运营',
+        user_manager: '用户管理',
+        support: '客服',
+        observer: '只读查看员'
+      },
+      roleDescs: {
+        owner: '负责角色授权、站点形态切换、关键配置与站长交接，拥有全站最高权限。',
+        sysadmin: '负责系统自检、版本查看、埋点配置、站方信息与回收站，不可修改角色授权与站点预设。',
+        operator: '负责平台公告、门户精选、问候语与特别日、模板维护与举报内容下架，不接触交付文件。',
+        user_manager: '负责画师入驻建号、邀请码签发、画师状态与安全协助，不可操作管理员账号或修改站点配置。',
+        support: '按问题查询订单与举报并标记处理，私稿与联系方式默认脱敏，补发交付需单独开启文件授权。',
+        observer: '仅可查看统计概览、自检状态、埋点汇总与脱敏后的留痕列表，所有写操作均不可执行。'
+      },
+      privacy: {
+        privateOrders: '私稿详情明文',
+        contacts: '联系方式与 IP 明文',
+        files: '交付文件与补发'
+      },
+      privacyHints: {
+        privateOrders: '关闭时，订单需求正文与过程图路径自动隐藏，仅保留进度与金额汇总。',
+        contacts: '关闭时，画师与买家的 QQ、举报联系邮箱及操作 IP 均按脱敏形式展示。',
+        files: '仅开启后才允许按单号查询客户交付文件列表或补发一次性下载链接。'
+      }
+    },
     siteConfig: {
       title: '站点预设与能力配置',
       subtitle: '按站点形态一键切换默认能力。切换仅影响站点开关，不会改动已有画师账号、成员资格或已发布橱窗的公开范围。',
@@ -3730,6 +3783,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
         site_capabilities_set: '设置站点能力',
         site_preset_apply: '应用站点预设',
         site_config_reset: '恢复站点默认配置',
+        admin_role_grant: '授予管理员角色',
+        admin_role_update: '调整管理员角色',
+        admin_role_revoke: '撤销管理员角色',
         showcase_set: '设置画师橱窗'
       },
       targetType: {
