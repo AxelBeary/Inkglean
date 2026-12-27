@@ -19,16 +19,18 @@
         </button>
       </div>
       <div aria-live="polite">
-        <div v-if="intent" class="ob-notice">
-          <p>{{ $t('onboarding.publicNotice') }}</p>
-          <p v-if="intent === 'showcase'">{{ $t('onboarding.showcaseNotice') }}</p>
-          <ul v-else>
-            <li>{{ artworkDone ? '✓' : '○' }} {{ $t('onboarding.taskArtwork') }}</li>
-            <li>{{ tierDone ? '✓' : '○' }} {{ $t('onboarding.taskTier') }}</li>
-          </ul>
-          <router-link v-if="intent === 'shop'" to="/tiers">{{ $t('onboarding.confirmShop') }}</router-link>
-          <router-link v-else to="/artworks">{{ $t('onboarding.confirmShowcase') }}</router-link>
-        </div>
+        <Transition name="ob-expand">
+          <div v-if="intent" class="ob-notice">
+            <p>{{ $t('onboarding.publicNotice') }}</p>
+            <p v-if="intent === 'showcase'">{{ $t('onboarding.showcaseNotice') }}</p>
+            <ul v-else>
+              <li>{{ artworkDone ? '✓' : '○' }} {{ $t('onboarding.taskArtwork') }}</li>
+              <li>{{ tierDone ? '✓' : '○' }} {{ $t('onboarding.taskTier') }}</li>
+            </ul>
+            <router-link v-if="intent === 'shop'" to="/tiers">{{ $t('onboarding.confirmShop') }}</router-link>
+            <router-link v-else to="/artworks">{{ $t('onboarding.confirmShowcase') }}</router-link>
+          </div>
+        </Transition>
       </div>
       <div class="ob-tools">
         <button type="button" class="ob-demo-btn" @click="openDemoOrder">{{ $t('menu.demoOrder') }}</button>
@@ -157,12 +159,27 @@ button, a {
 .ob-notice { margin-top: 12px; padding: 12px 16px 4px; background: var(--hq-t); border-radius: var(--r-m); }
 .ob-notice ul { margin: 8px 0 0; padding: 0; list-style: none; }
 .ob-notice a { font-weight: 600; text-decoration: underline; }
+.ob-expand-enter-active,
+.ob-expand-leave-active {
+  transition: opacity var(--dur-mid, 0.25s) var(--ease-out, cubic-bezier(.22, 1, .36, 1)),
+    transform var(--dur-mid, 0.25s) var(--ease-out, cubic-bezier(.22, 1, .36, 1));
+}
+.ob-expand-enter-from,
+.ob-expand-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
 .ob-tools { margin-top: 8px; column-gap: 16px; row-gap: 0; font-size: .93em; }
 .ob-tools button { color: var(--ink2); }
 .ob-tools button:hover, .ob-retry { text-decoration: underline; }
 .ob-retry { margin-inline-start: 12px; }
 button:disabled { opacity: .65; cursor: wait; }
 :is(button, a):focus-visible { outline: 2px solid var(--hq); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .ob-expand-enter-active, .ob-expand-leave-active { transition: none; }
+}
+:global(html[data-reduce-motion]) .ob-expand-enter-active,
+:global(html[data-reduce-motion]) .ob-expand-leave-active { transition: none; }
 @media (max-width: 600px) {
   .onboarding-card { padding: 16px 16px 8px; }
   .ob-actions > * { flex: 1 1 40%; padding-inline: 8px; }

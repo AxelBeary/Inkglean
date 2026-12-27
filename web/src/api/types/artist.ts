@@ -104,11 +104,18 @@ export interface ShowcaseConfig {
   updatedAt?: string
 }
 
+export interface ShowcaseHistoryEntry {
+  id: string
+  publishedAt: string
+  config: ShowcaseConfig
+}
+
 export interface ArtistShowcaseState {
   revision: string
   published: ShowcaseConfig | null
   draft: ShowcaseConfig | null
   hasDraft: boolean
+  history?: ShowcaseHistoryEntry[]
 }
 
 /** GET /artists/:subdomain 响应（hidden 最小形状 | 完整形状） */

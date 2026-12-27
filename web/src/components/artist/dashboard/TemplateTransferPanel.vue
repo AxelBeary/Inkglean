@@ -226,6 +226,8 @@ const changeRows = computed<ChangeRow[]>(() => {
   if (s?.templateId) rows.push({ key: 'templateId', label: t('templateTransfer.fieldTemplate'), value: s.templateId })
   if (s?.paletteId) rows.push({ key: 'paletteId', label: t('templateTransfer.fieldPalette'), value: s.paletteId })
   if (s?.accentColor) rows.push({ key: 'accentColor', label: t('templateTransfer.fieldAccent'), value: s.accentColor })
+  if (s?.skeleton) rows.push({ key: 'skeleton', label: t('templateTransfer.fieldSkeleton'), value: s.skeleton })
+  if (s?.blocks) rows.push({ key: 'blocks', label: t('templateTransfer.fieldBlocks'), value: t('templateTransfer.valueBlocks', { n: s.blocks.length }) })
   return rows
 })
 

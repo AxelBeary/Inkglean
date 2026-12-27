@@ -84,7 +84,56 @@ export default {
     published: '已发布到线上主页',
     discarded: '已放弃草稿并恢复线上版本',
     saveFailed: '保存失败，请重试',
-    publishFailed: '发布失败，请重试'
+    publishFailed: '发布失败，请重试',
+    conflictWarning: '检测到其他窗口已更新门面配置，请先重新加载最新内容再保存。',
+    accentLabel: '强调色',
+    accentDefault: '跟随主题',
+    viewportLabel: '预览视口',
+    viewportDesktop: '桌面视角',
+    viewportMobile: '手机视角',
+    mobileFrameHint: '手机预览模式（390px 宽度）',
+    historyLabel: '发布历史',
+    historyCount: '历史版本（{n}）',
+    historyEmpty: '暂无历史发布记录',
+    historyRestore: '恢复为草稿',
+    historyRestored: '已将历史版本恢复为新草稿，线上主页暂未变动',
+    chapterNavLabel: '门面章节导航',
+    inlineEditIntro: '编辑头像与简介',
+    inlineEditGallery: '管理作品画廊',
+    inlineEditPricing: '编辑画风与报价',
+    inlineEditContact: '编辑约稿须知',
+    inlineEditGuestbook: '管理公开留言',
+    dragHint: '支持拖拽或按键调整顺序'
+  },
+  publicStatus: {
+    pageTitle: '服务状态',
+    subtitle: '实时查看主页、下单、查单、上传与交付五条核心功能状态，不展示任何个人订单或内部信息。',
+    adminEntryHint: '对外展示五条核心功能可用状态，不包含个人订单或服务器内部细节',
+    openPage: '打开公开状态页',
+    refresh: '重新检测',
+    checkedAt: '检测时间：{time}',
+    servicesLabel: '核心功能状态',
+    unreachableTitle: '暂时无法连接服务状态接口',
+    unreachableDesc: '服务可能正在维护或网络波动，请稍后重试。',
+    scopeNote: '说明：本页数据来自站内只读自检，仅显示当前节点各功能是否正常响应，不替代独立站外监测。',
+    overall: {
+      operational: '全部核心功能正常',
+      degraded: '部分功能状态受限',
+      outage: '部分核心功能异常'
+    },
+    state: {
+      operational: '正常',
+      degraded: '受限',
+      outage: '异常',
+      disabled: '已关闭'
+    },
+    services: {
+      showcase: { name: '画师主页与目录', desc: '公开橱窗展示、作品浏览与画师发现' },
+      order: { name: '自助下单', desc: '画风选择、报价计算与提交约稿' },
+      track: { name: '免注册查单', desc: '进度查询、排期与交付日期记录' },
+      upload: { name: '图片上传', desc: '参考图与过程稿写入及存储空间检查' },
+      delivery: { name: '稿件交付', desc: '完稿文件读取与交付链接访问' }
+    }
   },
   errors: {
     LEGAL_UPDATED: '协议已更新，请阅读并重新同意后再提交。',
@@ -3218,6 +3267,57 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       loadFailed: '站方信息加载失败',
       incomplete: '合规信息未填写',
       emailInvalid: '邮箱格式不正确'
+    },
+    siteConfig: {
+      title: '站点预设与能力配置',
+      subtitle: '按站点形态一键切换默认能力。切换仅影响站点开关，不会改动已有画师账号、成员资格或已发布橱窗的公开范围。',
+      loadFailed: '站点配置加载失败',
+      currentPreset: '当前形态：{name}',
+      presetCustom: '自定义组合',
+      presets: {
+        personal: {
+          name: '个人站',
+          desc: '聚焦个人作品展示，关闭站内逛逛目录、邀请入驻与匿名统计采集'
+        },
+        studio: {
+          name: '工作室',
+          desc: '展示本站成员目录并开启邀请入驻，默认隐藏画师统计面板'
+        },
+        platform: {
+          name: '多画师平台',
+          desc: '开放全站画师目录与邀请入驻，开启匿名统计与画师统计面板'
+        }
+      },
+      previewTitle: '即将调整的站点能力',
+      previewSafeNote: '安全边界：不会改变现有画师成员资格、角色归属或已发布橱窗的公开状态。',
+      previewNoChange: '当前站点能力已与该预设完全一致。',
+      confirmApply: '确认应用预设',
+      cancelPreview: '取消',
+      applied: '站点预设已生效',
+      resetBtn: '恢复默认配置',
+      resetConfirm: '将站点目录、入驻方式与统计开关恢复为系统默认值？现有画师与订单数据不受影响。',
+      resetDone: '已恢复站点默认配置',
+      applyFailed: '保存站点配置失败，请重试',
+      colSetting: '配置项',
+      colCurrent: '当前值',
+      colDefault: '默认值',
+      colTiming: '生效时机',
+      timingImmediate: '即时生效',
+      fields: {
+        directoryEnabled: '站内画师目录（逛逛）',
+        onboardingMode: '成员入驻方式',
+        statsMode: '匿名统计采集',
+        statsEnabled: '画师统计面板'
+      },
+      values: {
+        enabled: '开启',
+        disabled: '关闭',
+        invite: '邀请码入驻',
+        manual: '仅站长建号',
+        statsOff: '停用采集',
+        statsHidden: '采集但对画师隐藏',
+        statsOn: '采集并对画师开放'
+      }
     }
   },
   setup: {
@@ -3628,6 +3728,8 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
         // R-2：导出动作自身的留痕词条
         admin_actions_export: '导出留痕',
         site_capabilities_set: '设置站点能力',
+        site_preset_apply: '应用站点预设',
+        site_config_reset: '恢复站点默认配置',
         showcase_set: '设置画师橱窗'
       },
       targetType: {
@@ -4133,11 +4235,15 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     fieldTemplate: '主页模板',
     fieldPalette: '主页配色',
     fieldAccent: '强调色',
+    fieldSkeleton: '门面骨架',
+    fieldBlocks: '门面模块',
     valueNone: '无',
     valueHalf: '半行',
     valueFull: '整行',
     valueAll: '全部',
     valueRows: '{n} 行',
+    valueBlocks: '{n} 个模块',
+    showcaseDraftApplied: '模板已导入：门面结构已存入草稿，线上主页暂未变动',
     errorTooLarge: '内容超过 64KB 上限，已拒绝解析。',
     errorInvalidJson: '不是合法的 JSON 文本，请检查后重试。',
     errorNotObject: '顶层必须是 JSON 对象，已拒绝。',

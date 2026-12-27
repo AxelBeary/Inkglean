@@ -95,6 +95,7 @@ import { migration as v88 } from './v88-artist-showcase.js'
 import { migration as v89 } from './v89-artist-exposure-daily.js'
 import { migration as v90 } from './v90-order-timezone-and-date-events.js'
 import { migration as v91 } from './v91-artists-showcase-draft.js'
+import { migration as v92 } from './v92-artists-showcase-history.js'
 
 export const MIGRATIONS: Migration[] = [
   v01, v02, v03, v04, v05, v06, v07, v08, v09, v10,
@@ -143,6 +144,8 @@ export const MIGRATIONS: Migration[] = [
   v90,
   // REQ-045 Wave 5：画师门面草稿 / 已发布双态隔离（v91）
   v91,
+  // REQ-045 Wave 6：画师门面发布历史快照（v92）
+  v92,
 ]
 
 // 升序唯一性断言（构建期简单校验）：version 必须严格递增，重复/乱序直接抛错

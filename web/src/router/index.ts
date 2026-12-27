@@ -51,6 +51,8 @@ const routes: RouteRecordRaw[] = [
   // REQ-042: 合规静态页（隐私政策 / 服务条款，页脚可达）
   { path: '/privacy', name: 'PrivacyPolicy', component: () => import('../views/client/LegalDoc.vue'), meta: { titleKey: 'compliance.privacy.pageTitle' } },
   { path: '/terms', name: 'TermsOfService', component: () => import('../views/client/LegalDoc.vue'), meta: { titleKey: 'compliance.terms.pageTitle' } },
+  // REQ-045 §7 / T22: 公开服务状态页（只读功能级探针，不含任何隐私或内部细节）
+  { path: '/status', name: 'PublicStatus', component: () => import('../views/client/PublicStatusPage.vue'), meta: { titleKey: 'publicStatus.pageTitle' } },
   // B5：全部画师目录（/ → /artists → /artist/:subdomain，到此为止，不做第三级）。
   // 搜索与状态筛选走 query（?q=&status=），预览走 hash（#peek=slug）——两者都由页面自己读写，
   // 刷新/分享/浏览器后退都靠 URL 原样还原（这条是返回契约的基础，见 views/client/ArtistDirectory.vue）。

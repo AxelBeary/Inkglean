@@ -82,6 +82,8 @@ CREATE TABLE IF NOT EXISTS artists (
   -- REQ-045 Wave 5（v91）: 画师门面草稿 / 已发布双态隔离 JSON
   showcase_published TEXT DEFAULT NULL,
   showcase_draft TEXT DEFAULT NULL,
+  -- REQ-045 Wave 6（v92）: 画师门面发布历史快照 JSON（上限 10 条，用于恢复为新草稿）
+  showcase_history TEXT DEFAULT NULL,
   created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 

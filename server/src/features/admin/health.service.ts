@@ -239,6 +239,7 @@ function checkBackup(): HealthCheckResult {
       detail: {
         ...base,
         state: stale ? 'stale' : 'ok',
+        restoreVerified: false,
         latestFile: latest.file,
         latestPath: join(latest.dir, latest.file),
         latestTime: new Date(latest.time).toISOString(),

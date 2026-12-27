@@ -260,4 +260,19 @@ describe('BlockEditorControlsProto 组件（REQ-045 I10）', () => {
     expect(w.findAll('.be-btn--remove')[0].text()).toBe(p.remove)
     w.unmount()
   })
+
+  it('拖拽卡片调序与按钮/键盘共用同一撤销栈与顺序引擎', async () => {
+    const w = mountEditor(fixedBlocks())
+    const cards = w.findAll('.be-card')
+    expect(w.findAll('.be-card-title').map(c => c.text())).toEqual(['门面简介', '作品墙', '价目表'])
+
+    await cards[2].trigger('dragstart')
+    await cards[0].trigger('dragover')
+    await cards[0].trigger('drop')
+    expect(w.findAll('.be-card-title').map(c => c.text())).toEqual(['价目表', '门面简介', '作品墙'])
+
+    await w.get('.be-btn--undo').trigger('click')
+    expect(w.findAll('.be-card-title').map(c => c.text())).toEqual(['门面简介', '作品墙', '价目表'])
+    w.unmount()
+  })
 })

@@ -2,7 +2,7 @@ import { computed, onMounted, onUnmounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { artistApi } from '../api/index'
-import type { ArtistShowcaseState, ShowcaseConfig } from '../api/types'
+import type { ArtistShowcaseState, ShowcaseConfig, ShowcaseHistoryEntry } from '../api/types'
 import { captureSession } from '../api/modules/session-ownership'
 import { createDefaultBlocks } from '../components/client/showcase-preview/editor-controls/blockEditorModel'
 
@@ -35,6 +35,7 @@ export function useShowcaseEditor(defaults: () => Partial<ShowcaseConfig> = () =
   const { t } = useI18n()
   const config = ref<ShowcaseConfig>(editorConfig(null, defaults()))
   const hasDraft = ref(false)
+  const history = ref<ShowcaseHistoryEntry[]>([])
   const loading = ref(true)
   const ready = ref(false)
   const busy = ref(false)
@@ -52,6 +53,7 @@ export function useShowcaseEditor(defaults: () => Partial<ShowcaseConfig> = () =
     config.value = editorConfig(state.draft ?? state.published, defaults())
     baseline.value = JSON.stringify(config.value)
     hasDraft.value = state.hasDraft
+    history.value = state.history ?? []
     revision.value = state.revision
     ready.value = true
     error.value = null
@@ -80,7 +82,7 @@ export function useShowcaseEditor(defaults: () => Partial<ShowcaseConfig> = () =
     if (editable.value && loadedSession?.sameWorkbench()) config.value = copyConfig({ ...config.value, ...patch })
   }
 
-  async function write(action: 'save' | 'publish' | 'discard'): Promise<ArtistShowcaseState | null> {
+  async function write(action: 'save' | 'publish' | 'discard' | 'restore', historyId?: string): Promise<ArtistShowcaseState | null> {
     if (!editable.value) return null
     if (!loadedSession?.sameWorkbench()) {
       ready.value = false
@@ -97,11 +99,19 @@ export function useShowcaseEditor(defaults: () => Partial<ShowcaseConfig> = () =
         ? await artistApi.saveShowcaseDraft(payload, revision.value)
         : action === 'publish'
           ? await artistApi.publishShowcase(payload, revision.value)
-          : await artistApi.discardShowcaseDraft(revision.value)
+          : action === 'restore'
+            ? await artistApi.restoreShowcaseHistory(historyId ?? '', revision.value)
+            : await artistApi.discardShowcaseDraft(revision.value)
       if (disposed || id !== request || !session.sameWorkbench()) return null
       applyState(state)
-      ElMessage.success(t(action === 'save' ? 'showcaseEditor.draftSaved'
-        : action === 'publish' ? 'showcaseEditor.published' : 'showcaseEditor.discarded'))
+      const toastKey = action === 'save'
+        ? 'showcaseEditor.draftSaved'
+        : action === 'publish'
+          ? 'showcaseEditor.published'
+          : action === 'restore'
+            ? 'showcaseEditor.historyRestored'
+            : 'showcaseEditor.discarded'
+      ElMessage.success(t(toastKey))
       return state
     } catch (cause) {
       if (disposed || id !== request || !session.sameWorkbench()) return null
@@ -117,10 +127,11 @@ export function useShowcaseEditor(defaults: () => Partial<ShowcaseConfig> = () =
   onUnmounted(() => { disposed = true; ++request })
 
   return {
-    config, hasDraft, loading, busy, ready, error, dirty, editable, preview,
+    config, hasDraft, history, loading, busy, ready, error, dirty, editable, preview,
     load, update,
     saveDraft: () => write('save'),
     publish: () => write('publish'),
-    discard: () => write('discard')
+    discard: () => write('discard'),
+    restoreHistory: (historyId: string) => write('restore', historyId)
   }
 }

@@ -72,17 +72,20 @@
         />
       </div>
     </div>
+
+    <SitePresetConfigCard ref="siteConfigCard" @updated="onSiteConfigUpdated" />
   </div>
 </template>
 
 <script setup lang="ts">
 import { reactive, ref, computed, onMounted } from 'vue'
-import { siteCapabilitiesApi } from '../../api/modules/site-capabilities'
+import { siteCapabilitiesApi, type SiteConfigSnapshot } from '../../api/modules/site-capabilities'
 import { clearDirectoryCache } from '../../composables/useDirectoryCapability'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { adminSiteInfoApi } from '../../api/index'
 import type { SiteInfo } from '../../api/types'
+import SitePresetConfigCard from '../../components/admin/SitePresetConfigCard.vue'
 
 const { t } = useI18n()
 
@@ -154,9 +157,15 @@ async function save() {
   }
 }
 
+const siteConfigCard = ref<InstanceType<typeof SitePresetConfigCard> | null>(null)
 const directory = ref<boolean | null>(null)
 const directoryFailed = ref(false)
 const updatingDirectory = ref(false)
+
+function onSiteConfigUpdated(snapshot: SiteConfigSnapshot) {
+  directory.value = snapshot.values.directoryEnabled
+  if (!snapshot.values.directoryEnabled) clearDirectoryCache()
+}
 
 async function loadDirectory() {
   directoryFailed.value = false
@@ -182,6 +191,7 @@ async function changeDirectory(next: unknown) {
     if (result.directoryEnabled !== next) throw new Error()
     directory.value = next
     if (!next) clearDirectoryCache()
+    void siteConfigCard.value?.reload()
     ElMessage.success(t('admin.siteInfo.saved'))
   } catch {
     ElMessage.error(t('showcaseNav.saveFailed'))

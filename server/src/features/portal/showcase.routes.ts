@@ -1,20 +1,15 @@
 import * as showcaseService from './showcase.service.js'
 import { getSiteCapabilities } from './site-capabilities.service.js'
+import { getPublicStatusSnapshot } from '../admin/business-probes.service.js'
 import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import type { FastifyInstance } from 'fastify'
 
 // ============================================
-// 门户展示位公开读（v88）
+// 门户展示位与公开能力/服务状态读（v88 / REQ-045 Wave 7）
 //
-// GET /api/public/showcase —— 首页展示位（编辑精选，管理员手工排序）
-//
-// 为什么单开一个 public 端点而不并进 GET /api/artists：
-//   目录端点是「全量在册画师」，展示位是「管理员挑过的一小撮且有次序」——
-//   两者过滤口径相同但语义不同；合并会让目录端点带上排序位概念，
-//   而目录页（/artists）并不需要、也不该被展示位编排影响。
-//
-// 精选列表沿用公开读端点的 30 次/分钟/IP。
-// 本端点无任何写路径（管理端编排在 admin-showcase.routes.ts，那里受 requireAdmin + step-up）。
+// GET /api/public/capabilities —— 站点公开能力开关（目录开关）
+// GET /api/public/status       —— 公开服务状态（5 条无副作用探针，零隐私与内部细节）
+// GET /api/public/showcase     —— 首页展示位（编辑精选，管理员手工排序）
 // ============================================
 
 // 导航需实时核验单个布尔值。共享出口六人每十秒各查一次需 36 次/分钟，另留 24 次给切页和恢复标签页。
@@ -25,6 +20,17 @@ export default async function showcaseRoutes(fastify: FastifyInstance) {
     reply.header('Cache-Control', 'no-store')
     guardRateLimit(`public-capabilities:${request.ip}`, CAPABILITIES_RATE_LIMIT_PER_MINUTE, 60_000)
     return getSiteCapabilities()
+  })
+
+  /**
+   * GET /api/public/status
+   * REQ-045 §7 / T22：公开服务状态页只读接口，仅返回功能级可用状态与耗时，
+   * 绝不暴露个人订单、画师信息、路径或环境变量，并明确标注 source='in-app-probe'。
+   */
+  fastify.get('/api/public/status', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store')
+    guardRateLimit(`public-status:${request.ip}`, 30, 60_000)
+    return getPublicStatusSnapshot()
   })
 
   /**

@@ -48,6 +48,8 @@ export const artistApi = {
     postJson('/artist/showcase/publish', config ?? {}, { headers: revision ? { 'If-Match': revision } : undefined }),
   discardShowcaseDraft: (revision?: string): Promise<import('../types').ArtistShowcaseState> =>
     deleteJson('/artist/showcase/draft', { headers: revision ? { 'If-Match': revision } : undefined }),
+  restoreShowcaseHistory: (historyId: string, revision?: string): Promise<import('../types').ArtistShowcaseState> =>
+    postJson(`/artist/showcase/history/${encodeURIComponent(historyId)}/restore`, {}, { headers: revision ? { 'If-Match': revision } : undefined }),
   // H-3: 桌面端登录设备账本（本人视角清单 + 撕账移除；404 = 设备不存在或已被移除）
   getMyDevices: (): Promise<import('../types').DesktopDevicesResult> => getJson('/artist/devices'),
   revokeMyDevice: (deviceId: number): Promise<{ success: boolean }> => deleteJson(`/artist/devices/${deviceId}`),

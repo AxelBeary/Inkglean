@@ -422,9 +422,10 @@ describe('审计批 F-6: DDL 双事实源一致性（完整 schema vs v1 起步 
     // 画师悄悄话（B7）的 v89（artist_exposure_daily）→ 89。
     // REQ-045 W7A 的 v90（order_timezone_and_date_events，订单时区+三轨日期+日期历史）→ 90。
     // REQ-045 Wave 5 的 v91（artists_showcase_draft，画师门面草稿/已发布双态隔离）→ 91。
-    // 条数 = 链尾版本号 = 91。
+    // REQ-045 Wave 6 的 v92（artists_showcase_history，画师门面发布历史快照）→ 92。
+    // 条数 = 链尾版本号 = 92。
     // 再加迁移时本条须同步重算——不要跳过、不要删，这条是真防线。
-    expect(MIGRATIONS.length).toBe(91)
+    expect(MIGRATIONS.length).toBe(92)
     database.close()
   })
 })

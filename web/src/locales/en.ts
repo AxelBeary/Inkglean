@@ -82,7 +82,56 @@ export default {
     published: 'Published to live storefront',
     discarded: 'Draft discarded and reverted to live version',
     saveFailed: 'Failed to save, please try again',
-    publishFailed: 'Failed to publish, please try again'
+    publishFailed: 'Failed to publish, please try again',
+    conflictWarning: 'Another window updated your storefront. Reload the latest state before saving.',
+    accentLabel: 'Accent color',
+    accentDefault: 'Theme default',
+    viewportLabel: 'Preview viewport',
+    viewportDesktop: 'Desktop',
+    viewportMobile: 'Mobile',
+    mobileFrameHint: 'Mobile preview (390px frame)',
+    historyLabel: 'Publish history',
+    historyCount: 'History ({n})',
+    historyEmpty: 'No published snapshots yet',
+    historyRestore: 'Restore as draft',
+    historyRestored: 'Snapshot restored into draft. Your live storefront has not changed.',
+    chapterNavLabel: 'Storefront section navigation',
+    inlineEditIntro: 'Edit avatar & bio',
+    inlineEditGallery: 'Manage gallery',
+    inlineEditPricing: 'Edit styles & pricing',
+    inlineEditContact: 'Edit rules & info',
+    inlineEditGuestbook: 'Manage guestbook',
+    dragHint: 'Drag cards or use buttons/keys to reorder'
+  },
+  publicStatus: {
+    pageTitle: 'Service Status',
+    subtitle: 'Live read-only availability across storefront, ordering, tracking, uploads, and delivery. No personal orders or internal details are exposed.',
+    adminEntryHint: 'Public-facing availability view for the 5 core user flows without exposing private data',
+    openPage: 'Open public status page',
+    refresh: 'Recheck',
+    checkedAt: 'Checked at {time}',
+    servicesLabel: 'Core service probes',
+    unreachableTitle: 'Unable to reach the status endpoint',
+    unreachableDesc: 'The service may be under maintenance or unreachable right now. Please try again shortly.',
+    scopeNote: 'Note: this page reflects read-only in-app self-probes for this node and does not replace independent external uptime monitoring.',
+    overall: {
+      operational: 'All core services operational',
+      degraded: 'Some capabilities degraded',
+      outage: 'Service disruption detected'
+    },
+    state: {
+      operational: 'Operational',
+      degraded: 'Degraded',
+      outage: 'Outage',
+      disabled: 'Disabled'
+    },
+    services: {
+      showcase: { name: 'Storefront & directory', desc: 'Public artist pages, gallery browsing, and directory' },
+      order: { name: 'Commission ordering', desc: 'Style selection, pricing, and order submission' },
+      track: { name: 'Order tracking', desc: 'Guest order status, queue, and delivery dates' },
+      upload: { name: 'Image uploads', desc: 'Reference and WIP upload storage availability' },
+      delivery: { name: 'Deliverables', desc: 'Final artwork storage and download readiness' }
+    }
   },
   errors: {
     LEGAL_UPDATED: 'The terms have changed. Please review and accept them again before submitting.',
@@ -3200,6 +3249,57 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       loadFailed: 'Failed to load site information',
       incomplete: 'Compliance information not filled in',
       emailInvalid: 'Invalid email format'
+    },
+    siteConfig: {
+      title: 'Site presets & capability center',
+      subtitle: 'Switch site-level capability defaults in one click. Switching never alters existing artist accounts, memberships, or published showcase visibility.',
+      loadFailed: 'Failed to load site configuration',
+      currentPreset: 'Current preset: {name}',
+      presetCustom: 'Custom setup',
+      presets: {
+        personal: {
+          name: 'Personal site',
+          desc: 'Focus on a personal studio: disables directory browsing, invite sign-up, and analytics collection'
+        },
+        studio: {
+          name: 'Studio',
+          desc: 'Enables member directory and invite sign-up while keeping artist analytics hidden by default'
+        },
+        platform: {
+          name: 'Multi-artist platform',
+          desc: 'Enables public directory, invite sign-up, anonymous analytics collection, and artist stats panel'
+        }
+      },
+      previewTitle: 'Planned capability changes',
+      previewSafeNote: 'Safety boundary: existing artist memberships, accounts, and published storefront visibility remain untouched.',
+      previewNoChange: 'Current site capabilities already match this preset.',
+      confirmApply: 'Apply preset',
+      cancelPreview: 'Cancel',
+      applied: 'Site preset applied',
+      resetBtn: 'Reset to defaults',
+      resetConfirm: 'Reset directory, onboarding, and analytics switches to system defaults? Existing artists and orders will not be affected.',
+      resetDone: 'Site configuration reset to defaults',
+      applyFailed: 'Failed to update site configuration, please try again',
+      colSetting: 'Setting',
+      colCurrent: 'Current',
+      colDefault: 'Default',
+      colTiming: 'Effective',
+      timingImmediate: 'Immediate',
+      fields: {
+        directoryEnabled: 'Artist directory',
+        onboardingMode: 'Artist onboarding',
+        statsMode: 'Analytics collection',
+        statsEnabled: 'Artist stats panel'
+      },
+      values: {
+        enabled: 'Enabled',
+        disabled: 'Disabled',
+        invite: 'Invite code',
+        manual: 'Admin only',
+        statsOff: 'Collection off',
+        statsHidden: 'Collect (hidden from artists)',
+        statsOn: 'Collect & show to artists'
+      }
     }
   },
   setup: {
@@ -3608,6 +3708,8 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
         // R-2: label for the export action's own trail entry
         admin_actions_export: 'Export trail',
         site_capabilities_set: 'Update site capabilities',
+        site_preset_apply: 'Apply site preset',
+        site_config_reset: 'Reset site defaults',
         showcase_set: 'Update artist showcase'
       },
       targetType: {
@@ -4223,11 +4325,15 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     fieldTemplate: 'Home template',
     fieldPalette: 'Home palette',
     fieldAccent: 'Accent color',
+    fieldSkeleton: 'Storefront skeleton',
+    fieldBlocks: 'Storefront blocks',
     valueNone: 'None',
     valueHalf: 'Half',
     valueFull: 'Full',
     valueAll: 'All',
     valueRows: '{n} rows',
+    valueBlocks: '{n} blocks',
+    showcaseDraftApplied: 'Template imported: storefront layout saved to draft without changing your live page',
     errorTooLarge: 'Content exceeds the 64KB limit; parsing refused.',
     errorInvalidJson: 'Not valid JSON text. Please check and retry.',
     errorNotObject: 'Top level must be a JSON object; refused.',
