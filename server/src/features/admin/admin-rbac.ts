@@ -363,6 +363,40 @@ export function resolveAdminAccess(artist: Pick<Artist, 'id' | 'qq_number'> | nu
   }
 }
 
+/** 批量解析画师列表的管理角色（仅 2 次 SQL 查询，避免列表接口出现 2N 次 N+1 查询） */
+export function resolveAdminRolesBatch(
+  artists: ReadonlyArray<Pick<Artist, 'id' | 'qq_number'>>
+): Map<number, AdminRole> {
+  const result = new Map<number, AdminRole>()
+  if (artists.length === 0) return result
+
+  const adminQqRow = db.prepare("SELECT value FROM platform_config WHERE key = 'admin_qq'")
+    .get() as { value: string | null } | undefined
+  const adminQq = (adminQqRow?.value ?? '').trim()
+
+  const roleByArtistId = new Map<number, AssignableAdminRole>()
+  try {
+    const rows = db.prepare('SELECT artist_id, role FROM admin_roles').all() as Array<{ artist_id: number; role: string }>
+    for (const row of rows) {
+      if (isAssignableAdminRole(row.role)) {
+        roleByArtistId.set(row.artist_id, row.role)
+      }
+    }
+  } catch {
+    // 兼容迁移前极端情况：表不存在时视作无显式角色
+  }
+
+  for (const artist of artists) {
+    if (adminQq && artist.qq_number === adminQq) {
+      result.set(artist.id, 'owner')
+    } else {
+      const assigned = roleByArtistId.get(artist.id)
+      if (assigned) result.set(artist.id, assigned)
+    }
+  }
+  return result
+}
+
 /** 检查管理身份是否满足某路由策略 */
 export function evaluateRoutePolicy(
   access: AdminAccessContext,

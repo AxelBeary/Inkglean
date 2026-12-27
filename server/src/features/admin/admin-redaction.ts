@@ -105,3 +105,51 @@ export function redactAdminActionForAdmin<T extends { admin_ip?: string | null }
     admin_ip: maskIp(row.admin_ip)
   }
 }
+
+/** 按调用方隐私边界脱敏桌面设备账本中的来源 IP */
+export function redactDeviceForAdmin<T extends { last_login_ip?: string | null }>(
+  row: T,
+  access: AdminAccessContext | undefined
+): T {
+  if (!access || access.privacy.contacts) return row
+  return {
+    ...row,
+    last_login_ip: maskIp(row.last_login_ip)
+  }
+}
+
+/** 按调用方隐私边界脱敏管理端留言列表中的取证 IP */
+export function redactGuestbookMessageForAdmin<T extends { ip?: string | null }>(
+  row: T,
+  access: AdminAccessContext | undefined
+): T {
+  if (!access || access.privacy.contacts) return row
+  return {
+    ...row,
+    ip: maskIp(row.ip)
+  }
+}
+
+const META_CONTACT_KEYS = new Set(['qqNumber', 'qq', 'clientQq', 'client_qq', 'contact', 'email'])
+
+/** 按调用方隐私边界脱敏事件流水中的来源 IP 与 meta 内联系方式字段 */
+export function redactActivityEventForAdmin<
+  T extends { ip?: string | null; meta?: Record<string, unknown> }
+>(row: T, access: AdminAccessContext | undefined): T {
+  if (!access || access.privacy.contacts) return row
+  let nextMeta = row.meta
+  if (row.meta && typeof row.meta === 'object') {
+    const cloned: Record<string, unknown> = { ...row.meta }
+    for (const key of Object.keys(cloned)) {
+      if (META_CONTACT_KEYS.has(key) && typeof cloned[key] === 'string') {
+        cloned[key] = maskContact(cloned[key] as string)
+      }
+    }
+    nextMeta = cloned
+  }
+  return {
+    ...row,
+    ip: maskIp(row.ip),
+    meta: nextMeta
+  }
+}

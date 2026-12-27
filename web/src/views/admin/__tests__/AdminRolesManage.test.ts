@@ -200,5 +200,17 @@ describe('REQ-045 Wave 8 (T16): AdminRolesManage 与前端 RBAC 权限过滤', (
     store.resetSession()
     expect(store.hasAdminPermission('dashboard:read')).toBe(false)
     expect(store.adminRole).toBeNull()
+
+    // 切会话时若调用方未传 adminAccess（例如旧路径），不得残留上一会话的 owner 身份
+    store.applySession(
+      { id: 1, name: '站长', subdomain: 'owner', qqNumber: '100001' },
+      true,
+      false,
+      { role: 'owner', permissions: ['roles:manage'], privacy: { privateOrders: true, contacts: true, files: true } }
+    )
+    expect(store.isSiteOwner).toBe(true)
+    store.applySession({ id: 5, name: '观察员', subdomain: 'obs', qqNumber: '300003' }, true, false)
+    expect(store.adminRole).toBeNull()
+    expect(store.isSiteOwner).toBe(false)
   })
 })

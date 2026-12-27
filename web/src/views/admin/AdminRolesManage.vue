@@ -114,7 +114,7 @@
     <el-dialog
       v-model="dialogVisible"
       :title="editingMember ? $t('admin.roles.editDialogTitle') : $t('admin.roles.addDialogTitle')"
-      width="520px"
+      width="min(520px, 92vw)"
       destroy-on-close
     >
       <el-form label-position="top">
@@ -229,6 +229,7 @@ const dialogVisible = ref(false)
 const editingMember = ref<AdminRoleMember | null>(null)
 const reauthVisible = ref(false)
 const pendingAction = ref<(() => Promise<void>) | null>(null)
+let loadSeq = 0
 
 const form = reactive<{
   artistId: number | null
@@ -257,15 +258,18 @@ function applySnapshot(snap: {
 }
 
 async function loadSnapshot() {
+  const seq = ++loadSeq
   loading.value = true
   loadError.value = ''
   try {
     const snap = await adminApi.getRoles()
+    if (seq !== loadSeq) return
     applySnapshot(snap)
   } catch (err) {
+    if (seq !== loadSeq) return
     loadError.value = (err as { message?: string }).message || t('admin.roles.loadFailed')
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -313,7 +317,7 @@ async function onReauthVerified() {
 }
 
 async function submitRole() {
-  if (!form.artistId) return
+  if (!form.artistId || saving.value) return
   const targetId = form.artistId
   const payload = {
     role: form.role,
@@ -334,6 +338,7 @@ async function submitRole() {
 }
 
 async function confirmRevoke(member: AdminRoleMember) {
+  if (saving.value) return
   try {
     await ElMessageBox.confirm(
       t('admin.roles.revokeConfirm', { name: member.name }),
@@ -344,9 +349,14 @@ async function confirmRevoke(member: AdminRoleMember) {
     return
   }
   await runWithReauth(async () => {
-    const res = await adminApi.revokeRole(member.artistId)
-    applySnapshot(res.snapshot)
-    ElMessage.success(t('admin.roles.revokedSuccess'))
+    saving.value = true
+    try {
+      const res = await adminApi.revokeRole(member.artistId)
+      applySnapshot(res.snapshot)
+      ElMessage.success(t('admin.roles.revokedSuccess'))
+    } finally {
+      saving.value = false
+    }
   })
 }
 
@@ -652,6 +662,9 @@ onMounted(() => {
   .arm-row-leave-active {
     transition: none;
   }
+  .arm-preset-card:hover {
+    transform: none;
+  }
 }
 
 :global(html[data-reduce-motion]) .arm-preset-card,
@@ -659,5 +672,8 @@ onMounted(() => {
 :global(html[data-reduce-motion]) .arm-row-enter-active,
 :global(html[data-reduce-motion]) .arm-row-leave-active {
   transition: none;
+}
+:global(html[data-reduce-motion]) .arm-preset-card:hover {
+  transform: none;
 }
 </style>

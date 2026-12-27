@@ -76,16 +76,13 @@ export const useArtistStore = defineStore('artist', {
   actions: {
     /**
      * 检查当前登录态是否具备某项管理权限（与后端 RBAC 同源；服务端始终为最终强裁决）。
-     * /auth/me 未完成首轮水合前（adminRole===null 且 isAdmin===true）：
-     *   - 敏感角色授权页（roles:manage）按 fail-closed 暂隐；
-     *   - 其余常规管理入口保持可见，待 /auth/me 返回后即时收敛，避免刷新闪烁。
+     * 冷刷新 /auth/me 未完成首轮水合前（adminRole===null 且 adminPermissions 为空）暂行放行路由挂载，
+     * 待 AdminLayout 的 useSessionGuard 拉回服务端真值后立即收敛或重定向。
      */
     hasAdminPermission(permission?: AdminPermission): boolean {
       if (!this.isAdmin) return false
       if (!permission) return true
       if (this.adminRole === 'owner') return true
-      // 冷刷新 /auth/me 尚未返回前放行路由挂载，由 AdminLayout 的 useSessionGuard 立即按服务端真值校准；
-      // 后端 /api/admin/* 同步做 fail-closed 强校验，防止越权数据泄露。
       if (this.adminRole === null && this.adminPermissions.length === 0) {
         return true
       }
@@ -110,9 +107,9 @@ export const useArtistStore = defineStore('artist', {
       this.sessionVerified = true
       this.isAdmin = !!isAdmin
       this.profile = profile || null
-      if (!this.isAdmin) {
+      if (!this.isAdmin || adminAccess === undefined) {
         this.setAdminAccess(null)
-      } else if (adminAccess !== undefined) {
+      } else {
         this.setAdminAccess(adminAccess)
       }
       // 新会话必须清掉上一轮未确认登出的持久旗标，否则刷新后会被误判为「登出失败」，

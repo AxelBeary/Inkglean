@@ -1,5 +1,5 @@
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
-import { isProtectedAdminTarget, resolveAdminAccess } from './admin-rbac.js'
+import { isProtectedAdminTarget, resolveAdminRolesBatch } from './admin-rbac.js'
 import { maskIp, redactArtistContacts, redactOrderForAdmin } from './admin-redaction.js'
 import * as artistService from '../artist/artist.service.js'
 import * as orderService from '../order/order.service.js'
@@ -27,12 +27,14 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
   fastify.get('/api/admin/artists', { preHandler: requireAdmin }, async (request: FastifyRequest) => {
     const access = request.adminAccess
     const showContacts = !access || access.privacy.contacts
-    return artistService.getAllArtists().map(a => {
-      const targetAccess = resolveAdminAccess(a)
+    const artists = artistService.getAllArtists()
+    const roleMap = resolveAdminRolesBatch(artists)
+    return artists.map(a => {
+      const role = roleMap.get(a.id) ?? null
       return redactArtistContacts({
         ...publicArtistDTO(a),
-        isAdmin: targetAccess !== null,
-        adminRole: targetAccess?.role ?? null,
+        isAdmin: role !== null,
+        adminRole: role,
         last_login_at: a.last_login_at,
         last_login_ip: showContacts ? a.last_login_ip : maskIp(a.last_login_ip),
         home_takedown_at: a.home_takedown_at,

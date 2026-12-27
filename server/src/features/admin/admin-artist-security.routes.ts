@@ -1,5 +1,6 @@
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
 import { isProtectedAdminTarget } from './admin-rbac.js'
+import { redactDeviceForAdmin } from './admin-redaction.js'
 import * as artistService from '../artist/artist.service.js'
 import { bindTotpInit, confirmTotpBind, resetTotp, isDevAuth } from '../auth/auth.service.js'
 import { listDesktopDevices, revokeDesktopDevice } from '../auth/devices.service.js'
@@ -66,6 +67,9 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
     const artist = artistService.getArtistById(Number((request.params as { id: string }).id))
     if (!artist) return reply.code(404).send({ error: '画师不存在' })
     if (artist.deleted_at) return reply.code(400).send({ error: '画师已移除，无法绑定' })
+    if (isAdminQq(artist.qq_number) || (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist))) {
+      return reply.code(403).send({ code: 'ADMIN_TOTP_SELF_FORBIDDEN', error: '不能对管理员账号执行此操作，请走自助换绑入口' })
+    }
     if (!artist.totp_secret) return reply.code(400).send({ error: '请先生成绑定二维码' })
 
     try {
@@ -103,12 +107,12 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/admin/artists/:id/devices
-   * 桌面设备账本清单（按最近活跃倒序）；含来源 IP（同登录留痕口径，仅管理端可见）
+   * 桌面设备账本清单（按最近活跃倒序）；按调用方 contacts 隐私边界脱敏来源 IP
    */
   fastify.get('/api/admin/artists/:id/devices', { preHandler: requireAdmin, schema: intId }, async (request: FastifyRequest, reply: FastifyReply) => {
     const artist = artistService.getArtistById(Number((request.params as { id: string }).id))
     if (!artist) return reply.code(404).send({ error: '画师不存在' })
-    return listDesktopDevices(artist.id)
+    return listDesktopDevices(artist.id).map(device => redactDeviceForAdmin(device, request.adminAccess))
   })
 
   /**
@@ -120,6 +124,9 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
     const params = request.params as { id: string; deviceId: string }
     const artist = artistService.getArtistById(Number(params.id))
     if (!artist) return reply.code(404).send({ error: '画师不存在' })
+    if (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist)) {
+      return reply.code(403).send({ code: 'ADMIN_PERMISSION_DENIED', error: '不能踢出管理员账号的登录设备' })
+    }
     if (!revokeDesktopDevice(artist.id, Number(params.deviceId))) {
       return reply.code(404).send({ error: '设备不存在或已被移除' })
     }

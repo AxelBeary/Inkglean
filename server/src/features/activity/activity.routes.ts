@@ -1,4 +1,5 @@
 import { requireAdmin } from '../../shared/middleware/auth.js'
+import { redactActivityEventForAdmin } from '../admin/admin-redaction.js'
 import { registerAdminStepUpHooks } from '../../shared/middleware/step-up.js'
 import { rateLimit } from '../../shared/middleware/rate-limit.js'
 import { E } from '../../shared/errors.js'
@@ -96,7 +97,7 @@ export default async function activityRoutes(fastify: FastifyInstance) {
     })
 
     return {
-      rows: page.rows.map(activityService.toActivityEventDTO),
+      rows: page.rows.map(row => redactActivityEventForAdmin(activityService.toActivityEventDTO(row), request.adminAccess)),
       nextBeforeId: page.nextBeforeId,
       hasMore: page.hasMore
     }

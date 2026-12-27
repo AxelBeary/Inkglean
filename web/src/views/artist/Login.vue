@@ -249,8 +249,15 @@ async function passkeyLogin() {
     if (!credential) throw new Error('cancelled')
     // 812-B5: 上传侧统一转 base64url JSON（与后端 verifyLogin 的 Base64URL 解码口径一致）
     const result = await webauthnApi.loginVerify(publicKeyCredentialToJSON(credential as PublicKeyCredential))
-    // REQ-043 I6-e: Passkey 登录同样走 store 会话落地（原实现漏同步 store，跳转会被守卫拦截）
-    store.applySession(result.artist, result.isAdmin)
+    // REQ-043 I6-e + Wave 8: Passkey 登录同样同步多管理员角色与权限边界
+    const passkeyAdminAccess = result.isAdmin && 'adminRole' in result
+      ? {
+          role: (result as { adminRole?: import('../../api/types').AdminRole | null }).adminRole ?? null,
+          permissions: (result as { adminPermissions?: import('../../api/types').AdminPermission[] }).adminPermissions ?? [],
+          privacy: (result as { adminPrivacy?: import('../../api/types').AdminPrivacyScopes | null }).adminPrivacy ?? null
+        }
+      : undefined
+    store.applySession(result.artist, result.isAdmin, true, passkeyAdminAccess)
     loginOk.value = true
     goAfterLogin(route)
   } catch (err) {

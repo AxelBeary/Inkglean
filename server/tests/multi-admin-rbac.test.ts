@@ -32,6 +32,11 @@ describe('REQ-045 Wave 8 (T16): 多管理员细粒度 RBAC、隐私边界与 v93
 
     db.prepare('DELETE FROM admin_roles').run()
     db.prepare('DELETE FROM admin_actions').run()
+    db.prepare('DELETE FROM activity_events').run()
+    db.prepare('DELETE FROM guestbook_messages').run()
+    db.prepare('DELETE FROM invite_code_uses').run()
+    db.prepare('DELETE FROM invite_codes').run()
+    db.prepare('DELETE FROM desktop_devices').run()
     db.prepare('DELETE FROM reports').run()
     db.prepare('DELETE FROM orders').run()
     db.prepare('DELETE FROM artists').run()
@@ -337,5 +342,107 @@ describe('REQ-045 Wave 8 (T16): 多管理员细粒度 RBAC、隐私边界与 v93
       url: `/api/admin/roles/${ownerId}`,
       headers: authHeader(ownerId)
     })).statusCode).toBe(400)
+  })
+
+  it('全站隐私边界防绕过：流水、留言、邀请码、设备、资料写回显均按 contacts 脱敏且禁止低权管理员越权操作其他管理员', async () => {
+    // 授予 observer 与 user_manager（默认 contacts=0）
+    await app.inject({
+      method: 'PUT',
+      url: `/api/admin/roles/${observerId}`,
+      headers: authHeader(ownerId),
+      payload: { role: 'observer' }
+    })
+    await app.inject({
+      method: 'PUT',
+      url: `/api/admin/roles/${userMgrId}`,
+      headers: authHeader(ownerId),
+      payload: { role: 'user_manager' }
+    })
+
+    // 准备带明文 IP / QQ 的流水、留言、邀请码与桌面设备记录
+    db.prepare(`
+      INSERT INTO activity_events (at, actor_kind, actor_id, ip, action, outcome, meta_json)
+      VALUES (?, 'artist', ?, '198.51.100.88', 'login_success', 'ok', '{"method":"invite","qqNumber":"200002"}')
+    `).run(Date.now(), regularArtistId)
+
+    db.prepare(`
+      INSERT INTO guestbook_messages (artist_id, nickname, content, status, ip)
+      VALUES (?, '访客甲', '你好', 'approved', '203.0.113.55')
+    `).run(regularArtistId)
+
+    const inviteId = Number(db.prepare(`
+      INSERT INTO invite_codes (code, status, expires_at, created_by, used_by_artist_id, qq_number, max_uses, use_count)
+      VALUES ('ABCD2345', 'used', '2030-01-01 00:00:00', ?, ?, '200002', 1, 1)
+    `).run(ownerId, regularArtistId).lastInsertRowid)
+    db.prepare(`
+      INSERT INTO invite_code_uses (invite_code_id, artist_id, used_at) VALUES (?, ?, datetime('now'))
+    `).run(inviteId, regularArtistId)
+
+    const ownerDeviceId = Number(db.prepare(`
+      INSERT INTO desktop_devices (artist_id, device_uuid, device_name, expires_at, last_login_ip)
+      VALUES (?, 'uuid-owner-1', '站长电脑', '2030-01-01 00:00:00', '192.0.2.99')
+    `).run(ownerId).lastInsertRowid)
+    db.prepare(`
+      INSERT INTO desktop_devices (artist_id, device_uuid, device_name, expires_at, last_login_ip)
+      VALUES (?, 'uuid-reg-1', '画师电脑', '2030-01-01 00:00:00', '192.0.2.44')
+    `).run(regularArtistId)
+
+    // 1) activity-events：observer 拿不到明文 IP 与 meta.qqNumber；owner 正常可见
+    const obsEvents = await app.inject({ method: 'GET', url: '/api/admin/activity-events', headers: authHeader(observerId) })
+    expect(obsEvents.statusCode).toBe(200)
+    const obsEv = (obsEvents.json().rows as Array<{ ip: string; meta: { qqNumber?: string } }>).find(r => r.meta?.qqNumber)
+    expect(obsEv?.ip).toBe('198.51.*.*')
+    expect(obsEv?.meta.qqNumber).toBe('20***02')
+
+    const ownerEvents = await app.inject({ method: 'GET', url: '/api/admin/activity-events', headers: authHeader(ownerId) })
+    const ownerEv = (ownerEvents.json().rows as Array<{ ip: string; meta: { qqNumber?: string } }>).find(r => r.meta?.qqNumber)
+    expect(ownerEv?.ip).toBe('198.51.100.88')
+    expect(ownerEv?.meta.qqNumber).toBe('200002')
+
+    // 2) guestbook /api/admin/messages：observer 看到的取证 IP 已脱敏
+    const obsMsgs = await app.inject({ method: 'GET', url: '/api/admin/messages', headers: authHeader(observerId) })
+    expect(obsMsgs.statusCode).toBe(200)
+    expect(obsMsgs.json()[0].ip).toBe('203.0.*.*')
+
+    // 3) invite-codes & uses：user_manager（无 contacts）看不到明文 QQ
+    const umInvites = await app.inject({ method: 'GET', url: '/api/admin/invite-codes', headers: authHeader(userMgrId) })
+    expect(umInvites.statusCode).toBe(200)
+    expect(umInvites.json().codes[0].qqNumber).toBe('20***02')
+    expect(umInvites.json().codes[0].usedBy.qqNumber).toBe('20***02')
+
+    const umUses = await app.inject({ method: 'GET', url: `/api/admin/invite-codes/${inviteId}/uses`, headers: authHeader(userMgrId) })
+    expect(umUses.statusCode).toBe(200)
+    expect(umUses.json().uses[0].qqNumber).toBe('20***02')
+
+    // 4) devices：user_manager（无 contacts）看到的设备 IP 脱敏，且禁止踢出站长设备
+    const umDevices = await app.inject({ method: 'GET', url: `/api/admin/artists/${regularArtistId}/devices`, headers: authHeader(userMgrId) })
+    expect(umDevices.statusCode).toBe(200)
+    expect(umDevices.json()[0].last_login_ip).toBe('192.0.*.*')
+
+    const kickOwnerDevice = await app.inject({
+      method: 'DELETE',
+      url: `/api/admin/artists/${ownerId}/devices/${ownerDeviceId}`,
+      headers: authHeader(userMgrId)
+    })
+    expect(kickOwnerDevice.statusCode).toBe(403)
+
+    // 5) PUT /api/admin/artists/:id/profile：禁止 user_manager 经由资料接口隐藏其他管理员主页，且回显必须脱敏 QQ
+    const hideOtherAdmin = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/artists/${observerId}/profile`,
+      headers: authHeader(userMgrId),
+      payload: { status: 'hidden' }
+    })
+    expect(hideOtherAdmin.statusCode).toBe(403)
+
+    const noopUpdate = await app.inject({
+      method: 'PUT',
+      url: `/api/admin/artists/${regularArtistId}/profile`,
+      headers: authHeader(userMgrId),
+      payload: {}
+    })
+    expect(noopUpdate.statusCode).toBe(200)
+    expect(noopUpdate.json().qq_number).toBe('20***02')
+    expect(noopUpdate.json().contact_qq).toBe('20***02')
   })
 })

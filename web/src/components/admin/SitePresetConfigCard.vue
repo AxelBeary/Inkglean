@@ -30,7 +30,7 @@
             'is-pending': pendingPreset === item.id
           }"
           :aria-checked="snapshot.preset === item.id ? 'true' : 'false'"
-          :disabled="saving"
+          :disabled="saving || !canEditPresets"
           :data-site-preset="item.id"
           @click="selectPreset(item.id)"
         >
@@ -96,7 +96,7 @@
         <el-button
           size="small"
           :loading="saving"
-          :disabled="allDefault"
+          :disabled="allDefault || !canEditPresets"
           data-spc="reset-defaults"
           @click="onResetDefaults"
         >
@@ -109,8 +109,10 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { getActivePinia } from 'pinia'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
+import { useArtistStore } from '../../stores/artist'
 import {
   siteConfigApi,
   type SiteConfigSnapshot,
@@ -124,6 +126,12 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
+const artistStore = getActivePinia() ? useArtistStore() : null
+const canEditPresets = computed(() => (
+  artistStore && typeof artistStore.hasAdminPermission === 'function'
+    ? artistStore.hasAdminPermission('system:presets')
+    : true
+))
 
 const snapshot = ref<SiteConfigSnapshot | null>(null)
 const loadFailed = ref(false)

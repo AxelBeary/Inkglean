@@ -1,4 +1,5 @@
 import { requireAdmin } from '../../shared/middleware/auth.js'
+import { maskContact } from '../admin/admin-redaction.js'
 import { recordLastLogin } from '../artist/artist.service.js'
 // v86（事件流水幕布步 1）：邀请码首绑登录落流水
 import { recordEvent, ACTIONS } from '../activity/activity.service.js'
@@ -192,6 +193,7 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
     const page = clampInt(query.page, 1, 1, Number.MAX_SAFE_INTEGER)
     const { rows, total } = listInviteCodes(query)
     const now = Date.now()
+    const showContacts = !request.adminAccess || request.adminAccess.privacy.contacts
     return {
       codes: rows.map(r => ({
         id: r.id,
@@ -203,8 +205,8 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
         createdBy: r.created_by,
         maxUses: r.max_uses,
         useCount: r.use_count,
-        // ab263dd1 方案 A：签发绑定 QQ（null=通用码），供管理端列表展示归属
-        qqNumber: r.qq_number,
+        // ab263dd1 方案 A：签发绑定 QQ（null=通用码），按 contacts 隐私边界脱敏
+        qqNumber: showContacts ? r.qq_number : maskContact(r.qq_number),
         // 派生态：unused 且已到期（前端置灰显「已过期」，与筛选口径一致）
         expired: r.status === 'unused' && new Date(r.expires_at).getTime() <= now,
         usedBy: r.used_by_artist_id != null
@@ -212,7 +214,7 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
               id: r.used_by_artist_id,
               name: r.used_by_name,
               subdomain: r.used_by_subdomain,
-              qqNumber: r.used_by_qq
+              qqNumber: showContacts ? r.used_by_qq : maskContact(r.used_by_qq)
             }
           : null
       })),
@@ -237,12 +239,13 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
     }
   }, async (request: FastifyRequest) => {
     const { id } = request.params as { id: number }
+    const showContacts = !request.adminAccess || request.adminAccess.privacy.contacts
     const uses = listInviteCodeUses(Number(id))
     return {
       uses: uses.map(u => ({
         artistId: u.artist_id,
         name: u.name,
-        qqNumber: u.qq_number,
+        qqNumber: showContacts ? u.qq_number : maskContact(u.qq_number),
         subdomain: u.subdomain,
         usedAt: u.used_at
       }))
