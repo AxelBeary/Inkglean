@@ -282,4 +282,7 @@ onBeforeUnmount(() => {
 :global(html[data-reduce-motion]) .ps-back,
 :global(html[data-reduce-motion]) .ps-card,
 :global(html[data-reduce-motion]) .ps-btn { transition: none; }
+:global(html[data-reduce-motion]) .ps-back:hover,
+:global(html[data-reduce-motion]) .ps-card:hover,
+:global(html[data-reduce-motion]) .ps-btn:hover:not(:disabled) { transform: none; }
 </style>

@@ -139,4 +139,24 @@ describe('ShowcaseConfigRenderer', () => {
       '/tiers'
     ])
   })
+
+  it('applies compact mobile-preview class when compact=true', () => {
+    const wrapper = mount(ShowcaseConfigRenderer, {
+      props: {
+        config: {
+          v: 1,
+          skeleton: 'gallery',
+          blocks: [{ id: 'i', type: 'intro', span: 'half', hidden: false }]
+        },
+        artist,
+        subdomain: 'a',
+        compact: true
+      },
+      global: {
+        plugins: [i18n],
+        stubs: ['TplHero', 'Disclaimer', 'ComplianceFooterLinks']
+      }
+    })
+    expect(wrapper.classes()).toContain('showcase-config--compact')
+  })
 })

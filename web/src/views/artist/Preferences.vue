@@ -344,9 +344,13 @@ async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV
   if (showcase) {
     try {
       if (showcase.skeleton !== undefined || showcase.blocks !== undefined) {
-        const draftPayload = {
-          skeleton: showcase.skeleton ?? 'gallery',
-          blocks: showcase.blocks ?? [],
+        const existing = profileShowcase.value as { skeleton?: 'gallery' | 'brand' | 'shop'; blocks?: unknown[] } | null
+        const resolvedBlocks = showcase.blocks !== undefined
+          ? showcase.blocks
+          : (Array.isArray(existing?.blocks) ? existing.blocks : undefined)
+        const draftPayload: Record<string, unknown> = {
+          skeleton: showcase.skeleton ?? existing?.skeleton ?? 'gallery',
+          ...(resolvedBlocks !== undefined ? { blocks: resolvedBlocks } : {}),
           ...(showcase.templateId ? { templateId: showcase.templateId } : {}),
           ...(showcase.paletteId ? { paletteId: showcase.paletteId } : {}),
           ...(showcase.accentColor !== undefined ? { accentColor: showcase.accentColor } : {})

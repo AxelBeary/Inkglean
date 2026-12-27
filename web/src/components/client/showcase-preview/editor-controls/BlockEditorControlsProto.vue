@@ -51,7 +51,7 @@
         @keydown="onCardKeydown(block, index, $event)"
         @dragstart="onDragStart(block.id, $event)"
         @dragover.prevent="onDragOver(block.id)"
-        @dragleave="onDragLeave(block.id)"
+        @dragleave="onDragLeave(block.id, $event)"
         @drop.prevent="onDrop(index)"
         @dragend="onDragEnd"
       >
@@ -276,7 +276,10 @@ function onDragOver(id: string): void {
   if (draggingId.value && draggingId.value !== id) dragOverId.value = id
 }
 
-function onDragLeave(id: string): void {
+function onDragLeave(id: string, event?: DragEvent): void {
+  const current = event?.currentTarget
+  const related = event?.relatedTarget
+  if (current instanceof HTMLElement && related instanceof Node && current.contains(related)) return
   if (dragOverId.value === id) dragOverId.value = null
 }
 

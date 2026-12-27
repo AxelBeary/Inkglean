@@ -158,7 +158,7 @@
             <ul v-if="history.length" class="ose-history-list">
               <li v-for="entry in history" :key="entry.id" class="ose-history-item" :data-history-id="entry.id">
                 <span class="ose-history-meta">
-                  <strong>{{ entry.config.skeleton }}</strong>
+                  <strong>{{ skeletonLabel(entry.config.skeleton) }}</strong>
                   <span v-if="entry.config.templateId">· {{ entry.config.templateId }}</span>
                   <time v-if="entry.publishedAt" class="ose-history-time">{{ formatHistoryTime(entry.publishedAt) }}</time>
                 </span>
@@ -212,6 +212,7 @@ import { useI18n } from 'vue-i18n'
 import { ElMessage } from 'element-plus'
 import { artistApi } from '../../api/index'
 import { useShowcaseEditor } from '../../composables/useShowcaseEditor'
+import { formatDateTime } from '../../utils/datetime'
 import { SHOWCASE_ACCENT_HEXES } from '../../utils/templateTransfer'
 import type { ArtistStatus, ShowcaseBlockConfig, ShowcaseConfig, ShowcaseSkeletonId } from '../../api/types'
 import BlockEditorControlsProto from './showcase-preview/editor-controls/BlockEditorControlsProto.vue'
@@ -261,6 +262,9 @@ const statusSaving = ref(false)
 const viewport = ref<'desktop' | 'mobile'>(props.viewport ?? 'desktop')
 const historyOpen = ref(false)
 
+watch(() => props.status, next => {
+  currentStatus.value = next
+})
 watch(() => props.viewport, next => {
   if (next && next !== viewport.value) viewport.value = next
 })
@@ -288,8 +292,13 @@ function normalizeTemplate(raw: string): string {
   return TEMPLATE_OPTIONS.includes(raw as (typeof TEMPLATE_OPTIONS)[number]) ? raw : 'classic'
 }
 
+function skeletonLabel(id: ShowcaseSkeletonId): string {
+  const matched = SKELETON_OPTIONS.find(item => item.id === id)
+  return matched ? t(matched.labelKey) : id
+}
+
 function formatHistoryTime(iso: string): string {
-  return iso.replace('T', ' ').slice(0, 16)
+  return formatDateTime(iso)
 }
 
 watch(preview, value => emit('preview-change', value), { deep: true })
@@ -614,6 +623,9 @@ async function onRestoreHistory(historyId: string): Promise<void> {
 }
 @media (prefers-reduced-motion: reduce) {
   .ose-btn, .ose-chip, .ose-swatch, .ose-vp-btn, .ose-chevron, .ose-collapse { transition: none; }
+  .ose-btn:hover:not(:disabled), .ose-btn:active:not(:disabled),
+  .ose-chip:hover:not(:disabled), .ose-chip:active:not(:disabled),
+  .ose-swatch:hover:not(:disabled), .ose-swatch:active:not(:disabled) { transform: none; }
 }
 :global(html[data-reduce-motion]) .ose-btn,
 :global(html[data-reduce-motion]) .ose-chip,
@@ -621,4 +633,10 @@ async function onRestoreHistory(historyId: string): Promise<void> {
 :global(html[data-reduce-motion]) .ose-vp-btn,
 :global(html[data-reduce-motion]) .ose-chevron,
 :global(html[data-reduce-motion]) .ose-collapse { transition: none; }
+:global(html[data-reduce-motion]) .ose-btn:hover:not(:disabled),
+:global(html[data-reduce-motion]) .ose-btn:active:not(:disabled),
+:global(html[data-reduce-motion]) .ose-chip:hover:not(:disabled),
+:global(html[data-reduce-motion]) .ose-chip:active:not(:disabled),
+:global(html[data-reduce-motion]) .ose-swatch:hover:not(:disabled),
+:global(html[data-reduce-motion]) .ose-swatch:active:not(:disabled) { transform: none; }
 </style>
