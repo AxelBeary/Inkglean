@@ -640,6 +640,10 @@ fn store_template_master(source: &Path, docs: &Path) -> Result<PathBuf, String> 
     let dir = resolve_within_dir(&docs.join("拾绘").join("templates").to_string_lossy(), docs)?;
     let _guard = TEMPLATE_STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let target = pick_template_target(source, &dir)?;
+    // pick_template_target 仅在同文件或逐字节同内容时返回已存在路径；直接复用可避免自覆盖大文件及 Windows 占用/只读报错
+    if target.exists() {
+        return Ok(target);
+    }
     copy_atomic(source, &target).map_err(|e| format!("模板复制到库内失败：{e}"))?;
     Ok(target)
 }

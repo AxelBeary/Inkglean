@@ -185,6 +185,32 @@ describe('inspectBackup（解包预检）', () => {
     ])
     expect(await inspectBackup(b64)).toMatchObject({ ok: true, prefs: null, manifestCount: null })
   })
+
+  it('并发读包使用引用计数，先结束的读包不会提前释放仍在途读包的 1KB 限流块', async () => {
+    const { withBoundedZipRead, activeBoundedZipReaderCount } = await import('../tools/zipConfig')
+    const events: string[] = []
+    let releaseSecond!: () => void
+    const secondGate = new Promise<void>(resolve => { releaseSecond = resolve })
+
+    const p1 = withBoundedZipRead(async () => {
+      events.push(`p1-start:${activeBoundedZipReaderCount()}`)
+      return 'one'
+    })
+    const p2 = withBoundedZipRead(async () => {
+      events.push(`p2-start:${activeBoundedZipReaderCount()}`)
+      await secondGate
+      events.push(`p2-before-end:${activeBoundedZipReaderCount()}`)
+      return 'two'
+    })
+
+    expect(await p1).toBe('one')
+    // p1 结束后 p2 仍在途，引用计数必须仍为 1
+    expect(activeBoundedZipReaderCount()).toBe(1)
+    releaseSecond()
+    expect(await p2).toBe('two')
+    expect(activeBoundedZipReaderCount()).toBe(0)
+    expect(events).toEqual(['p1-start:1', 'p2-start:2', 'p2-before-end:1'])
+  })
 })
 
 describe('runImport（校验顺序与纯浏览器环境降级）', () => {

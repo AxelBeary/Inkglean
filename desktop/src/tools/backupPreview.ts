@@ -1,5 +1,6 @@
-import { configure, resetConfiguration, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js/lib/zip-core-native.js'
+import { Uint8ArrayReader, ZipReader } from '@zip.js/zip.js/lib/zip-core-native.js'
 import type { FileEntry } from '@zip.js/zip.js'
+import { withBoundedZipRead } from './zipConfig'
 
 /** base64 → Uint8Array（分块防栈溢出） */
 export function b64ToBytes(b64: string): Uint8Array {
@@ -91,6 +92,11 @@ async function readEntry(entry: FileEntry, budget: { remaining: number }): Promi
   if (entry.encrypted || (entry.compressionMethod !== 0 && entry.compressionMethod !== 8)) {
     throw new Error(`备份包条目使用不支持的压缩或加密格式（${entry.filename}）`)
   }
+  const declared = entry.uncompressedSize
+  if (!Number.isSafeInteger(declared) || declared < 0 || declared > budget.remaining) {
+    throw new ExpandedBackupLimitError(entry.filename)
+  }
+  await entry.getData(new WritableStream(), { checkOverlappingEntryOnly: true })
   const chunks: Uint8Array[] = []
   let size = 0
   await entry.getData(new WritableStream<Uint8Array>({
@@ -136,62 +142,65 @@ async function readOptionalJson(entry: FileEntry | null, budget: { remaining: nu
 
 /** 替换前预检：只读取已知条目，按实际解压字节共用同一份预算。 */
 export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPANDED_LIMIT): Promise<BackupPreview> {
-  let reader: { close(): Promise<void> } | null = null
-  let configured = false
+  let bytes: Uint8Array
   try {
-    const bytes = b64ToBytes(zipB64)
-    const entryCount = countZipEntries(bytes)
-    if (entryCount > MAX_BACKUP_ENTRIES) {
-      return failedBackupPreview(`备份包条目过多（${entryCount} > ${MAX_BACKUP_ENTRIES}），已拒绝导入`)
-    }
-    configure({ chunkSize: 1024 })
-    configured = true
-    const zipReader = new ZipReader(new Uint8ArrayReader(bytes), { strictness: 'strict', useWebWorkers: false })
-    reader = zipReader
-    let dbFile: FileEntry | null = null
-    let prefsFile: FileEntry | null = null
-    let manifestFile: FileEntry | null = null
-    let seen = 0
-    for await (const entry of zipReader.getEntriesGenerator()) {
-      seen += 1
-      if (seen > MAX_BACKUP_ENTRIES) {
-        return failedBackupPreview(`备份包条目过多（>${MAX_BACKUP_ENTRIES}），已拒绝导入`)
-      }
-      if (entry.directory) continue
-      if (entry.filename === 'local.db') dbFile = entry
-      else if (entry.filename === 'prefs.json') prefsFile = entry
-      else if (entry.filename === 'manifest.json') manifestFile = entry
-    }
-    if (!dbFile) return failedBackupPreview('不是有效的拾绘备份包（缺少 local.db）')
-
-    const budget = { remaining: expandedLimit }
-    const db = await readEntry(dbFile, budget)
-    if (String.fromCharCode(...db.subarray(0, 16)) !== SQLITE_HEADER_MAGIC) {
-      return failedBackupPreview('包内 local.db 不是有效的 SQLite 数据库（文件头不符），已拒绝导入')
-    }
-    // 仅缺少设置文件才是保留本机偏好的旧包，显式 null、坏 JSON 等不能按旧包放行。
-    let prefs: BackupPreview['prefs'] = null
-    if (prefsFile) {
-      const snapshot = await readOptionalJson(prefsFile, budget)
-      if (!isPreferenceSnapshot(snapshot)) return failedBackupPreview(INVALID_PREFS)
-      prefs = snapshot
-    }
-    const manifest = await readOptionalJson(manifestFile, budget)
-    return {
-      ok: true,
-      reason: '',
-      dbB64: encodeBase64(db),
-      prefs,
-      manifestCount: Array.isArray(manifest) ? manifest.length : null
-    }
-  } catch (error) {
-    return failedBackupPreview(error instanceof ExpandedBackupLimitError
-      ? error.message
-      : '备份包打不开（文件损坏或不是 zip）')
-  } finally {
-    if (reader) {
-      try { await reader.close() } catch { /* 忽略关闭异常 */ }
-    }
-    if (configured) resetConfiguration()
+    bytes = b64ToBytes(zipB64)
+  } catch {
+    return failedBackupPreview('备份包打不开（文件损坏或不是 zip）')
   }
+  const entryCount = countZipEntries(bytes)
+  if (entryCount > MAX_BACKUP_ENTRIES) {
+    return failedBackupPreview(`备份包条目过多（${entryCount} > ${MAX_BACKUP_ENTRIES}），已拒绝导入`)
+  }
+  return withBoundedZipRead(async () => {
+    let reader: { close(): Promise<void> } | null = null
+    try {
+      const zipReader = new ZipReader(new Uint8ArrayReader(bytes), { strictness: 'strict', useWebWorkers: false })
+      reader = zipReader
+      let dbFile: FileEntry | null = null
+      let prefsFile: FileEntry | null = null
+      let manifestFile: FileEntry | null = null
+      let seen = 0
+      for await (const entry of zipReader.getEntriesGenerator()) {
+        seen += 1
+        if (seen > MAX_BACKUP_ENTRIES) {
+          return failedBackupPreview(`备份包条目过多（>${MAX_BACKUP_ENTRIES}），已拒绝导入`)
+        }
+        if (entry.directory) continue
+        if (entry.filename === 'local.db') dbFile = entry
+        else if (entry.filename === 'prefs.json') prefsFile = entry
+        else if (entry.filename === 'manifest.json') manifestFile = entry
+      }
+      if (!dbFile) return failedBackupPreview('不是有效的拾绘备份包（缺少 local.db）')
+
+      const budget = { remaining: expandedLimit }
+      const db = await readEntry(dbFile, budget)
+      if (String.fromCharCode(...db.subarray(0, 16)) !== SQLITE_HEADER_MAGIC) {
+        return failedBackupPreview('包内 local.db 不是有效的 SQLite 数据库（文件头不符），已拒绝导入')
+      }
+      // 仅缺少设置文件才是保留本机偏好的旧包，显式 null、坏 JSON 等不能按旧包放行。
+      let prefs: BackupPreview['prefs'] = null
+      if (prefsFile) {
+        const snapshot = await readOptionalJson(prefsFile, budget)
+        if (!isPreferenceSnapshot(snapshot)) return failedBackupPreview(INVALID_PREFS)
+        prefs = snapshot
+      }
+      const manifest = await readOptionalJson(manifestFile, budget)
+      return {
+        ok: true,
+        reason: '',
+        dbB64: encodeBase64(db),
+        prefs,
+        manifestCount: Array.isArray(manifest) ? manifest.length : null
+      }
+    } catch (error) {
+      return failedBackupPreview(error instanceof ExpandedBackupLimitError
+        ? error.message
+        : '备份包打不开（文件损坏或不是 zip）')
+    } finally {
+      if (reader) {
+        try { await reader.close() } catch { /* 忽略关闭异常 */ }
+      }
+    }
+  })
 }

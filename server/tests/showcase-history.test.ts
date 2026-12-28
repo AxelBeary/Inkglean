@@ -64,7 +64,7 @@ describe('REQ-045 Wave 6 (v92): 门面发布历史快照与恢复为草稿', () 
       skeleton: 'gallery',
       templateId: 'classic',
       paletteId: 'paper',
-      accentColor: '#356B69'
+      accentColor: '#356b69'
     })
 
     // 公开主页与 /api/artist/profile 严禁泄露 showcase_history
@@ -130,20 +130,20 @@ describe('REQ-045 Wave 6 (v92): 门面发布历史快照与恢复为草稿', () 
       skeleton: 'brand',
       templateId: 'atelier',
       paletteId: 'dusk',
-      accentColor: '#5E5494'
+      accentColor: '#5e5494'
     })
     // 线上已发布态和公开端点必须保持 shop / classic / paper 不动
     expect(nextState.published).toMatchObject({
       skeleton: 'shop',
       templateId: 'classic',
       paletteId: 'paper',
-      accentColor: '#356B69'
+      accentColor: '#356b69'
     })
     const live = (await app.inject({ method: 'GET', url: `/api/artists/${artist.subdomain}` })).json()
     expect(live.showcaseConfig.skeleton).toBe('shop')
     expect(live.templateId).toBe('classic')
     expect(live.paletteId).toBe('paper')
-    expect(live.accentColor).toBe('#356B69')
+    expect(live.accentColor).toBe('#356b69')
 
     // 不存在的 historyId 返回 404
     const missing = await app.inject({
