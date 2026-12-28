@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <div class="admin-page" v-loading="loading">
     <!-- 页头 -->
     <div class="admin-page-head">
@@ -24,7 +24,7 @@
           <el-switch
             :model-value="statsEnabled"
             :loading="savingEnabled"
-            :disabled="savingEnabled"
+            :disabled="savingEnabled || !canWriteAnalytics"
             @change="onEnabledChange"
           />
         </div>
@@ -34,7 +34,7 @@
             <div class="desc">{{ $t('admin.tracking.visibleHint') }}</div>
           </div>
           <!-- A2: 受控绑定：切换前 statsMode 仍为旧值，onModeChange 内取 prev 才是真正的回滚目标 -->
-          <el-radio-group :model-value="statsMode" :disabled="savingVisible" @change="onModeChange">
+          <el-radio-group :model-value="statsMode" :disabled="savingVisible || !canWriteAnalytics" @change="onModeChange">
             <el-radio value="off">{{ $t('tracking.modeOff') }}</el-radio>
             <el-radio value="hidden">{{ $t('tracking.modeHidden') }}</el-radio>
             <el-radio value="on">{{ $t('tracking.modeOn') }}</el-radio>
@@ -104,8 +104,11 @@ import { adminApi } from '../../api/index'
 import type { TrackingSummary, StatsMode } from '../../api/types'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
+import { useAdminPerm } from '../../composables/useAdminPerm'
 
 const { t } = useI18n()
+const { can } = useAdminPerm()
+const canWriteAnalytics = computed(() => can('analytics:write'))
 
 const loading = ref(true)
 const summary = ref<TrackingSummary | null>(null)

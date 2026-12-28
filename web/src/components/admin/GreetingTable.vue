@@ -6,7 +6,7 @@
     </p>
 
     <!-- 819-I：一行一事——说明在左、添加控件在右（7 档时段下拉结构不动） -->
-    <div class="row add-row">
+    <div v-if="!readonly" class="row add-row">
       <div class="greeting-add-text">
         <div class="lab">{{ $t('admin.greetingAddLabel') }}</div>
         <div class="desc">{{ $t('admin.greetingAddDesc') }}</div>
@@ -29,7 +29,7 @@
     </div>
 
     <!-- 实时预览 -->
-    <p class="preview-hint" v-if="newText.trim()">
+    <p class="preview-hint" v-if="!readonly && newText.trim()">
       {{ $t('admin.greetingPreviewLine', { text: previewText }) }}
     </p>
 
@@ -39,7 +39,7 @@
       <span class="g-col g-col--text">{{ $t('admin.greetingColText') }}</span>
       <span class="g-col g-col--slot">{{ $t('admin.greetingColSlot') }}</span>
       <span class="g-col g-col--enabled">{{ $t('admin.greetingColEnabled') }}</span>
-      <span class="g-col g-col--actions">{{ $t('common.actions') }}</span>
+      <span v-if="!readonly" class="g-col g-col--actions">{{ $t('common.actions') }}</span>
     </div>
     <TransitionGroup tag="div" name="greeting-row" class="greeting-table-list" v-loading="loading">
       <div v-for="row in greetings" :key="row.id" class="greeting-row">
@@ -50,11 +50,11 @@
         <span class="g-col g-col--enabled" :data-label="$t('admin.greetingColEnabled')">
           <el-switch
             v-model="row.is_enabled" :active-value="1" :inactive-value="0" size="small"
-            :loading="togglingId === row.id" :disabled="togglingId === row.id || removingId != null"
+            :loading="togglingId === row.id" :disabled="readonly || togglingId === row.id || removingId != null"
             @change="(val: number) => toggleEnabled(row, val)"
           />
         </span>
-        <span class="g-col g-col--actions">
+        <span v-if="!readonly" class="g-col g-col--actions">
           <el-button
             size="small" type="danger" text
             :aria-label="$t('common.delete')"
@@ -80,7 +80,9 @@ const props = defineProps({
   /** null = 通用库；数字 = 该画师专属库 */
   artistId: { type: [Number, null], default: null },
   /** 预览时替换 {name} 的名字 */
-  previewName: { type: String, default: 'Alice' }
+  previewName: { type: String, default: 'Alice' },
+  /** 只读模式（无对应写权限的子管理员仅可查看） */
+  readonly: { type: Boolean, default: false }
 })
 
 const { t } = useI18n()

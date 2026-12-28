@@ -145,6 +145,10 @@ export default {
     ARTIST_BANNED: '账号已被封禁，如有疑问请联系管理员',
     TOKEN_REVOKED: '登录状态已失效，请重新登录',
     ADMIN_REQUIRED: '需要管理员权限',
+    ADMIN_PERMISSION_DENIED: '当前角色无权执行此操作',
+    ADMIN_PRIVACY_SCOPE_REQUIRED: '当前角色未被授予该敏感数据访问范围，请联系站点所有者开启',
+    SHOWCASE_CONFLICT: '橱窗配置已在其他窗口更新，请刷新后重试',
+    SHOWCASE_HISTORY_NOT_FOUND: '未找到对应的橱窗发布历史记录',
     // REQ-041: 管理后台二次验证
     STEP_UP_REQUIRED: '需要完成管理员二次验证',
     QQ_NOT_REGISTERED: '该 QQ 号未注册为画师',

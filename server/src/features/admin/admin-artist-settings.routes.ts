@@ -1,5 +1,4 @@
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
-import { isProtectedAdminTarget } from './admin-rbac.js'
 import { maskIp, redactArtistContacts } from './admin-redaction.js'
 import * as artistService from '../artist/artist.service.js'
 import * as styleService from '../pricing/style.service.js'
@@ -7,7 +6,7 @@ import * as complianceService from '../compliance/compliance.service.js'
 import { publicArtistDTO } from '../../shared/dto.js'
 import { AppError, E } from '../../shared/errors.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
-import { intId, intIdAid, requireExistingArtist } from './admin-route-utils.js'
+import { intId, intIdAid, rejectProtectedAdminTarget, requireManageableArtist } from './admin-route-utils.js'
 
 // ============================================
 // 管理员路由 - 画师全设置代理（资料/价格概览/作品/须知）（从 admin.routes.ts 拆出）
@@ -29,7 +28,7 @@ export async function adminArtistSettingsRoutes(fastify: FastifyInstance) {
     const a = artistService.getArtistById(Number((request.params as { id: string }).id))
     if (!a) return reply.code(404).send({ error: '画师不存在' })
     const access = request.adminAccess
-    const showContacts = !access || access.privacy.contacts
+    const showContacts = Boolean(access?.privacy.contacts)
     return redactArtistContacts({
       ...publicArtistDTO(a),
       last_login_at: a.last_login_at,
@@ -64,8 +63,9 @@ export async function adminArtistSettingsRoutes(fastify: FastifyInstance) {
 
     const body = request.body as Record<string, unknown>
 
-    // GHSA-6pf3-g4xq-854w Wave1（S3）+ Wave 8 多管理员保护：禁止经由 profile 隐藏站长或其他管理员主页
-    if ((isAdminQq(a.qq_number) || (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(a))) && body.status === 'hidden') {
+    // Wave 8 多管理员保护：非站长禁止改写任何管理员账号资料；站长本人仍受 hidden 守卫约束
+    if (rejectProtectedAdminTarget(request, reply, a, '不能修改管理员账号的资料')) return
+    if (isAdminQq(a.qq_number) && body.status === 'hidden') {
       return reply.code(403).send({ error: '不能从管理端隐藏管理员账号的主页，如需隐藏请使用画师端自助状态切换' })
     }
 
@@ -98,7 +98,7 @@ export async function adminArtistSettingsRoutes(fastify: FastifyInstance) {
 
   /** POST /api/admin/artists/:id/artworks — 添加作品（P1-3） */
   fastify.post('/api/admin/artists/:id/artworks', {
-    preHandler: [requireAdmin, requireExistingArtist],
+    preHandler: [requireAdmin, requireManageableArtist],
     schema: {
       ...intId,
       body: {
@@ -123,7 +123,7 @@ export async function adminArtistSettingsRoutes(fastify: FastifyInstance) {
    * v76 语义变更：不再是物理删，而是**下架**（置 takedown_at，行保留、可经
    * POST /api/admin/content/artwork/:id/restore 恢复），并写 admin_actions 留痕
    */
-  fastify.delete('/api/admin/artists/:id/artworks/:aid', { preHandler: requireAdmin, schema: intIdAid }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/admin/artists/:id/artworks/:aid', { preHandler: [requireAdmin, requireManageableArtist], schema: intIdAid }, async (request: FastifyRequest, reply: FastifyReply) => {
     const artistId = Number((request.params as { id: string }).id)
     const artworkId = Number((request.params as { aid: string }).aid)
     // 归属校验走未过滤的管理端读函数（已下架的作品也要能被管理员继续处置/复查，不能因过滤而 404）
@@ -143,8 +143,8 @@ export async function adminArtistSettingsRoutes(fastify: FastifyInstance) {
 
   /** PUT /api/admin/artists/:id/rules — 更新须知 */
   fastify.put('/api/admin/artists/:id/rules', {
-    // BUG-8 修复：补画师存在性校验（不存在时 404，而非静默 0 行 UPDATE 返回 200 空 body）
-    preHandler: [requireAdmin, requireExistingArtist],
+    // BUG-8 修复：补画师存在性校验；Wave 8 补强：非站长禁止改写受保护管理员须知
+    preHandler: [requireAdmin, requireManageableArtist],
     schema: {
       ...intId,
       body: {

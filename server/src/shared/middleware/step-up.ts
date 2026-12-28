@@ -38,8 +38,13 @@ function parseVerifiedAtMs(raw: unknown): number | null {
     return Number.isFinite(raw) && raw > 0 ? raw : null
   }
   if (typeof raw === 'string') {
-    if (!raw.trim()) return null
-    const ms = new Date(raw).getTime()
+    const trimmed = raw.trim()
+    if (!trimmed) return null
+    // 兼容 SQLite CURRENT_TIMESTAMP（'YYYY-MM-DD HH:MM:SS' 无时区后缀，按 UTC 解析）
+    const normalized = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d+)?$/.test(trimmed)
+      ? trimmed.replace(' ', 'T') + 'Z'
+      : trimmed
+    const ms = new Date(normalized).getTime()
     return Number.isFinite(ms) && ms > 0 ? ms : null
   }
   return null
@@ -57,6 +62,14 @@ function resolveStepUpState(request: FastifyRequest): { session: SessionPayload 
   }
   const verifiedAtMs = parseVerifiedAtMs(session.admin_verified_at)
   if (verifiedAtMs === null) return { session, ageMs: null }
+  // Wave 8 安全加固：子管理员角色或隐私边界变更后，旧 step-up 凭证自动失效，防止跨权限升级复用
+  const roleUpdatedAt = request.adminAccess?.isSiteOwner ? null : request.adminAccess?.roleUpdatedAt
+  if (roleUpdatedAt) {
+    const roleUpdatedMs = parseVerifiedAtMs(roleUpdatedAt)
+    if (roleUpdatedMs !== null && verifiedAtMs < roleUpdatedMs) {
+      return { session, ageMs: null }
+    }
+  }
   const rawAgeMs = Date.now() - verifiedAtMs
   if (rawAgeMs < -STEP_UP_MAX_CLOCK_SKEW_MS) {
     return { session, ageMs: null }
@@ -101,7 +114,8 @@ export function registerAdminStepUpHooks(fastify: FastifyInstance): void {
     if (!routeOptions.url.startsWith('/api/admin')) return
     const methods = Array.isArray(routeOptions.method) ? routeOptions.method : [routeOptions.method]
     const primaryMethod = String(methods.find(m => m !== 'HEAD') ?? methods[0] ?? 'GET').toUpperCase()
-    const policy = lookupRoutePolicy(primaryMethod, routeOptions.url)
+    const policyMethod = primaryMethod === 'HEAD' ? 'GET' : primaryMethod
+    const policy = lookupRoutePolicy(policyMethod, routeOptions.url)
     const needsReauth = routeOptions.url === '/api/admin/transfer' || Boolean(policy?.requireReauth)
     const stepUpGuard = needsReauth ? requireAdminReauth : requireAdminStepUp
 

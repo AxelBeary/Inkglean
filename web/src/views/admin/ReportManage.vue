@@ -49,34 +49,35 @@
           <template v-if="row.status === 'pending'">
             <template v-if="compactActions">
               <el-button
+                v-if="canResolveReport"
                 size="small" circle :icon="CircleCheck"
                 :title="$t('compliance.admin.resolve')" :aria-label="$t('compliance.admin.resolve')"
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="resolveReport(row)"
               />
               <el-button
-                v-if="row.target_type === 'artwork' && row.target_id"
+                v-if="canModerateContent && row.target_type === 'artwork' && row.target_id"
                 size="small" circle type="danger" plain :icon="Delete"
                 :title="$t('compliance.admin.removeArtwork')" :aria-label="$t('compliance.admin.removeArtwork')"
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="removeContent('artwork', row)"
               />
               <el-button
-                v-if="row.target_type === 'message' && row.target_id"
+                v-if="canModerateContent && row.target_type === 'message' && row.target_id"
                 size="small" circle type="danger" plain :icon="ChatDotRound"
                 :title="$t('compliance.admin.removeMessage')" :aria-label="$t('compliance.admin.removeMessage')"
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="removeContent('message', row)"
               />
               <el-button
-                v-if="row.target_type === 'artist_home' && row.target_id && !bannedArtistIds.has(Number(row.target_id))"
+                v-if="canManageArtist && row.target_type === 'artist_home' && row.target_id && !bannedArtistIds.has(Number(row.target_id))"
                 size="small" circle type="warning" plain :icon="Warning"
                 :title="$t('compliance.admin.ban')" :aria-label="$t('compliance.admin.ban')"
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="banArtist(row)"
               />
               <el-button
-                v-else-if="row.target_type === 'artist_home' && row.target_id && bannedArtistIds.has(Number(row.target_id))"
+                v-else-if="canManageArtist && row.target_type === 'artist_home' && row.target_id && bannedArtistIds.has(Number(row.target_id))"
                 size="small" circle type="success" plain :icon="Unlock"
                 :title="$t('compliance.admin.unban')" :aria-label="$t('compliance.admin.unban')"
                 :loading="pendingId === row.id" :disabled="pendingId != null"
@@ -84,14 +85,14 @@
               />
               <!-- v76：主页内容级下架/恢复（REQ-042 §三 B 阶梯「警告→内容下架→封禁」中间格，与封禁并列） -->
               <el-button
-                v-if="row.target_type === 'artist_home' && row.target_id && !takenDownArtistIds.has(Number(row.target_id))"
+                v-if="canHomeTakedown && row.target_type === 'artist_home' && row.target_id && !takenDownArtistIds.has(Number(row.target_id))"
                 size="small" circle type="warning" plain :icon="House"
                 :title="$t('compliance.admin.homeTakedown')" :aria-label="$t('compliance.admin.homeTakedown')"
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="homeTakedown(row)"
               />
               <el-button
-                v-else-if="row.target_type === 'artist_home' && row.target_id && takenDownArtistIds.has(Number(row.target_id))"
+                v-else-if="canHomeTakedown && row.target_type === 'artist_home' && row.target_id && takenDownArtistIds.has(Number(row.target_id))"
                 size="small" circle type="success" plain :icon="House"
                 :title="$t('compliance.admin.homeRestore')" :aria-label="$t('compliance.admin.homeRestore')"
                 :loading="pendingId === row.id" :disabled="pendingId != null"
@@ -100,6 +101,7 @@
             </template>
             <template v-else>
               <el-button
+                v-if="canResolveReport"
                 size="small" type="primary" plain
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="resolveReport(row)"
@@ -107,7 +109,7 @@
                 {{ $t('compliance.admin.resolve') }}
               </el-button>
               <el-button
-                v-if="row.target_type === 'artwork' && row.target_id"
+                v-if="canModerateContent && row.target_type === 'artwork' && row.target_id"
                 size="small" type="danger" plain
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="removeContent('artwork', row)"
@@ -115,7 +117,7 @@
                 {{ $t('compliance.admin.removeArtwork') }}
               </el-button>
               <el-button
-                v-if="row.target_type === 'message' && row.target_id"
+                v-if="canModerateContent && row.target_type === 'message' && row.target_id"
                 size="small" type="danger" plain
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="removeContent('message', row)"
@@ -123,7 +125,7 @@
                 {{ $t('compliance.admin.removeMessage') }}
               </el-button>
               <el-button
-                v-if="row.target_type === 'artist_home' && row.target_id && !bannedArtistIds.has(Number(row.target_id))"
+                v-if="canManageArtist && row.target_type === 'artist_home' && row.target_id && !bannedArtistIds.has(Number(row.target_id))"
                 size="small" type="warning" plain
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="banArtist(row)"
@@ -131,7 +133,7 @@
                 {{ $t('compliance.admin.ban') }}
               </el-button>
               <el-button
-                v-else-if="row.target_type === 'artist_home' && row.target_id && bannedArtistIds.has(Number(row.target_id))"
+                v-else-if="canManageArtist && row.target_type === 'artist_home' && row.target_id && bannedArtistIds.has(Number(row.target_id))"
                 size="small" type="success" plain
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="unbanArtist(row)"
@@ -140,7 +142,7 @@
               </el-button>
               <!-- v76：主页内容级下架/恢复（与封禁并列的阶梯中间格） -->
               <el-button
-                v-if="row.target_type === 'artist_home' && row.target_id && !takenDownArtistIds.has(Number(row.target_id))"
+                v-if="canHomeTakedown && row.target_type === 'artist_home' && row.target_id && !takenDownArtistIds.has(Number(row.target_id))"
                 size="small" type="warning" plain
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="homeTakedown(row)"
@@ -148,7 +150,7 @@
                 {{ $t('compliance.admin.homeTakedown') }}
               </el-button>
               <el-button
-                v-else-if="row.target_type === 'artist_home' && row.target_id && takenDownArtistIds.has(Number(row.target_id))"
+                v-else-if="canHomeTakedown && row.target_type === 'artist_home' && row.target_id && takenDownArtistIds.has(Number(row.target_id))"
                 size="small" type="success" plain
                 :loading="pendingId === row.id" :disabled="pendingId != null"
                 @click="homeRestore(row)"
@@ -174,7 +176,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { CircleCheck, Delete, ChatDotRound, Warning, Unlock, House } from '@element-plus/icons-vue'
@@ -182,8 +184,14 @@ import { complianceApi, adminApi } from '../../api/index'
 import type { AdminArtistItem, ReportItem } from '../../api/types'
 import { formatDateTime } from '../../utils/datetime'
 import StepUpDialog from '../../components/admin/StepUpDialog.vue'
+import { useAdminPerm } from '../../composables/useAdminPerm'
 
 const { t } = useI18n()
+const { can, canAny } = useAdminPerm()
+const canResolveReport = computed(() => can('reports:resolve'))
+const canModerateContent = computed(() => can('content:moderate'))
+const canManageArtist = computed(() => can('artists:manage'))
+const canHomeTakedown = computed(() => canAny('content:moderate', 'artists:manage'))
 
 /** /admin/artists 行实际含 is_banned（AdminArtistItem 类型未声明；本地交集补齐，不做 any） */
 type ArtistWithBanState = AdminArtistItem & { is_banned: number }

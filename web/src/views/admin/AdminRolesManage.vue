@@ -297,11 +297,11 @@ function isStepUpError(err: unknown): boolean {
   return apiErr?.status === 401 && apiErr?.code === 'STEP_UP_REQUIRED'
 }
 
-async function runWithReauth(action: () => Promise<void>) {
+async function runWithReauth(action: () => Promise<void>, allowStepUp = true) {
   try {
     await action()
   } catch (err) {
-    if (isStepUpError(err)) {
+    if (allowStepUp && isStepUpError(err)) {
       pendingAction.value = action
       reauthVisible.value = true
       return
@@ -313,7 +313,7 @@ async function runWithReauth(action: () => Promise<void>) {
 async function onReauthVerified() {
   const action = pendingAction.value
   pendingAction.value = null
-  if (action) await runWithReauth(action)
+  if (action) await runWithReauth(action, false)
 }
 
 async function submitRole() {

@@ -1,4 +1,4 @@
-﻿<template>
+<template>
   <el-drawer v-model="visible" :title="`${artist?.name || ''} — ${$t('admin.artistDetail')}`" size="560px" destroy-on-close class="detail-drawer">
     <el-tabs v-model="tab" v-if="artist" class="detail-tabs">
       <!-- 基本资料 -->
@@ -22,28 +22,28 @@
               <div class="lab">{{ $t('settings.nameLabel') }}</div>
               <div class="desc">{{ $t('admin.detailNameHint') }}</div>
             </div>
-            <el-input v-model="profile.name" class="field-input" />
+            <el-input v-model="profile.name" :disabled="!canManageArtist" class="field-input" />
           </div>
           <div class="row">
             <div class="field-text">
               <div class="lab">{{ $t('settings.codeLabel') }}</div>
               <div class="desc">{{ $t('settings.codeHint') }}</div>
             </div>
-            <el-input v-model="profile.artist_code" maxlength="20" class="field-input" />
+            <el-input v-model="profile.artist_code" maxlength="20" :disabled="!canManageArtist" class="field-input" />
           </div>
           <div class="row">
             <div class="field-text">
               <div class="lab">{{ $t('settings.bioLabel') }}</div>
               <div class="desc">{{ $t('admin.detailBioHint') }}</div>
             </div>
-            <el-input v-model="profile.bio" type="textarea" :rows="3" class="field-textarea" />
+            <el-input v-model="profile.bio" type="textarea" :rows="3" :disabled="!canManageArtist" class="field-textarea" />
           </div>
           <div class="row">
             <div class="field-text">
               <div class="lab">{{ $t('settings.statusLabel') }}</div>
               <div class="desc">{{ $t('admin.detailStatusHint') }}</div>
             </div>
-            <el-radio-group v-model="profile.status">
+            <el-radio-group v-model="profile.status" :disabled="!canManageArtist">
               <el-radio-button value="open">{{ $t('settings.statusOpen') }}</el-radio-button>
               <el-radio-button value="full">{{ $t('settings.statusFull') }}</el-radio-button>
               <el-radio-button value="break">{{ $t('settings.statusBreak') }}</el-radio-button>
@@ -55,9 +55,9 @@
               <div class="lab">{{ $t('settings.contactQqLabel') }}</div>
               <div class="desc">{{ $t('settings.contactQqHint') }}</div>
             </div>
-            <el-input v-model="profile.contact_qq" maxlength="15" class="field-input" />
+            <el-input v-model="profile.contact_qq" maxlength="15" :disabled="!canManageArtist" class="field-input" />
           </div>
-          <div class="form-actions">
+          <div v-if="canManageArtist" class="form-actions">
             <el-button type="primary" @click="saveProfile" :loading="saving" :disabled="profileLoadFailed">{{ $t('settings.save') }}</el-button>
           </div>
         </div>
@@ -92,7 +92,7 @@
             <!-- v76：已下架作品显徽标（悬浮看原因），给恢复键（下架不物理删，可一键恢复） -->
             <span v-if="a.takedown_at" class="artwork-takedown-badge" :title="a.takedown_reason || ''">{{ $t('artworks.takenDown') }}</span>
             <el-button
-              v-if="a.takedown_at"
+              v-if="a.takedown_at && canModerateContent"
               text size="small" type="success"
               :aria-label="$t('compliance.admin.restoreArtwork')"
               :loading="removingArtworkId === a.id"
@@ -102,7 +102,7 @@
               ↺
             </el-button>
             <el-button
-              v-else
+              v-else-if="!a.takedown_at && canRemoveArtwork"
               text size="small" type="danger"
               :aria-label="$t('common.delete')"
               :loading="removingArtworkId === a.id"
@@ -119,12 +119,12 @@
 
       <!-- 流程与比例 -->
       <el-tab-pane :label="$t('settings.tabWorkflow')" name="workflow" lazy>
-        <WorkflowPaymentEditor :artist-id="artist.id" mode="admin" />
+        <WorkflowPaymentEditor :artist-id="artist.id" mode="admin" :readonly="!canManageArtist" />
       </el-tab-pane>
 
       <!-- 问候语（专属库） -->
       <el-tab-pane :label="$t('admin.greetingTab')" name="greetings" lazy>
-        <GreetingTable :artist-id="artist.id" :preview-name="artist.name" />
+        <GreetingTable :artist-id="artist.id" :preview-name="artist.name" :readonly="!canManageArtist" />
       </el-tab-pane>
 
       <!-- 约稿须知 -->
@@ -141,9 +141,9 @@
               <div class="lab">{{ $t('menu.rules') }}</div>
               <div class="desc">{{ $t('admin.detailRulesHint') }}</div>
             </div>
-            <el-input v-model="rulesContent" type="textarea" :rows="10" v-loading="rulesLoading" class="rules-input" />
+            <el-input v-model="rulesContent" type="textarea" :rows="10" :disabled="!canManageArtist" v-loading="rulesLoading" class="rules-input" />
           </div>
-          <div class="form-actions">
+          <div v-if="canManageArtist" class="form-actions">
             <el-button type="primary" size="small" @click="saveRules" :loading="savingRules" :disabled="rulesLoadFailed">
               {{ $t('settings.save') }}
             </el-button>
@@ -151,8 +151,8 @@
         </div>
       </el-tab-pane>
 
-      <!-- 桌面端登录设备（管理端：查看该画师桌面设备 + 单台踢出；发布前待办清单第 8 项） -->
-      <el-tab-pane :label="$t('admin.devicesTab')" name="devices" lazy>
+      <!-- 桌面端登录设备（管理端：后端要求 artists:manage，无权角色隐藏页签防 403） -->
+      <el-tab-pane v-if="canManageArtist" :label="$t('admin.devicesTab')" name="devices" lazy>
         <div v-if="devicesError" class="load-error-banner" role="alert">
           <span>{{ devicesError }}</span>
           <el-button size="small" @click="loadDevices">{{ t('common.loadRetry') }}</el-button>
@@ -200,8 +200,13 @@ import WorkflowPaymentEditor from '../../components/artist/WorkflowPaymentEditor
 import GreetingTable from '../../components/admin/GreetingTable.vue'
 import { formatYuanValue } from '../../utils/money'
 import { formatDateTime } from '../../utils/datetime'
+import { useAdminPerm } from '../../composables/useAdminPerm'
 
 const { t } = useI18n()
+const { can, canAny } = useAdminPerm()
+const canManageArtist = computed(() => can('artists:manage'))
+const canModerateContent = computed(() => can('content:moderate'))
+const canRemoveArtwork = computed(() => canAny('artists:manage', 'content:moderate'))
 const visible = defineModel({ type: Boolean, default: false })
 const props = defineProps({ artist: { type: Object as PropType<AdminArtistItem | null>, default: null } })
 const emit = defineEmits<{ (e: 'refresh'): void }>()

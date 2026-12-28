@@ -21,7 +21,9 @@
       </div>
     </form>
 
-    <p v-if="lookup.status === 'missing'" class="delivery-feedback" role="status">{{ t('admin.delivery.lookupMissing') }}</p>
+    <p v-if="!canAccessFiles" class="delivery-feedback" role="alert">{{ t('errors.ADMIN_PRIVACY_SCOPE_REQUIRED') }}</p>
+    <p v-else-if="lookup.status === 'missing'" class="delivery-feedback" role="status">{{ t('admin.delivery.lookupMissing') }}</p>
+    <p v-else-if="lookup.status === 'forbidden'" class="delivery-feedback" role="alert">{{ t('errors.ADMIN_PRIVACY_SCOPE_REQUIRED') }}</p>
     <p v-else-if="lookup.status === 'error'" class="delivery-feedback" role="alert">{{ t('admin.delivery.lookupFailed') }}</p>
 
     <section v-if="order" class="delivery-result" aria-labelledby="admin-delivery-result-title">
@@ -43,7 +45,7 @@
             <el-button
               data-testid="delivery-reissue"
               :icon="Link"
-              :disabled="!!pendingIssue || !!stepUpRetry"
+              :disabled="!!pendingIssue || !!stepUpRetry || !canReissueDelivery"
               :loading="pendingIssue?.context === contextVersion && pendingIssue.fileId === file.id"
               @click="confirmIssue(file)"
             >
@@ -77,10 +79,14 @@ import { adminApi, type ApiError } from '../../api/index'
 import type { AdminDeliveryFile, AdminDeliveryLookupResult } from '../../api/types'
 import { copyText } from '../../utils/clipboard'
 import { formatBytes } from '../../utils/image-resize'
+import { useAdminPerm } from '../../composables/useAdminPerm'
 
 const { t } = useI18n()
+const { can, hasPrivacy } = useAdminPerm()
+const canAccessFiles = computed(() => hasPrivacy('files'))
+const canReissueDelivery = computed(() => can('delivery:reissue') && hasPrivacy('files'))
 const orderNoInput = ref('')
-type Lookup = { status: 'idle' | 'loading' | 'missing' | 'error' } | { status: 'found'; order: AdminDeliveryLookupResult }
+type Lookup = { status: 'idle' | 'loading' | 'missing' | 'forbidden' | 'error' } | { status: 'found'; order: AdminDeliveryLookupResult }
 const lookup = shallowRef<Lookup>({ status: 'idle' })
 const order = computed(() => lookup.value.status === 'found' ? lookup.value.order : null)
 
@@ -123,6 +129,7 @@ async function resumeVerified() {
 }
 
 async function search() {
+  if (!canAccessFiles.value) return
   const orderNo = orderNoInput.value.trim()
   if (!orderNo || lookup.value.status === 'loading' || stepUpRetry.value) return
   resetView()
@@ -137,11 +144,14 @@ async function loadOrder(orderNo: string, context: number, allowStepUp = true) {
     if (context === contextVersion.value) lookup.value = { status: 'found', order: found }
   } catch (error) {
     if (context !== contextVersion.value) return
+    const apiErr = error as ApiError | undefined
     if (allowStepUp && isStepUpRequired(error)) {
       lookup.value = { status: 'idle' }
       stepUpRetry.value = () => loadOrder(orderNo, context, false)
+    } else if (apiErr?.status === 403 || apiErr?.code === 'ADMIN_PRIVACY_SCOPE_REQUIRED') {
+      lookup.value = { status: 'forbidden' }
     } else {
-      lookup.value = { status: (error as ApiError | undefined)?.status === 404 ? 'missing' : 'error' }
+      lookup.value = { status: apiErr?.status === 404 ? 'missing' : 'error' }
     }
   }
 }

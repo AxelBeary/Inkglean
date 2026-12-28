@@ -143,6 +143,10 @@ export default {
     ARTIST_BANNED: 'This account has been banned. Please contact the administrator if you have questions.',
     TOKEN_REVOKED: 'Session invalidated, please log in again',
     ADMIN_REQUIRED: 'Admin privileges required',
+    ADMIN_PERMISSION_DENIED: 'Your current role does not have permission for this action',
+    ADMIN_PRIVACY_SCOPE_REQUIRED: 'Your current role is not granted access to this sensitive data scope. Please contact the site owner',
+    SHOWCASE_CONFLICT: 'Showcase configuration was updated in another window. Please refresh and try again',
+    SHOWCASE_HISTORY_NOT_FOUND: 'The requested showcase publish history entry was not found',
     // REQ-041: Admin step-up verification
     STEP_UP_REQUIRED: 'Admin verification required',
     QQ_NOT_REGISTERED: 'This QQ number is not registered as an artist',

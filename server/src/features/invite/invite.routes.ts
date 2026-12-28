@@ -193,7 +193,7 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
     const page = clampInt(query.page, 1, 1, Number.MAX_SAFE_INTEGER)
     const { rows, total } = listInviteCodes(query)
     const now = Date.now()
-    const showContacts = !request.adminAccess || request.adminAccess.privacy.contacts
+    const showContacts = Boolean(request.adminAccess?.privacy.contacts)
     return {
       codes: rows.map(r => ({
         id: r.id,
@@ -239,7 +239,7 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
     }
   }, async (request: FastifyRequest) => {
     const { id } = request.params as { id: number }
-    const showContacts = !request.adminAccess || request.adminAccess.privacy.contacts
+    const showContacts = Boolean(request.adminAccess?.privacy.contacts)
     const uses = listInviteCodeUses(Number(id))
     return {
       uses: uses.map(u => ({

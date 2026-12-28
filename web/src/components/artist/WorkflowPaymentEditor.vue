@@ -12,33 +12,35 @@
         <el-button text size="small" @click="showHelp = true">{{ $t('workflow.helpBtn') }}</el-button>
       </div>
       <StageListView
-        :stages="stages" :readonly="mode === 'template'"
+        :stages="stages" :readonly="mode === 'template' || readonly"
         @reorder="onReorder" @add="onAdd" @rename="onRename"
         @update-desc="onUpdateDesc" @update-speech="onUpdateSpeech"
         @toggle-pay="onTogglePay" @delete="onDelete"
       />
-      <p v-if="atMinStages && stages.length > 0 && mode !== 'template'" class="min-stages-hint">
+      <p v-if="atMinStages && stages.length > 0 && mode !== 'template' && !readonly" class="min-stages-hint">
         {{ $t('workflow.minStagesHint', { min: MIN_WORKFLOW_STAGES }) }}
       </p>
 
-      <!-- 比例条 -->
-      <h4 class="section-title" style="margin-top: 20px">{{ $t('workflow.paymentBar') }}</h4>
-      <PaymentBar :stages="stages" @change="onBarChange" @detach="onDetach" />
+      <!-- 比例条（只读态隐藏交互滑块，保留下方流程全览展示比例） -->
+      <template v-if="!readonly">
+        <h4 class="section-title" style="margin-top: 20px">{{ $t('workflow.paymentBar') }}</h4>
+        <PaymentBar :stages="stages" @change="onBarChange" @detach="onDetach" />
 
-      <!-- 保存比例 -->
-      <div class="save-row" v-if="dirtyNodes.length > 0">
-        <el-button type="primary" size="small" @click="savePayment" :loading="saving">
-          {{ $t('workflow.savePayment') }}
-        </el-button>
-        <span class="dirty-hint">{{ $t('workflow.unsaved') }}</span>
-      </div>
+        <!-- 保存比例 -->
+        <div class="save-row" v-if="dirtyNodes.length > 0">
+          <el-button type="primary" size="small" @click="savePayment" :loading="saving">
+            {{ $t('workflow.savePayment') }}
+          </el-button>
+          <span class="dirty-hint">{{ $t('workflow.unsaved') }}</span>
+        </div>
+      </template>
 
       <!-- 流程全览 -->
       <h4 class="section-title" style="margin-top: 20px">{{ $t('workflow.overview') }}</h4>
       <WorkflowOverviewStrip :stages="stages" />
 
       <!-- 恢复默认（仅画师端） -->
-      <div v-if="mode === 'artist'" class="reset-row">
+      <div v-if="mode === 'artist' && !readonly" class="reset-row">
         <el-button size="small" type="danger" plain @click="onReset">{{ $t('workflow.reset') }}</el-button>
       </div>
 
@@ -80,7 +82,9 @@ const props = defineProps({
   /** null = 画师自己; 数字 = 管理员编辑该画师 */
   artistId: { type: [Number, null], default: null },
   /** 'artist' | 'admin' | 'template' */
-  mode: { type: String, default: 'artist' }
+  mode: { type: String, default: 'artist' },
+  /** 只读模式（如无 artists:manage 权限的子管理员查看画师流程） */
+  readonly: { type: Boolean, default: false }
 })
 
 const { t } = useI18n()

@@ -286,10 +286,17 @@ export function updateArtist(id: number, fields: Record<string, unknown>): Artis
 
 export function deleteArtist(id: number): void {
   // 软删除：标记 deleted_at，保留历史数据可恢复
-  // 安全：同时递增 token_version，使已删除画师的所有现有 token 立即失效
-  db.prepare(
-    'UPDATE artists SET deleted_at = CURRENT_TIMESTAMP, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?'
-  ).run(id)
+  // 安全：同时递增 token_version 使现有 token 立即失效，并清除显式管理角色行防恢复后幽灵提权
+  db.transaction(() => {
+    db.prepare(
+      'UPDATE artists SET deleted_at = CURRENT_TIMESTAMP, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?'
+    ).run(id)
+    try {
+      db.prepare('DELETE FROM admin_roles WHERE artist_id = ?').run(id)
+    } catch {
+      // 兼容旧测试库无 admin_roles 表时的极端场景
+    }
+  })()
 }
 
 /**

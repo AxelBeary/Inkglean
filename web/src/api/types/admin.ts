@@ -1,15 +1,16 @@
 // API 边界 DTO · 管理员后台（F-09 自 web/src/api/types.ts 按域纯搬移拆分，原段落文字一字未改）
 // 形状以后端 routes/service 代码为唯一事实源；本文件经 api/types.ts（barrel）再导出，下游 import 路径不变
 
-import type { PublicArtistDTO } from './auth'
+import type { AdminRole, PublicArtistDTO } from './auth'
 import type { PagedResult } from './common'
 
 // ─── 管理员（admin.routes.ts / admin.service.ts） ───
 
-/** GET /admin/artists 行（publicArtistDTO + isAdmin + 登录留痕字段）
+/** GET /admin/artists 行（publicArtistDTO + isAdmin + adminRole + 登录留痕字段）
  * last_login_at/last_login_ip 被 DTO 默认剔除，仅管理端接口显式重新附带（登录留痕批 v72） */
 export type AdminArtistItem = PublicArtistDTO & {
   isAdmin: boolean
+  adminRole?: AdminRole | null
   last_login_at: string | null
   last_login_ip: string | null
   /** v76 内容级下架：非空 = 主页被平台下架；reason 仅管理端接口显式重附 */
