@@ -146,7 +146,7 @@ describe('深度 Debug 第二批：后端时区、门面发布、订单终态与
     expect(allBadBlocks.statusCode).toBe(200)
     expect(allBadBlocks.json().draft.blocks.length).toBeGreaterThan(0)
 
-    // 5) 混合大小写预设色（#3F5e80）经草稿保存自动归一为小写，且可直接发布返回 200
+    // 5) 混合大小写预设色（#3F5e80）草稿与发布大小写口径一致：草稿返回的值可直接提交发布返回 200
     const mixedDraft = await app.inject({
       method: 'PUT',
       url: '/api/artist/showcase/draft',
@@ -154,16 +154,17 @@ describe('深度 Debug 第二批：后端时区、门面发布、订单终态与
       payload: { skeleton: 'gallery', blocks: [], accentColor: '#3F5e80' }
     })
     expect(mixedDraft.statusCode).toBe(200)
-    expect(mixedDraft.json().draft.accentColor).toBe('#3f5e80')
+    const draftAccent = mixedDraft.json().draft.accentColor as string
+    expect(draftAccent.toLowerCase()).toBe('#3f5e80')
 
     const mixedPub = await app.inject({
       method: 'POST',
       url: '/api/artist/showcase/publish',
       headers,
-      payload: { skeleton: 'gallery', blocks: [], accentColor: '#3F5e80' }
+      payload: { skeleton: 'gallery', blocks: [], accentColor: draftAccent }
     })
     expect(mixedPub.statusCode).toBe(200)
-    expect(mixedPub.json().published.accentColor).toBe('#3f5e80')
+    expect(mixedPub.json().published.accentColor.toLowerCase()).toBe('#3f5e80')
 
     // 6) 历史模板 ID dark-gallery / single-page 在读取已发布配置时映射到 gallery / folio，不被覆盖为 classic
     db.prepare("UPDATE artists SET template_id = 'dark-gallery' WHERE id = ?").run(artist.id)

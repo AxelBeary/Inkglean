@@ -125,9 +125,9 @@ export function normalizeShowcaseConfig(raw: unknown): ShowcaseConfig {
   if (obj.accentColor === null) {
     out.accentColor = null
   } else if (typeof obj.accentColor === 'string') {
-    const normalizedAccent = obj.accentColor.trim().toLowerCase()
-    if (ALLOWED_ACCENT_SET.has(normalizedAccent)) {
-      out.accentColor = normalizedAccent
+    const trimmedAccent = obj.accentColor.trim()
+    if (ALLOWED_ACCENT_SET.has(trimmedAccent.toLowerCase())) {
+      out.accentColor = trimmedAccent
     }
   }
   if (typeof obj.updatedAt === 'string' && obj.updatedAt.length <= 40) {
@@ -194,7 +194,7 @@ export function getPublishedShowcase(artist: Omit<ShowcaseRow, 'showcase_draft' 
     ...published,
     templateId: resolvedTemplate,
     paletteId: artist.palette_id || 'paper',
-    accentColor: artist.accent_color ? artist.accent_color.trim().toLowerCase() : null
+    accentColor: artist.accent_color ?? null
   }
 }
 
