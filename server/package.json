@@ -44,9 +44,9 @@
     "@types/better-sqlite3": "^9.6.0",
     "@types/qrcode": "^1.5.6",
     "eslint": "^10.17.0",
-    "globals": "^17.15.0",
-    "oxlint": "^1.98.0",
-    "typescript": "^7.0.2",
+    "globals": "^17.15.1",
+    "oxlint": "^1.99.0",
+    "typescript": "^7.1.2",
     "vitest": "^4.1.12"
   },
   "overrides": {
