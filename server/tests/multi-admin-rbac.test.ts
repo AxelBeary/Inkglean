@@ -7,7 +7,7 @@ import { createSession } from '../src/features/auth/auth.service.js'
 import { lookupRoutePolicy } from '../src/features/admin/admin-rbac.js'
 import type { FastifyInstance } from 'fastify'
 
-function authHeader(artistId: number, stepUpAgeMs: number | null = 1000) {
+function authHeader(artistId: number, stepUpAgeMs: number | null = 0) {
   const token = stepUpAgeMs === null
     ? createSession(artistId, 1)
     : createSession(artistId, 1, {

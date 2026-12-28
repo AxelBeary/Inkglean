@@ -30,12 +30,18 @@ export function maskIp(raw: string | null | undefined): string | null {
   return '***'
 }
 
-/** 按调用方隐私边界脱敏画师行里的联系方式字段 */
+/** 脱敏管理转让留痕中的明文 QQ 号段（5–15 位连续数字） */
+function maskTransferReason(reason: string | null | undefined): string | null | undefined {
+  if (typeof reason !== 'string' || !reason) return reason
+  return reason.replace(/\b\d{5,15}\b/g, match => maskContact(match) ?? '****')
+}
+
+/** 按调用方隐私边界脱敏画师行里的联系方式字段（fail-closed：access 缺省一律脱敏） */
 export function redactArtistContacts<T extends object>(
   row: T & { qq_number?: string | null; contact_qq?: string | null },
   access: AdminAccessContext | undefined
 ): T {
-  if (!access || access.privacy.contacts) return row
+  if (access?.privacy.contacts) return row
   const next: Record<string, unknown> = { ...row }
   if ('qq_number' in row && row.qq_number !== undefined) {
     next.qq_number = maskContact(row.qq_number) ?? ''
@@ -47,7 +53,8 @@ export function redactArtistContacts<T extends object>(
 }
 
 /**
- * 按调用方隐私边界脱敏画师订单行：
+ * 按调用方隐私边界脱敏画师订单行（fail-closed）：
+ * - 无条件剥离内部鉴权哈希 customer_token_hash；
  * - 无 privateOrders 权限时隐藏约稿私稿需求正文与参考图路径（保留状态/排期/金额供排查）；
  * - 无 contacts 权限时隐藏买家 QQ 与称呼。
  */
@@ -57,14 +64,16 @@ export function redactOrderForAdmin<
     client_qq?: string | null
     client_name?: string | null
     focus_image_path?: string | null
+    customer_token_hash?: string | null
   }
->(row: T, access: AdminAccessContext | undefined): T & { privateRedacted?: boolean } {
-  if (!access) return row
-  const hidePrivate = !access.privacy.privateOrders
-  const hideContacts = !access.privacy.contacts
-  if (!hidePrivate && !hideContacts) return row
+>(row: T, access: AdminAccessContext | undefined): Omit<T, 'customer_token_hash'> & { privateRedacted?: boolean } {
+  const { customer_token_hash, ...rest } = row
+  void customer_token_hash
+  const hidePrivate = !access?.privacy.privateOrders
+  const hideContacts = !access?.privacy.contacts
+  if (!hidePrivate && !hideContacts) return rest
   return {
-    ...row,
+    ...rest,
     ...(hidePrivate
       ? {
           description: null,
@@ -74,19 +83,19 @@ export function redactOrderForAdmin<
       : {}),
     ...(hideContacts
       ? {
-          client_qq: maskContact(row.client_qq) ?? '',
-          client_name: row.client_name ? '***' : null
+          client_qq: maskContact(rest.client_qq) ?? '',
+          client_name: rest.client_name ? '***' : null
         }
       : {})
   }
 }
 
-/** 按调用方隐私边界脱敏举报行中的联系方式与取证 IP */
+/** 按调用方隐私边界脱敏举报行中的联系方式与取证 IP（fail-closed） */
 export function redactReportForAdmin<T extends { contact?: string | null; report_ip?: string | null }>(
   row: T,
   access: AdminAccessContext | undefined
 ): T {
-  if (!access || access.privacy.contacts) return row
+  if (access?.privacy.contacts) return row
   return {
     ...row,
     contact: maskContact(row.contact),
@@ -94,36 +103,41 @@ export function redactReportForAdmin<T extends { contact?: string | null; report
   }
 }
 
-/** 按调用方隐私边界脱敏管理处置留痕中的操作者 IP */
-export function redactAdminActionForAdmin<T extends { admin_ip?: string | null }>(
+/** 按调用方隐私边界脱敏管理处置留痕中的操作者 IP 与站长转让 QQ（fail-closed） */
+export function redactAdminActionForAdmin<T extends { admin_ip?: string | null; action?: string | null; reason?: string | null }>(
   row: T,
   access: AdminAccessContext | undefined
 ): T {
-  if (!access || access.privacy.contacts) return row
+  if (access?.privacy.contacts) return row
   return {
     ...row,
-    admin_ip: maskIp(row.admin_ip)
+    admin_ip: maskIp(row.admin_ip),
+    ...(row.action === 'admin_transfer' && typeof row.reason === 'string'
+      ? { reason: maskTransferReason(row.reason) ?? row.reason }
+      : {})
   }
 }
 
-/** 按调用方隐私边界脱敏桌面设备账本中的来源 IP */
-export function redactDeviceForAdmin<T extends { last_login_ip?: string | null }>(
+/** 按调用方隐私边界脱敏桌面设备账本中的来源 IP 与设备指纹（fail-closed） */
+export function redactDeviceForAdmin<T extends { last_login_ip?: string | null; device_uuid?: string }>(
   row: T,
   access: AdminAccessContext | undefined
-): T {
-  if (!access || access.privacy.contacts) return row
+): Omit<T, 'device_uuid'> & { device_uuid?: string } {
+  if (access?.privacy.contacts) return row
+  const { device_uuid, ...rest } = row
+  void device_uuid
   return {
-    ...row,
+    ...rest,
     last_login_ip: maskIp(row.last_login_ip)
   }
 }
 
-/** 按调用方隐私边界脱敏管理端留言列表中的取证 IP */
+/** 按调用方隐私边界脱敏管理端留言列表中的取证 IP（fail-closed） */
 export function redactGuestbookMessageForAdmin<T extends { ip?: string | null }>(
   row: T,
   access: AdminAccessContext | undefined
 ): T {
-  if (!access || access.privacy.contacts) return row
+  if (access?.privacy.contacts) return row
   return {
     ...row,
     ip: maskIp(row.ip)
@@ -132,11 +146,11 @@ export function redactGuestbookMessageForAdmin<T extends { ip?: string | null }>
 
 const META_CONTACT_KEYS = new Set(['qqNumber', 'qq', 'clientQq', 'client_qq', 'contact', 'email'])
 
-/** 按调用方隐私边界脱敏事件流水中的来源 IP 与 meta 内联系方式字段 */
+/** 按调用方隐私边界脱敏事件流水中的来源 IP、meta 内联系方式字段与站长转让原因（fail-closed） */
 export function redactActivityEventForAdmin<
-  T extends { ip?: string | null; meta?: Record<string, unknown> }
+  T extends { ip?: string | null; action?: string | null; meta?: Record<string, unknown> }
 >(row: T, access: AdminAccessContext | undefined): T {
-  if (!access || access.privacy.contacts) return row
+  if (access?.privacy.contacts) return row
   let nextMeta = row.meta
   if (row.meta && typeof row.meta === 'object') {
     const cloned: Record<string, unknown> = { ...row.meta }
@@ -144,6 +158,9 @@ export function redactActivityEventForAdmin<
       if (META_CONTACT_KEYS.has(key) && typeof cloned[key] === 'string') {
         cloned[key] = maskContact(cloned[key] as string)
       }
+    }
+    if (row.action === 'admin_transfer' && typeof cloned.reason === 'string') {
+      cloned.reason = maskTransferReason(cloned.reason)
     }
     nextMeta = cloned
   }

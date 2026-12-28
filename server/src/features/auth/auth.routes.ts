@@ -3,8 +3,8 @@ import type { CreateSessionOptions } from './auth.service.js'
 import { verifyTotp, verifyTotpWithCounter, hashTotpCode } from './totp.js'
 import { registerDesktopDevice } from './devices.service.js'
 import { requireAuth, isAdminQq } from '../../shared/middleware/auth.js'
-import { resolveAdminAccess } from '../admin/admin-rbac.js'
-import { bumpTokenVersion, recordLastLogin, getArtistById } from '../artist/artist.service.js'
+import { isProtectedAdminTarget, resolveAdminAccess } from '../admin/admin-rbac.js'
+import { bumpTokenVersion, recordLastLogin, getArtistById, getArtistByQq } from '../artist/artist.service.js'
 import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { AppError, E } from '../../shared/errors.js'
 import { publicArtistDTO } from '../../shared/dto.js'
@@ -88,8 +88,11 @@ function logLoginDeny(request: FastifyRequest, qqNumber: string, reason: string,
     meta: { reason, qqNumber },
     outcome: 'fail'
   })
-  if (lockTriggered && isAdminQq(qqNumber)) {
-    request.log.error({ event: 'audit_admin_totp_bruteforce', qqNumber, ip: request.ip, maxAttempts: TOTP_MAX_ATTEMPTS }, 'AUDIT 管理员账号登录爆破触发锁定')
+  if (lockTriggered) {
+    const targetArtist = getArtistByQq(qqNumber)
+    if (isAdminQq(qqNumber) || (targetArtist && isProtectedAdminTarget(targetArtist))) {
+      request.log.error({ event: 'audit_admin_totp_bruteforce', qqNumber, ip: request.ip, maxAttempts: TOTP_MAX_ATTEMPTS }, 'AUDIT 管理员账号登录爆破触发锁定')
+    }
   }
 }
 

@@ -537,6 +537,7 @@ function schedulePreview() {
 
 watch(form, schedulePreview, { deep: true })
 watch(picks, schedulePreview, { deep: true })
+watch(() => props.t, schedulePreview, { deep: true })
 watch(form, saveDraft, { deep: true })
 watch(picks, saveDraft, { deep: true })
 

@@ -548,3 +548,32 @@ fn background_backup_roundtrip_and_limit() {
     assert_eq!(result.unwrap(), STANDARD.encode(b"backup"));
     tree.cleanup();
 }
+
+#[test]
+fn store_template_master_avoids_overwriting_different_content_with_same_filename() {
+    let tree = TempTree::new("template-collision");
+    let dir_a = tree.outside.join("tier-a");
+    let dir_b = tree.outside.join("tier-b");
+    fs::create_dir_all(&dir_a).unwrap();
+    fs::create_dir_all(&dir_b).unwrap();
+
+    let src_a = dir_a.join("canvas.clip");
+    let src_b = dir_b.join("canvas.clip");
+    fs::write(&src_a, b"tier-a-template").unwrap();
+    fs::write(&src_b, b"tier-b-different-template").unwrap();
+
+    let master_a = store_template_master(&src_a, &tree.root).unwrap();
+    let master_b = store_template_master(&src_b, &tree.root).unwrap();
+
+    assert_ne!(master_a, master_b, "不同内容的同名模板不得互相覆盖");
+    assert_eq!(fs::read(&master_a).unwrap(), b"tier-a-template");
+    assert_eq!(fs::read(&master_b).unwrap(), b"tier-b-different-template");
+    assert!(master_b.file_name().unwrap().to_string_lossy().contains("canvas-2.clip"));
+    tree.cleanup();
+}
+
+#[test]
+fn decode_bounded_b64_rejects_oversized_input_before_decoding() {
+    let err = decode_bounded_b64("AAAAAAAAAAAA", 4, Some("bad"), "limit hit").unwrap_err();
+    assert_eq!(err, "limit hit");
+}

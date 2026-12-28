@@ -66,8 +66,8 @@
 
       <!-- 右栏：站点健康摘要 + 快捷操作 + 留言管理（运营功能，独立分组不再堆叠） -->
       <div class="area-right">
-        <!-- REQ-045 I06: 轻量站点健康摘要（按需拉取，失败优雅降级不阻塞页面） -->
-        <el-card shadow="never" class="admin-section-card health-sum-card">
+        <!-- REQ-045 I06: 轻量站点健康摘要（按需拉取，失败优雅降级不阻塞页面；仅具 system:health 角色可见） -->
+        <el-card v-if="canReadHealth" shadow="never" class="admin-section-card health-sum-card">
           <template #header>
             <div class="card-head">
               <span class="card-title">{{ $t('admin.health.summaryTitle') }}</span>
@@ -117,15 +117,15 @@
           </template>
           <!-- 819-I：控件在右（快捷入口按按钮组右对齐，不做逐行说明） -->
           <div class="quick-list">
-            <el-button type="primary" plain @click="$router.push('/admin/artists')">{{ $t('admin.manageArtists') }}</el-button>
-            <el-button plain @click="$router.push('/admin/greetings')">{{ $t('admin.greetingManage') }}</el-button>
-            <el-button plain @click="$router.push('/admin/default-workflow')">{{ $t('admin.defaultWorkflow') }}</el-button>
-            <el-button plain @click="$router.push('/admin/health')">{{ $t('admin.health.title') }}</el-button>
+            <el-button v-if="can('artists:read')" type="primary" plain @click="$router.push('/admin/artists')">{{ $t('admin.manageArtists') }}</el-button>
+            <el-button v-if="can('content:manage')" plain @click="$router.push('/admin/greetings')">{{ $t('admin.greetingManage') }}</el-button>
+            <el-button v-if="can('templates:manage')" plain @click="$router.push('/admin/default-workflow')">{{ $t('admin.defaultWorkflow') }}</el-button>
+            <el-button v-if="canReadHealth" plain @click="$router.push('/admin/health')">{{ $t('admin.health.title') }}</el-button>
           </div>
         </el-card>
 
-        <!-- F4: 留言管理（跨画师，强制删除） -->
-        <el-card shadow="never" class="admin-section-card gb-card">
+        <!-- F4: 留言管理（跨画师，仅具 reports:read 或 content:moderate 可见，删除需 content:moderate） -->
+        <el-card v-if="canReadMessages" shadow="never" class="admin-section-card gb-card">
           <template #header>
             <div class="card-head">
               <span class="card-title">{{ $t('admin.guestbook.title') }}</span>
@@ -187,7 +187,7 @@
                 </span>
                 <span class="gb-col gb-col--time" :data-label="$t('admin.guestbook.colTime')">{{ formatDateTime(row.created_at) }}</span>
                 <span class="gb-col gb-col--actions">
-                  <el-button size="small" type="danger" plain @click="handleDeleteMessage(row)">{{ $t('admin.guestbook.delete') }}</el-button>
+                  <el-button v-if="canDeleteMessages" size="small" type="danger" plain @click="handleDeleteMessage(row)">{{ $t('admin.guestbook.delete') }}</el-button>
                 </span>
               </div>
             </TransitionGroup>
@@ -232,8 +232,13 @@ import type { EpTagType } from '../../constants/order'
 // REQ-045 I06: 站点健康摘要（轻量拉取，五态计数复用 healthPresentation 纯逻辑）
 import { presentHealthChecks, countHealthStatuses, uncoveredHealthChecks, snapshotToMs } from '../../utils/healthPresentation'
 import type { HealthPresentStatus } from '../../utils/healthPresentation'
+import { useAdminPerm } from '../../composables/useAdminPerm'
 
 const { t } = useI18n()
+const { can, canAny } = useAdminPerm()
+const canReadHealth = computed(() => can('system:health'))
+const canReadMessages = computed(() => canAny('reports:read', 'content:moderate'))
+const canDeleteMessages = computed(() => can('content:moderate'))
 const stats = ref<GlobalStats | null>(null)
 const artists = ref<AdminArtistItem[]>([])
 const loading = ref(true)
@@ -370,9 +375,13 @@ async function handleDeleteMessage(row: AdminGuestbookMessage) {
 }
 
 onMounted(async () => {
-  healthFreshnessTimer = setInterval(() => { healthNowTick.value = Date.now() }, 30_000)
-  // REQ-045 I06: 健康摘要独立拉取（不 await：失败/慢响应不阻塞仪表盘主体）
-  void loadHealthSummary()
+  if (canReadHealth.value) {
+    healthFreshnessTimer = setInterval(() => { healthNowTick.value = Date.now() }, 30_000)
+    // REQ-045 I06: 健康摘要独立拉取（不 await：失败/慢响应不阻塞仪表盘主体）
+    void loadHealthSummary()
+  } else {
+    healthLoading.value = false
+  }
   try {
     const [s, a] = await Promise.all([
       adminApi.getStats(),
@@ -385,8 +394,10 @@ onMounted(async () => {
   } finally {
     loading.value = false
   }
-  // F4/F5: 留言列表（独立失败，不阻塞其他模块；筛选变更时重新请求后端）
-  await loadAdminMessages()
+  // F4/F5: 留言列表（独立失败，不阻塞其他模块；仅具 reports:read 或 content:moderate 角色拉取）
+  if (canReadMessages.value) {
+    await loadAdminMessages()
+  }
 })
 
 onBeforeUnmount(() => {

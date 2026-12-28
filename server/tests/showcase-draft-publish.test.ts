@@ -46,7 +46,7 @@ describe('REQ-045 Wave 5 (v91): 画师门面草稿与线上发布双态隔离', 
       skeleton: 'brand',
       templateId: 'folio',
       paletteId: 'dusk',
-      accentColor: '#3B6E8C',
+      accentColor: '#3f5e80',
       blocks: [
         { id: 'b-intro', type: 'intro', span: 'full', hidden: false },
         { id: 'b-pricing', type: 'pricing', span: 'half', hidden: false },
@@ -99,7 +99,7 @@ describe('REQ-045 Wave 5 (v91): 画师门面草稿与线上发布双态隔离', 
         skeleton: 'shop',
         templateId: 'atelier',
         paletteId: 'moss',
-        accentColor: '#4A7C59',
+        accentColor: '#356b69',
         blocks: [
           { id: 'b-1', type: 'gallery', span: 'full', hidden: false },
           { id: 'b-2', type: 'pricing', span: 'full', hidden: false }
@@ -126,7 +126,7 @@ describe('REQ-045 Wave 5 (v91): 画师门面草稿与线上发布双态隔离', 
     expect(live.showcaseConfig.skeleton).toBe('shop')
     expect(live.templateId).toBe('atelier')
     expect(live.paletteId).toBe('moss')
-    expect(live.accentColor).toBe('#4A7C59')
+    expect(live.accentColor).toBe('#356b69')
 
     // 再存第二份草稿后放弃，线上配置保持 atelier/moss/shop 不动
     await app.inject({

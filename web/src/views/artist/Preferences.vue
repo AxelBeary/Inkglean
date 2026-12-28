@@ -303,6 +303,8 @@ const { prefs } = prefsCtrl
 const drawerOpen = ref(false)
 /** REQ-045 W6：供模板导入与导出预览使用的门店样式 */
 const profileShowcase = ref<Record<string, unknown> | null>(null)
+const showcaseRevision = ref<string | undefined>(undefined)
+const showcaseLoaded = ref(false)
 /** 页面位置三档（读自 prefs；未加载时按服务端默认 center 展示，控件禁用） */
 const pageAlign = computed(() => prefs.value?.pageAlign ?? 'center')
 /** 最大宽度滑杆草稿：input 只更新此值（旁边数字同步），松手 change 才提交 */
@@ -344,6 +346,19 @@ async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV
   if (showcase) {
     try {
       if (showcase.skeleton !== undefined || showcase.blocks !== undefined) {
+        if (!showcaseLoaded.value && showcase.blocks === undefined && typeof artistApi.getShowcase === 'function') {
+          const freshState = await artistApi.getShowcase()
+          showcaseLoaded.value = true
+          showcaseRevision.value = freshState?.revision
+          const freshActive = freshState?.draft ?? freshState?.published
+          if (freshActive) {
+            profileShowcase.value = {
+              ...profileShowcase.value,
+              skeleton: freshActive.skeleton,
+              blocks: freshActive.blocks
+            }
+          }
+        }
         const existing = profileShowcase.value as { skeleton?: 'gallery' | 'brand' | 'shop'; blocks?: unknown[] } | null
         const resolvedBlocks = showcase.blocks !== undefined
           ? showcase.blocks
@@ -355,15 +370,39 @@ async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV
           ...(showcase.paletteId ? { paletteId: showcase.paletteId } : {}),
           ...(showcase.accentColor !== undefined ? { accentColor: showcase.accentColor } : {})
         }
-        await artistApi.saveShowcaseDraft(draftPayload)
+        const savedState = showcaseRevision.value
+          ? await artistApi.saveShowcaseDraft(draftPayload, showcaseRevision.value)
+          : await artistApi.saveShowcaseDraft(draftPayload)
+        if (savedState?.revision) showcaseRevision.value = savedState.revision
         profileShowcase.value = { ...profileShowcase.value, ...showcase }
         appliedToShowcaseDraft = true
       } else {
         await artistApi.updateProfile({ ...showcase })
         profileShowcase.value = { ...profileShowcase.value, ...showcase }
+        // 主列外观（模板/配色/强调色）更新会改变服务端 showcase revision，须同步刷新防同页后续草稿保存自造 409
+        if (typeof artistApi.getShowcase === 'function') {
+          try {
+            const freshState = await artistApi.getShowcase()
+            showcaseLoaded.value = true
+            showcaseRevision.value = freshState?.revision
+            const freshActive = freshState?.draft ?? freshState?.published
+            if (freshActive) {
+              profileShowcase.value = {
+                ...profileShowcase.value,
+                skeleton: freshActive.skeleton,
+                blocks: freshActive.blocks
+              }
+            }
+          } catch {
+            showcaseRevision.value = undefined
+          }
+        }
       }
     } catch (err) {
-      const reason = err instanceof Error ? err.message : String(err)
+      const isConflict = err && typeof err === 'object' && 'status' in err && err.status === 409
+      const reason = isConflict
+        ? t('showcaseEditor.conflictWarning')
+        : (err instanceof Error ? err.message : String(err))
       ElMessage.error(d ? t('preferences.templatePartial', { reason }) : reason)
       return
     }
@@ -467,10 +506,13 @@ async function loadPreferences() {
   try {
     // 并行拉取资料与门面快照：避免 getProfile 结束后再发起第二个私有请求，
     // 否则组件在会话核验期卸载时会卡在 session-ownership 门闩，loading 遮罩无法释放（E16 回归）。
+    let showcaseOk = false
     const showcasePromise = typeof artistApi.getShowcase === 'function'
-      ? artistApi.getShowcase().catch(() => null)
+      ? artistApi.getShowcase().then(res => { showcaseOk = true; return res }).catch(() => null)
       : Promise.resolve(null)
     const [profile, showcaseState] = await Promise.all([artistApi.getProfile(), showcasePromise])
+    showcaseLoaded.value = showcaseOk
+    showcaseRevision.value = showcaseOk ? showcaseState?.revision : undefined
     form.notifyEnabled = !!profile.notify_enabled
     // REQ-045 W6/W7：从已拉取的资料与门面快照摘出门店样式（无隐私/原图字段）
     const baseShowcase: Record<string, unknown> = {

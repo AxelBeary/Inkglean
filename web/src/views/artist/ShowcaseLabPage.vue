@@ -73,9 +73,11 @@ import ShowcaseSkeletonComparator from '../../components/client/showcase-preview
 import BlockEditorControlsProto from '../../components/client/showcase-preview/editor-controls/BlockEditorControlsProto.vue'
 import {
   createDefaultBlocks,
+  sameBlockConfigs,
   toEditorBlocksFromConfig,
   toShowcaseBlockConfigs,
-  type EditorBlock
+  type EditorBlock,
+  type SerializedShowcaseBlock
 } from '../../components/client/showcase-preview/editor-controls/blockEditorModel'
 
 const { t } = useI18n()
@@ -83,13 +85,20 @@ const activeTab = ref<'skeletons' | 'blocks'>('skeletons')
 const editor = useShowcaseEditor()
 const { config, hasDraft, dirty, editable, error, load, update, saveDraft, publish, discard } = editor
 const editorBlocks = ref<EditorBlock[]>(createDefaultBlocks())
+let latestEditorBlocks: SerializedShowcaseBlock[] = toShowcaseBlockConfigs(editorBlocks.value)
 
 watch(config, value => {
-  if (!dirty.value) editorBlocks.value = toEditorBlocksFromConfig(value.blocks)
+  if (!dirty.value && !sameBlockConfigs(latestEditorBlocks, value.blocks)) {
+    const next = toEditorBlocksFromConfig(value.blocks)
+    latestEditorBlocks = toShowcaseBlockConfigs(next)
+    editorBlocks.value = next
+  }
 })
 
 function onBlocksChange(blocks: readonly EditorBlock[]): void {
-  update({ blocks: toShowcaseBlockConfigs(blocks) as import('../../api/types').ShowcaseConfig['blocks'] })
+  const serialized = toShowcaseBlockConfigs(blocks)
+  latestEditorBlocks = serialized
+  update({ blocks: serialized as import('../../api/types').ShowcaseConfig['blocks'] })
 }
 
 async function onSaveDraft(): Promise<void> {

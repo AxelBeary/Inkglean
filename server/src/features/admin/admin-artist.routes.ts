@@ -1,15 +1,21 @@
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
-import { isProtectedAdminTarget, resolveAdminRolesBatch } from './admin-rbac.js'
+import {
+  deleteAdminRoleRow,
+  isProtectedAdminTarget,
+  resolveAdminRolesBatch,
+  summarizeAdminRoleRow
+} from './admin-rbac.js'
 import { maskIp, redactArtistContacts, redactOrderForAdmin } from './admin-redaction.js'
 import * as artistService from '../artist/artist.service.js'
 import * as orderService from '../order/order.service.js'
 import * as complianceService from '../compliance/compliance.service.js'
+import db from '../../db/connection.js'
 import { publicArtistDTO } from '../../shared/dto.js'
 import { clamp, clampInt, RESERVED_SUBDOMAINS } from '../../shared/validate.js'
 import { AppError } from '../../shared/errors.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
 import type { ArtistOrderRow } from '../../types/entities.js'
-import { intId } from './admin-route-utils.js'
+import { intId, rejectProtectedAdminTarget } from './admin-route-utils.js'
 
 // ============================================
 // 管理员路由 - 画师管理（在册清单 / 建号 / 移除与恢复 / 订单 / 主页状态）
@@ -26,7 +32,7 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
    */
   fastify.get('/api/admin/artists', { preHandler: requireAdmin }, async (request: FastifyRequest) => {
     const access = request.adminAccess
-    const showContacts = !access || access.privacy.contacts
+    const showContacts = Boolean(access?.privacy.contacts)
     const artists = artistService.getAllArtists()
     const roleMap = resolveAdminRolesBatch(artists)
     return artists.map(a => {
@@ -90,7 +96,7 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
 
   /**
    * DELETE /api/admin/artists/:id
-   * 移除画师（不能删除管理员账号）
+   * 移除画师（不能删除管理员账号；站长移除子管理员时同事务撤销其管理角色并留痕，防恢复后幽灵提权）
    */
   fastify.delete('/api/admin/artists/:id', { preHandler: requireAdmin, schema: intId }, async (request: FastifyRequest, reply: FastifyReply) => {
     const artist = artistService.getArtistById(Number((request.params as { id: string }).id))
@@ -100,9 +106,22 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
       return reply.code(403).send({ error: '不能删除管理员账号。如需更换管理员，请使用「更换管理员」功能。' })
     }
 
-    artistService.deleteArtist(Number((request.params as { id: string }).id))
-    // P4-2 §8.5 留痕补全：软删是可逆动作，但「谁在什么时候移除了谁」必须查得到
-    complianceService.writeAdminAction(request.artist.id, 'artist_remove', 'artist', artist.id, `移除画师 ${artist.name}`, request.ip)
+    db.transaction(() => {
+      const revokedRole = deleteAdminRoleRow(artist.id)
+      if (revokedRole) {
+        complianceService.writeAdminAction(
+          request.artist.id,
+          'admin_role_revoke',
+          'artist',
+          artist.id,
+          `${summarizeAdminRoleRow(revokedRole)} -> none（账号移除自动撤销）`,
+          request.ip
+        )
+      }
+      artistService.deleteArtist(artist.id)
+      // P4-2 §8.5 留痕补全：软删是可逆动作，但「谁在什么时候移除了谁」必须查得到
+      complianceService.writeAdminAction(request.artist.id, 'artist_remove', 'artist', artist.id, `移除画师 ${artist.name}`, request.ip)
+    })()
     return { success: true, message: `已移除画师 ${artist.name}` }
   })
 
@@ -127,11 +146,15 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
 
   /**
    * POST /api/admin/artists/:id/restore
-   * 恢复已移除画师（子域名/QQ 被占用时 400 拒绝；恢复后需重新登录）
+   * 恢复已移除画师（子域名/QQ 被占用时 400 拒绝；恢复后需重新登录；非站长禁止恢复持有管理员身份的账号）
    */
   fastify.post('/api/admin/artists/:id/restore', { preHandler: requireAdmin, schema: intId }, async (request: FastifyRequest, reply: FastifyReply) => {
+    const targetId = Number((request.params as { id: string }).id)
+    const target = artistService.getArtistById(targetId)
+    if (!target || !target.deleted_at) return reply.code(404).send({ error: '画师不存在或未被移除' })
+    if (rejectProtectedAdminTarget(request, reply, target, '不能恢复管理员账号，请联系站点所有者处理')) return
     try {
-      const artist = artistService.restoreArtist(Number((request.params as { id: string }).id))
+      const artist = artistService.restoreArtist(targetId)
       if (!artist) return reply.code(404).send({ error: '画师不存在或未被移除' })
       return { success: true, message: `已恢复画师 ${artist.name}` }
     } catch (err) {
@@ -199,7 +222,8 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
 
     const { status } = (request.body as { status?: string }) || {}
 
-    if ((isAdminQq(artist.qq_number) || (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist))) && status === 'hidden') {
+    if (rejectProtectedAdminTarget(request, reply, artist, '不能修改管理员账号的主页状态')) return
+    if (isAdminQq(artist.qq_number) && status === 'hidden') {
       return reply.code(403).send({ error: '不能从管理端隐藏管理员账号的主页，如需隐藏请使用画师端自助状态切换' })
     }
 
@@ -208,7 +232,8 @@ export async function adminArtistRoutes(fastify: FastifyInstance) {
     // reason 记新状态（不是原因文本）——这条账要回答的是「把它改成了什么」；
     // 与 v76 的主页下架区分记录：home_takedown 是平台强制，artist_status_set 是代客改自助态
     complianceService.writeAdminAction(request.artist.id, 'artist_status_set', 'artist', artist.id, status ?? null, request.ip)
-    // F1 补全：写路径回显同样走 DTO——updateArtist 内部返回完整行（含 totp_secret）
-    return publicArtistDTO(updated)
+    // F1 + Wave 8 补全：写路径回显走 DTO + contacts 隐私脱敏（防止无 contacts 管理员通过 status 回显读取明文 QQ）
+    const safe = publicArtistDTO(updated)
+    return safe ? redactArtistContacts(safe, request.adminAccess) : safe
   })
 }

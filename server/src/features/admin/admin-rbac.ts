@@ -62,6 +62,8 @@ export interface AdminAccessContext {
   isSiteOwner: boolean
   permissions: readonly AdminPermission[]
   privacy: AdminPrivacyScopes
+  /** 子管理员角色最后变更时间（用于使权限变更前签发的 step-up 凭证自动失效） */
+  roleUpdatedAt?: string | null
 }
 
 export interface AdminRoleRow {
@@ -333,6 +335,19 @@ export function getAdminRoleRow(artistId: number): AdminRoleRow | null {
   }
 }
 
+/** 统一格式化角色与三条隐私开关摘要（审计留痕唯一事实源） */
+export function summarizeAdminRoleRow(row: Pick<AdminRoleRow, 'role' | 'can_view_private_orders' | 'can_view_contacts' | 'can_access_files'>): string {
+  return `${row.role}(private=${row.can_view_private_orders === 1 ? 1 : 0},contacts=${row.can_view_contacts === 1 ? 1 : 0},files=${row.can_access_files === 1 ? 1 : 0})`
+}
+
+/** 原子查询并删除指定画师的显式管理角色行（软删/封禁/站长转让时同事务清理，防权限幽灵复活） */
+export function deleteAdminRoleRow(artistId: number): AdminRoleRow | null {
+  const existing = getAdminRoleRow(artistId)
+  if (!existing) return null
+  db.prepare('DELETE FROM admin_roles WHERE artist_id = ?').run(artistId)
+  return existing
+}
+
 /**
  * 解析画师当前有效管理身份（每次请求实时查库，权限变更/撤销毫秒级生效）：
  * - platform_config.admin_qq → 隐式 owner（最高权限，忽略表内任何残留行）
@@ -346,7 +361,8 @@ export function resolveAdminAccess(artist: Pick<Artist, 'id' | 'qq_number'> | nu
       role: 'owner',
       isSiteOwner: true,
       permissions: ROLE_PERMISSIONS.owner,
-      privacy: { privateOrders: true, contacts: true, files: true }
+      privacy: { privateOrders: true, contacts: true, files: true },
+      roleUpdatedAt: null
     }
   }
   const row = getAdminRoleRow(artist.id)
@@ -359,7 +375,8 @@ export function resolveAdminAccess(artist: Pick<Artist, 'id' | 'qq_number'> | nu
       privateOrders: row.can_view_private_orders === 1,
       contacts: row.can_view_contacts === 1,
       files: row.can_access_files === 1
-    }
+    },
+    roleUpdatedAt: row.updated_at
   }
 }
 

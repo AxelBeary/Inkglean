@@ -37,7 +37,7 @@ const rows = computed<TodoRow[]>(() => {
   if (!props.todos) return []
   return props.todos.map(t => {
     const dl = daysLeftInTimezone(t.deadline, t.orderTimezone)
-    const done = t.status === 'done' || t.status === 'delivered'
+    const done = t.status === 'done' || t.status === 'delivered' || t.status === 'cancelled'
     let dot: TodoRow['dot']
     let dueText: string
     let dueCls: string

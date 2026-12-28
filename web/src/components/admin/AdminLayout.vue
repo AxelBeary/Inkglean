@@ -71,14 +71,14 @@
                #188-2: 探测期改出骨架（不再整块空白）；4s 独立超时后出「无法确认 + 重试」，
                超时态同样不渲染子路由（安全语义不变） -->
           <router-view v-slot="{ Component }">
-            <div v-if="stepUpInitializing" class="stepup-probe-pending" aria-busy="true">
+            <div v-if="stepUpInitializing || sessionChecking" class="stepup-probe-pending" aria-busy="true">
               <el-skeleton :rows="3" animated />
             </div>
             <div v-else-if="stepUpTimedOut" class="stepup-probe-error" role="alert">
               <p class="stepup-probe-error-text">{{ $t('admin.stepUpProbeTimeout') }}</p>
               <el-button size="small" type="primary" plain @click="retryStepUp">{{ $t('common.loadRetry') }}</el-button>
             </div>
-            <template v-else-if="!stepUpVisible">
+            <template v-else-if="!stepUpVisible && canAccessCurrentRoute">
               <transition name="fade-slide" mode="out-in">
                 <component :is="Component" :key="$route.path" />
               </transition>
@@ -193,6 +193,12 @@ function canSeeNav(permission: AdminPermission): boolean {
   return artistStore.hasAdminPermission(permission)
 }
 
+/** 当前路由要求的权限已水合并满足时才挂载子路由（避免无权直访页重定向前瞬间发出 403） */
+const canAccessCurrentRoute = computed(() => {
+  const perm = route.meta?.adminPermission as AdminPermission | undefined
+  return perm ? canSeeNav(perm) : true
+})
+
 // 分组渲染：按当前角色权限过滤条目，自动隐去空分组
 const groupedNav = computed(() =>
   NAV_GROUPS
@@ -229,10 +235,16 @@ const mqMobile = window.matchMedia('(max-width: 600px)')
 function onNarrowChange(e: MediaQueryListEvent) { isNarrow.value = e.matches }
 function onMobileChange(e: MediaQueryListEvent) { isMobile.value = e.matches }
 
+// ─── G-1（P2-8）+ Wave 8 权限水合门闩：冷刷新 /auth/me 完成前暂不挂载子路由，消除 403 竞态 ───
+const { validateSession } = useSessionGuard()
+const sessionChecking = ref(!artistStore?.sessionVerified)
+
 onMounted(() => {
   mqNarrow.addEventListener('change', onNarrowChange)
   mqMobile.addEventListener('change', onMobileChange)
-  validateSession() // G-1: 服务端会话强校验（成败均静默处理，不阻塞骨架渲染）
+  void Promise.resolve(validateSession()).finally(() => {
+    sessionChecking.value = false
+  })
   checkStepUp() // REQ-041: 入口级 step-up 探测（30 分钟窗口内免弹，由后端判定）
 })
 onUnmounted(() => {
@@ -257,9 +269,6 @@ function goDrawer(path: string) {
   drawerVisible.value = false
   go(path)
 }
-
-// ─── G-1（P2-8）: 后台会话强校验（REQ-037 批2 A4: 逻辑收敛进 useSessionGuard，ArtistLayout 同款复用） ───
-const { validateSession } = useSessionGuard()
 
 // ─── REQ-041: 管理后台二次验证（会话升级）入口级守卫 ───
 const stepUpVisible = ref(false)

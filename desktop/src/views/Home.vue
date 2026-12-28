@@ -147,7 +147,7 @@ const glanceParts = computed<GlancePart[]>(() => {
   if (!cloud.value) return buildLocalGlance(ledger.orders, ledger.paidThisMonth)
   const parts: GlancePart[] = []
   const overdue = (todos.value ?? []).filter(t =>
-    t.status !== 'done' && t.status !== 'delivered' && (daysLeftInTimezone(t.deadline, t.orderTimezone) ?? 0) < 0
+    t.status !== 'done' && t.status !== 'delivered' && t.status !== 'cancelled' && (daysLeftInTimezone(t.deadline, t.orderTimezone) ?? 0) < 0
   ).length
   const total = todos.value?.length ?? 0
   if (overdue > 0) parts.push({ text: `${overdue} 笔逾期`, tone: 'od' })

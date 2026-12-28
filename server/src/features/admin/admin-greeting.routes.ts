@@ -2,7 +2,7 @@ import { requireAdmin } from '../../shared/middleware/auth.js'
 import * as artistService from '../artist/artist.service.js'
 import db from '../../db/connection.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
-import { intId, intIdGid, requireExistingArtist } from './admin-route-utils.js'
+import { intId, intIdGid, requireExistingArtist, requireManageableArtist } from './admin-route-utils.js'
 
 // ============================================
 // 管理员路由 - 问候语库与特别日（从 admin.routes.ts 拆出）
@@ -105,7 +105,7 @@ export async function adminGreetingRoutes(fastify: FastifyInstance) {
 
   /** POST /api/admin/artists/:id/greetings — 为画师添加专属模板（E5：可挂特别日 specialDayId） */
   fastify.post('/api/admin/artists/:id/greetings', {
-    preHandler: [requireAdmin, requireExistingArtist],
+    preHandler: [requireAdmin, requireManageableArtist],
     schema: {
       ...intId,
       body: {
@@ -139,7 +139,7 @@ export async function adminGreetingRoutes(fastify: FastifyInstance) {
 
   /** PUT /api/admin/artists/:id/greetings/:gid — 编辑专属模板 */
   fastify.put('/api/admin/artists/:id/greetings/:gid', {
-    preHandler: requireAdmin,
+    preHandler: [requireAdmin, requireManageableArtist],
     schema: {
       ...intIdGid,
       body: {
@@ -179,7 +179,7 @@ export async function adminGreetingRoutes(fastify: FastifyInstance) {
   })
 
   /** DELETE /api/admin/artists/:id/greetings/:gid — 删除专属模板 */
-  fastify.delete('/api/admin/artists/:id/greetings/:gid', { preHandler: requireAdmin, schema: intIdGid }, async (request: FastifyRequest, reply: FastifyReply) => {
+  fastify.delete('/api/admin/artists/:id/greetings/:gid', { preHandler: [requireAdmin, requireManageableArtist], schema: intIdGid }, async (request: FastifyRequest, reply: FastifyReply) => {
     // H-6 修复：校验问候语归属 — 必须属于该画师
     const gid = Number((request.params as { gid: string }).gid)
     const artistId = Number((request.params as { id: string }).id)

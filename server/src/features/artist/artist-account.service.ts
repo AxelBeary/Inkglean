@@ -24,6 +24,9 @@ const CLIENT_TEMPLATE_IDS = ['atelier', 'classic', 'gallery', 'folio']
 // el-option 列表（822 批补 dashboard：停留仪表盘本身，即默认行为）；null=未设置（同 dashboard）
 const DASHBOARD_DEFAULT_PANELS = ['dashboard', 'queue', 'orders', 'manual', 'tiers']
 
+// R49: 画师主页强调色唯一白名单（与 web/src/styles/theme.css data-accent 1-5 及 showcase 门面发布共用）
+export const ALLOWED_ACCENT_COLORS = ['#356b69', '#3f5e80', '#5e5494', '#346edb', '#3445db'] as const
+
 export async function createArtist({ qqNumber, name, subdomain, bio, artistCode }: {
   qqNumber: string
   name: string
@@ -170,12 +173,12 @@ export function updateArtist(id: number, fields: Record<string, unknown>): Artis
       } else if (key === 'accent_color') {
         // R49: 强调色白名单校验 — 仅允许 5 色预设 + null（清除）
         // 色值来源：web/src/styles/theme.css data-accent 1-5 的 --color-primary
-        const ACCENT_COLORS = ['#356b69', '#3f5e80', '#5e5494', '#346edb', '#3445db']
-        if (value !== null && !ACCENT_COLORS.includes(String(value).toLowerCase())) {
+        const lower = value === null ? null : String(value).trim().toLowerCase()
+        if (lower !== null && !(ALLOWED_ACCENT_COLORS as readonly string[]).includes(lower)) {
           throw new AppError(E.INVALID_ACCENT_COLOR, 400, { value })
         }
         updates.push('accent_color = ?')
-        values.push(value ? String(value).toLowerCase() : null)
+        values.push(lower)
       } else if (key === 'order_template_id') {
         // R58-7: 下单页模板白名单校验 — 当前仅 'default'，后续扩展时在此数组追加
         const ORDER_TEMPLATES = ['default']
@@ -286,10 +289,17 @@ export function updateArtist(id: number, fields: Record<string, unknown>): Artis
 
 export function deleteArtist(id: number): void {
   // 软删除：标记 deleted_at，保留历史数据可恢复
-  // 安全：同时递增 token_version，使已删除画师的所有现有 token 立即失效
-  db.prepare(
-    'UPDATE artists SET deleted_at = CURRENT_TIMESTAMP, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?'
-  ).run(id)
+  // 安全：同时递增 token_version 使现有 token 立即失效，并清除显式管理角色行防恢复后幽灵提权
+  db.transaction(() => {
+    db.prepare(
+      'UPDATE artists SET deleted_at = CURRENT_TIMESTAMP, token_version = COALESCE(token_version, 1) + 1 WHERE id = ?'
+    ).run(id)
+    try {
+      db.prepare('DELETE FROM admin_roles WHERE artist_id = ?').run(id)
+    } catch {
+      // 兼容旧测试库无 admin_roles 表时的极端场景
+    }
+  })()
 }
 
 /**

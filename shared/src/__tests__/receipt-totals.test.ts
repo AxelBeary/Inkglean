@@ -94,6 +94,19 @@ describe('receipt 计算口径（shared 事实源）', () => {
     expect(t.totalCents).toBe(10000)
     expect(t.discountCents).toBe(0)
   })
+
+  // P3-4：5.05 元（505 分）× 9 折（90%）→ 减 50.5 分四舍五入应为 51 分；5.00 元 × 84.7% → 减 76.5 分四舍五入应为 77 分
+  it('P3-4: 5.05 元九折与 5.00 元 84.7% 均按精确十进制半分四舍五入（消除二进制浮点误差）', () => {
+    const t = computeReceiptTotals([item('a', 1, 5.05)], 'percent', 90, null)
+    expect(t.subtotalCents).toBe(505)
+    expect(t.discountCents).toBe(51)
+    expect(t.totalCents).toBe(454)
+
+    const dec = computeReceiptTotals([item('a', 1, 5)], 'percent', 84.7, null)
+    expect(dec.subtotalCents).toBe(500)
+    expect(dec.discountCents).toBe(77)
+    expect(dec.totalCents).toBe(423)
+  })
 })
 
 // ─── M-4（PR114 审计回归）：行金额与合计必须同走 yuanToCents，不再差 1 分 ───

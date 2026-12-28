@@ -22,14 +22,19 @@ class Launcher {
     var dir=Path.Combine(home,"runtime-"+assembly.ManifestModule.ModuleVersionId.ToString("N").Substring(0,12));
     if(!Directory.Exists(dir)) {
      var temp=dir+"-"+Guid.NewGuid().ToString("N").Substring(0,8);Directory.CreateDirectory(temp);
-     using(var s=assembly.GetManifestResourceStream("payload")) using(var zip=new ZipArchive(s,ZipArchiveMode.Read)) {
-      foreach(var entry in zip.Entries) {
-       string path=Path.GetFullPath(Path.Combine(temp,entry.FullName));
-       if(!path.StartsWith(temp+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) throw new IOException("Invalid archive path");
-       if(path.StartsWith(@"\\")) throw new IOException("Use a local disk for runtime files"); path=@"\\?\"+path; Directory.CreateDirectory(Path.GetDirectoryName(path)); using(var input=entry.Open())using(var output=new FileStream(path,FileMode.CreateNew)) input.CopyTo(output);
+     try {
+      using(var s=assembly.GetManifestResourceStream("payload")) using(var zip=new ZipArchive(s,ZipArchiveMode.Read)) {
+       foreach(var entry in zip.Entries) {
+        string path=Path.GetFullPath(Path.Combine(temp,entry.FullName));
+        if(!path.StartsWith(temp+Path.DirectorySeparatorChar,StringComparison.OrdinalIgnoreCase)) throw new IOException("Invalid archive path");
+        if(path.StartsWith(@"\\")) throw new IOException("Use a local disk for runtime files"); path=@"\\?\"+path; Directory.CreateDirectory(Path.GetDirectoryName(path)); using(var input=entry.Open())using(var output=new FileStream(path,FileMode.CreateNew)) input.CopyTo(output);
+       }
       }
+      Directory.Move(temp,dir);
+     } catch {
+      try { if(Directory.Exists(temp)) Directory.Delete(temp,true); } catch {}
+      throw;
      }
-     Directory.Move(temp,dir);
     }
     var ps=new ProcessStartInfo(Path.Combine(dir,"node.exe"),"server/start.mjs"+(smoke?" --smoke-test":"")); ps.UseShellExecute=false; ps.WorkingDirectory=dir; ps.EnvironmentVariables["INKGLEAN_SERVER_HOME"]=home;
     foreach(var key in new[]{"NODE_OPTIONS","NODE_PATH","DOTENV_CONFIG_PATH"}) ps.EnvironmentVariables.Remove(key);

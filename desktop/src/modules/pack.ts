@@ -385,9 +385,11 @@ export interface PackVerdict {
   digests: { manifest: string; entry: string }
 }
 
-/** 目录名白名单（与 Rust is_safe_dir_name 对齐：ASCII 字母数字/-/_ + 中文，1~64，不以 . 开头） */
+const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
+
+/** 目录名白名单（与 Rust is_safe_dir_name 对齐：ASCII 字母数字/-/_ + 中文，1~64，不以 . 开头，且禁用 Windows 保留设备名） */
 export function isSafeModuleDirName(name: string): boolean {
-  return /^[A-Za-z0-9_\-\u4e00-\u9fff]{1,64}$/.test(name)
+  return /^[A-Za-z0-9_\-\u4e00-\u9fff]{1,64}$/.test(name) && !WINDOWS_RESERVED_NAME.test(name)
 }
 
 function emptyVerdict(reasons: string[], id = ''): PackVerdict {

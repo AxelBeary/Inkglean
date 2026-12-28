@@ -1,6 +1,6 @@
 import { requireAdmin } from '../../shared/middleware/auth.js'
 import type { FastifyInstance, FastifyRequest } from 'fastify'
-import { intId, intIdSid, requireExistingArtist } from './admin-route-utils.js'
+import { intId, intIdSid, requireExistingArtist, requireManageableArtist } from './admin-route-utils.js'
 
 // ============================================
 // 管理员路由 - 流程与比例管理（默认模板 + 画师流程代理）（从 admin.routes.ts 拆出）
@@ -58,7 +58,7 @@ export async function adminWorkflowRoutes(fastify: FastifyInstance) {
 
   /** POST /api/admin/artists/:id/workflow — 为画师添加节点 */
   fastify.post('/api/admin/artists/:id/workflow', {
-    preHandler: [requireAdmin, requireExistingArtist],
+    preHandler: [requireAdmin, requireManageableArtist],
     schema: {
       ...intId,
       body: {
@@ -75,7 +75,7 @@ export async function adminWorkflowRoutes(fastify: FastifyInstance) {
 
   /** PUT /api/admin/artists/:id/workflow/:sid — 编辑画师节点 */
   fastify.put('/api/admin/artists/:id/workflow/:sid', {
-    preHandler: requireAdmin,
+    preHandler: [requireAdmin, requireManageableArtist],
     schema: {
       ...intIdSid,
       body: {
@@ -94,13 +94,13 @@ export async function adminWorkflowRoutes(fastify: FastifyInstance) {
   })
 
   /** DELETE /api/admin/artists/:id/workflow/:sid — 删除画师节点 */
-  fastify.delete('/api/admin/artists/:id/workflow/:sid', { preHandler: requireAdmin, schema: intIdSid }, async (request: FastifyRequest) => {
+  fastify.delete('/api/admin/artists/:id/workflow/:sid', { preHandler: [requireAdmin, requireManageableArtist], schema: intIdSid }, async (request: FastifyRequest) => {
     return workflowService.deleteStage(Number((request.params as { id: string }).id), Number((request.params as { sid: string }).sid))
   })
 
   /** PUT /api/admin/artists/:id/workflow/reorder — 画师节点排序 */
   fastify.put('/api/admin/artists/:id/workflow/reorder', {
-    preHandler: requireAdmin,
+    preHandler: [requireAdmin, requireManageableArtist],
     schema: {
       ...intId,
       body: {
@@ -114,7 +114,7 @@ export async function adminWorkflowRoutes(fastify: FastifyInstance) {
 
   /** PUT /api/admin/artists/:id/workflow/payment — 画师比例保存 */
   fastify.put('/api/admin/artists/:id/workflow/payment', {
-    preHandler: requireAdmin,
+    preHandler: [requireAdmin, requireManageableArtist],
     schema: {
       ...intId,
       body: {

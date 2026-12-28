@@ -75,7 +75,15 @@ export function computeReceiptTotals(
     const pct = clampPercent(discountValue)
     // SRV-17：小票 percent 四舍五入。注意 server 折扣码 discount.service.ts 用 Math.floor，两者口径不同属有意
     //（小票是画师手动对账单、折扣码是下单计价，独立子系统），差 ≤1 分无资金损坏，勿顺手统一。
-    discountCents = Math.round(subtotalCents * (1 - pct / 100))
+    // 按十进制缩放做精确整数运算再半入（P3-4）：同时规避 1 - 90/100（505×9折）与 100 - 84.7（500×84.7%）的二进制浮点半分偏移
+    const str = Number(pct.toFixed(6)).toString()
+    const dotIdx = str.indexOf('.')
+    const decimals = dotIdx >= 0 ? str.length - dotIdx - 1 : 0
+    const scale = 10n ** BigInt(decimals)
+    const scaledPct = BigInt(dotIdx >= 0 ? str.replace('.', '') : str)
+    const full = 100n * scale
+    const numerator = BigInt(subtotalCents) * (full - scaledPct)
+    discountCents = Number((numerator * 2n + full) / (full * 2n))
   } else if (discountType === 'amount') {
     discountCents = Math.min(subtotalCents, Math.max(0, yuanToCents(discountValue)))
   }

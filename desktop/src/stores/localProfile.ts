@@ -58,6 +58,7 @@ export const useLocalProfileStore = defineStore('desktop-local-profile', () => {
         'SELECT * FROM local_profile WHERE id = 1'
       )
       profile.value = normalizeProfile(rows[0] ?? null)
+      unavailable.value = false
     } catch {
       unavailable.value = true
     } finally {
@@ -77,6 +78,7 @@ export const useLocalProfileStore = defineStore('desktop-local-profile', () => {
         [p.nickname.trim(), p.avatar_b64, p.intro.trim(), p.tags.trim(), ts]
       )
       profile.value = { nickname: p.nickname.trim(), avatar_b64: p.avatar_b64, intro: p.intro.trim(), tags: p.tags.trim(), updated_at: ts }
+      unavailable.value = false
       return true
     } catch {
       return false

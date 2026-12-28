@@ -432,8 +432,8 @@ async function loadArtists() {
   loading.value = true
   try {
     artists.value = await adminApi.getArtists()
-    const admin = artists.value.find(a => a.isAdmin)
-    if (admin) currentAdminQq.value = admin.qq_number
+    const owner = artists.value.find(a => a.adminRole === 'owner') ?? artists.value.find(a => a.isAdmin)
+    if (owner) currentAdminQq.value = owner.qq_number
   } catch (err) {
     ElMessage.error((err as Error).message)
   } finally {

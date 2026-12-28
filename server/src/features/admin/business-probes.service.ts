@@ -1,4 +1,4 @@
-import { constants } from 'fs'
+import { constants, existsSync } from 'fs'
 import { access } from 'fs/promises'
 import { join, resolve } from 'path'
 import db, { REPO_ROOT } from '../../db/connection.js'
@@ -40,7 +40,23 @@ export interface PublicStatusSnapshot {
   services: PublicServiceItem[]
 }
 
-const UPLOAD_DIR = resolve(process.env.UPLOAD_DIR || join(REPO_ROOT, 'uploads'))
+/** 动态解析上传目录：优先 env UPLOAD_DIR，其次对齐 app.ts 的 cwd ./uploads（存在时），兜底仓库根 uploads */
+function resolveProbeUploadDir(): string {
+  if (process.env.UPLOAD_DIR) return resolve(process.env.UPLOAD_DIR)
+  const cwdUploads = resolve('./uploads')
+  if (existsSync(cwdUploads)) return cwdUploads
+  return resolve(join(REPO_ROOT, 'uploads'))
+}
+
+const PUBLIC_STATUS_CACHE_TTL_MS = 5_000
+let publicStatusCache: { snapshot: PublicStatusSnapshot; expiresAt: number } | null = null
+let publicStatusInFlight: Promise<PublicStatusSnapshot> | null = null
+
+/** 仅测试用：清空公开状态页短缓存 */
+export function resetPublicStatusCache(): void {
+  publicStatusCache = null
+  publicStatusInFlight = null
+}
 
 function elapsedMs(startNs: bigint): number {
   return Math.max(0, Math.round(Number(process.hrtime.bigint() - startNs) / 1e6))
@@ -111,8 +127,9 @@ function probeTrack(checkedAt: string): BusinessProbeResult {
 
 async function probeUpload(checkedAt: string): Promise<BusinessProbeResult> {
   const t0 = process.hrtime.bigint()
+  const uploadDir = resolveProbeUploadDir()
   try {
-    await access(UPLOAD_DIR, constants.R_OK | constants.W_OK)
+    await access(uploadDir, constants.R_OK | constants.W_OK)
   } catch {
     return {
       id: 'upload',
@@ -123,7 +140,7 @@ async function probeUpload(checkedAt: string): Promise<BusinessProbeResult> {
       detail: { writable: false }
     }
   }
-  const headroom = await getDiskHeadroom(UPLOAD_DIR)
+  const headroom = await getDiskHeadroom(uploadDir)
   return {
     id: 'upload',
     status: headroom.ok ? 'operational' : 'degraded',
@@ -147,8 +164,9 @@ async function probeDelivery(checkedAt: string): Promise<BusinessProbeResult> {
       detail: { failedTable: dbRes.failedTable }
     }
   }
+  const uploadDir = resolveProbeUploadDir()
   try {
-    await access(UPLOAD_DIR, constants.R_OK)
+    await access(uploadDir, constants.R_OK)
   } catch {
     return {
       id: 'delivery',
@@ -182,8 +200,7 @@ export async function runBusinessProbes(): Promise<BusinessProbeResult[]> {
   ]
 }
 
-/** 公开状态页安全投影：只含功能级状态与探测耗时，绝不含内部路径、订单或任何隐私数据 */
-export async function getPublicStatusSnapshot(): Promise<PublicStatusSnapshot> {
+async function computePublicStatusSnapshot(): Promise<PublicStatusSnapshot> {
   const probes = await runBusinessProbes()
   const checkedAt = probes[0]?.checkedAt ?? new Date().toISOString()
   let status: OverallServiceStatus = 'operational'
@@ -195,4 +212,23 @@ export async function getPublicStatusSnapshot(): Promise<PublicStatusSnapshot> {
     source: 'in-app-probe',
     services: probes.map(p => ({ id: p.id, status: p.status, latencyMs: p.latencyMs }))
   }
+}
+
+/** 公开状态页安全投影：只含功能级状态与探测耗时，带 5 秒短缓存与并发合流保护，绝不含内部路径、订单或任何隐私数据 */
+export async function getPublicStatusSnapshot(): Promise<PublicStatusSnapshot> {
+  const now = Date.now()
+  if (publicStatusCache && publicStatusCache.expiresAt > now) {
+    return publicStatusCache.snapshot
+  }
+  if (!publicStatusInFlight) {
+    publicStatusInFlight = computePublicStatusSnapshot()
+      .then(snapshot => {
+        publicStatusCache = { snapshot, expiresAt: Date.now() + PUBLIC_STATUS_CACHE_TTL_MS }
+        return snapshot
+      })
+      .finally(() => {
+        publicStatusInFlight = null
+      })
+  }
+  return publicStatusInFlight
 }

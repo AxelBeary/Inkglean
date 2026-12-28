@@ -6,6 +6,7 @@ import { sanitizeStoredText } from '../../shared/sanitize.js'
 import { localDateRangeToUtc } from '../../utils/date.js'
 // v86（事件流水幕布步 1）：管理动作同事务双写流水——单点接线，一处覆盖全部 12 类动作
 import { recordEvent } from '../activity/activity.service.js'
+import { deleteAdminRoleRow, summarizeAdminRoleRow } from '../admin/admin-rbac.js'
 
 // ============================================
 // 合规与内容安全服务（REQ-042）
@@ -236,8 +237,19 @@ export function setArtistBanned(
   db.transaction(() => {
     db.prepare('UPDATE artists SET is_banned = ? WHERE id = ?').run(banned ? 1 : 0, artistId)
     if (banned) {
-      // 封禁即踢下线：旧 token 立即失效（解封后需重新登录）
+      // 封禁即踢下线：旧 token 立即失效（解封后需重新登录），并同事务撤销显式管理员角色防解封后幽灵提权
       artistService.bumpTokenVersion(artistId)
+      const revokedRole = deleteAdminRoleRow(artistId)
+      if (revokedRole) {
+        writeAdminAction(
+          adminId,
+          'admin_role_revoke',
+          'artist',
+          artistId,
+          `${summarizeAdminRoleRow(revokedRole)} -> none（账号封禁自动撤销）`,
+          adminIp
+        )
+      }
     }
     writeAdminAction(adminId, banned ? 'artist_ban' : 'artist_unban', 'artist', artistId, reason, adminIp)
   })()

@@ -25,6 +25,7 @@ vi.mock('../bridge', () => ({
 vi.mock('../bridge/db', () => ({
   openLocalDb: async () => ({ select: async () => [] }),
   broadcastCloseAllDb: vi.fn(async () => ({ missing: [] as string[] })),
+  broadcastUnfreezeAllDb: vi.fn(async () => {}),
   validateBackupDb: vi.fn<(dataB64: string) => Promise<void>>(async () => {}),
   deleteDbSidecar: vi.fn(async () => {}),
   DB_CLOSE_ALL_EVENT: 'desktop-db-close-all'

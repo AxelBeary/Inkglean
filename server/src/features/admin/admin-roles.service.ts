@@ -231,11 +231,13 @@ export function upsertAdminRole(
       : 'none'
     const afterSummary = summarizeRoleState(input.role, nextPrivacy)
 
+    const nowIso = new Date().toISOString()
+
     db.prepare(`
       INSERT INTO admin_roles (
         artist_id, role, can_view_private_orders, can_view_contacts, can_access_files,
         note, granted_by, updated_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
       ON CONFLICT(artist_id) DO UPDATE SET
         role = excluded.role,
         can_view_private_orders = excluded.can_view_private_orders,
@@ -243,7 +245,7 @@ export function upsertAdminRole(
         can_access_files = excluded.can_access_files,
         note = excluded.note,
         granted_by = excluded.granted_by,
-        updated_at = CURRENT_TIMESTAMP
+        updated_at = excluded.updated_at
     `).run(
       target.id,
       input.role,
@@ -251,7 +253,8 @@ export function upsertAdminRole(
       nextPrivacy.contacts ? 1 : 0,
       nextPrivacy.files ? 1 : 0,
       cleanNote,
-      actorArtistId
+      actorArtistId,
+      nowIso
     )
 
     writeAdminAction(

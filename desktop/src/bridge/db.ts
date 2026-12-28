@@ -35,6 +35,36 @@ let dbPromise: Promise<LocalDatabase> | null = null
 const deadlineReads = new Set<Promise<Record<string, unknown>[]>>()
 /** F0001: 在途关闭门闩。open 路径必须等它完成，杜绝「清空单例→await close」空窗里并发 open 留下未关闭连接 */
 let closingDb: Promise<void> | null = null
+/** P1-19: 跨窗导入冻结门闩——副窗回执关库后冻结重开，直到主窗完成覆写并广播解冻（或 30s 安全超时） */
+let importFreezePromise: Promise<void> | null = null
+let importFreezeRelease: (() => void) | null = null
+let importFreezeTimer: ReturnType<typeof setTimeout> | null = null
+let importFreezeRequestId: string | null = null
+const DB_IMPORT_FREEZE_MAX_MS = 30_000
+
+function freezeDbForImport(requestId: string): void {
+  releaseDbImportFreeze()
+  importFreezeRequestId = requestId
+  importFreezePromise = new Promise<void>((resolve) => {
+    importFreezeRelease = resolve
+    importFreezeTimer = setTimeout(() => {
+      releaseDbImportFreeze(requestId)
+    }, DB_IMPORT_FREEZE_MAX_MS)
+  })
+}
+
+function releaseDbImportFreeze(requestId?: string): void {
+  if (requestId && importFreezeRequestId && importFreezeRequestId !== requestId) return
+  if (importFreezeTimer) {
+    clearTimeout(importFreezeTimer)
+    importFreezeTimer = null
+  }
+  const release = importFreezeRelease
+  importFreezeRelease = null
+  importFreezePromise = null
+  importFreezeRequestId = null
+  release?.()
+}
 
 /** 本地数据库绝对路径（波9 导出用；与 openLocalDb 内部同源命令） */
 export async function localDbPath(): Promise<string> {
@@ -66,6 +96,7 @@ export async function closeLocalDb(): Promise<void> {
 /** 打开（单例）本地 SQLite；首启自动建表。失败即重置单例，下次调用重试 */
 export function openLocalDb(): Promise<LocalDatabase> {
   if (!isDesktop()) return Promise.reject(new BridgeUnavailableError('openLocalDb'))
+  if (importFreezePromise) return importFreezePromise.then(() => openLocalDb())
   // F0001: 跨窗关库握手进行中，先等旧连接真正关闭再重开，避免留下未关闭连接破坏覆写握手
   if (closingDb) return closingDb.then(() => openLocalDb())
   if (!dbPromise) {
@@ -85,6 +116,7 @@ export function openLocalDb(): Promise<LocalDatabase> {
 /** 读取截稿投影；原生端固定查询和路径，不经 SQL 插件。 */
 export function readLocalDeadlineOrders(): Promise<Record<string, unknown>[]> {
   if (!isDesktop()) return Promise.reject(new BridgeUnavailableError('readLocalDeadlineOrders'))
+  if (importFreezePromise) return importFreezePromise.then(readLocalDeadlineOrders)
   if (closingDb) return closingDb.then(readLocalDeadlineOrders)
   const read = invoke<Record<string, unknown>[]>('desktop_local_deadline_orders')
     .finally(() => { deadlineReads.delete(read) })
@@ -94,13 +126,16 @@ export function readLocalDeadlineOrders(): Promise<Record<string, unknown>[]> {
 
 // 整库覆写前跨窗等待读取结束并逐窗回执；未回执时取消导入。
 
-/** 跨窗口广播事件名：通知所有 webview（主窗 + 撕悬浮独立窗）关闭各自本地库连接 */
+/** 跨窗口广播事件名：通知所有 webview（主窗 + 撕悬浮独立窗）关闭各自本地库连接或解冻导入锁 */
 export const DB_CLOSE_ALL_EVENT = 'desktop-db-close-all'
 /** 关连接回执事件名（悬浮窗关完连接后回发，payload={ requestId, label }） */
 export const DB_CLOSE_ACK_EVENT = 'desktop-db-close-ack'
 
 /** 等逐窗回执的上限；正常关一个连接是毫秒级，留足慢盘/忙窗余量 */
 const DB_CLOSE_ACK_TIMEOUT_MS = 3000
+
+/** 主窗最近一次发出的冻结 requestId，供 broadcastUnfreezeAllDb 精准配对解冻 */
+let activeBroadcastFreezeId: string | null = null
 
 export interface DbCloseAckReport {
   /** 收到广播却没在超时内回执、且仍然存活的悬浮窗户名（它可能还持有库句柄） */
@@ -123,10 +158,24 @@ async function floatingWindowLabels(): Promise<string[]> {
   return await invoke<string[]>('desktop_floating_window_labels')
 }
 
+/** 跨窗口广播解除导入冻结锁（导入完成或中止时必须在 finally 中调用，P1-19） */
+export async function broadcastUnfreezeAllDb(explicitRequestId?: string): Promise<void> {
+  const requestId = explicitRequestId ?? activeBroadcastFreezeId
+  if (!explicitRequestId || activeBroadcastFreezeId === explicitRequestId) {
+    activeBroadcastFreezeId = null
+  }
+  if (!isDesktop() || !requestId) return
+  try {
+    await emit(DB_CLOSE_ALL_EVENT, { action: 'unfreeze', requestId })
+  } catch {
+    /* 副窗设有 30s 安全超时兜底 */
+  }
+}
+
 /** 跨窗口广播「关闭所有本地库连接」并等逐窗回执；返回未响应的悬浮窗清单。
  *  纯浏览器环境静默返回空清单（无壳层可握手）。任何握手异常按「未回执」保守上报，
  *  由导入侧中止——原子覆写保证中止不会损坏原库，但也不该在句柄未释放时硬上。 */
-export async function broadcastCloseAllDb(): Promise<DbCloseAckReport> {
+export async function broadcastCloseAllDb(explicitRequestId?: string): Promise<DbCloseAckReport> {
   if (!isDesktop()) return { missing: [] }
   let expected: string[]
   try {
@@ -136,9 +185,11 @@ export async function broadcastCloseAllDb(): Promise<DbCloseAckReport> {
   }
   if (expected.length === 0) return { missing: [] }
 
+  const requestId = explicitRequestId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  activeBroadcastFreezeId = requestId
+
   const acked = new Set<string>()
   try {
-    const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
     // 先挂监听再广播：ack 可能比 listen 的 Promise 解析还快，顺序反了会把回执漏掉
     let finish!: () => void
     const done = new Promise<void>((resolve) => {
@@ -159,7 +210,7 @@ export async function broadcastCloseAllDb(): Promise<DbCloseAckReport> {
       }
     )
     try {
-      await emit(DB_CLOSE_ALL_EVENT, { requestId })
+      await emit(DB_CLOSE_ALL_EVENT, { requestId, freeze: true })
       await done
     } finally {
       unlisten()
@@ -204,19 +255,29 @@ export async function checkpointWalForBackup(): Promise<number> {
 }
 
 // 模块级自注册监听：任何 import 本模块的 webview（主窗 + 撕悬浮三件）在桌面壳下自动挂监听——
-// 收到广播即关本窗读写连接并等待截稿投影结束，再向主窗回执（#22-2）。
+// 收到广播即关本窗读写连接并等待截稿投影结束，再向主窗回执（#22-2）；解冻复用同一频道。
 // 为保所有窗都在启动即挂上，main.ts 直接 import 本模块（悬浮窗不经过 localLedger 也照样有）。
 // 纯浏览器/无事件能力静默跳过；模块单例只挂一次。
 let closeListenerArmed = false
 function armCloseListener(): void {
   if (closeListenerArmed || !isDesktop()) return
   closeListenerArmed = true
-  void listen<{ requestId?: string } | null>(DB_CLOSE_ALL_EVENT, async (event) => {
-    await closeLocalDb()
+  void listen<{ requestId?: string; freeze?: boolean; action?: string } | null>(DB_CLOSE_ALL_EVENT, async (event) => {
     const requestId = event.payload?.requestId
+    if (event.payload?.action === 'unfreeze') {
+      releaseDbImportFreeze(requestId)
+      return
+    }
+    // 副窗在收到导入冻结请求时先挂冻结门闩再关库，避免自动备份→覆写空窗里被定时器重开 SQLite
+    let myLabel: string
+    try { myLabel = getCurrentWindow().label } catch { myLabel = '' }
+    if (event.payload?.freeze && typeof requestId === 'string' && myLabel.startsWith('floating-')) {
+      freezeDbForImport(requestId)
+    }
+    await closeLocalDb()
     if (typeof requestId !== 'string') return // 旧广播无回执约定：关掉即可
     try {
-      await emit(DB_CLOSE_ACK_EVENT, { requestId, label: getCurrentWindow().label })
+      await emit(DB_CLOSE_ACK_EVENT, { requestId, label: myLabel || getCurrentWindow().label })
     } catch {
       // 回执发不出去：主窗按「未响应」处理并取消导入，原库不受影响
     }

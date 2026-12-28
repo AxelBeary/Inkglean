@@ -1,6 +1,7 @@
 import { createHash, randomBytes } from 'node:crypto'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
+import { ALLOWED_ACCENT_COLORS } from './artist-account.service.js'
 import type { Artist } from '../../types/entities.js'
 
 // ============================================
@@ -19,7 +20,7 @@ export const SHOWCASE_BLOCK_TYPES = ['intro', 'gallery', 'pricing', 'contact', '
 export const MAX_SHOWCASE_HISTORY = 10
 const ALLOWED_TEMPLATES = new Set(['atelier', 'classic', 'gallery', 'folio'])
 const ALLOWED_PALETTES = new Set(['paper', 'ink', 'dusk', 'moss'])
-const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
+const ALLOWED_ACCENT_SET: ReadonlySet<string> = new Set(ALLOWED_ACCENT_COLORS)
 const MAX_BLOCKS = 24
 
 export type ShowcaseSkeletonId = (typeof SHOWCASE_SKELETONS)[number]
@@ -108,7 +109,10 @@ export function normalizeShowcaseConfig(raw: unknown): ShowcaseConfig {
         hidden: Boolean(b.hidden)
       })
     }
-    blocks = cleaned
+    // 显式传空数组 blocks: [] 允许清空；若传入非空数组但全部元素非法，则回落默认积木而非抹白主页
+    if (obj.blocks.length === 0 || cleaned.length > 0) {
+      blocks = cleaned
+    }
   }
 
   const out: ShowcaseConfig = { v: SHOWCASE_CONFIG_VERSION, skeleton, blocks }
@@ -120,13 +124,22 @@ export function normalizeShowcaseConfig(raw: unknown): ShowcaseConfig {
   }
   if (obj.accentColor === null) {
     out.accentColor = null
-  } else if (typeof obj.accentColor === 'string' && HEX_COLOR_RE.test(obj.accentColor)) {
-    out.accentColor = obj.accentColor
+  } else if (typeof obj.accentColor === 'string') {
+    const trimmedAccent = obj.accentColor.trim()
+    if (ALLOWED_ACCENT_SET.has(trimmedAccent.toLowerCase())) {
+      out.accentColor = trimmedAccent
+    }
   }
   if (typeof obj.updatedAt === 'string' && obj.updatedAt.length <= 40) {
     out.updatedAt = obj.updatedAt
   }
   return out
+}
+
+const LEGACY_TEMPLATE_MAP: Record<string, string> = {
+  default: 'classic',
+  'dark-gallery': 'gallery',
+  'single-page': 'folio'
 }
 
 function parseStoredShowcase(raw: string | null | undefined): ShowcaseConfig | null {
@@ -173,10 +186,13 @@ type ShowcaseRow = Pick<Artist, 'showcase_published' | 'showcase_draft' | 'showc
 export function getPublishedShowcase(artist: Omit<ShowcaseRow, 'showcase_draft' | 'showcase_history'>): ShowcaseConfig | null {
   const published = parseStoredShowcase(artist.showcase_published)
   if (!published) return null
-  // 原有资料编辑入口仍写主列，读取已发布态时以同一组主列为准。
+  // 原有资料编辑入口仍写主列，读取已发布态时以同一组主列为准；
+  // 先映射全部历史模板 ID（default→classic / dark-gallery→gallery / single-page→folio）再做白名单校验
+  const mappedTemplate = artist.template_id ? (LEGACY_TEMPLATE_MAP[artist.template_id] ?? artist.template_id) : 'classic'
+  const resolvedTemplate = ALLOWED_TEMPLATES.has(mappedTemplate) ? mappedTemplate : 'classic'
   return {
     ...published,
-    templateId: artist.template_id || 'classic',
+    templateId: resolvedTemplate,
     paletteId: artist.palette_id || 'paper',
     accentColor: artist.accent_color ?? null
   }

@@ -518,6 +518,7 @@ function schedulePreview() {
 }
 
 watch(form, schedulePreview, { deep: true })
+watch(() => props.t, schedulePreview, { deep: true })
 watch(form, saveDraft, { deep: true })
 
 onMounted(() => {

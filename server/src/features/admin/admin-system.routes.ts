@@ -1,4 +1,5 @@
 import { requireAdmin, getAdminQq, isAdminQq } from '../../shared/middleware/auth.js'
+import { deleteAdminRoleRow, summarizeAdminRoleRow } from './admin-rbac.js'
 import * as artistService from '../artist/artist.service.js'
 import * as adminService from './admin.service.js'
 import * as versionService from './version.service.js'
@@ -183,9 +184,21 @@ export async function adminSystemRoutes(fastify: FastifyInstance) {
     if (!newResult.valid) {
       return reply.code(401).send({ error: '验证失败，请确认新管理员的动态口令（须先完成绑定）' })
     }
-    // 两次验码均通过，原子更新配置
+    // 两次验码均通过，原子更新配置：清理新站长原有子管理员残留行（防后续二次转让时幽灵复活），并失效旧站长会话
     db.transaction(() => {
       db.prepare("UPDATE platform_config SET value = ? WHERE key = 'admin_qq'").run(String(newQq))
+      const staleRole = deleteAdminRoleRow(newArtist.id)
+      if (staleRole) {
+        writeAdminAction(
+          request.artist.id,
+          'admin_role_revoke',
+          'artist',
+          newArtist.id,
+          `${summarizeAdminRoleRow(staleRole)} -> none（升级站点所有者自动清理）`,
+          request.ip
+        )
+      }
+      artistService.bumpTokenVersion(request.artist.id)
       // B7-F0111：更换管理员写审计留痕（同事务原子生效）——高危动作必须查得到账；
       // target 记新管理员（画师行），reason 记前后 QQ 便于追溯，admin_ip 为 v75 取证口径
       writeAdminAction(

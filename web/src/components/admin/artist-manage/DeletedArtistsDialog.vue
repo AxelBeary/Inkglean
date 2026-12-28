@@ -16,8 +16,8 @@
         <el-table-column :label="$t('admin.deletedArtists.colDeletedAt')" width="170">
           <template #default="{ row }">{{ formatDateTime(row.deletedAt) }}</template>
         </el-table-column>
-        <!-- 824 响应式巡逻：操作列右固定，防窄屏藏进表内横滚 -->
-        <el-table-column :label="$t('common.actions')" width="110" align="right" fixed="right">
+        <!-- 824 响应式巡逻：操作列右固定，防窄屏藏进表内横滚；仅 artists:manage 角色可见恢复入口 -->
+        <el-table-column v-if="canManageArtist" :label="$t('common.actions')" width="110" align="right" fixed="right">
           <template #default="{ row }">
             <el-button
               size="small" type="primary" plain
@@ -40,14 +40,17 @@
 <script setup lang="ts">
 // F-09 巨型文件拆分：自 views/admin/ArtistManage.vue 整体搬入（0817 已移除画师清单弹窗），
 // 模板/文案键/样式取值一字未改；恢复成功后 emit('restored') 通知父页刷新在册列表。
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { adminApi } from '../../../api/index'
 import type { DeletedArtistItem } from '../../../api/types'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { formatDateTime } from '../../../utils/datetime'
+import { useAdminPerm } from '../../../composables/useAdminPerm'
 
 const { t } = useI18n()
+const { can } = useAdminPerm()
+const canManageArtist = computed(() => can('artists:manage'))
 
 // ─── 0817：已移除画师（软删兜底：清单可见+可恢复） ───
 const deletedVisible = defineModel({ type: Boolean, default: false })

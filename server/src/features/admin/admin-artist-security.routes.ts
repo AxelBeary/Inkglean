@@ -1,6 +1,6 @@
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
 import { isProtectedAdminTarget } from './admin-rbac.js'
-import { redactDeviceForAdmin } from './admin-redaction.js'
+import { maskContact, redactDeviceForAdmin } from './admin-redaction.js'
 import * as artistService from '../artist/artist.service.js'
 import { bindTotpInit, confirmTotpBind, resetTotp, isDevAuth } from '../auth/auth.service.js'
 import { listDesktopDevices, revokeDesktopDevice } from '../auth/devices.service.js'
@@ -8,7 +8,7 @@ import { generateSecret, buildOtpAuthUri } from '../auth/totp.js'
 import QRCode from 'qrcode'
 import { AppError, E } from '../../shared/errors.js'
 import type { FastifyInstance, FastifyRequest, FastifyReply } from 'fastify'
-import { intId, intIdDid } from './admin-route-utils.js'
+import { intId, intIdDid, rejectProtectedAdminTarget } from './admin-route-utils.js'
 
 // ============================================
 // 管理员路由 - 画师二次因子与桌面设备（TOTP 绑定/确认/重置 + 桌面端设备清单/踢出）
@@ -33,7 +33,11 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
     }
 
     const secret = generateSecret()
-    const otpauthUri = buildOtpAuthUri(secret, artist.qq_number)
+    // Wave 8 隐私边界：无 contacts 权限的管理员不从 otpauth 标签获知目标画师明文 QQ（不影响 TOTP 计算）
+    const accountLabel = request.adminAccess?.privacy.contacts
+      ? artist.qq_number
+      : (maskContact(artist.qq_number) ?? artist.subdomain)
+    const otpauthUri = buildOtpAuthUri(secret, accountLabel)
     const qrDataUrl = await QRCode.toDataURL(otpauthUri, { width: 220, margin: 1 })
 
     bindTotpInit(artist.id, secret)
@@ -107,11 +111,12 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/admin/artists/:id/devices
-   * 桌面设备账本清单（按最近活跃倒序）；按调用方 contacts 隐私边界脱敏来源 IP
+   * 桌面设备账本清单（按最近活跃倒序）；非站长禁止查看管理员账号设备，无 contacts 边界时脱敏来源 IP 并剥离 device_uuid
    */
   fastify.get('/api/admin/artists/:id/devices', { preHandler: requireAdmin, schema: intId }, async (request: FastifyRequest, reply: FastifyReply) => {
     const artist = artistService.getArtistById(Number((request.params as { id: string }).id))
     if (!artist) return reply.code(404).send({ error: '画师不存在' })
+    if (rejectProtectedAdminTarget(request, reply, artist, '不能查看管理员账号的登录设备')) return
     return listDesktopDevices(artist.id).map(device => redactDeviceForAdmin(device, request.adminAccess))
   })
 
@@ -124,9 +129,7 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
     const params = request.params as { id: string; deviceId: string }
     const artist = artistService.getArtistById(Number(params.id))
     if (!artist) return reply.code(404).send({ error: '画师不存在' })
-    if (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist)) {
-      return reply.code(403).send({ code: 'ADMIN_PERMISSION_DENIED', error: '不能踢出管理员账号的登录设备' })
-    }
+    if (rejectProtectedAdminTarget(request, reply, artist, '不能踢出管理员账号的登录设备')) return
     if (!revokeDesktopDevice(artist.id, Number(params.deviceId))) {
       return reply.code(404).send({ error: '设备不存在或已被移除' })
     }

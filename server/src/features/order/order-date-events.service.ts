@@ -61,6 +61,21 @@ export function toOrderCalendarDate(raw: string | null, orderTimezone: string | 
   return calendarDay(raw, tz && isValidIanaTimezone(tz) ? dayFormatter(tz) : null)
 }
 
+/** 单次查询内按订单时区复用校验结果与 Intl.DateTimeFormat，避免逐单重复构造。 */
+export function createOrderCalendarFormatter() {
+  const formatters = new Map<string, Intl.DateTimeFormat | null>()
+  return (raw: string | null, orderTimezone: string | null | undefined): string | null => {
+    const tz = orderTimezone?.trim()
+    if (!tz) return calendarDay(raw, null)
+    let format = formatters.get(tz)
+    if (format === undefined) {
+      format = isValidIanaTimezone(tz) ? dayFormatter(tz) : null
+      formatters.set(tz, format)
+    }
+    return calendarDay(raw, format)
+  }
+}
+
 /** 每次查询固定同一个当前时间，每个订单时区只创建一次格式化器。 */
 export function createDeadlineCounter(now = new Date()) {
   const zones = new Map<string, { format: Intl.DateTimeFormat; today: number }>()

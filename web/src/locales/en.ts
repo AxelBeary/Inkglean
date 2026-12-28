@@ -101,7 +101,9 @@ export default {
     inlineEditPricing: 'Edit styles & pricing',
     inlineEditContact: 'Edit rules & info',
     inlineEditGuestbook: 'Manage guestbook',
-    dragHint: 'Drag cards or use buttons/keys to reorder'
+    dragHint: 'Drag cards or use buttons/keys to reorder',
+    unsavedLeaveTitle: 'Unsaved storefront changes',
+    unsavedLeaveTip: 'Your storefront edits have not been saved as a draft yet. Leave and discard local changes?'
   },
   publicStatus: {
     pageTitle: 'Service Status',
@@ -143,6 +145,10 @@ export default {
     ARTIST_BANNED: 'This account has been banned. Please contact the administrator if you have questions.',
     TOKEN_REVOKED: 'Session invalidated, please log in again',
     ADMIN_REQUIRED: 'Admin privileges required',
+    ADMIN_PERMISSION_DENIED: 'Your current role does not have permission for this action',
+    ADMIN_PRIVACY_SCOPE_REQUIRED: 'Your current role is not granted access to this sensitive data scope. Please contact the site owner',
+    SHOWCASE_CONFLICT: 'Showcase configuration was updated in another window. Please refresh and try again',
+    SHOWCASE_HISTORY_NOT_FOUND: 'The requested showcase publish history entry was not found',
     // REQ-041: Admin step-up verification
     STEP_UP_REQUIRED: 'Admin verification required',
     QQ_NOT_REGISTERED: 'This QQ number is not registered as an artist',
@@ -404,7 +410,7 @@ export default {
     source: { self: 'Self', manual: 'Manual', clientSelf: 'Client self-order', manualEntry: 'Manual entry' },
     custom: 'Custom', none: 'None',
     save: 'Save', cancel: 'Cancel', delete: 'Delete', edit: 'Edit', download: 'Download',
-    confirm: 'Confirm', close: 'Close', detail: 'Details', actions: 'Actions', remove: 'Remove', add: 'Add', or: 'or',
+    confirm: 'Confirm', close: 'Close', clear: 'Clear', detail: 'Details', actions: 'Actions', remove: 'Remove', add: 'Add', or: 'or',
     like: 'Like', unlike: 'Unlike',
     saved: 'Saved', deleted: 'Deleted', removed: 'Removed',
     confirmDeleteTitle: 'Confirm deletion', uploadFailed: 'Upload failed', copyFailed: 'Copy failed, please copy manually',
@@ -4164,6 +4170,9 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
   editorControlsProto: {
     label: 'Showcase Block Editor (Prototype)',
     insertTypeLabel: 'Block type to insert',
+    addBlock: 'Add block',
+    addBlockAria: 'Add {type} block to end',
+    emptyHint: 'No blocks yet. Pick a block type above and click "Add block".',
     undo: 'Undo',
     redo: 'Redo',
     blockCount: '{n} blocks',

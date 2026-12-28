@@ -1,8 +1,8 @@
 import db from '../../db/connection.js'
 import { PRICE_FALLBACK_SQL } from '../../utils/price.js'
 import { COMPLETED_ORDER_SQL, ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
-import { toSqliteDate, localDateRangeToUtc, toLocalDateString, parseSqliteUtcDate } from '../../utils/date.js'
-import { createDeadlineCounter } from '../order/order-date-events.service.js'
+import { toSqliteDate, toLocalDateString, parseSqliteUtcDate } from '../../utils/date.js'
+import { createDeadlineCounter, createOrderCalendarFormatter } from '../order/order-date-events.service.js'
 import { getIncomeSummary } from './tools.service.js'
 
 // ============================================
@@ -325,20 +325,16 @@ interface ScheduleOrderRow {
 }
 
 /**
- * 排期条数据兼容桌面端的额外一天，网页展示前七天。
- * 窗口 = [本地今日-1 天, 本地今日+6 天]；
- * start_date（本地日历日 YYYY-MM-DD）或 deadline（UTC 存储）落在窗口内即入选；
- * delivered/cancelled 排除；按 startDate（空则 deadline）升序。
- * 时区铁律：本地日历日换算全部走 date.ts 工具（localDateRangeToUtc），
- * 禁用 SQLite strftime localtime（TZ 分叉事故教训）。
+ * 排期条数据兼容桌面端的额外一天，网页展示前七天（昨天 ~ 6 天后，共 8 天窗口）：
+ * 严格遵守 REQ-045 订单时区规则——每笔订单的 deadline 仅按其明确记录的 order_timezone 换算日历日；
+ * 缺失/非法时区的 UTC 时间戳单绝不按服务端本地时区或 UTC 推算入窗。
  */
 export function getSchedule(artistId: number) {
   const now = new Date()
   const from = toLocalDateString(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1))
   const to = toLocalDateString(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 6))
-  const { startUtc, endUtcExclusive } = localDateRangeToUtc(from, to)
 
-  const rows = db.prepare(`
+  const candidates = db.prepare(`
     SELECT o.id, o.order_no, o.client_name, o.status, o.start_date, o.deadline, o.order_timezone,
            ws.name AS stage_name,
            ast.name AS style_name, ss.name AS size_name
@@ -348,28 +344,34 @@ export function getSchedule(artistId: number) {
     LEFT JOIN art_styles ast ON ast.id = ss.art_style_id
     WHERE o.artist_id = ?
       AND o.${ACTIVE_ORDER_SQL}
-      AND (
-        -- start_date 为本地日历日字符串，直接按本地日期串比较（含窗口末日）
-        (o.start_date IS NOT NULL AND o.start_date >= ? AND o.start_date <= ?)
-        OR
-        -- deadline 存 UTC，用 localDateRangeToUtc 换算的 UTC 半开窗口 [startUtc, endUtcExclusive)
-        (length(o.deadline) = 10 AND o.deadline BETWEEN ? AND ?)
-        OR (length(o.deadline) > 10 AND o.deadline >= ? AND o.deadline < ?)
-        OR
-        -- 跨整个窗口的进行中大单（start_date 早于窗口起点且 deadline 晚于窗口末日）
-        (o.start_date IS NOT NULL AND o.start_date < ? AND (
-          (length(o.deadline) = 10 AND o.deadline > ?)
-          OR (length(o.deadline) > 10 AND o.deadline >= ?)
-        ))
-      )
-  `).all(artistId, from, to, from, to, startUtc, endUtcExclusive, from, to, endUtcExclusive) as ScheduleOrderRow[]
+      AND (o.start_date IS NOT NULL OR o.deadline IS NOT NULL)
+  `).all(artistId) as ScheduleOrderRow[]
 
-  // 排序：按 startDate（空则 deadline）升序
-  rows.sort((a, b) =>
-    (a.start_date ?? a.deadline ?? '').localeCompare(b.start_date ?? b.deadline ?? '')
-  )
+  const formatOrderDay = createOrderCalendarFormatter()
+  const matched: Array<{ row: ScheduleOrderRow; sortKey: string }> = []
+  for (const o of candidates) {
+    const startDay = o.start_date && /^\d{4}-\d{2}-\d{2}$/.test(o.start_date) ? o.start_date : null
+    // REQ-045 口径（与前端 schedule-day-aggregate.ts / 桌面端 band.ts 统一）：
+    // - 记录了 order_timezone 时严格按该时区换算日历日（非法时区返回 null，绝不按服务端时区推断）
+    // - 老单 order_timezone 为空时仅按原始日期事实 YYYY-MM-DD 前缀参与排期展示，不推断时区也不做逾期判定
+    const hasTz = typeof o.order_timezone === 'string' && o.order_timezone.trim() !== ''
+    const deadlineDay = hasTz
+      ? formatOrderDay(o.deadline, o.order_timezone)
+      : (o.deadline && /^\d{4}-\d{2}-\d{2}/.test(o.deadline) ? o.deadline.slice(0, 10) : null)
 
-  return rows.map(o => ({
+    const startInWindow = startDay !== null && startDay >= from && startDay <= to
+    const deadlineInWindow = deadlineDay !== null && deadlineDay >= from && deadlineDay <= to
+    const spansWindow = startDay !== null && deadlineDay !== null && startDay < from && deadlineDay > to
+
+    if (startInWindow || deadlineInWindow || spansWindow) {
+      matched.push({ row: o, sortKey: startDay ?? deadlineDay ?? '' })
+    }
+  }
+
+  // 排序：按确认日历日（startDate 优先，空则 deadlineDay）升序，不混排原始 UTC 时间戳
+  matched.sort((a, b) => a.sortKey.localeCompare(b.sortKey))
+
+  return matched.map(({ row: o }) => ({
     id: o.id,
     orderNo: o.order_no,
     clientName: o.client_name || null,

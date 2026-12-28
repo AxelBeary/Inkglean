@@ -367,7 +367,7 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
     const { reason } = (request.body as { reason?: string | null }) || {}
     const report = complianceService.resolveReport(reportId, request.artist.id, reason, request.ip)
     if (!report) return reply.code(404).send({ error: '举报不存在' })
-    return { success: true, report }
+    return { success: true, report: redactReportForAdmin(report, request.adminAccess) }
   })
 
   /**
@@ -396,6 +396,15 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const { type, id } = request.params as { type: 'artwork' | 'message'; id: string }
     const { reason } = (request.body as { reason?: string | null }) || {}
+    if (type === 'artwork' && !request.adminAccess?.isSiteOwner) {
+      const artwork = artistService.getArtworkById(Number(id))
+      if (artwork) {
+        const owner = artistService.getArtistById(artwork.artist_id)
+        if (owner && isProtectedAdminTarget(owner)) {
+          return reply.code(403).send({ code: 'ADMIN_PERMISSION_DENIED', error: '不能下架管理员账号的作品' })
+        }
+      }
+    }
     const result = complianceService.removeContent(type, Number(id), request.artist.id, reason, request.ip)
     if (!result.success) return reply.code(404).send({ error: '内容不存在或已删除' })
     // already：幂等回显（已下架再点不重复记账），前端据此提示「该作品已处于下架态」
@@ -421,6 +430,15 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
   }, async (request: FastifyRequest, reply: FastifyReply) => {
     const artworkId = Number((request.params as { id: string }).id)
     const { reason } = (request.body as { reason?: string | null }) || {}
+    if (!request.adminAccess?.isSiteOwner) {
+      const artwork = artistService.getArtworkById(artworkId)
+      if (artwork) {
+        const owner = artistService.getArtistById(artwork.artist_id)
+        if (owner && isProtectedAdminTarget(owner)) {
+          return reply.code(403).send({ code: 'ADMIN_PERMISSION_DENIED', error: '不能恢复管理员账号的下架作品' })
+        }
+      }
+    }
     const result = complianceService.restoreContent(artworkId, request.artist.id, reason, request.ip)
     if (!result.success) return reply.code(404).send({ error: '作品不存在' })
     return { success: true }
@@ -453,8 +471,11 @@ export default async function complianceRoutes(fastify: FastifyInstance) {
       const artist = artistService.getArtistById(artistId)
       if (!artist) return reply.code(404).send({ error: '画师不存在' })
       const { reason } = (request.body as { reason?: string | null }) || {}
+      if (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist)) {
+        return reply.code(403).send({ code: 'ADMIN_PERMISSION_DENIED', error: `不能${actionLabel}管理员账号` })
+      }
       if (isTakedown) {
-        if (isAdminQq(artist.qq_number) || (!request.adminAccess?.isSiteOwner && isProtectedAdminTarget(artist))) {
+        if (isAdminQq(artist.qq_number)) {
           return reply.code(403).send({ error: `不能${actionLabel}管理员账号` })
         }
         const result = complianceService.takedownArtistHome(artistId, request.artist.id, reason, request.ip)

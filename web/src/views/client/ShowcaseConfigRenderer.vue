@@ -105,7 +105,7 @@ const BLOCK_EDIT_TARGETS: Readonly<Record<ShowcaseBlockType, { to: string; label
   gallery: { to: '/artworks', labelKey: 'showcaseEditor.inlineEditGallery' },
   pricing: { to: '/tiers', labelKey: 'showcaseEditor.inlineEditPricing' },
   contact: { to: '/settings?tab=rules', labelKey: 'showcaseEditor.inlineEditContact' },
-  guestbook: { to: '/messages', labelKey: 'showcaseEditor.inlineEditGuestbook' }
+  guestbook: { to: '/guestbook', labelKey: 'showcaseEditor.inlineEditGuestbook' }
 }
 
 const { footerLinks, galleryArtworks: rawGalleryArtworks } = useArtistData(props)

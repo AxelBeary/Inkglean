@@ -1,6 +1,18 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
 import { requireAuth } from '../../shared/middleware/auth.js'
+import { ALLOWED_ACCENT_COLORS } from './artist-account.service.js'
 import * as showcaseService from './showcase-config.service.js'
+
+const ALLOWED_ACCENT_PATTERN = `^(?:${ALLOWED_ACCENT_COLORS.map(
+  hex => hex.replace(/[a-f]/gi, ch => `[${ch.toLowerCase()}${ch.toUpperCase()}]`)
+).join('|')})$`
+
+const ACCENT_COLOR_SCHEMA = {
+  anyOf: [
+    { type: 'null' },
+    { type: 'string', pattern: ALLOWED_ACCENT_PATTERN }
+  ]
+} as const
 
 /**
  * 画师门面草稿 / 发布双态隔离端点（REQ-045 Wave 5，v91）
@@ -33,9 +45,16 @@ const publishBodySchema = {
     },
     templateId: { type: 'string', enum: ['atelier', 'classic', 'gallery', 'folio'] },
     paletteId: { type: 'string', enum: ['paper', 'ink', 'dusk', 'moss'] },
-    accentColor: { type: ['string', 'null'], pattern: '^#[0-9a-fA-F]{6}$' },
+    accentColor: ACCENT_COLOR_SCHEMA,
     updatedAt: { type: 'string', maxLength: 40 }
   }
+} as const
+
+/** 草稿载荷至少包含 skeleton 或 blocks 之一（拒绝空对象/误拼字段静默清空已有草稿；内部非法枚举仍按白名单清洗） */
+const draftBodySchema = {
+  type: 'object',
+  additionalProperties: true,
+  anyOf: [{ required: ['skeleton'] }, { required: ['blocks'] }]
 } as const
 
 export default async function showcaseRoutes(fastify: FastifyInstance) {
@@ -45,12 +64,7 @@ export default async function showcaseRoutes(fastify: FastifyInstance) {
 
   fastify.put('/api/artist/showcase/draft', {
     preHandler: requireAuth,
-    schema: {
-      body: {
-        type: 'object',
-        additionalProperties: true
-      }
-    }
+    schema: { body: draftBodySchema }
   }, async (request: FastifyRequest) => {
     return showcaseService.saveShowcaseDraft(request.artist.id, request.body, request.headers['if-match'])
   })
