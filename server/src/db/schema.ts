@@ -701,17 +701,17 @@ CREATE TABLE IF NOT EXISTS anon_tokens (
   last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
--- v90（REQ-045）：订单日期变更留痕（与 v90 迁移同构，补齐外键级联与索引归口）
+-- v90（REQ-045）：订单日期变更留痕（与 v90 迁移同构，避免新装库与升级库漂移）
 CREATE TABLE IF NOT EXISTS order_date_events (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
   order_id INTEGER NOT NULL,
-  field TEXT NOT NULL CHECK(field IN ('start_date', 'deadline', 'buyer_expected_date', 'confirmed_delivery_date', 'order_timezone')),
-  actor_role TEXT NOT NULL CHECK(actor_role IN ('artist', 'buyer', 'system')),
+  field TEXT NOT NULL,
+  actor_role TEXT NOT NULL,
   old_value TEXT,
   new_value TEXT,
   note TEXT,
   order_timezone TEXT,
-  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
   FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
 );
 

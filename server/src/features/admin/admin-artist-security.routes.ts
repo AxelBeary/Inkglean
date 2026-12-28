@@ -111,16 +111,13 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
 
   /**
    * GET /api/admin/artists/:id/devices
-   * 桌面设备账本清单（按最近活跃倒序）；非站长禁止查看管理员账号设备，且显式剔除 device_uuid 指纹
+   * 桌面设备账本清单（按最近活跃倒序）；非站长禁止查看管理员账号设备，无 contacts 边界时脱敏来源 IP 并剥离 device_uuid
    */
   fastify.get('/api/admin/artists/:id/devices', { preHandler: requireAdmin, schema: intId }, async (request: FastifyRequest, reply: FastifyReply) => {
     const artist = artistService.getArtistById(Number((request.params as { id: string }).id))
     if (!artist) return reply.code(404).send({ error: '画师不存在' })
     if (rejectProtectedAdminTarget(request, reply, artist, '不能查看管理员账号的登录设备')) return
-    return listDesktopDevices(artist.id).map(({ device_uuid, ...safeDevice }) => {
-      void device_uuid
-      return redactDeviceForAdmin(safeDevice, request.adminAccess)
-    })
+    return listDesktopDevices(artist.id).map(device => redactDeviceForAdmin(device, request.adminAccess))
   })
 
   /**

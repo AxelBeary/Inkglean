@@ -350,8 +350,13 @@ export function getSchedule(artistId: number) {
   const matched: Array<{ row: ScheduleOrderRow; sortKey: string }> = []
   for (const o of candidates) {
     const startDay = o.start_date && /^\d{4}-\d{2}-\d{2}$/.test(o.start_date) ? o.start_date : null
-    // 严格按订单记录的时区换算日历日；缺失/非法时区的非纯日期串返回 null，严禁推断
-    const deadlineDay = toOrderCalendarDate(o.deadline, o.order_timezone)
+    // REQ-045 口径（与前端 schedule-day-aggregate.ts / 桌面端 band.ts 统一）：
+    // - 记录了 order_timezone 时严格按该时区换算日历日（非法时区返回 null，绝不按服务端时区推断）
+    // - 老单 order_timezone 为空时仅按原始日期事实 YYYY-MM-DD 前缀参与排期展示，不推断时区也不做逾期判定
+    const hasTz = typeof o.order_timezone === 'string' && o.order_timezone.trim() !== ''
+    const deadlineDay = hasTz
+      ? toOrderCalendarDate(o.deadline, o.order_timezone)
+      : (o.deadline && /^\d{4}-\d{2}-\d{2}/.test(o.deadline) ? o.deadline.slice(0, 10) : null)
 
     const startInWindow = startDay !== null && startDay >= from && startDay <= to
     const deadlineInWindow = deadlineDay !== null && deadlineDay >= from && deadlineDay <= to

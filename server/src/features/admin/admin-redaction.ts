@@ -118,14 +118,16 @@ export function redactAdminActionForAdmin<T extends { admin_ip?: string | null; 
   }
 }
 
-/** 按调用方隐私边界脱敏桌面设备账本中的来源 IP（fail-closed） */
-export function redactDeviceForAdmin<T extends { last_login_ip?: string | null }>(
+/** 按调用方隐私边界脱敏桌面设备账本中的来源 IP 与设备指纹（fail-closed） */
+export function redactDeviceForAdmin<T extends { last_login_ip?: string | null; device_uuid?: string }>(
   row: T,
   access: AdminAccessContext | undefined
-): T {
+): Omit<T, 'device_uuid'> & { device_uuid?: string } {
   if (access?.privacy.contacts) return row
+  const { device_uuid, ...rest } = row
+  void device_uuid
   return {
-    ...row,
+    ...rest,
     last_login_ip: maskIp(row.last_login_ip)
   }
 }

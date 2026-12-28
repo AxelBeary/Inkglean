@@ -28,37 +28,44 @@ describe('深度 Debug 第二批：后端时区、门面发布、订单终态与
     resetPublicStatusCache()
   })
 
-  it('P1-6: dashboard getSchedule 严格按 order_timezone 筛选，未确认时区的 UTC 时间戳单不进排期', () => {
+  it('P1-6: dashboard getSchedule 按 order_timezone 精准换算跨午夜日历日，并拒绝非法时区回退', () => {
     const artist = seedArtist({ subdomain: 'schedtz' })
     const now = new Date()
+    const fromDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+    const beforeFromDate = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 2)
+    const fromStr = toLocalDateString(fromDate)
+    const beforeFromStr = toLocalDateString(beforeFromDate)
     const todayLocal = toLocalDateString(now)
-    const tomorrowUtcIso = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1, 12, 0, 0))
-      .toISOString()
-      .replace('T', ' ')
-      .slice(0, 19)
 
-    // 1) 无 order_timezone 且无 start_date、只有 UTC 时间戳 deadline → 按 REQ-045 不得推断进排期
+    // 1) 非法 order_timezone → 绝不静默回退到服务端时区或原始前缀
     db.prepare(`
       INSERT INTO orders (order_no, artist_id, client_qq, status, deadline, order_timezone)
-      VALUES ('ORD-NO-TZ', ?, '10001', 'wip', ?, NULL)
-    `).run(artist.id, tomorrowUtcIso)
+      VALUES ('ORD-BAD-TZ', ?, '10001', 'wip', ?, 'Invalid/Zone')
+    `).run(artist.id, `${todayLocal} 12:00:00`)
 
-    // 2) 明确记录 order_timezone='Asia/Shanghai' 的 UTC 时间戳 → 正常入窗
+    // 2) UTC 落在 from-1 日 23:00，但在 Pacific/Kiritimati (UTC+14) 已进入 from 当日 → 应入选
     db.prepare(`
       INSERT INTO orders (order_no, artist_id, client_qq, status, deadline, order_timezone)
-      VALUES ('ORD-WITH-TZ', ?, '10002', 'wip', ?, 'Asia/Shanghai')
-    `).run(artist.id, tomorrowUtcIso)
+      VALUES ('ORD-EAST-IN', ?, '10002', 'wip', ?, 'Pacific/Kiritimati')
+    `).run(artist.id, `${beforeFromStr} 23:00:00`)
 
-    // 3) 纯日期 start_date 命中窗口即使无时区，按明确 start_date 入选
+    // 3) UTC 落在 from 当日 01:00，但在 Pacific/Honolulu (UTC-10) 仍在 from-1 日 → 不应入选
+    db.prepare(`
+      INSERT INTO orders (order_no, artist_id, client_qq, status, deadline, order_timezone)
+      VALUES ('ORD-WEST-OUT', ?, '10003', 'wip', ?, 'Pacific/Honolulu')
+    `).run(artist.id, `${fromStr} 01:00:00`)
+
+    // 4) 纯日期 start_date 命中窗口即使无时区，按明确 start_date 入选
     db.prepare(`
       INSERT INTO orders (order_no, artist_id, client_qq, status, start_date, order_timezone)
-      VALUES ('ORD-START-ONLY', ?, '10003', 'wip', ?, NULL)
+      VALUES ('ORD-START-ONLY', ?, '10004', 'wip', ?, NULL)
     `).run(artist.id, todayLocal)
 
     const items = getSchedule(artist.id)
     const orderNos = items.map(i => i.orderNo)
-    expect(orderNos).not.toContain('ORD-NO-TZ')
-    expect(orderNos).toContain('ORD-WITH-TZ')
+    expect(orderNos).not.toContain('ORD-BAD-TZ')
+    expect(orderNos).toContain('ORD-EAST-IN')
+    expect(orderNos).not.toContain('ORD-WEST-OUT')
     expect(orderNos).toContain('ORD-START-ONLY')
   })
 
@@ -140,7 +147,7 @@ describe('深度 Debug 第二批：后端时区、门面发布、订单终态与
     expect(allBadBlocks.json().draft.blocks.length).toBeGreaterThan(0)
   })
 
-  it('P2-4 & P2-5: 终态订单禁止改期/改开工日；无变动不推进 version；附言精准归属且不重复写 3 条', async () => {
+  it('P2-4 & P2-5: 终态订单禁止改期/改开工日；无变动不推进 version（仍校验乐观锁）；附言不丢失', async () => {
     const artist = seedArtist({ subdomain: 'orderfields' })
     const headers = { authorization: `Bearer ${tokenFor(artist.id, artist.token_version ?? 1)}` }
 
@@ -164,6 +171,13 @@ describe('深度 Debug 第二批：后端时区、门面发布、订单终态与
       payload: { startDate: '2026-08-01' }
     })).statusCode).toBe(400)
 
+    // 无实际变动但传错 version：仍 409 拒绝
+    const conflictNoop = await app.inject({
+      method: 'PUT', url: `/api/artist/orders/${activeId}/deadline`, headers,
+      payload: { deadline: '2026-08-10', confirmedDeliveryDate: '2026-08-12', orderTimezone: 'Asia/Shanghai', version: 99 }
+    })
+    expect(conflictNoop.statusCode).toBe(409)
+
     // 无实际变动且无附言：返回 200 但 version 维持 1 不推进
     const noop = await app.inject({
       method: 'PUT', url: `/api/artist/orders/${activeId}/deadline`, headers,
@@ -172,24 +186,25 @@ describe('深度 Debug 第二批：后端时区、门面发布、订单终态与
     expect(noop.statusCode).toBe(200)
     expect(noop.json().version).toBe(1)
 
-    // 值未变但显式带 confirmedDeliveryDate + dateNote → 归属到 confirmed_delivery_date 而非 deadline
+    // 值未变但带非空 dateNote → 按 Wave 7A 契约落库 deadline 事件且推进 version
     const noteOnly = await app.inject({
       method: 'PUT', url: `/api/artist/orders/${activeId}/deadline`, headers,
       payload: { deadline: '2026-08-10', confirmedDeliveryDate: '2026-08-12', dateNote: '维持原确认交付日', version: 1 }
     })
     expect(noteOnly.statusCode).toBe(200)
+    expect(noteOnly.json().version).toBe(2)
     const eventsAfterNote = db.prepare('SELECT field, note FROM order_date_events WHERE order_id = ?').all(activeId) as Array<{ field: string; note: string | null }>
     expect(eventsAfterNote).toHaveLength(1)
-    expect(eventsAfterNote[0]).toEqual({ field: 'confirmed_delivery_date', note: '维持原确认交付日' })
+    expect(eventsAfterNote[0]).toEqual({ field: 'deadline', note: '维持原确认交付日' })
 
-    // 三列同改 + dateNote → 仅首条事件带附言，不重复 3 份
+    // 三列同改 + dateNote → 每条变动事件均携带该次附言（Wave 7A / Audit Wave 2 契约）
     const multiChange = await app.inject({
       method: 'PUT', url: `/api/artist/orders/${activeId}/deadline`, headers,
       payload: { deadline: '2026-08-15', confirmedDeliveryDate: '2026-08-16', orderTimezone: 'Asia/Tokyo', dateNote: '整体顺延', version: 2 }
     })
     expect(multiChange.statusCode).toBe(200)
     const notesAttached = db.prepare("SELECT field FROM order_date_events WHERE order_id = ? AND note = '整体顺延'").all(activeId)
-    expect(notesAttached).toHaveLength(1)
+    expect(notesAttached).toHaveLength(3)
   })
 
   it('P2-8 & P3-1 & P3-2: 公开状态页短缓存复用、schema 索引齐备、多语言 Accept-Language 正确识别英文', async () => {

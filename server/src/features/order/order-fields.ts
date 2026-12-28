@@ -152,18 +152,11 @@ export function updateDeadline(
     }
     updateOrderChecked(orderId, expectedVersion, setCols.join(', '), ...setParams)
 
-    let noteAttached = false
-    const consumeNote = () => {
-      if (!cleanNote || noteAttached) return undefined
-      noteAttached = true
-      return options?.dateNote
-    }
-
     if (deadlineChanged) {
       recordOrderDateEvent(db, {
         orderId, field: 'deadline', actorRole: 'artist',
         oldValue: oldDeadline, newValue: normalized,
-        note: consumeNote(),
+        note: options?.dateNote,
         orderTimezone: effectiveTz
       })
     }
@@ -171,7 +164,7 @@ export function updateDeadline(
       recordOrderDateEvent(db, {
         orderId, field: 'confirmed_delivery_date', actorRole: 'artist',
         oldValue: oldConfirmed, newValue: normalizedConfirmed,
-        note: consumeNote(),
+        note: options?.dateNote,
         orderTimezone: effectiveTz
       })
     }
@@ -179,34 +172,18 @@ export function updateDeadline(
       recordOrderDateEvent(db, {
         orderId, field: 'order_timezone', actorRole: 'artist',
         oldValue: oldTz, newValue: normalizedTz,
-        note: consumeNote(),
+        note: options?.dateNote,
         orderTimezone: normalizedTz
       })
     }
-    // 仅附带说明但三列值均未变化：按显式传入意图归属到对应字段（不再强行错记到 deadline）
+    // 仅附带说明但三列值均未变化：沿用 Wave 7A 契约挂到本端点主字段 deadline（纯空白不刷噪音）
     if (!hasChanges && cleanNote) {
-      if (confirmedProvided) {
-        recordOrderDateEvent(db, {
-          orderId, field: 'confirmed_delivery_date', actorRole: 'artist',
-          oldValue: oldConfirmed, newValue: normalizedConfirmed,
-          note: consumeNote(),
-          orderTimezone: effectiveTz
-        })
-      } else if (tzProvided) {
-        recordOrderDateEvent(db, {
-          orderId, field: 'order_timezone', actorRole: 'artist',
-          oldValue: oldTz, newValue: normalizedTz,
-          note: consumeNote(),
-          orderTimezone: normalizedTz
-        })
-      } else {
-        recordOrderDateEvent(db, {
-          orderId, field: 'deadline', actorRole: 'artist',
-          oldValue: oldDeadline, newValue: normalized,
-          note: consumeNote(),
-          orderTimezone: effectiveTz
-        })
-      }
+      recordOrderDateEvent(db, {
+        orderId, field: 'deadline', actorRole: 'artist',
+        oldValue: oldDeadline, newValue: normalized,
+        note: options?.dateNote,
+        orderTimezone: effectiveTz
+      })
     }
 
     return getOrder(orderId)!
