@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest'
 import { buildPack, verifyPack, utf8Encode, PACK_MAX_ENTRY_BYTES } from '../modules/pack'
 import { buildPackZip, readPackZip } from '../modules/packZip'
+import { makeZipBytes } from './zipTestHelper'
 
 const MANIFEST = {
   spec: '1.0', api: 'panel@1', minHost: '0.1.0',
@@ -31,14 +32,13 @@ describe('模块包 zip 往返', () => {
   })
 
   it('zip 里夹带第四个文件 → 解包后按「多余条目」拒装', async () => {
-    const { default: JSZip } = await import('jszip')
-    const zip = new JSZip()
     const meta = buildPack(MANIFEST_TEXT, ENTRY)!
-    zip.file('manifest.json', MANIFEST_TEXT)
-    zip.file('panel.js', ENTRY)
-    zip.file('pack.json', JSON.stringify(meta, null, 2))
-    zip.file('evil.js', 'steal()')
-    const bytes = await zip.generateAsync({ type: 'uint8array' })
+    const bytes = await makeZipBytes([
+      { name: 'manifest.json', text: MANIFEST_TEXT },
+      { name: 'panel.js', text: ENTRY },
+      { name: 'pack.json', text: JSON.stringify(meta, null, 2) },
+      { name: 'evil.js', text: 'steal()' }
+    ])
     const { files } = await readPackZip(bytes)
     expect(files['panel.js']).toBeUndefined()
     const verdict = verifyPack(null, files)
@@ -47,13 +47,12 @@ describe('模块包 zip 往返', () => {
   })
 
   it('zip 里 panel.js 被换 → 摘要不符拒装', async () => {
-    const { default: JSZip } = await import('jszip')
     const meta = buildPack(MANIFEST_TEXT, ENTRY)!
-    const zip = new JSZip()
-    zip.file('manifest.json', MANIFEST_TEXT)
-    zip.file('panel.js', ENTRY + 'fetch("https://x")')
-    zip.file('pack.json', JSON.stringify(meta, null, 2))
-    const bytes = await zip.generateAsync({ type: 'uint8array' })
+    const bytes = await makeZipBytes([
+      { name: 'manifest.json', text: MANIFEST_TEXT },
+      { name: 'panel.js', text: ENTRY + 'fetch("https://x")' },
+      { name: 'pack.json', text: JSON.stringify(meta, null, 2) }
+    ])
     const { files } = await readPackZip(bytes)
     const verdict = verifyPack(null, files)
     expect(verdict.ok).toBe(false)
@@ -61,19 +60,15 @@ describe('模块包 zip 往返', () => {
   })
 
   it('超过六个目录记录（含文件夹）→ 拒绝模块包', async () => {
-    const { default: JSZip } = await import('jszip')
-    const zip = new JSZip()
-    zip.file('panel.js', ENTRY)
-    for (let i = 0; i < 6; i++) zip.folder(`folder-${i}`)
-    const bytes = await zip.generateAsync({ type: 'uint8array' })
+    const bytes = await makeZipBytes([
+      { name: 'panel.js', text: ENTRY },
+      ...Array.from({ length: 6 }, (_, i) => ({ name: `folder-${i}/`, directory: true }))
+    ])
     await expect(readPackZip(bytes)).rejects.toThrow(/条目过多/)
   })
 
   it('ZIP 中未压缩的 panel.js 字节损坏 → CRC 校验失败', async () => {
-    const { default: JSZip } = await import('jszip')
-    const zip = new JSZip()
-    zip.file('panel.js', ENTRY)
-    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'STORE' })
+    const bytes = await makeZipBytes([{ name: 'panel.js', text: ENTRY }], { level: 0 })
     // 第一项的内容紧跟本地文件头、文件名与扩展字段。
     const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
     const dataOffset = 30 + header.getUint16(26, true) + header.getUint16(28, true)
@@ -91,11 +86,8 @@ describe('模块包 zip 往返', () => {
   // 旧实现（只查解压后实际字节）要先把 500KB+ 解压进内存再抛「解压后实际体积超限」；
   // 新实现读声明值即拒，抛「解压前拒绝」——用文案区分二者，钉死检查发生在解压前。
   it('F0019 复核返工：声明解压后体积超限 → 解压前拒绝（不等解压/OOM）', async () => {
-    const { default: JSZip } = await import('jszip')
-    const zip = new JSZip()
     const bomb = 'A'.repeat(PACK_MAX_ENTRY_BYTES + 1) // 超出 512KB 上限 1 字节
-    zip.file('panel.js', bomb)
-    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+    const bytes = await makeZipBytes([{ name: 'panel.js', text: bomb }], { level: 6 })
 
     // zip 本体极小（高度可压缩），但中央目录声明的解压后体积已超限
     expect(bytes.length).toBeLessThan(bomb.length / 10)
@@ -104,11 +96,8 @@ describe('模块包 zip 往返', () => {
 
   // 反向哨兵：体积在限内的高度可压缩条目应正常解开（确认预检不会误伤合法大面板代码）
   it('F0019 复核返工：解压后体积未超限的高度可压缩条目正常解开', async () => {
-    const { default: JSZip } = await import('jszip')
-    const zip = new JSZip()
     const ok = 'B'.repeat(PACK_MAX_ENTRY_BYTES)
-    zip.file('panel.js', ok)
-    const bytes = await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+    const bytes = await makeZipBytes([{ name: 'panel.js', text: ok }], { level: 6 })
     const { files } = await readPackZip(bytes)
     expect(new TextDecoder().decode(files['panel.js'])).toBe(ok)
   })

@@ -72,7 +72,7 @@ jobs:
         run: |
           $base = "$env:DESKTOP_UPDATE_BASE".Trim().TrimEnd('/')
           if (-not $base) { throw '仓库变量 DESKTOP_UPDATE_BASE 未配置（vars 展开为空）——见《更新通道执行手册》第 3 步' }
-          if ($base -notmatch '^https?://') { throw "仓库变量 DESKTOP_UPDATE_BASE 不是绝对 URL：$base ——见《更新通道执行手册》第 3 步" }
+          if ($base -notmatch '^https://') { throw "仓库变量 DESKTOP_UPDATE_BASE 必须为 HTTPS 绝对 URL：$base ——见《更新通道执行手册》第 3 步" }
           if ($base -match '\.invalid') { throw "仓库变量 DESKTOP_UPDATE_BASE 仍是占位域名：$base ——见《更新通道执行手册》第 3 步" }
           $endpoint = "$base/latest.json"
           $conf = 'src-tauri/tauri.conf.json'

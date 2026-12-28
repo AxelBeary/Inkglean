@@ -29,18 +29,18 @@ export async function buildPackZip(
   entryCode: string,
   meta: PackMeta
 ): Promise<Uint8Array> {
-  const { default: JSZip } = await import('jszip')
-  const zip = new JSZip()
-  zip.file(PACK_MANIFEST_NAME, manifestText)
-  zip.file(PACK_ENTRY_NAME, entryCode)
-  zip.file(PACK_META_NAME, JSON.stringify(meta, null, 2) + '\n')
-  return await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+  const { TextReader, Uint8ArrayWriter, ZipWriter } = await import('@zip.js/zip.js/lib/zip-core-native.js')
+  const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false })
+  await writer.add(PACK_MANIFEST_NAME, new TextReader(manifestText), { level: 6 })
+  await writer.add(PACK_ENTRY_NAME, new TextReader(entryCode), { level: 6 })
+  await writer.add(PACK_META_NAME, new TextReader(JSON.stringify(meta, null, 2) + '\n'), { level: 6 })
+  return await writer.close()
 }
 
 /** 先预检目录，再按条目限制流式解压并校验 CRC。 */
 export async function readPackZip(bytes: Uint8Array): Promise<ReadPackZipResult> {
-  const { configure, Uint8ArrayReader, ZipReader } = await import('@zip.js/zip.js/lib/zip-core-native.js')
-  // 每次只给解压器少量压缩数据，限制流取消前的额外工作。
+  const { configure, resetConfiguration, Uint8ArrayReader, ZipReader } = await import('@zip.js/zip.js/lib/zip-core-native.js')
+  // 每次只给解压器少量压缩数据，限制流取消前的额外工作；finally 恢复默认配置，避免拖慢后续写包。
   configure({ chunkSize: 1024 })
   const reader = new ZipReader(new Uint8ArrayReader(bytes), { strictness: 'strict', useWebWorkers: false })
   try {
@@ -93,6 +93,7 @@ export async function readPackZip(bytes: Uint8Array): Promise<ReadPackZipResult>
     return { files, names }
   } finally {
     await reader.close()
+    resetConfiguration()
   }
 }
 

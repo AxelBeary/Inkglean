@@ -4,6 +4,7 @@
 // 触发纯手动，不主动提醒；导入（替换策略）下一波。
 import { localDbPath, readBackupB64, exportSaveB64, fileSizes, checkpointWalForBackup } from '../bridge'
 import { isDesktop } from '../bridge'
+import { b64ToBytes } from './backupPreview'
 import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
 
@@ -84,18 +85,18 @@ export async function buildBackupBlob(files: LocalFile[], orders: LocalOrder[]):
   const sizes = await fileSizes(files.map(f => f.file_path))
   const manifest = buildManifest(files, orders, sizes)
 
-  const { default: JSZip } = await import('jszip')
-  const zip = new JSZip()
-  zip.file('local.db', dbB64, { base64: true })
-  zip.file('manifest.json', JSON.stringify(manifest, null, 2))
-  zip.file('prefs.json', JSON.stringify(dumpLocalPrefs(localStorage), null, 2))
-  zip.file('export-info.json', JSON.stringify({
+  const { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } = await import('@zip.js/zip.js/lib/zip-core-native.js')
+  const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false })
+  await writer.add('local.db', new Uint8ArrayReader(b64ToBytes(dbB64)), { level: 0 })
+  await writer.add('manifest.json', new TextReader(JSON.stringify(manifest, null, 2)), { level: 0 })
+  await writer.add('prefs.json', new TextReader(JSON.stringify(dumpLocalPrefs(localStorage), null, 2)), { level: 0 })
+  await writer.add('export-info.json', new TextReader(JSON.stringify({
     exporter: '拾绘桌面版',
     version: APP_VERSION,
     exportedAt: new Date().toISOString(),
     note: '数据包含本地数据库/设置/文件清单；工程文件本体不在包内（清单内是路径）；平台缓存图片不含（登录重新拉）'
-  }, null, 2))
-  return await zip.generateAsync({ type: 'blob' })
+  }, null, 2)), { level: 0 })
+  return await writer.close()
 }
 
 /** 备份包文件名：拾绘备份-YYYYMMDD.zip（导出对话框默认名；用户经系统对话框确认落点，可改名） */
