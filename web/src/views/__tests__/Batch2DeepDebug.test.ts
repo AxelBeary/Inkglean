@@ -69,6 +69,7 @@ import {
 import OwnerShowcaseDrawer from '../../components/client/OwnerShowcaseDrawer.vue'
 import LedgerTodo from '../../components/artist/dashboard/LedgerTodo.vue'
 import OrderDateTimezoneFields from '../../components/shared/OrderDateTimezoneFields.vue'
+import StageListView from '../../components/artist/StageListView.vue'
 import Preferences from '../artist/Preferences.vue'
 import TemplateTransferPanel from '../../components/artist/dashboard/TemplateTransferPanel.vue'
 import { TEMPLATE_SHARE_FORMAT } from '../../utils/templateTransfer'
@@ -363,6 +364,34 @@ describe('Batch 2 deep debug frontend regressions', () => {
     await tzInput.trigger('change')
     expect(h.msgError).toHaveBeenCalledWith(zhCN.orderDetail.orderTimezoneInvalid)
     expect(inputEl.value).toBe('')
+    w.unmount()
+  })
+
+  it('PR220-review: StageListView disables stage name edit and blocks rename emit when readonly=true', async () => {
+    const w = mount(StageListView, {
+      props: {
+        stages: [{ id: 1, name: '草稿', description: '', sortOrder: 1, takesPayment: false, basisPoints: null, speechTemplate: null }],
+        readonly: true
+      },
+      global: {
+        plugins: [i18n],
+        stubs: {
+          draggable: { template: '<div><slot name="item" v-for="(el, idx) in modelValue" :element="el" :index="idx" /></div>', props: ['modelValue'] },
+          ElInput: true,
+          ElSelect: true,
+          ElOption: true,
+          ElButton: true,
+          ElInputNumber: true,
+          ElTooltip: true,
+          ElIcon: true
+        }
+      }
+    })
+    const nameBtn = w.find('button.stage-name')
+    expect(nameBtn.attributes('disabled')).toBeDefined()
+    await nameBtn.trigger('click')
+    expect(w.find('.name-input').exists()).toBe(false)
+    expect(w.emitted('rename')).toBeUndefined()
     w.unmount()
   })
 })

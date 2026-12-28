@@ -3,10 +3,14 @@ import { requireAuth } from '../../shared/middleware/auth.js'
 import { ALLOWED_ACCENT_COLORS } from './artist-account.service.js'
 import * as showcaseService from './showcase-config.service.js'
 
+const ALLOWED_ACCENT_PATTERN = `^(?:${ALLOWED_ACCENT_COLORS.map(
+  hex => hex.replace(/[a-f]/gi, ch => `[${ch.toLowerCase()}${ch.toUpperCase()}]`)
+).join('|')})$`
+
 const ACCENT_COLOR_SCHEMA = {
   anyOf: [
     { type: 'null' },
-    { type: 'string', enum: [...ALLOWED_ACCENT_COLORS, ...ALLOWED_ACCENT_COLORS.map(c => c.toUpperCase())] }
+    { type: 'string', pattern: ALLOWED_ACCENT_PATTERN }
   ]
 } as const
 

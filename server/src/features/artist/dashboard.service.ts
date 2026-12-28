@@ -2,7 +2,7 @@ import db from '../../db/connection.js'
 import { PRICE_FALLBACK_SQL } from '../../utils/price.js'
 import { COMPLETED_ORDER_SQL, ACTIVE_ORDER_SQL } from '../../utils/order-status.js'
 import { toSqliteDate, toLocalDateString, parseSqliteUtcDate } from '../../utils/date.js'
-import { createDeadlineCounter, toOrderCalendarDate } from '../order/order-date-events.service.js'
+import { createDeadlineCounter, createOrderCalendarFormatter } from '../order/order-date-events.service.js'
 import { getIncomeSummary } from './tools.service.js'
 
 // ============================================
@@ -347,6 +347,7 @@ export function getSchedule(artistId: number) {
       AND (o.start_date IS NOT NULL OR o.deadline IS NOT NULL)
   `).all(artistId) as ScheduleOrderRow[]
 
+  const formatOrderDay = createOrderCalendarFormatter()
   const matched: Array<{ row: ScheduleOrderRow; sortKey: string }> = []
   for (const o of candidates) {
     const startDay = o.start_date && /^\d{4}-\d{2}-\d{2}$/.test(o.start_date) ? o.start_date : null
@@ -355,7 +356,7 @@ export function getSchedule(artistId: number) {
     // - 老单 order_timezone 为空时仅按原始日期事实 YYYY-MM-DD 前缀参与排期展示，不推断时区也不做逾期判定
     const hasTz = typeof o.order_timezone === 'string' && o.order_timezone.trim() !== ''
     const deadlineDay = hasTz
-      ? toOrderCalendarDate(o.deadline, o.order_timezone)
+      ? formatOrderDay(o.deadline, o.order_timezone)
       : (o.deadline && /^\d{4}-\d{2}-\d{2}/.test(o.deadline) ? o.deadline.slice(0, 10) : null)
 
     const startInWindow = startDay !== null && startDay >= from && startDay <= to

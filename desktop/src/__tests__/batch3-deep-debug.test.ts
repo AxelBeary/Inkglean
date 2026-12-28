@@ -207,16 +207,40 @@ describe('Batch 3 deep debug desktop regressions', () => {
       failed: false,
       torn: false
     })
-    expect(host.textContent).toContain('逾期')
+    const activeDue = host.querySelector('.task:not(.done) .due')
+    expect(activeDue?.classList.contains('zs-d')).toBe(true)
+    expect(host.querySelector('.foot')?.textContent).toContain('1 笔逾期')
     expect(host.querySelectorAll('.done')).toHaveLength(1) // cancelled is treated as closed, not overdue
     unmount()
   })
 
-  it('P1-19: runImport checks -journal sidecar and always calls broadcastUnfreezeAllDb on abort', async () => {
-    // -wal=0, -shm=0, -journal=512 -> must abort import!
+  it('P1-17b: imageCache.reset invalidates in-flight loadRegistry so stale rows cannot resurrect loaded=true', async () => {
+    const cache = useImageCacheStore()
+    let resolveSelect!: (rows: Array<{ url: string; file_path: string; fetched_at: string }>) => void
+    const selectPromise = new Promise<Array<{ url: string; file_path: string; fetched_at: string }>>(r => { resolveSelect = r })
+    mocks.openLocalDb.mockResolvedValueOnce({
+      select: vi.fn().mockReturnValue(selectPromise),
+      execute: vi.fn().mockResolvedValue(undefined)
+    })
+
+    const loadTask = cache.loadRegistry()
+    await flush()
+    cache.reset()
+    resolveSelect([{ url: '1:/stale.png', file_path: '/cache/1-stale.png', fetched_at: '2026-01-01T00:00:00Z' }])
+    await loadTask
+
+    expect(cache.loaded).toBe(false)
+    expect(cache.registry).toEqual({})
+  })
+
+  it('P1-19: runImport checks -journal sidecar, pairs explicit freezeRequestId, and rejects overlapping import', async () => {
+    // 1) Overlapping runImport is rejected at data layer without touching broadcastCloseAllDb/unfreeze
+    let releaseValidate!: () => void
+    const blockingValidate = new Promise<void>(r => { releaseValidate = r })
+    mocks.validateBackupDb.mockReturnValueOnce(blockingValidate)
     mocks.fileSizes.mockResolvedValueOnce([0, 0, 512])
 
-    const res = await runImport([], [], {
+    const firstImport = runImport([], [], {
       ok: true,
       reason: '',
       dbB64: SQLITE_B64,
@@ -224,10 +248,27 @@ describe('Batch 3 deep debug desktop regressions', () => {
       manifestCount: 0
     }, false)
 
+    const overlapping = await runImport([], [], {
+      ok: true,
+      reason: '',
+      dbB64: SQLITE_B64,
+      prefs: null,
+      manifestCount: 0
+    }, false)
+    expect(overlapping.ok).toBe(false)
+    expect(overlapping.reason).toContain('已有导入正在进行中')
+    expect(mocks.broadcastUnfreezeAllDb).not.toHaveBeenCalled()
+
+    releaseValidate()
+    const res = await firstImport
     expect(res.ok).toBe(false)
     expect(res.reason).toContain('-journal')
     expect(mocks.fileSizes).toHaveBeenCalledWith(['/appdata/local.db-wal', '/appdata/local.db-shm', '/appdata/local.db-journal'])
+    expect(mocks.broadcastCloseAllDb).toHaveBeenCalledTimes(1)
     expect(mocks.broadcastUnfreezeAllDb).toHaveBeenCalledTimes(1)
+    const freezeId = mocks.broadcastCloseAllDb.mock.calls[0]?.[0]
+    expect(typeof freezeId).toBe('string')
+    expect(mocks.broadcastUnfreezeAllDb).toHaveBeenCalledWith(freezeId)
   })
 
   it('P2-16: cloudCalendarDay and OrdersPanel format tooltip in orderTimezone rather than raw UTC timestamp', () => {

@@ -379,6 +379,20 @@ async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV
       } else {
         await artistApi.updateProfile({ ...showcase })
         profileShowcase.value = { ...profileShowcase.value, ...showcase }
+        // 主列外观（模板/配色/强调色）更新会改变服务端 showcase revision，须同步刷新防同页后续草稿保存自造 409
+        if (typeof artistApi.getShowcase === 'function') {
+          try {
+            const freshState = await artistApi.getShowcase()
+            showcaseLoaded.value = true
+            showcaseRevision.value = freshState?.revision
+            const freshActive = freshState?.draft ?? freshState?.published
+            if (freshActive) {
+              profileShowcase.value = { ...profileShowcase.value, ...freshActive }
+            }
+          } catch {
+            showcaseRevision.value = undefined
+          }
+        }
       }
     } catch (err) {
       const isConflict = err && typeof err === 'object' && 'status' in err && err.status === 409

@@ -38,6 +38,7 @@
             <!-- 名称（点击内联编辑） -->
             <button
               v-if="editingId !== s.id" type="button" class="stage-name"
+              :disabled="readonly"
               @click="startEdit(s)"
             >
               {{ s.name }}
@@ -310,12 +311,17 @@ function addStage() {
 }
 
 function startEdit(s: StageRow) {
+  if (props.readonly) return
   editingId.value = s.id
   editName.value = s.name
   nextTick(() => editInput.value?.[0]?.focus?.())
 }
 
 function commitEdit(s: StageRow) {
+  if (props.readonly) {
+    editingId.value = null
+    return
+  }
   // 回车提交后输入框卸载会再触发一次 blur：只认当前编辑行，防重复发请求
   if (editingId.value !== s.id) return
   if (editName.value.trim() && editName.value.trim() !== s.name) {
@@ -325,12 +331,17 @@ function commitEdit(s: StageRow) {
 }
 
 function startDescEdit(s: StageRow) {
+  if (props.readonly) return
   descEditId.value = s.id
   descEditVal.value = s.description || ''
   nextTick(() => descInput.value?.[0]?.focus?.())
 }
 
 function commitDescEdit(s: StageRow) {
+  if (props.readonly) {
+    descEditId.value = null
+    return
+  }
   if (descEditId.value !== s.id) return
   const val = descEditVal.value.trim()
   if (val !== (s.description || '')) {

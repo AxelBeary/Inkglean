@@ -158,6 +158,9 @@ function floatingNameOf(label: string): string {
  *  hasLocal：调用方按 DSK-08 全量判定（数据库记录或将被替换的本地内容）后传入；
  *  缺省回退旧口径（orders/files 任一非空）以兼容既有调用。
  *  调用方在之后须重载各 store（loaded 复位 + loadAll）让界面吃到新数据。 */
+/** 模块级导入互斥锁：避免用户切页重进后并发启动两笔导入互相解冻或竞态覆写库 */
+let importInFlight = false
+
 export async function runImport(
   files: LocalFile[],
   orders: LocalOrder[],
@@ -177,19 +180,25 @@ export async function runImport(
   }
   if (!isDesktop()) return { ok: false, reason: '导入仅在桌面壳内可用', backupPath: '' }
 
-  // Validate the exact payload we will write, before touching the live DB or its sidecars.
-  try {
-    await validateBackupDb(dbB64)
-  } catch {
-    return { ok: false, reason: '无法验证备份数据库：结构不兼容、文件损坏或校验超时，已取消导入', backupPath: '' }
+  if (importInFlight) {
+    return { ok: false, reason: '已有导入正在进行中，请等待当前导入完成后再试', backupPath: '' }
   }
-
-  // ② 替换库（DSK-09 / #22-2）：先跨窗广播关所有连接并要求逐窗回执。
-  //    F0039: 握手必须排在自动备份之前——备份走 checkpointWalForBackup 要 PRAGMA checkpoint，
-  //    悬浮窗还持连接时它先失败（"备份已中止"），导入直接挂；且关连接必须在覆写前完成。
-  //    有任何悬浮窗没在超时内回执就中止——句柄未释放时覆写轻则失败、重则脏库。此时本地库一个字节都没动。
-  const closeReport = await broadcastCloseAllDb()
+  importInFlight = true
+  let freezeRequestId: string | undefined
   try {
+    // Validate the exact payload we will write, before touching the live DB or its sidecars.
+    try {
+      await validateBackupDb(dbB64)
+    } catch {
+      return { ok: false, reason: '无法验证备份数据库：结构不兼容、文件损坏或校验超时，已取消导入', backupPath: '' }
+    }
+
+    // ② 替换库（DSK-09 / #22-2）：先跨窗广播关所有连接并要求逐窗回执。
+    //    F0039: 握手必须排在自动备份之前——备份走 checkpointWalForBackup 要 PRAGMA checkpoint，
+    //    悬浮窗还持连接时它先失败（"备份已中止"），导入直接挂；且关连接必须在覆写前完成。
+    //    有任何悬浮窗没在超时内回执就中止——句柄未释放时覆写轻则失败、重则脏库。此时本地库一个字节都没动。
+    freezeRequestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+    const closeReport = await broadcastCloseAllDb(freezeRequestId)
     if (closeReport.missing.length > 0) {
       const names = closeReport.missing.map(floatingNameOf).join('、')
       return {
@@ -273,7 +282,8 @@ export async function runImport(
 
     return { ok: true, reason: '', backupPath }
   } finally {
-    await broadcastUnfreezeAllDb()
+    if (freezeRequestId) await broadcastUnfreezeAllDb(freezeRequestId)
+    importInFlight = false
   }
 }
 

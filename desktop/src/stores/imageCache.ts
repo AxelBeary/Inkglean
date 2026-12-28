@@ -88,22 +88,28 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
     return doomedUrls
   }
 
+  let generation = 0
+
   async function loadRegistry(): Promise<void> {
     if (!isDesktop() || loaded.value) return
     if (loadingPromise) return loadingPromise
+    const gen = generation
     const run = async (): Promise<void> => {
       try {
         const db = await openLocalDb()
+        if (gen !== generation) return
         let currentCacheDir = ''
         try {
           currentCacheDir = await cacheDir()
         } catch {
           currentCacheDir = ''
         }
+        if (gen !== generation) return
         // 按 fetched_at 升序（旧在前）：既供建镜像，又供超限淘汰从最旧下手（波15）
         const rows = await db.select<CacheRow[]>(
           'SELECT url, file_path, fetched_at FROM local_img_cache ORDER BY fetched_at ASC'
         )
+        if (gen !== generation) return
         const foreignUrls = new Set<string>()
         if (currentCacheDir) {
           for (const r of rows) {
@@ -113,9 +119,11 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
             }
           }
         }
+        if (gen !== generation) return
         const validRows = foreignUrls.size > 0 ? rows.filter(r => !foreignUrls.has(r.url)) : rows
         // F0035: 复用已查出的 rows 做淘汰，避免连续两次相同 SELECT
         const doomedUrls = await evictOverflow(db, validRows)
+        if (gen !== generation) return
         const map: Record<string, string> = {}
         for (const r of validRows) {
           if (doomedUrls.has(r.url)) continue
@@ -157,6 +165,7 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
 
   /** 重置内存登记镜像（旧备份无 prefs 原地重载时调用，避免命中导入前的陈旧镜像） */
   function reset(): void {
+    generation += 1
     registry.value = {}
     loaded.value = false
     loadingPromise = null
@@ -169,12 +178,13 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
     if (!url || !isDesktop() || !auth.loggedIn || artistId == null) return Promise.resolve(null)
     const key = imageKey(url, artistId)
     if (!key) return Promise.resolve(null)
-    const stillCurrent = () => auth.loggedIn && auth.artist?.id === artistId
+    const gen = generation
+    const stillCurrent = () => gen === generation && auth.loggedIn && auth.artist?.id === artistId
     const hit = registry.value[key]
     if (hit) return Promise.resolve(convertFileSrc(hit))
     const pending = inflight.get(key)
     if (pending) return pending
-    const task = (async () => {
+    const run = async (): Promise<string | null> => {
       try {
         await loadRegistry()
         if (!stillCurrent()) return null
@@ -185,25 +195,30 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
         const bytes = new Uint8Array(await res.arrayBuffer())
         if (bytes.length === 0 || !stillCurrent()) return null
         const dir = await cacheDir()
+        if (!stillCurrent()) return null
         const sep = dir.includes('\\') ? '\\' : '/'
         const filePath = `${dir}${sep}${artistId}-${hashUrl(key)}${extOfUrl(url)}`
         await saveFile(filePath, bytes)
+        if (!stillCurrent()) return null
         const db = await openLocalDb()
+        if (!stillCurrent()) return null
         await db.execute(
           `INSERT INTO local_img_cache (url, file_path, fetched_at) VALUES ($1, $2, $3)
            ON CONFLICT(url) DO UPDATE SET file_path=$2, fetched_at=$3`,
           [key, filePath, new Date().toISOString()]
         )
+        if (!stillCurrent()) return null
         registry.value = { ...registry.value, [key]: filePath }
         // F0035: 新条目落库后就淘汰最旧的超额项，长会话内缓存也不会无限膨胀
         await evictOverflow(db)
         return stillCurrent() ? convertFileSrc(filePath) : null
       } catch {
         return null // 网络/落盘任何环节失败：无图占位，不吵
-      } finally {
-        inflight.delete(key)
       }
-    })()
+    }
+    const task: Promise<string | null> = run().finally(() => {
+      if (inflight.get(key) === task) inflight.delete(key)
+    })
     inflight.set(key, task)
     return task
   }

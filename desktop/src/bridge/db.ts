@@ -159,9 +159,11 @@ async function floatingWindowLabels(): Promise<string[]> {
 }
 
 /** 跨窗口广播解除导入冻结锁（导入完成或中止时必须在 finally 中调用，P1-19） */
-export async function broadcastUnfreezeAllDb(): Promise<void> {
-  const requestId = activeBroadcastFreezeId
-  activeBroadcastFreezeId = null
+export async function broadcastUnfreezeAllDb(explicitRequestId?: string): Promise<void> {
+  const requestId = explicitRequestId ?? activeBroadcastFreezeId
+  if (!explicitRequestId || activeBroadcastFreezeId === explicitRequestId) {
+    activeBroadcastFreezeId = null
+  }
   if (!isDesktop() || !requestId) return
   try {
     await emit(DB_CLOSE_ALL_EVENT, { action: 'unfreeze', requestId })
@@ -173,7 +175,7 @@ export async function broadcastUnfreezeAllDb(): Promise<void> {
 /** 跨窗口广播「关闭所有本地库连接」并等逐窗回执；返回未响应的悬浮窗清单。
  *  纯浏览器环境静默返回空清单（无壳层可握手）。任何握手异常按「未回执」保守上报，
  *  由导入侧中止——原子覆写保证中止不会损坏原库，但也不该在句柄未释放时硬上。 */
-export async function broadcastCloseAllDb(): Promise<DbCloseAckReport> {
+export async function broadcastCloseAllDb(explicitRequestId?: string): Promise<DbCloseAckReport> {
   if (!isDesktop()) return { missing: [] }
   let expected: string[]
   try {
@@ -183,7 +185,7 @@ export async function broadcastCloseAllDb(): Promise<DbCloseAckReport> {
   }
   if (expected.length === 0) return { missing: [] }
 
-  const requestId = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  const requestId = explicitRequestId ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
   activeBroadcastFreezeId = requestId
 
   const acked = new Set<string>()

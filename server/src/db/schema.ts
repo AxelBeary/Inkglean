@@ -711,8 +711,7 @@ CREATE TABLE IF NOT EXISTS order_date_events (
   new_value TEXT,
   note TEXT,
   order_timezone TEXT,
-  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
 
 -- v93（REQ-045 T16）：多管理员角色与三条独立隐私边界（owner 仍由 platform_config.admin_qq 唯一隐式决定）

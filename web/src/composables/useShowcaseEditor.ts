@@ -1,4 +1,5 @@
-import { computed, getCurrentInstance, onMounted, onUnmounted, ref } from 'vue'
+import { computed, getCurrentInstance, inject, onMounted, onUnmounted, ref } from 'vue'
+import * as vueRouter from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { artistApi } from '../api/index'
@@ -145,12 +146,26 @@ export function useShowcaseEditor(defaults: () => Partial<ShowcaseConfig> = () =
     }
   }
 
-  const router = instance?.proxy?.$router
-  if (router && typeof router.beforeEach === 'function') {
-    removeRouteGuard = router.beforeEach(async (to, from) => {
+  // 组件级 onBeforeRouteLeave 早于全局 router.beforeEach 执行，避免用户取消离开时
+  // 全局路由守卫已先调用 leaveArtistScope() 摘掉工作台主题属性
+  const hasKey = Object.prototype.hasOwnProperty.call(vueRouter, 'matchedRouteKey')
+  const hasLeaveHook = Object.prototype.hasOwnProperty.call(vueRouter, 'onBeforeRouteLeave')
+  const matchedKey = hasKey ? vueRouter.matchedRouteKey : undefined
+  const registerLeave = hasLeaveHook ? vueRouter.onBeforeRouteLeave : undefined
+  const hasMatchedRoute = Boolean(matchedKey && inject(matchedKey, null))
+  if (hasMatchedRoute && typeof registerLeave === 'function') {
+    registerLeave(async (to, from) => {
       if (!dirty.value || to.fullPath === from.fullPath) return true
       return confirmDiscardChanges()
     })
+  } else {
+    const router = instance?.proxy?.$router
+    if (router && typeof router.beforeEach === 'function') {
+      removeRouteGuard = router.beforeEach(async (to, from) => {
+        if (!dirty.value || to.fullPath === from.fullPath) return true
+        return confirmDiscardChanges()
+      })
+    }
   }
 
   onMounted(() => {

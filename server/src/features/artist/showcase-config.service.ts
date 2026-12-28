@@ -125,15 +125,21 @@ export function normalizeShowcaseConfig(raw: unknown): ShowcaseConfig {
   if (obj.accentColor === null) {
     out.accentColor = null
   } else if (typeof obj.accentColor === 'string') {
-    const trimmedAccent = obj.accentColor.trim()
-    if (ALLOWED_ACCENT_SET.has(trimmedAccent.toLowerCase())) {
-      out.accentColor = trimmedAccent
+    const normalizedAccent = obj.accentColor.trim().toLowerCase()
+    if (ALLOWED_ACCENT_SET.has(normalizedAccent)) {
+      out.accentColor = normalizedAccent
     }
   }
   if (typeof obj.updatedAt === 'string' && obj.updatedAt.length <= 40) {
     out.updatedAt = obj.updatedAt
   }
   return out
+}
+
+const LEGACY_TEMPLATE_MAP: Record<string, string> = {
+  default: 'classic',
+  'dark-gallery': 'gallery',
+  'single-page': 'folio'
 }
 
 function parseStoredShowcase(raw: string | null | undefined): ShowcaseConfig | null {
@@ -181,15 +187,14 @@ export function getPublishedShowcase(artist: Omit<ShowcaseRow, 'showcase_draft' 
   const published = parseStoredShowcase(artist.showcase_published)
   if (!published) return null
   // 原有资料编辑入口仍写主列，读取已发布态时以同一组主列为准；
-  // 新建画师默认主列 template_id = 'default' 归一映射为 'classic'，确保归档到历史后回滚不丢失模板
-  const resolvedTemplate = artist.template_id && ALLOWED_TEMPLATES.has(artist.template_id)
-    ? artist.template_id
-    : 'classic'
+  // 先映射全部历史模板 ID（default→classic / dark-gallery→gallery / single-page→folio）再做白名单校验
+  const mappedTemplate = artist.template_id ? (LEGACY_TEMPLATE_MAP[artist.template_id] ?? artist.template_id) : 'classic'
+  const resolvedTemplate = ALLOWED_TEMPLATES.has(mappedTemplate) ? mappedTemplate : 'classic'
   return {
     ...published,
     templateId: resolvedTemplate,
     paletteId: artist.palette_id || 'paper',
-    accentColor: artist.accent_color ?? null
+    accentColor: artist.accent_color ? artist.accent_color.trim().toLowerCase() : null
   }
 }
 
