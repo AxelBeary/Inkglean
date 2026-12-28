@@ -75,7 +75,7 @@ jobs:
       - name: 安装、编译并裁剪 server
         working-directory: ${{ runner.temp }}/server-build/src/server
         run: |
-          npm ci --no-audit --no-fund
+          npm ci --no-audit --no-fund --ignore-scripts
           npx tsc -p tsconfig.build.json
           npm prune --omit=dev
 

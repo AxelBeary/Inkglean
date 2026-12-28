@@ -34,8 +34,10 @@ WORKDIR /app/server
 # 拷一个 0 字节标记文件建立依赖边：本阶段必须等前端构建**全部**完成才开始。
 COPY --from=frontend-build /tmp/.frontend-done /tmp/.frontend-done
 COPY server/package.json server/package-lock.json* ./
-# 这里要装 devDeps（typescript），所以不能 --omit=dev
-RUN npm ci --no-audit --no-fund
+# 这里要装 devDeps（typescript），所以不能 --omit=dev；
+# better-sqlite3@13 自带 8 平台 prebuilds（gypfile: false），但 node:22-slim 内置 npm 10 仍会因 binding.gyp 触发 node-gyp rebuild，
+# 加 --ignore-scripts 直接使用随包预编译产物并收窄构建期供应链攻击面。
+RUN npm ci --no-audit --no-fund --ignore-scripts
 COPY server/ ./
 # 一次编译整个 server（src + scripts），输出 build/src 与 build/scripts 同级。
 # 为什么必须同级：scripts/*.ts 里有 `import ... from '../src/shared/backup-paths.js'` 这类
@@ -56,9 +58,9 @@ WORKDIR /app
 # 这一行 COPY 建立了「Stage 1 全部完成」的依赖边，代价只是把产物提前搬进来（本来也要搬）。
 COPY --from=frontend-build /app/web/dist ./web/dist
 
-# 后端依赖（仅 production）
+# 后端依赖（仅 production；better-sqlite3@13 与 sharp 均自带预编译二进制，禁执行任意 install script）
 COPY server/package.json server/package-lock.json* ./server/
-RUN cd server && npm ci --omit=dev --no-audit --no-fund
+RUN cd server && npm ci --omit=dev --no-audit --no-fund --ignore-scripts
 
 # 后端编译产物（不含 TypeScript 源码、不含 devDependencies）
 COPY --from=server-build /app/server/build ./server/dist
