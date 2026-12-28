@@ -39,62 +39,62 @@ export async function buildPackZip(
 
 /** 先预检目录，再按条目限制流式解压并校验 CRC。 */
 export async function readPackZip(bytes: Uint8Array): Promise<ReadPackZipResult> {
-  const { configure, resetConfiguration, Uint8ArrayReader, ZipReader } = await import('@zip.js/zip.js/lib/zip-core-native.js')
-  // 每次只给解压器少量压缩数据，限制流取消前的额外工作；finally 恢复默认配置，避免拖慢后续写包。
-  configure({ chunkSize: 1024 })
-  const reader = new ZipReader(new Uint8ArrayReader(bytes), { strictness: 'strict', useWebWorkers: false })
-  try {
-    const entries: Entry[] = []
-    for await (const entry of reader.getEntriesGenerator()) {
-      if (entries.length >= MAX_PACK_ENTRIES) {
-        throw new Error('模块包条目过多（只允许 manifest.json / panel.js / pack.json 三件）')
-      }
-      entries.push(entry)
-    }
-    const names = entries.map(entry => entry.filename)
-    const files: Record<string, Uint8Array> = Object.create(null)
-    const allowed: FileEntry[] = []
-    for (const entry of entries) {
-      if (entry.directory) continue
-      if (!PACK_ALLOWED_NAMES.includes(entry.filename)) {
-        files[entry.filename] = new Uint8Array(0)
-      } else {
-        allowed.push(entry)
-      }
-    }
-    // 保留多余条目的占位，交给 verifyPack 报错；整个包都不需要解压。
-    if (Object.keys(files).length > 0) return { files, names }
-
-    for (const entry of allowed) {
-      const size = entry.uncompressedSize
-      if (!Number.isSafeInteger(size) || size < 0 || size > UNPACKED_CAPS[entry.filename]) {
-        throw new Error(`${entry.filename} 声明解压后体积异常（${size} 字节），已在解压前拒绝`)
-      }
-      // 模块包原先只支持 STORE 和 DEFLATE，且不加密。
-      if (entry.encrypted || (entry.compressionMethod !== 0 && entry.compressionMethod !== 8)) {
-        throw new Error(`${entry.filename} 使用了不支持的 ZIP 压缩或加密格式`)
-      }
-      await entry.getData(new WritableStream(), { checkOverlappingEntryOnly: true })
-    }
-
-    for (const entry of allowed) {
-      const output = new Uint8Array(entry.uncompressedSize)
-      let offset = 0
-      await entry.getData(new WritableStream<Uint8Array>({
-        write(chunk) {
-          if (chunk.length > output.length - offset) throw new Error('ZIP 实际解压后体积超限')
-          output.set(chunk, offset)
-          offset += chunk.length
+  const { Uint8ArrayReader, ZipReader } = await import('@zip.js/zip.js/lib/zip-core-native.js')
+  const { withBoundedZipRead } = await import('../tools/zipConfig')
+  return withBoundedZipRead(async () => {
+    const reader = new ZipReader(new Uint8ArrayReader(bytes), { strictness: 'strict', useWebWorkers: false })
+    try {
+      const entries: Entry[] = []
+      for await (const entry of reader.getEntriesGenerator()) {
+        if (entries.length >= MAX_PACK_ENTRIES) {
+          throw new Error('模块包条目过多（只允许 manifest.json / panel.js / pack.json 三件）')
         }
-      }), { checkCrc32: true })
-      if (offset !== output.length) throw new Error('ZIP 实际解压后体积与声明不符')
-      files[entry.filename] = output
+        entries.push(entry)
+      }
+      const names = entries.map(entry => entry.filename)
+      const files: Record<string, Uint8Array> = Object.create(null)
+      const allowed: FileEntry[] = []
+      for (const entry of entries) {
+        if (entry.directory) continue
+        if (!PACK_ALLOWED_NAMES.includes(entry.filename)) {
+          files[entry.filename] = new Uint8Array(0)
+        } else {
+          allowed.push(entry)
+        }
+      }
+      // 保留多余条目的占位，交给 verifyPack 报错；整个包都不需要解压。
+      if (Object.keys(files).length > 0) return { files, names }
+
+      for (const entry of allowed) {
+        const size = entry.uncompressedSize
+        if (!Number.isSafeInteger(size) || size < 0 || size > UNPACKED_CAPS[entry.filename]) {
+          throw new Error(`${entry.filename} 声明解压后体积异常（${size} 字节），已在解压前拒绝`)
+        }
+        // 模块包原先只支持 STORE 和 DEFLATE，且不加密。
+        if (entry.encrypted || (entry.compressionMethod !== 0 && entry.compressionMethod !== 8)) {
+          throw new Error(`${entry.filename} 使用了不支持的 ZIP 压缩或加密格式`)
+        }
+        await entry.getData(new WritableStream(), { checkOverlappingEntryOnly: true })
+      }
+
+      for (const entry of allowed) {
+        const output = new Uint8Array(entry.uncompressedSize)
+        let offset = 0
+        await entry.getData(new WritableStream<Uint8Array>({
+          write(chunk) {
+            if (chunk.length > output.length - offset) throw new Error('ZIP 实际解压后体积超限')
+            output.set(chunk, offset)
+            offset += chunk.length
+          }
+        }), { checkCrc32: true })
+        if (offset !== output.length) throw new Error('ZIP 实际解压后体积与声明不符')
+        files[entry.filename] = output
+      }
+      return { files, names }
+    } finally {
+      await reader.close()
     }
-    return { files, names }
-  } finally {
-    await reader.close()
-    resetConfiguration()
-  }
+  })
 }
 
 /** 诊断用：包内 pack.json 原文（读不到返 null），仅在排障文案里用 */

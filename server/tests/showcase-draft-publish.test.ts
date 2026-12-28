@@ -280,4 +280,25 @@ describe('REQ-045 Wave 5 (v91): 画师门面草稿与线上发布双态隔离', 
     expect(retried.statusCode).toBe(200)
   })
 
+  it('发布含混合大小写合法强调色的草稿时，主列 artists.accent_color 与公开返回均归一化为小写', async () => {
+    const artist = seedArtist({ subdomain: 'mixedcaseaccent' })
+    const headers = { authorization: `Bearer ${tokenFor(artist)}` }
+    const pubRes = await app.inject({
+      method: 'POST',
+      url: '/api/artist/showcase/publish',
+      headers,
+      payload: { skeleton: 'gallery', blocks: [], accentColor: '#3F5e80' }
+    })
+    expect(pubRes.statusCode).toBe(200)
+    expect(pubRes.json().published.accentColor).toBe('#3f5e80')
+
+    const profRes = await app.inject({ method: 'GET', url: '/api/artist/profile', headers })
+    expect(profRes.statusCode).toBe(200)
+    expect(profRes.json().accent_color).toBe('#3f5e80')
+
+    const liveRes = await app.inject({ method: 'GET', url: '/api/artists/mixedcaseaccent' })
+    expect(liveRes.statusCode).toBe(200)
+    expect(liveRes.json().accentColor).toBe('#3f5e80')
+  })
+
 })

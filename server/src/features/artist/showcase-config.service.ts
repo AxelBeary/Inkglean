@@ -125,9 +125,9 @@ export function normalizeShowcaseConfig(raw: unknown): ShowcaseConfig {
   if (obj.accentColor === null) {
     out.accentColor = null
   } else if (typeof obj.accentColor === 'string') {
-    const trimmedAccent = obj.accentColor.trim()
-    if (ALLOWED_ACCENT_SET.has(trimmedAccent.toLowerCase())) {
-      out.accentColor = trimmedAccent
+    const normalizedAccent = obj.accentColor.trim().toLowerCase()
+    if (ALLOWED_ACCENT_SET.has(normalizedAccent)) {
+      out.accentColor = normalizedAccent
     }
   }
   if (typeof obj.updatedAt === 'string' && obj.updatedAt.length <= 40) {

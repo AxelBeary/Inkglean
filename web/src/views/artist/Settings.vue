@@ -202,7 +202,7 @@ const ACCENT_PRESETS = (() => {
   const style = getComputedStyle(document.documentElement)
   const names = ['teal', 'turquoise', 'blue', 'indigo', 'violet']
   return names.map((n, i) => ({
-    color: style.getPropertyValue(`--accent-${i + 1}`).trim(),
+    color: style.getPropertyValue(`--accent-${i + 1}`).trim().toLowerCase(),
     nameKey: `pref.accentNames.${n}`
   }))
 })()

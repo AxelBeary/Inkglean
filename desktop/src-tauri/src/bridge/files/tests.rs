@@ -577,3 +577,33 @@ fn decode_bounded_b64_rejects_oversized_input_before_decoding() {
     let err = decode_bounded_b64("AAAAAAAAAAAA", 4, Some("bad"), "limit hit").unwrap_err();
     assert_eq!(err, "limit hit");
 }
+
+#[test]
+fn store_template_master_reuses_same_file_and_identical_content_without_rewriting() {
+    let tree = TempTree::new("template-reuse-readonly");
+    let src = tree.outside.join("canvas.clip");
+    fs::write(&src, b"shared-template-bytes").unwrap();
+
+    let master = store_template_master(&src, &tree.root).unwrap();
+    // 设为只读：若再次选择同一母版或同内容源文件仍尝试 copy_atomic 覆写，Windows/严格权限下会失败
+    let mut perms = fs::metadata(&master).unwrap().permissions();
+    perms.set_readonly(true);
+    fs::set_permissions(&master, perms).unwrap();
+
+    let same_path_again = store_template_master(&master, &tree.root).unwrap();
+    assert_eq!(same_path_again, master);
+    assert!(fs::metadata(&master).unwrap().permissions().readonly());
+
+    let dup_src = tree.outside.join("dup").join("canvas.clip");
+    fs::create_dir_all(dup_src.parent().unwrap()).unwrap();
+    fs::write(&dup_src, b"shared-template-bytes").unwrap();
+    let identical_again = store_template_master(&dup_src, &tree.root).unwrap();
+    assert_eq!(identical_again, master);
+    assert!(fs::metadata(&master).unwrap().permissions().readonly());
+
+    // 清理前还原写权限，避免删除临时目录失败
+    let mut rw = fs::metadata(&master).unwrap().permissions();
+    rw.set_readonly(false);
+    fs::set_permissions(&master, rw).unwrap();
+    tree.cleanup();
+}

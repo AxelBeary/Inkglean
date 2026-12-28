@@ -71,13 +71,13 @@
           <div class="accent-picker">
             <button
               v-for="a in accentPresets" :key="a.color"
-              class="accent-swatch-btn" :class="{ active: form.accentColor === a.color }"
+              class="accent-swatch-btn" :class="{ active: form.accentColor?.toLowerCase() === a.color.toLowerCase() }"
               :style="{ background: a.color }"
               :aria-label="$t(a.nameKey)"
               :title="$t(a.nameKey)"
               @click="$emit('pick-accent', a.color)"
             >
-              <span v-if="form.accentColor === a.color" class="swatch-check">✓</span>
+              <span v-if="form.accentColor?.toLowerCase() === a.color.toLowerCase()" class="swatch-check">✓</span>
             </button>
             <button
               class="accent-clear-btn" :class="{ active: !form.accentColor }"
