@@ -131,7 +131,7 @@ describe('Preferences 导入含门面骨架/积木的分享包走草稿隔离', 
       blocks: [{ id: 'p1', type: 'pricing', span: 'full', hidden: false }],
       templateId: 'folio',
       paletteId: 'moss'
-    })
+    }, 'r1')
     expect(apiMock.updateProfile).not.toHaveBeenCalled()
     expect(msgMock.success).toHaveBeenCalledWith('templateTransfer.showcaseDraftApplied')
   })

@@ -4081,7 +4081,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     label: '橱窗积木编辑器（原型）',
     insertTypeLabel: '插入积木类型',
     addBlock: '添加积木',
-    addBlockAria: '添加「{type}」积木到末尾',
+    addBlockAria: '添加「{type}」积木',
     emptyHint: '当前没有积木，请从上方选择类型后点击「添加积木」。',
     undo: '撤销',
     redo: '重做',
