@@ -1084,7 +1084,7 @@ describe('WebAuthn Origin 协议信任 (823 加固)', () => {
       // 谎报被忽略 → 期望 origin 仍为套接字实际协议 http（安全错误仅落日志，从日志断言）
       expect(res.statusCode).toBe(500)
       expect(res.json().code).toBe('INTERNAL')
-      expect(extractUnhandledErrorMessage(logLines)).toContain('expected "http://localhost"')
+      expect(extractUnhandledErrorMessage(logLines)).toContain('expected one of: http://localhost')
     } finally {
       db.prepare('DELETE FROM webauthn_credentials WHERE credential_id = ?').run(CRED_ID)
     }
@@ -1111,7 +1111,7 @@ describe('WebAuthn Origin 协议信任 (823 加固)', () => {
       // 可信来源透传的协议头被采纳 → 期望 origin 为 https（安全错误仅落日志，从日志断言）
       expect(res.statusCode).toBe(500)
       expect(res.json().code).toBe('INTERNAL')
-      expect(extractUnhandledErrorMessage(capture.lines)).toContain('expected "https://localhost"')
+      expect(extractUnhandledErrorMessage(capture.lines)).toContain('expected one of: https://localhost')
     } finally {
       delete process.env.TRUST_PROXY
       db.prepare('DELETE FROM webauthn_credentials WHERE credential_id = ?').run(CRED_ID)

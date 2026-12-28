@@ -35,9 +35,12 @@ with zipfile.ZipFile(work/'payload.zip','w',zipfile.ZIP_DEFLATED,compresslevel=5
                 body=f.read_text('utf-8'); old="host: '0.0.0.0'";assert body.count(old)==1
                 z.writestr(name,body.replace(old,"host: process.env.INKGLEAN_HOST || '127.0.0.1'"))
             else:z.write(f,name)
-    assert {'server/src/index.js','web/dist/index.html','server/node_modules/better-sqlite3/build/Release/better_sqlite3.node'} <= set(z.namelist())
-    assert any('sharp-win32-x64' in p and p.endswith('.node') for p in z.namelist())
-    print('Payload files:',len(z.namelist()))
+    names = set(z.namelist())
+    assert {'server/src/index.js','web/dist/index.html'} <= names
+    assert ('server/node_modules/better-sqlite3/prebuilds/win32-x64.node' in names
+            or 'server/node_modules/better-sqlite3/build/Release/better_sqlite3.node' in names)
+    assert any('sharp-win32-x64' in p and p.endswith('.node') for p in names)
+    print('Payload files:',len(names))
 # 启动器里的 AssemblyVersion 跟随版本号（SignPath 的 PE 元数据必须与产物一致）；
 # 生成到 work/ 而不是改源码，保证仓库脚本本身与具体版本解耦。
 launcher_src=(scripts/'windows-server-launcher.cs').read_text('utf-8')
