@@ -387,7 +387,11 @@ async function onTemplateApply({ dashboard: d, showcase }: TemplateSharePackageV
             showcaseRevision.value = freshState?.revision
             const freshActive = freshState?.draft ?? freshState?.published
             if (freshActive) {
-              profileShowcase.value = { ...profileShowcase.value, ...freshActive }
+              profileShowcase.value = {
+                ...profileShowcase.value,
+                skeleton: freshActive.skeleton,
+                blocks: freshActive.blocks
+              }
             }
           } catch {
             showcaseRevision.value = undefined

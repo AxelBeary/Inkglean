@@ -305,6 +305,90 @@ describe('Batch 2 deep debug frontend regressions', () => {
     w.unmount()
   })
 
+  it('PR220-verify: Preferences keeps newly applied appearance fields over stale draft and refreshes revision for subsequent draft save', async () => {
+    const draftBlocks = [{ id: 'b-draft', type: 'gallery', span: 'full', hidden: false }]
+    h.getShowcase
+      .mockResolvedValueOnce({
+        draft: {
+          v: 1,
+          skeleton: 'gallery',
+          blocks: draftBlocks,
+          templateId: 'classic',
+          paletteId: 'paper',
+          accentColor: '#356b69',
+          updatedAt: '2026-12-28T00:00:00Z'
+        },
+        published: { v: 1, skeleton: 'gallery', blocks: draftBlocks, templateId: 'classic', paletteId: 'paper', accentColor: '#356b69' },
+        hasDraft: true,
+        revision: 'rev-1'
+      })
+      .mockResolvedValueOnce({
+        // 服务端 updateProfile 只写主列（template_id/palette_id/accent_color），showcase_draft 仍保留旧外观与新 revision
+        draft: {
+          v: 1,
+          skeleton: 'gallery',
+          blocks: draftBlocks,
+          templateId: 'classic',
+          paletteId: 'paper',
+          accentColor: '#356b69',
+          updatedAt: '2026-12-28T00:00:00Z'
+        },
+        published: { v: 1, skeleton: 'gallery', blocks: draftBlocks, templateId: 'folio', paletteId: 'ink', accentColor: '#3f5e80' },
+        hasDraft: true,
+        revision: 'rev-2'
+      })
+
+    const w = mount(Preferences, {
+      global: {
+        plugins: [createPinia(), i18n],
+        directives: { loading: () => {} },
+        stubs: {
+          DashboardPrefsDrawer: true,
+          WorkbenchThemePicker: true,
+          WorkbenchPresetPicker: true,
+          TemplateTransferPanel: {
+            name: 'TemplateTransferPanel',
+            props: ['dashboardPrefs', 'showcaseConfig', 'hideHeading'],
+            emits: ['apply'],
+            template: '<div class="ttp-stub" />'
+          }
+        }
+      }
+    })
+    await flushPromises()
+
+    const panel = w.findComponent(TemplateTransferPanel)
+    // 1) 应用仅含外观字段的分享包：应保留新外观，不被旧 draft 的外观或 v/updatedAt 覆写
+    panel.vm.$emit('apply', {
+      format: TEMPLATE_SHARE_FORMAT,
+      showcase: { templateId: 'folio', paletteId: 'ink', accentColor: '#3f5e80' }
+    })
+    await flushPromises()
+
+    expect(h.updateProfile).toHaveBeenCalledWith({ templateId: 'folio', paletteId: 'ink', accentColor: '#3f5e80' })
+    const syncedShowcase = panel.props('showcaseConfig') as Record<string, unknown>
+    expect(syncedShowcase.templateId).toBe('folio')
+    expect(syncedShowcase.paletteId).toBe('ink')
+    expect(syncedShowcase.accentColor).toBe('#3f5e80')
+    expect(syncedShowcase.skeleton).toBe('gallery')
+    expect(syncedShowcase.blocks).toEqual(draftBlocks)
+    expect(syncedShowcase).not.toHaveProperty('v')
+    expect(syncedShowcase).not.toHaveProperty('updatedAt')
+
+    // 2) 同页紧接着应用含骨架字段的分享包：必须携带刷新后的 rev-2
+    panel.vm.$emit('apply', {
+      format: TEMPLATE_SHARE_FORMAT,
+      showcase: { skeleton: 'shop' }
+    })
+    await flushPromises()
+
+    expect(h.saveShowcaseDraft).toHaveBeenCalledWith(
+      { skeleton: 'shop', blocks: draftBlocks },
+      'rev-2'
+    )
+    w.unmount()
+  })
+
   it('P1-15b: LedgerTodo formats deadline in orderTimezone without device-local shift', async () => {
     h.getDashboardTodo.mockResolvedValue({
       items: [
