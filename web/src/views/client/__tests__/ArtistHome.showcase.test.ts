@@ -9,7 +9,7 @@ const mocks = vi.hoisted(() => ({
   setViewer: null as ((value: { id: number; subdomain: string } | null) => void) | null
 }))
 vi.mock('../templates/ArtistHomeClassic.vue', () => ({ __esModule: true, default: { template: '<div class="legacy-template" />' } }))
-vi.mock('../../../components/client/OwnerShowcaseDrawer.vue', () => ({ __esModule: true, default: { name: 'OwnerShowcaseDrawer', emits: ['preview-change', 'viewport-change', 'status-updated', 'close'], template: '<div class="drawer" />' } }))
+vi.mock('../../../components/client/OwnerShowcaseDrawer.vue', () => ({ __esModule: true, default: { name: 'OwnerShowcaseDrawer', emits: ['preview-change', 'viewport-change', 'status-updated', 'published', 'close'], template: '<div class="drawer" />' } }))
 vi.mock('../../../composables/useArtistPublicProfile', () => ({ fetchArtistPublicProfile: mocks.profile }))
 vi.mock('../../../composables/usePublicViewer', async () => {
   const { ref } = await import('vue')
@@ -204,5 +204,33 @@ describe('ArtistHome showcase configuration', () => {
     await flushPromises()
     expect(wrapper.find('.showcase-stage').attributes('data-preview-viewport')).toBe('desktop')
     expect(wrapper.find('.showcase-stage__hint').exists()).toBe(false)
+  })
+
+  it('applies emitted published showcase immediately while profile reload is in flight (no flash-back)', async () => {
+    mocks.owner = true
+    const deferred: { resolve?: (value: unknown) => void } = {}
+    mocks.profile
+      .mockResolvedValueOnce({ ...profile, showcaseConfig: published })
+      .mockImplementationOnce(() => new Promise(resolve => { deferred.resolve = resolve }))
+
+    const wrapper = render()
+    await flushPromises()
+    await wrapper.find('.owner-inline-toggle').trigger('click')
+    await flushPromises()
+
+    const drawer = wrapper.findComponent({ name: 'OwnerShowcaseDrawer' })
+    drawer.vm.$emit('preview-change', draft)
+    await flushPromises()
+    expect(wrapper.find('.renderer').attributes('data-skeleton')).toBe('shop')
+
+    // Emit published while reload is still pending -> renderer must stay on 'shop', never flash back to 'brand'
+    drawer.vm.$emit('published', draft)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.find('.renderer').attributes('data-skeleton')).toBe('shop')
+
+    deferred.resolve?.({ ...profile, showcaseConfig: draft })
+    await flushPromises()
+    expect(wrapper.find('.renderer').attributes('data-skeleton')).toBe('shop')
+    wrapper.unmount()
   })
 })

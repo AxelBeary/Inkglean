@@ -483,7 +483,8 @@ function scheduleDraftSave() {
 }
 
 watch([() => form.clientQq, () => form.clientName, () => form.description, () => form.note,
-  () => form.priority, () => form.deadline, () => form.startDate, () => form.clientNotify], scheduleDraftSave)
+  () => form.priority, () => form.deadline, () => form.startDate,
+  () => form.buyerExpectedDate, () => form.orderTimezone, () => form.clientNotify], scheduleDraftSave)
 // 三步走/增项/自定义增项/手输价变化由 ManualOrderRight emit('dirty') 触发 scheduleDraftSave
 
 /** 清空草稿键（已建单 / 恢复弹窗取消 / 再来一单预填） */

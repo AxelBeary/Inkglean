@@ -11,6 +11,14 @@
       <select :id="insertSelectId" v-model="insertType" class="be-select">
         <option v-for="spec in BLOCK_TYPES" :key="spec.type" :value="spec.type">{{ t(spec.titleKey) }}</option>
       </select>
+      <button
+        type="button"
+        class="be-btn be-btn--add"
+        :aria-label="t('editorControlsProto.addBlockAria', { type: t(insertTypeTitleKey) })"
+        @click="onInsertBelow(blocks.length - 1)"
+      >
+        <span aria-hidden="true">＋</span><span>{{ t('editorControlsProto.addBlock') }}</span>
+      </button>
       <div class="be-toolbar-actions">
         <button
           type="button"
@@ -33,6 +41,7 @@
     </div>
 
     <p class="be-hint">{{ t('editorControlsProto.keyboardHint') }}</p>
+    <p v-if="blocks.length === 0" class="be-empty" role="status">{{ t('editorControlsProto.emptyHint') }}</p>
 
     <TransitionGroup tag="ol" name="be-flip" class="be-list">
       <li
@@ -360,6 +369,15 @@ function onRedo(): void {
 .be-count { margin-left: auto; font-size: var(--fs-aux); color: var(--pal-text-dim); }
 
 .be-hint { margin: 0; font-size: var(--fs-aux); color: var(--pal-text-dim); }
+.be-empty {
+  margin: 0;
+  padding: var(--sp-3);
+  border: 1px dashed var(--pal-border);
+  border-radius: var(--r-ctl, 8px);
+  font-size: var(--fs-aux);
+  color: var(--pal-text-dim);
+  text-align: center;
+}
 
 .be-list {
   margin: 0;

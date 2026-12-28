@@ -32,7 +32,7 @@
             {{ t('showcaseEditor.viewportMobile') }}
           </button>
         </div>
-        <button type="button" class="ose-btn" @click="emit('close')">
+        <button type="button" class="ose-btn" @click="onRequestClose">
           {{ t('showcaseEditor.closeBtn') }}
         </button>
       </div>
@@ -218,6 +218,7 @@ import type { ArtistStatus, ShowcaseBlockConfig, ShowcaseConfig, ShowcaseSkeleto
 import BlockEditorControlsProto from './showcase-preview/editor-controls/BlockEditorControlsProto.vue'
 import {
   createDefaultBlocks,
+  sameBlockConfigs,
   toEditorBlocksFromConfig,
   toShowcaseBlockConfigs,
   type EditorBlock
@@ -238,6 +239,7 @@ const emit = defineEmits<{
   'viewport-change': [viewport: 'desktop' | 'mobile']
   published: [config: ShowcaseConfig]
   'draft-state': [hasDraft: boolean]
+  'dirty-change': [dirty: boolean]
 }>()
 
 const { t } = useI18n()
@@ -275,14 +277,19 @@ const editor = useShowcaseEditor(() => ({
   accentColor: props.accentColor,
   skeleton: 'gallery'
 }))
-const { config, hasDraft, history, dirty, editable, preview, error, load, update, saveDraft, publish, discard, restoreHistory } = editor
+const { config, hasDraft, history, dirty, editable, preview, error, load, update, confirmDiscardChanges, saveDraft, publish, discard, restoreHistory } = editor
 const draftTemplateId = computed(() => normalizeTemplate(config.value.templateId || props.templateId))
 const draftPaletteId = computed(() => config.value.paletteId || props.paletteId || 'paper')
 const draftSkeleton = computed(() => config.value.skeleton)
 const draftAccentColor = computed(() => (config.value.accentColor === undefined ? props.accentColor : config.value.accentColor))
 const initialEditorBlocks = ref<EditorBlock[]>(createDefaultBlocks())
+let latestEditorBlocks: ShowcaseBlockConfig[] = toShowcaseBlockConfigs(initialEditorBlocks.value) as ShowcaseBlockConfig[]
 watch(config, value => {
-  if (!dirty.value) initialEditorBlocks.value = toEditorBlocksFromConfig(value.blocks)
+  if (!dirty.value && !sameBlockConfigs(latestEditorBlocks, value.blocks)) {
+    const next = toEditorBlocksFromConfig(value.blocks)
+    latestEditorBlocks = toShowcaseBlockConfigs(next) as ShowcaseBlockConfig[]
+    initialEditorBlocks.value = next
+  }
 })
 
 function normalizeTemplate(raw: string): string {
@@ -303,12 +310,17 @@ function formatHistoryTime(iso: string): string {
 
 watch(preview, value => emit('preview-change', value), { deep: true })
 watch(hasDraft, value => emit('draft-state', value))
+watch(dirty, value => emit('dirty-change', value))
 watch(error, value => {
   if (value === 'save') ElMessage.error(t('showcaseEditor.saveFailed'))
   else if (value === 'publish') ElMessage.error(t('showcaseEditor.publishFailed'))
   else if (value === 'conflict') ElMessage.error(t('showcaseEditor.conflictWarning'))
   else if (value === 'load') ElMessage.error(t('showcaseEditor.saveFailed'))
 })
+
+async function onRequestClose(): Promise<void> {
+  if (await confirmDiscardChanges()) emit('close')
+}
 
 async function onChangeStatus(next: ArtistStatus): Promise<void> {
   if (statusSaving.value || next === currentStatus.value) return
@@ -347,7 +359,9 @@ function onSelectAccent(hex: string | null): void {
 }
 
 function onBlocksChange(blocks: readonly EditorBlock[]): void {
-  update({ blocks: toShowcaseBlockConfigs(blocks) as ShowcaseBlockConfig[] })
+  const serialized = toShowcaseBlockConfigs(blocks) as ShowcaseBlockConfig[]
+  latestEditorBlocks = serialized
+  update({ blocks: serialized })
 }
 
 async function onSaveDraft(): Promise<void> {
@@ -366,6 +380,8 @@ async function onDiscard(): Promise<void> {
 async function onRestoreHistory(historyId: string): Promise<void> {
   await restoreHistory(historyId)
 }
+
+defineExpose({ dirty, confirmDiscardChanges })
 </script>
 
 <style scoped>

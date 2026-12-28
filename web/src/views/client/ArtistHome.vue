@@ -36,6 +36,7 @@
     <Transition name="ose-reveal">
       <OwnerShowcaseDrawer
         v-if="isOwner && !buyerView && inlineEditorOpen && artist"
+        ref="ownerDrawerRef"
         :status="artist.status"
         :template-id="(artist as VisibleArtistProfile).templateId || 'classic'"
         :palette-id="(artist as VisibleArtistProfile).paletteId || 'paper'"
@@ -46,6 +47,7 @@
         @preview-change="draftPreview = $event"
         @viewport-change="previewViewport = $event"
         @published="onOwnerShowcasePublished"
+        @dirty-change="drawerDirty = $event"
       />
     </Transition>
     <div v-if="loading" v-loading="loading" class="hidden-state"></div>
@@ -103,7 +105,7 @@
          删死分支；「无画师」已隐含非隐藏（隐藏态走上方 banner），保持真失败才显示 -->
     <div v-if="!loading && !artist && !hasSectionErrors" class="empty-state">
       <p>{{ $t('artistHome.loadFailed') }}</p>
-      <el-button @click="loadProfile">{{ $t('common.loadRetry') }}</el-button>
+      <el-button @click="loadProfile()">{{ $t('common.loadRetry') }}</el-button>
     </div>
     <!-- #55/61: 客户端统一浮窗（4 模板共用，CTA 避让由模板 inject 同步） -->
     <ClientFloatingActions v-if="artist && artist.status !== 'hidden'" :raised="ctaRaised" />
@@ -121,7 +123,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { artistPublicApi } from '../../api/index'
 import type { ArtistPublicProfile, ArtistStatus, VisibleArtistProfile, Artwork, PublicGalleryArtwork, PlatformDTO, PublicArtStyle, PublicGalleryResult, ShowcaseConfig, WorkflowStageDTO } from '../../api/types'
 import { fetchArtistPublicProfile } from '../../composables/useArtistPublicProfile'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { sanitizeHtml } from '../../utils/sanitize'
 import { usePalette } from '../../composables/usePalette'
@@ -155,6 +157,8 @@ const isOwner = computed(() => !!viewer.value && viewer.value.id === artist.valu
   && viewer.value.subdomain === artist.value.subdomain && viewer.value.subdomain === subdomain)
 const buyerRequested = ref(false)
 const inlineEditorOpen = ref(false)
+const drawerDirty = ref(false)
+const ownerDrawerRef = ref<{ confirmDiscardChanges?: () => Promise<boolean> } | null>(null)
 const draftPreview = ref<ShowcaseConfig | null>(null)
 const previewViewport = ref<'desktop' | 'mobile'>('desktop')
 // 标签页重新可见时会短暂清空核验结果。同一位画师核验通过后仍处于买家视角。
@@ -174,6 +178,7 @@ watch(viewer, current => {
   if (!isOwner.value) {
     buyerRequested.value = false
     inlineEditorOpen.value = false
+    drawerDirty.value = false
     draftPreview.value = null
     previewViewport.value = 'desktop'
   }
@@ -188,20 +193,49 @@ function onOwnerStatusUpdated(nextStatus: ArtistStatus) {
   void loadProfile()
 }
 
-function onOwnerShowcasePublished() {
+function onOwnerShowcasePublished(publishedConfig?: ShowcaseConfig) {
+  if (publishedConfig && artist.value && artist.value.status !== 'hidden') {
+    const current = artist.value as VisibleArtistProfile
+    artist.value = {
+      ...current,
+      showcaseConfig: publishedConfig,
+      ...(publishedConfig.templateId ? { templateId: publishedConfig.templateId } : {}),
+      ...(publishedConfig.paletteId ? { paletteId: publishedConfig.paletteId } : {}),
+      ...(publishedConfig.accentColor !== undefined ? { accentColor: publishedConfig.accentColor } : {})
+    }
+  }
   draftPreview.value = null
-  void loadProfile()
+  void loadProfile({ silent: true })
 }
 
 function closeInlineEditor() {
   inlineEditorOpen.value = false
+  drawerDirty.value = false
   draftPreview.value = null
   previewViewport.value = 'desktop'
 }
 
-function toggleInlineEditor() {
-  if (inlineEditorOpen.value) closeInlineEditor()
-  else inlineEditorOpen.value = true
+async function toggleInlineEditor() {
+  if (!inlineEditorOpen.value) {
+    inlineEditorOpen.value = true
+    return
+  }
+  if (drawerDirty.value) {
+    if (typeof ownerDrawerRef.value?.confirmDiscardChanges === 'function') {
+      if (!(await ownerDrawerRef.value.confirmDiscardChanges())) return
+    } else {
+      try {
+        await ElMessageBox.confirm(t('showcaseEditor.unsavedLeaveTip'), t('showcaseEditor.unsavedLeaveTitle'), {
+          type: 'warning',
+          confirmButtonText: t('common.confirm'),
+          cancelButtonText: t('common.cancel')
+        })
+      } catch {
+        return
+      }
+    }
+  }
+  closeInlineEditor()
 }
 
 async function viewAsBuyer() {
@@ -331,9 +365,10 @@ const templateComponent = computed(() => {
   return TEMPLATES[id] || TEMPLATES.classic
 })
 
-onMounted(loadProfile)
-async function loadProfile() {
-  loading.value = true
+onMounted(() => { void loadProfile() })
+async function loadProfile(options?: { silent?: boolean }) {
+  const silent = options?.silent === true
+  if (!silent) loading.value = true
   try {
     const data = await fetchArtistPublicProfile(subdomain)
     artist.value = data

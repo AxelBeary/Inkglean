@@ -1,5 +1,5 @@
-import { computed, onMounted, onUnmounted, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { computed, getCurrentInstance, onMounted, onUnmounted, ref } from 'vue'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { artistApi } from '../api/index'
 import type { ArtistShowcaseState, ShowcaseConfig, ShowcaseHistoryEntry } from '../api/types'
@@ -33,6 +33,7 @@ function copyConfig(config: ShowcaseConfig): ShowcaseConfig {
 /** Both editing surfaces share one loaded snapshot and one optimistic write boundary. */
 export function useShowcaseEditor(defaults: () => Partial<ShowcaseConfig> = () => ({})) {
   const { t } = useI18n()
+  const instance = getCurrentInstance()
   const config = ref<ShowcaseConfig>(editorConfig(null, defaults()))
   const hasDraft = ref(false)
   const history = ref<ShowcaseHistoryEntry[]>([])
@@ -48,6 +49,27 @@ export function useShowcaseEditor(defaults: () => Partial<ShowcaseConfig> = () =
   let loadedSession: ReturnType<typeof captureSession> | null = null
   let disposed = false
   let request = 0
+  let removeRouteGuard: (() => void) | null = null
+
+  async function confirmDiscardChanges(): Promise<boolean> {
+    if (!dirty.value) return true
+    try {
+      await ElMessageBox.confirm(t('showcaseEditor.unsavedLeaveTip'), t('showcaseEditor.unsavedLeaveTitle'), {
+        type: 'warning',
+        confirmButtonText: t('common.confirm'),
+        cancelButtonText: t('common.cancel')
+      })
+      return true
+    } catch {
+      return false
+    }
+  }
+
+  function onBeforeUnload(e: BeforeUnloadEvent): void {
+    if (!dirty.value) return
+    e.preventDefault()
+    e.returnValue = ''
+  }
 
   function applyState(state: ArtistShowcaseState): void {
     config.value = editorConfig(state.draft ?? state.published, defaults())
@@ -123,12 +145,29 @@ export function useShowcaseEditor(defaults: () => Partial<ShowcaseConfig> = () =
     }
   }
 
-  onMounted(() => { void load() })
-  onUnmounted(() => { disposed = true; ++request })
+  const router = instance?.proxy?.$router
+  if (router && typeof router.beforeEach === 'function') {
+    removeRouteGuard = router.beforeEach(async (to, from) => {
+      if (!dirty.value || to.fullPath === from.fullPath) return true
+      return confirmDiscardChanges()
+    })
+  }
+
+  onMounted(() => {
+    window.addEventListener('beforeunload', onBeforeUnload)
+    void load()
+  })
+  onUnmounted(() => {
+    disposed = true
+    ++request
+    window.removeEventListener('beforeunload', onBeforeUnload)
+    removeRouteGuard?.()
+    removeRouteGuard = null
+  })
 
   return {
     config, hasDraft, history, loading, busy, ready, error, dirty, editable, preview,
-    load, update,
+    load, update, confirmDiscardChanges,
     saveDraft: () => write('save'),
     publish: () => write('publish'),
     discard: () => write('discard'),

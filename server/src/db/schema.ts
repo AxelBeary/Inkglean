@@ -701,6 +701,20 @@ CREATE TABLE IF NOT EXISTS anon_tokens (
   last_seen_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+-- v90（REQ-045）：订单日期变更留痕（与 v90 迁移同构，补齐外键级联与索引归口）
+CREATE TABLE IF NOT EXISTS order_date_events (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL,
+  field TEXT NOT NULL CHECK(field IN ('start_date', 'deadline', 'buyer_expected_date', 'confirmed_delivery_date', 'order_timezone')),
+  actor_role TEXT NOT NULL CHECK(actor_role IN ('artist', 'buyer', 'system')),
+  old_value TEXT,
+  new_value TEXT,
+  note TEXT,
+  order_timezone TEXT,
+  created_at TEXT NOT NULL DEFAULT (datetime('now')),
+  FOREIGN KEY (order_id) REFERENCES orders(id) ON DELETE CASCADE
+);
+
 -- v93（REQ-045 T16）：多管理员角色与三条独立隐私边界（owner 仍由 platform_config.admin_qq 唯一隐式决定）
 CREATE TABLE IF NOT EXISTS admin_roles (
   artist_id INTEGER PRIMARY KEY,
@@ -753,6 +767,7 @@ CREATE INDEX IF NOT EXISTS idx_admin_actions_target ON admin_actions(target_type
 -- 老库升级与新装同径拿到（对照 v44 把索引写进迁移的做法，此处按「索引属查询侧优化」归口本段）。
 CREATE INDEX IF NOT EXISTS idx_reference_uploads_anon ON reference_uploads(anon_id);
 CREATE INDEX IF NOT EXISTS idx_reference_uploads_ip ON reference_uploads(ip);
+CREATE INDEX IF NOT EXISTS idx_reference_uploads_order ON reference_uploads(order_id);
 -- v82：过程稿未绑定额度两条查询——按画师求和、按 created_at 做 TTL；
 -- order_previews(file_path) 供「是否已挂单」的 EXISTS 反查走索引。
 CREATE INDEX IF NOT EXISTS idx_preview_uploads_artist ON preview_uploads(artist_id);
@@ -779,5 +794,6 @@ CREATE INDEX IF NOT EXISTS idx_installments_order ON order_payment_installments(
 CREATE INDEX IF NOT EXISTS idx_events_created ON events(created_at);
 CREATE INDEX IF NOT EXISTS idx_anon_tokens_created ON anon_tokens(created_at);
 CREATE INDEX IF NOT EXISTS idx_reference_uploads_created ON reference_uploads(created_at);
+CREATE INDEX IF NOT EXISTS idx_order_date_events_order ON order_date_events(order_id, id DESC);
 CREATE INDEX IF NOT EXISTS idx_admin_roles_role ON admin_roles(role);
 `

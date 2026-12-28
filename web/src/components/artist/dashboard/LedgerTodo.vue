@@ -48,7 +48,7 @@
           <span v-if="item.tag" class="r-tag" :class="`tag-${item.tag}`">{{ KNOWN_TAG_KEYS.has(item.tag) ? t(`dashboard.tag_${item.tag}`) : item.tag }}</span>
           <span class="r-name">{{ item.clientName || item.orderNo }}</span>
           <span class="r-chip">{{ t(`common.orderStatus.${item.status}`) }}</span>
-          <span v-if="item.deadline" class="r-meta">{{ formatDate(item.deadline) }}</span>
+          <span v-if="item.deadline" class="r-meta">{{ formatDate(item) }}</span>
           <button
             class="r-btn"
             :class="{ 'r-btn--deliver': verbOf(item).key === 'deliver' }"
@@ -97,7 +97,7 @@ import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { artistApi } from '../../../api/index'
 import { formatCents } from '../../../utils/money'
-import { formatDateTime } from '../../../utils/datetime'
+import { orderCalendarDay } from '../../../utils/orderCalendarDay'
 import { tagKey, KNOWN_TAG_KEYS } from '../../../utils/dashboard-normalize'
 import type { TodoItem } from '../../../api/types'
 
@@ -160,7 +160,11 @@ function dotClass(item: TodoItem) {
   return 'dot-wip'
 }
 
-function formatDate(iso: string) { return formatDateTime(iso) }
+/** REQ-045：按订单记录的 orderTimezone 换算截稿日历日；无合法时区时只展原始日期事实，严禁套用设备时区 */
+function formatDate(item: TodoItem): string {
+  if (!item.deadline) return ''
+  return orderCalendarDay(item.deadline, item.orderTimezone) ?? item.deadline
+}
 
 async function load() {
   state.value = 'loading'

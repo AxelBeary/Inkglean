@@ -23,11 +23,29 @@ export const ORDER_SUMMARY_RECORD_SOURCE = 'site_recorded_facts_only'
 /** 支持的摘要语言（缺省与未知值回落 zh-CN） */
 export type OrderSummaryLocale = 'zh-CN' | 'en'
 
-/** 规范化摘要语言参数（支持 'en' / 'en-*' → 'en'，其余回落 'zh-CN'） */
+/** 规范化摘要语言参数（支持单标签与带权重的 Accept-Language 列表，首选 en / en-* → 'en'，其余回落 'zh-CN'） */
 export function resolveOrderSummaryLocale(raw: unknown): OrderSummaryLocale {
   if (typeof raw !== 'string') return 'zh-CN'
-  const normalized = raw.trim().toLowerCase()
-  if (normalized === 'en' || normalized.startsWith('en-')) return 'en'
+  const entries = raw
+    .split(',')
+    .map((part, index) => {
+      const [rawTag, ...params] = part.trim().toLowerCase().split(';')
+      const tag = rawTag?.trim() ?? ''
+      let q = 1
+      for (const p of params) {
+        const m = p.trim().match(/^q=([0-9.]+)$/)
+        if (m) {
+          const parsed = Number(m[1])
+          if (Number.isFinite(parsed)) q = Math.max(0, Math.min(1, parsed))
+        }
+      }
+      return { tag, q, index }
+    })
+    .filter(e => e.tag.length > 0 && e.q > 0)
+    .sort((a, b) => (b.q - a.q) || (a.index - b.index))
+
+  const primary = entries[0]?.tag
+  if (primary === 'en' || primary?.startsWith('en-')) return 'en'
   return 'zh-CN'
 }
 

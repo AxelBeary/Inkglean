@@ -103,7 +103,9 @@ export default {
     inlineEditPricing: '编辑画风与报价',
     inlineEditContact: '编辑约稿须知',
     inlineEditGuestbook: '管理公开留言',
-    dragHint: '支持拖拽或按键调整顺序'
+    dragHint: '支持拖拽或按键调整顺序',
+    unsavedLeaveTitle: '有未保存的门面改动',
+    unsavedLeaveTip: '当前门面编辑尚未保存草稿，确定要离开并放弃这些本地改动吗？'
   },
   publicStatus: {
     pageTitle: '服务状态',
@@ -410,7 +412,7 @@ export default {
     source: { self: '自助', manual: '手动', clientSelf: '客户自助', manualEntry: '手动录入' },
     custom: '自定义', none: '无',
     save: '保存', cancel: toolMessages.common.cancel, delete: '删除', edit: '编辑', download: '下载',
-    confirm: '确认', close: '关闭', detail: '详情', actions: '操作', remove: '移除', add: '添加', or: '或',
+    confirm: '确认', close: '关闭', clear: '清除', detail: '详情', actions: '操作', remove: '移除', add: '添加', or: '或',
     like: '点赞', unlike: '取消点赞',
     saved: '保存成功', deleted: '已删除', removed: '已移除',
     confirmDeleteTitle: '确认删除', uploadFailed: '上传失败', copyFailed: '复制失败，请手动复制',
@@ -4078,6 +4080,9 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
   editorControlsProto: {
     label: '橱窗积木编辑器（原型）',
     insertTypeLabel: '插入积木类型',
+    addBlock: '添加积木',
+    addBlockAria: '添加「{type}」积木到末尾',
+    emptyHint: '当前没有积木，请从上方选择类型后点击「添加积木」。',
     undo: '撤销',
     redo: '重做',
     blockCount: '共 {n} 块积木',

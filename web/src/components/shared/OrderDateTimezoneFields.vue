@@ -28,10 +28,12 @@
         <input
           type="text"
           class="otd-input otd-input--tz"
+          :class="{ 'otd-input--invalid': tzInvalid }"
           :list="listId"
           :value="tzDraft"
           :placeholder="$t('orderDetail.orderTimezonePlaceholder')"
           :aria-label="$t('orderDetail.orderTimezoneLabel')"
+          :aria-invalid="tzInvalid ? 'true' : undefined"
           @input="onTzInput"
           @change="commitTimezone"
         >
@@ -53,7 +55,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, useId, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { COMMON_ORDER_TIMEZONES, orderDayFormatter } from '../../utils/orderCalendarDay'
@@ -64,7 +66,15 @@ const orderTimezone = defineModel<string | null>('orderTimezone', { default: nul
 const { t } = useI18n()
 const listId = `order-tz-${useId()}`
 const tzDraft = ref(orderTimezone.value ?? '')
-watch(orderTimezone, (val) => { tzDraft.value = val ?? '' })
+const tzInvalid = computed(() => {
+  const trimmed = tzDraft.value.trim()
+  return trimmed.length > 0 && !orderDayFormatter(trimmed)
+})
+watch(orderTimezone, (val) => {
+  // 输入非法中间态时已把 model 清为 null，保留输入框草稿便于用户继续修改直到 blur/change 校验
+  if (val === null && tzInvalid.value) return
+  tzDraft.value = val ?? ''
+})
 
 function onDateInput(e: Event) {
   const raw = (e.target as HTMLInputElement).value.trim()
@@ -77,6 +87,7 @@ function onTzInput(e: Event) {
   const trimmed = raw.trim()
   if (!trimmed) orderTimezone.value = null
   else if (orderDayFormatter(trimmed)) orderTimezone.value = trimmed
+  else orderTimezone.value = null
 }
 
 function commitTimezone() {
@@ -129,6 +140,9 @@ function clearTimezone() {
 }
 .otd-input--tz {
   width: 210px;
+}
+.otd-input--invalid {
+  border-color: var(--el-color-danger, #f56c6c);
 }
 .otd-input:focus {
   outline: none;

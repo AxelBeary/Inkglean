@@ -76,12 +76,30 @@ export function toShowcaseBlockConfigs(blocks: readonly EditorBlock[]): Serializ
   }))
 }
 
+/** 比较两组积木序列的结构是否一致（用于保存草稿后保留未改变积木的撤销历史） */
+export function sameBlockConfigs(
+  a: readonly SerializedShowcaseBlock[],
+  b: readonly SerializedShowcaseBlock[]
+): boolean {
+  if (a.length !== b.length) return false
+  for (let i = 0; i < a.length; i += 1) {
+    if (a[i].id !== b[i].id || a[i].type !== b[i].type || a[i].span !== b[i].span || a[i].hidden !== b[i].hidden) {
+      return false
+    }
+  }
+  return true
+}
+
 let idSeed = 0
 
-/** 生成块 id：单调递增。测试可用 resetBlockIdSeed 钉死起点做确定性断言 */
-export function makeBlockId(): string {
-  idSeed += 1
-  return `be-block-${idSeed}`
+/** 生成块 id：单调递增，并跳过已有块 id，避免刷新后与持久化块重号。测试可用 resetBlockIdSeed 钉死起点 */
+export function makeBlockId(existingIds?: ReadonlySet<string>): string {
+  let id: string
+  do {
+    idSeed += 1
+    id = `be-block-${idSeed}`
+  } while (existingIds?.has(id))
+  return id
 }
 
 /** 仅测试用：把 id 种子钉回给定值（默认 0），避免用例间串号 */
@@ -101,7 +119,14 @@ export function insertBlock(blocks: readonly EditorBlock[], type: string, afterI
   const spec = BLOCK_TYPES.find(s => s.type === type)
   if (!spec) return blocks
   const at = Math.min(Math.max(afterIndex, -1), blocks.length - 1) + 1
-  const block: EditorBlock = { id: makeBlockId(), type: spec.type, titleKey: spec.titleKey, span: 'full', hidden: false }
+  const existingIds = new Set(blocks.map(b => b.id))
+  const block: EditorBlock = {
+    id: makeBlockId(existingIds),
+    type: spec.type,
+    titleKey: spec.titleKey,
+    span: 'full',
+    hidden: false
+  }
   return [...blocks.slice(0, at), block, ...blocks.slice(at)]
 }
 

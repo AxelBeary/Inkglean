@@ -114,6 +114,9 @@ export function updateDeadline(
   return db.transaction(() => {
     const order = getOrder(orderId)
     if (!order) throw new AppError(E.ORDER_NOT_FOUND)
+    if (['delivered', 'cancelled'].includes(order.status)) {
+      throw new AppError(E.INVALID_TRANSITION, 400, { from: order.status, to: 'deadline' })
+    }
     const oldTz = order.order_timezone ?? null
     const effectiveTz = tzProvided ? normalizedTz : oldTz
     const oldDeadline = order.deadline
@@ -121,6 +124,20 @@ export function updateDeadline(
     const day = toOrderCalendarDate(normalized, effectiveTz)
     if (day && order.start_date && day < order.start_date) {
       throw new AppError(E.INVALID_DEADLINE, 400, { value: deadline })
+    }
+
+    const deadlineChanged = normalized !== oldDeadline
+    const tzChanged = tzProvided && normalizedTz !== oldTz
+    const confirmedChanged = confirmedProvided && normalizedConfirmed !== oldConfirmed
+    const cleanNote = typeof options?.dateNote === 'string' ? options.dateNote.trim() : ''
+    const hasChanges = deadlineChanged || tzChanged || confirmedChanged
+
+    // 无列变更且无附言时，仍校验乐观锁但不无谓推进 version / updated_at
+    if (!hasChanges && !cleanNote) {
+      if (expectedVersion !== undefined && order.version !== expectedVersion) {
+        throw new AppError(E.ORDER_CONFLICT, 409)
+      }
+      return order
     }
 
     const setCols: string[] = ['deadline = ?']
@@ -135,15 +152,18 @@ export function updateDeadline(
     }
     updateOrderChecked(orderId, expectedVersion, setCols.join(', '), ...setParams)
 
-    const deadlineChanged = normalized !== oldDeadline
-    const tzChanged = tzProvided && normalizedTz !== oldTz
-    const confirmedChanged = confirmedProvided && normalizedConfirmed !== oldConfirmed
+    let noteAttached = false
+    const consumeNote = () => {
+      if (!cleanNote || noteAttached) return undefined
+      noteAttached = true
+      return options?.dateNote
+    }
 
-    if (deadlineChanged || (!tzChanged && !confirmedChanged)) {
+    if (deadlineChanged) {
       recordOrderDateEvent(db, {
         orderId, field: 'deadline', actorRole: 'artist',
         oldValue: oldDeadline, newValue: normalized,
-        note: options?.dateNote,
+        note: consumeNote(),
         orderTimezone: effectiveTz
       })
     }
@@ -151,7 +171,7 @@ export function updateDeadline(
       recordOrderDateEvent(db, {
         orderId, field: 'confirmed_delivery_date', actorRole: 'artist',
         oldValue: oldConfirmed, newValue: normalizedConfirmed,
-        note: options?.dateNote,
+        note: consumeNote(),
         orderTimezone: effectiveTz
       })
     }
@@ -159,9 +179,34 @@ export function updateDeadline(
       recordOrderDateEvent(db, {
         orderId, field: 'order_timezone', actorRole: 'artist',
         oldValue: oldTz, newValue: normalizedTz,
-        note: options?.dateNote,
+        note: consumeNote(),
         orderTimezone: normalizedTz
       })
+    }
+    // 仅附带说明但三列值均未变化：按显式传入意图归属到对应字段（不再强行错记到 deadline）
+    if (!hasChanges && cleanNote) {
+      if (confirmedProvided) {
+        recordOrderDateEvent(db, {
+          orderId, field: 'confirmed_delivery_date', actorRole: 'artist',
+          oldValue: oldConfirmed, newValue: normalizedConfirmed,
+          note: consumeNote(),
+          orderTimezone: effectiveTz
+        })
+      } else if (tzProvided) {
+        recordOrderDateEvent(db, {
+          orderId, field: 'order_timezone', actorRole: 'artist',
+          oldValue: oldTz, newValue: normalizedTz,
+          note: consumeNote(),
+          orderTimezone: normalizedTz
+        })
+      } else {
+        recordOrderDateEvent(db, {
+          orderId, field: 'deadline', actorRole: 'artist',
+          oldValue: oldDeadline, newValue: normalized,
+          note: consumeNote(),
+          orderTimezone: effectiveTz
+        })
+      }
     }
 
     return getOrder(orderId)!
@@ -190,9 +235,19 @@ export function updateStartDate(
   return db.transaction(() => {
     const order = getOrder(orderId)
     if (!order) throw new AppError(E.ORDER_NOT_FOUND)
+    if (['delivered', 'cancelled'].includes(order.status)) {
+      throw new AppError(E.INVALID_TRANSITION, 400, { from: order.status, to: 'start_date' })
+    }
     const day = toOrderCalendarDate(order.deadline, order.order_timezone)
     if (startDate && day && startDate > day) {
       throw new AppError(E.INVALID_START_DATE, 400, { value: startDate })
+    }
+    const cleanNote = typeof options?.dateNote === 'string' ? options.dateNote.trim() : ''
+    if ((order.start_date ?? null) === startDate && !cleanNote) {
+      if (expectedVersion !== undefined && order.version !== expectedVersion) {
+        throw new AppError(E.ORDER_CONFLICT, 409)
+      }
+      return order
     }
     updateOrderChecked(orderId, expectedVersion, 'start_date = ?', startDate)
     recordOrderDateEvent(db, {
