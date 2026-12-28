@@ -29,12 +29,12 @@ export async function buildPackZip(
   entryCode: string,
   meta: PackMeta
 ): Promise<Uint8Array> {
-  const { default: JSZip } = await import('jszip')
-  const zip = new JSZip()
-  zip.file(PACK_MANIFEST_NAME, manifestText)
-  zip.file(PACK_ENTRY_NAME, entryCode)
-  zip.file(PACK_META_NAME, JSON.stringify(meta, null, 2) + '\n')
-  return await zip.generateAsync({ type: 'uint8array', compression: 'DEFLATE' })
+  const { TextReader, Uint8ArrayWriter, ZipWriter } = await import('@zip.js/zip.js/lib/zip-core-native.js')
+  const writer = new ZipWriter(new Uint8ArrayWriter(), { useWebWorkers: false })
+  await writer.add(PACK_MANIFEST_NAME, new TextReader(manifestText), { level: 6 })
+  await writer.add(PACK_ENTRY_NAME, new TextReader(entryCode), { level: 6 })
+  await writer.add(PACK_META_NAME, new TextReader(JSON.stringify(meta, null, 2) + '\n'), { level: 6 })
+  return await writer.close()
 }
 
 /** 先预检目录，再按条目限制流式解压并校验 CRC。 */

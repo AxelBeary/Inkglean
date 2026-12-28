@@ -2,7 +2,7 @@
 // 波2 DSK-08：本地数据判定扩面（档案/模板/工时任一有数据即算「有」）；
 // 波2 DSK-09：跨窗广播关连接 + 边车清理桥的纯浏览器逃生门。
 import { describe, it, expect, beforeEach } from 'vitest'
-import JSZip from 'jszip'
+import { makeZipBase64 } from './zipTestHelper'
 import { b64ToBytes, hasLocalData, hasSqliteHeader, parseBackup, restorePrefs, runImport } from '../tools/importData'
 import { inspectBackup } from '../tools/backupPreview'
 import type { LocalDataParts } from '../tools/importData'
@@ -80,27 +80,23 @@ describe('restorePrefs（替换口径：先清后写）', () => {
 
 describe('inspectBackup（解包预检）', () => {
   it('条目数超过上限时在解析前拒绝（防百万空条目撑爆内存）', async () => {
-    const zip = new JSZip()
-    zip.file('local.db', SQLITE_DB_TEXT)
-    for (let i = 0; i < 20; i++) zip.file(`extra-${i}.txt`, 'x')
-    const b64 = await zip.generateAsync({ type: 'base64' })
+    const b64 = await makeZipBase64([
+      { name: 'local.db', text: SQLITE_DB_TEXT },
+      ...Array.from({ length: 20 }, (_, i) => ({ name: `extra-${i}.txt`, text: 'x' }))
+    ])
     const r = await inspectBackup(b64)
     expect(r.ok).toBe(false)
     expect(r.reason).toContain('条目过多')
   })
 
   it('Worker 不可用时回退主线程预检（不把整个导入功能锁死）', async () => {
-    const zip = new JSZip()
-    zip.file('local.db', SQLITE_DB_TEXT)
-    const b64 = await zip.generateAsync({ type: 'base64' })
+    const b64 = await makeZipBase64([{ name: 'local.db', text: SQLITE_DB_TEXT }])
     const r = await parseBackup(b64)
     expect(r.ok).toBe(true)
   })
 
   it('缺 local.db 判非法并给原因', async () => {
-    const zip = new JSZip()
-    zip.file('prefs.json', '{}')
-    const b64 = await zip.generateAsync({ type: 'base64' })
+    const b64 = await makeZipBase64([{ name: 'prefs.json', text: '{}' }])
     const r = await inspectBackup(b64)
     expect(r.ok).toBe(false)
     expect(r.reason).toContain('local.db')
@@ -113,9 +109,7 @@ describe('inspectBackup（解包预检）', () => {
   })
 
   it('包内 local.db 不是 SQLite 主库 → 预检即拒（#22-2 防覆写坏库）', async () => {
-    const zip = new JSZip()
-    zip.file('local.db', '这张图片被我改名成了 local.db')
-    const b64 = await zip.generateAsync({ type: 'base64' })
+    const b64 = await makeZipBase64([{ name: 'local.db', text: '这张图片被我改名成了 local.db' }])
 
     const r = await inspectBackup(b64)
     expect(r.ok).toBe(false)
@@ -124,11 +118,11 @@ describe('inspectBackup（解包预检）', () => {
   })
 
   it('有效包：取出 db/设置/清单条数', async () => {
-    const zip = new JSZip()
-    zip.file('local.db', SQLITE_DB_TEXT)
-    zip.file('prefs.json', JSON.stringify({ 'shihui-desktop-prefs-v1': '{}' }))
-    zip.file('manifest.json', JSON.stringify([{ path: 'a' }, { path: 'b' }]))
-    const b64 = await zip.generateAsync({ type: 'base64' })
+    const b64 = await makeZipBase64([
+      { name: 'local.db', text: SQLITE_DB_TEXT },
+      { name: 'prefs.json', text: JSON.stringify({ 'shihui-desktop-prefs-v1': '{}' }) },
+      { name: 'manifest.json', text: JSON.stringify([{ path: 'a' }, { path: 'b' }]) }
+    ])
     const r = await inspectBackup(b64)
     expect(r.ok).toBe(true)
     expect(r.dbB64).toBeTruthy()
@@ -137,10 +131,13 @@ describe('inspectBackup（解包预检）', () => {
   })
 
   it.each(['local.db', 'prefs.json', 'manifest.json'])('按实际解压字节限制 %s', async (entry) => {
-    const zip = new JSZip()
-    zip.file('local.db', SQLITE_DB_TEXT)
-    zip.file(entry, (entry === 'local.db' ? SQLITE_DB_TEXT : '') + ' '.repeat(2048))
-    const b64 = await zip.generateAsync({ type: 'base64', compression: 'DEFLATE' })
+    const entries = entry === 'local.db'
+      ? [{ name: 'local.db', text: SQLITE_DB_TEXT + ' '.repeat(2048) }]
+      : [
+          { name: 'local.db', text: SQLITE_DB_TEXT },
+          { name: entry, text: ' '.repeat(2048) }
+        ]
+    const b64 = await makeZipBase64(entries, { level: 6 })
 
     expect(b64ToBytes(b64).byteLength).toBeLessThan(1024)
     expect(await inspectBackup(b64, 1024)).toMatchObject({
@@ -150,14 +147,14 @@ describe('inspectBackup（解包预检）', () => {
   })
 
   it('三件共用解压预算，恰好用完可导入，未知条目不计入', async () => {
-    const zip = new JSZip()
     const prefs = '{"shihui-pref":"绘"}'
     const manifest = '[{"path":"工程"}]'
-    zip.file('local.db', SQLITE_DB_TEXT)
-    zip.file('prefs.json', prefs)
-    zip.file('manifest.json', manifest)
-    zip.file('other.txt', ' '.repeat(2048))
-    const b64 = await zip.generateAsync({ type: 'base64', compression: 'DEFLATE' })
+    const b64 = await makeZipBase64([
+      { name: 'local.db', text: SQLITE_DB_TEXT },
+      { name: 'prefs.json', text: prefs },
+      { name: 'manifest.json', text: manifest },
+      { name: 'other.txt', text: ' '.repeat(2048) }
+    ], { level: 6 })
     const limit = new TextEncoder().encode(SQLITE_DB_TEXT + prefs + manifest).byteLength
 
     expect(await inspectBackup(b64, limit)).toEqual({
@@ -172,19 +169,20 @@ describe('inspectBackup（解包预检）', () => {
     '{', 'null', '0', 'false', '"text"', '[]', '["value"]', '{"other-key":"value"}',
     '{"shihui-x":1}', '{"shihui-x":null}', '{"huiyue_x":false}', '{"shihui-x":[]}', '{"huiyue_x":{}}'
   ])('存在设置文件但快照非法时拒绝整个包：%s', async raw => {
-    const zip = new JSZip()
-    zip.file('local.db', SQLITE_DB_TEXT)
-    zip.file('prefs.json', raw)
-    const preview = await inspectBackup(await zip.generateAsync({ type: 'base64' }))
+    const b64 = await makeZipBase64([
+      { name: 'local.db', text: SQLITE_DB_TEXT },
+      { name: 'prefs.json', text: raw }
+    ])
+    const preview = await inspectBackup(b64)
     expect(preview).toMatchObject({ ok: false, prefs: null, dbB64: null })
     expect(preview.reason).toContain('设置')
   })
 
   it('旧包没有设置文件时，预算内的坏清单 JSON 仍可跳过', async () => {
-    const zip = new JSZip()
-    zip.file('local.db', SQLITE_DB_TEXT)
-    zip.file('manifest.json', '[')
-    const b64 = await zip.generateAsync({ type: 'base64' })
+    const b64 = await makeZipBase64([
+      { name: 'local.db', text: SQLITE_DB_TEXT },
+      { name: 'manifest.json', text: '[' }
+    ])
     expect(await inspectBackup(b64)).toMatchObject({ ok: true, prefs: null, manifestCount: null })
   })
 })

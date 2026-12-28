@@ -1,4 +1,5 @@
-import JSZip from 'jszip'
+import { configure, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js/lib/zip-core-native.js'
+import type { FileEntry } from '@zip.js/zip.js'
 
 /** base64 → Uint8Array（分块防栈溢出） */
 export function b64ToBytes(b64: string): Uint8Array {
@@ -50,10 +51,10 @@ export interface BackupPreview {
 // 与 Rust BACKUP_READ_LIMIT 对齐：导出使用 STORE，能读入的原生备份解包后仍在此限额内。
 const BACKUP_EXPANDED_LIMIT = 100 * 1024 * 1024
 // 备份包只应有 local.db / prefs.json / manifest.json 三件（加少量目录条目）；
-// 在 JSZip 解析中央目录前先数条目，避免百万空条目在预算生效前撑爆渲染进程。
+// 在解析中央目录前先数条目，避免百万空条目在预算生效前撑爆渲染进程。
 const MAX_BACKUP_ENTRIES = 16
 
-/** 只读 EOCD 的 total entries，不解析条目；找不到/zip64 交给 JSZip 按坏包处理。 */
+/** 只读 EOCD 的 total entries，不解析条目；找不到/zip64 交给 ZipReader 按坏包处理。 */
 export function countZipEntries(bytes: Uint8Array): number {
   const min = Math.max(0, bytes.length - 65_557)
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
@@ -86,45 +87,30 @@ class ExpandedBackupLimitError extends Error {
   }
 }
 
-// JSZip 3.10.2 提供 internalStream，但只声明了返回的 StreamHelper 类型。
-type StreamableZipEntry = JSZip.JSZipObject & {
-  internalStream(type: 'uint8array'): JSZip.JSZipStreamHelper<Uint8Array>
-}
-
-function readEntry(entry: JSZip.JSZipObject, budget: { remaining: number }): Promise<Uint8Array> {
-  const stream = (entry as StreamableZipEntry).internalStream('uint8array')
-  return new Promise((resolve, reject) => {
-    const chunks: Uint8Array[] = []
-    let size = 0
-    let stopped = false
-    stream.on('data', chunk => {
-      // pause 会停止后续输入；当前 inflate 调用仍可能继续回调，不能保留这些字节。
-      if (stopped) return
+async function readEntry(entry: FileEntry, budget: { remaining: number }): Promise<Uint8Array> {
+  if (entry.encrypted || (entry.compressionMethod !== 0 && entry.compressionMethod !== 8)) {
+    throw new Error(`备份包条目使用不支持的压缩或加密格式（${entry.filename}）`)
+  }
+  const chunks: Uint8Array[] = []
+  let size = 0
+  await entry.getData(new WritableStream<Uint8Array>({
+    write(chunk) {
       if (chunk.byteLength > budget.remaining) {
-        stopped = true
-        stream.pause()
         chunks.length = 0
-        reject(new ExpandedBackupLimitError(entry.name))
-        return
+        throw new ExpandedBackupLimitError(entry.filename)
       }
       budget.remaining -= chunk.byteLength
       size += chunk.byteLength
       chunks.push(chunk)
-    }).on('error', reject).on('end', () => {
-      if (stopped) return
-      try {
-        const bytes = new Uint8Array(size)
-        let offset = 0
-        for (const chunk of chunks) {
-          bytes.set(chunk, offset)
-          offset += chunk.byteLength
-        }
-        resolve(bytes)
-      } catch (error) {
-        reject(error)
-      }
-    }).resume()
-  })
+    }
+  }), { checkCrc32: true })
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.byteLength
+  }
+  return bytes
 }
 
 function encodeBase64(bytes: Uint8Array): string {
@@ -137,7 +123,7 @@ function encodeBase64(bytes: Uint8Array): string {
   return parts.join('')
 }
 
-async function readOptionalJson(entry: JSZip.JSZipObject | null, budget: { remaining: number }): Promise<unknown> {
+async function readOptionalJson(entry: FileEntry | null, budget: { remaining: number }): Promise<unknown> {
   if (!entry) return null
   try {
     return JSON.parse(new TextDecoder('utf-8', { ignoreBOM: true }).decode(await readEntry(entry, budget)))
@@ -150,15 +136,30 @@ async function readOptionalJson(entry: JSZip.JSZipObject | null, budget: { remai
 
 /** 替换前预检：只读取已知条目，按实际解压字节共用同一份预算。 */
 export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPANDED_LIMIT): Promise<BackupPreview> {
+  let reader: { close(): Promise<void> } | null = null
   try {
     const bytes = b64ToBytes(zipB64)
     const entryCount = countZipEntries(bytes)
     if (entryCount > MAX_BACKUP_ENTRIES) {
       return failedBackupPreview(`备份包条目过多（${entryCount} > ${MAX_BACKUP_ENTRIES}），已拒绝导入`)
     }
-    // 不启用 checkCRC32：它会在预算生效前解压所有条目。
-    const zip = await JSZip.loadAsync(bytes)
-    const dbFile = zip.file('local.db')
+    configure({ chunkSize: 1024 })
+    const zipReader = new ZipReader(new Uint8ArrayReader(bytes), { strictness: 'strict', useWebWorkers: false })
+    reader = zipReader
+    let dbFile: FileEntry | null = null
+    let prefsFile: FileEntry | null = null
+    let manifestFile: FileEntry | null = null
+    let seen = 0
+    for await (const entry of zipReader.getEntriesGenerator()) {
+      seen += 1
+      if (seen > MAX_BACKUP_ENTRIES) {
+        return failedBackupPreview(`备份包条目过多（>${MAX_BACKUP_ENTRIES}），已拒绝导入`)
+      }
+      if (entry.directory) continue
+      if (entry.filename === 'local.db') dbFile = entry
+      else if (entry.filename === 'prefs.json') prefsFile = entry
+      else if (entry.filename === 'manifest.json') manifestFile = entry
+    }
     if (!dbFile) return failedBackupPreview('不是有效的拾绘备份包（缺少 local.db）')
 
     const budget = { remaining: expandedLimit }
@@ -168,13 +169,12 @@ export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPAN
     }
     // 仅缺少设置文件才是保留本机偏好的旧包，显式 null、坏 JSON 等不能按旧包放行。
     let prefs: BackupPreview['prefs'] = null
-    const prefsFile = zip.file('prefs.json')
     if (prefsFile) {
       const snapshot = await readOptionalJson(prefsFile, budget)
       if (!isPreferenceSnapshot(snapshot)) return failedBackupPreview(INVALID_PREFS)
       prefs = snapshot
     }
-    const manifest = await readOptionalJson(zip.file('manifest.json'), budget)
+    const manifest = await readOptionalJson(manifestFile, budget)
     return {
       ok: true,
       reason: '',
@@ -186,5 +186,9 @@ export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPAN
     return failedBackupPreview(error instanceof ExpandedBackupLimitError
       ? error.message
       : '备份包打不开（文件损坏或不是 zip）')
+  } finally {
+    if (reader) {
+      try { await reader.close() } catch { /* 忽略关闭异常 */ }
+    }
   }
 }

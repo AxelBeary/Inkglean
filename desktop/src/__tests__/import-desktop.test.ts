@@ -35,7 +35,7 @@ vi.mock('vue-router', () => ({ useRouter: () => ({}) }))
 vi.mock('../tools/confirm', () => ({ confirmDialog: vi.fn() }))
 vi.mock('@tauri-apps/plugin-dialog', () => ({ message: vi.fn() }))
 
-import JSZip from 'jszip'
+import { makeZipBase64, readZipText } from './zipTestHelper'
 import { message } from '@tauri-apps/plugin-dialog'
 import { createPinia } from 'pinia'
 import { createApp, nextTick } from 'vue'
@@ -132,8 +132,8 @@ describe('备份设置与运行中的窗口', () => {
       const r = await runImport([], [], { ...validPreview(), prefs }, true)
       expect(r.ok).toBe(scenario !== '写库失败')
       expect(dbWriteIndex()).toBe(1)
-      const backup = await JSZip.loadAsync(vi.mocked(saveFile).mock.calls[0][1])
-      expect(JSON.parse(await backup.file('prefs.json')!.async('string'))[key]).toBe(before)
+      const prefsText = await readZipText(vi.mocked(saveFile).mock.calls[0][1], 'prefs.json')
+      expect(JSON.parse(prefsText)[key]).toBe(before)
       if (running) expect(JSON.parse(during ?? '{}')).toMatchObject({ acc: 3600, running: true })
       else expect(during).toBe(scenario === '清除' ? null : imported)
       if (scenario === '写库失败') {
@@ -222,10 +222,11 @@ describe('数据导入按钮 · 空库的本地数据', () => {
   const local = { title: '本地草稿' }
 
   async function importFromPage(prefs: Record<string, string> | null, accept = true) {
-    const zip = new JSZip()
-    zip.file('local.db', validPreview().dbB64!, { base64: true })
-    if (prefs) zip.file('prefs.json', JSON.stringify(prefs))
-    vi.mocked(importReadB64).mockResolvedValueOnce({ path: 'test.zip', dataB64: await zip.generateAsync({ type: 'base64' }) })
+    const entries = [
+      { name: 'local.db', base64: validPreview().dbB64! },
+      ...(prefs ? [{ name: 'prefs.json', text: JSON.stringify(prefs) }] : [])
+    ]
+    vi.mocked(importReadB64).mockResolvedValueOnce({ path: 'test.zip', dataB64: await makeZipBase64(entries) })
     vi.mocked(confirmDialog).mockResolvedValue(accept)
     const root = document.createElement('div')
     const app = createApp(ExportTool).use(createPinia())
@@ -259,8 +260,7 @@ describe('数据导入按钮 · 空库的本地数据', () => {
     await importFromPage({ 'shihui-onboarded-v1': '1' })
     expect(confirmDialog).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining(label) }))
     expect(dbWriteIndex()).toBe(1)
-    const backup = await JSZip.loadAsync(vi.mocked(saveFile).mock.calls[0][1])
-    expect(JSON.parse(await backup.file('prefs.json')!.async('string'))[key]).toBe(value)
+    expect(JSON.parse(await readZipText(vi.mocked(saveFile).mock.calls[0][1], 'prefs.json'))[key]).toBe(value)
     expect(localStorage.getItem(key)).toBeNull()
   })
 
@@ -344,8 +344,7 @@ describe('数据导入按钮 · 空库的本地数据', () => {
     expect(dbWriteIndex()).toBe(1)
     const [path, bytes] = vi.mocked(saveFile).mock.calls[0]
     expect(path).toContain('替换前')
-    const backup = await JSZip.loadAsync(bytes)
-    expect(JSON.parse(await backup.file('prefs.json')!.async('string'))[key]).toBe(JSON.stringify(local))
+    expect(JSON.parse(await readZipText(bytes, 'prefs.json'))[key]).toBe(JSON.stringify(local))
     expect(localStorage.getItem(key)).toBeNull()
   })
 
@@ -414,8 +413,7 @@ describe('runImport · 替换故障', () => {
       expect(r.reason).toContain('原设置已恢复')
       expect(dbWriteIndex()).toBe(-1)
       expect(r.backupPath).toContain('替换前')
-      const backup = await JSZip.loadAsync(vi.mocked(saveFile).mock.calls[0][1])
-      expect(JSON.parse(await backup.file('prefs.json')!.async('string'))[draft]).toBe('original')
+      expect(JSON.parse(await readZipText(vi.mocked(saveFile).mock.calls[0][1], 'prefs.json'))[draft]).toBe('original')
       expect(localStorage.getItem(draft)).toBe('original')
       expect(localStorage.getItem('unrelated')).toBe('keep')
       expect(localStorage.getItem(onboard)).toBeNull()
