@@ -94,6 +94,14 @@ describe('receipt 计算口径（shared 事实源）', () => {
     expect(t.totalCents).toBe(10000)
     expect(t.discountCents).toBe(0)
   })
+
+  // P3-4：5.05 元（505 分）× 9 折（90%）→ 减 50.5 分四舍五入应为 51 分，旧 1 - 90/100 浮点误差得 50 分
+  it('P3-4: 5.05 元九折按整数差值四舍五入扣 51 分（消除 1 - pct/100 浮点误差）', () => {
+    const t = computeReceiptTotals([item('a', 1, 5.05)], 'percent', 90, null)
+    expect(t.subtotalCents).toBe(505)
+    expect(t.discountCents).toBe(51)
+    expect(t.totalCents).toBe(454)
+  })
 })
 
 // ─── M-4（PR114 审计回归）：行金额与合计必须同走 yuanToCents，不再差 1 分 ───

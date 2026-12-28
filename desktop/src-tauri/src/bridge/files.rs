@@ -29,7 +29,7 @@
 // 工程文件的逐文件确认与打开见 project_files；其授权不供通用读写命令使用。
 use base64::{engine::general_purpose::STANDARD, Engine};
 use std::fs;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tauri::{AppHandle, Manager, Window};
@@ -206,14 +206,57 @@ async fn file_task<T: Send + 'static>(
         .map_err(|e| format!("文件任务异常：{e}"))?
 }
 
+/// 预检 base64 字符长度后再解码，防止超大 IPC 字符串在上限检查前触发内存峰值（P2-17）
+fn decode_bounded_b64(
+    data_b64: &str,
+    max_bytes: u64,
+    invalid_err: Option<&str>,
+    limit_err: &str,
+) -> Result<Vec<u8>, String> {
+    // 编码后长度上限 = ceil(max_bytes / 3) * 4（标准 base64 无换行）
+    let max_encoded = max_bytes.div_ceil(3).saturating_mul(4);
+    if data_b64.len() as u64 > max_encoded {
+        return Err(limit_err.to_string());
+    }
+    let bytes = STANDARD
+        .decode(data_b64.as_bytes())
+        .map_err(|e| invalid_err.map(str::to_string).unwrap_or_else(|| e.to_string()))?;
+    if bytes.len() as u64 > max_bytes {
+        return Err(limit_err.to_string());
+    }
+    Ok(bytes)
+}
+
+/// 单句柄限长读取：打开同一文件后用 Read::take(limit+1) 读取，消除 metadata→read TOCTOU 窗口（P2-17）
+fn read_file_limited(
+    path: &Path,
+    limit: u64,
+    limit_err: &str,
+    io_prefix: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let map_io = |e: std::io::Error| match io_prefix {
+        Some(prefix) => format!("{prefix}{e}"),
+        None => e.to_string(),
+    };
+    let file = fs::File::open(path).map_err(&map_io)?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(&map_io)?;
+    if bytes.len() as u64 > limit {
+        return Err(limit_err.to_string());
+    }
+    Ok(bytes)
+}
+
 fn save_file_within_roots(path: &str, data_b64: &str, roots: &[PathBuf]) -> Result<(), String> {
+    let bytes = decode_bounded_b64(data_b64, BACKUP_READ_LIMIT, None, "写入数据超过 100MB 上限")?;
     let target = resolve_within_roots(path, roots)?;
     if let Some(parent) = target.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
     }
-    let bytes = STANDARD.decode(data_b64.as_bytes()).map_err(|e| e.to_string())?;
     write_atomic(&target, &bytes)
 }
 
@@ -237,11 +280,7 @@ fn read_file_b64_within_roots(
     limit_err: &str,
 ) -> Result<String, String> {
     let target = resolve_within_roots(path, roots)?;
-    let meta = fs::metadata(&target).map_err(|e| e.to_string())?;
-    if meta.len() > limit {
-        return Err(limit_err.to_string());
-    }
-    let bytes = fs::read(&target).map_err(|e| e.to_string())?;
+    let bytes = read_file_limited(&target, limit, limit_err, None)?;
     Ok(STANDARD.encode(bytes))
 }
 
@@ -434,13 +473,12 @@ fn sanitize_suggested_name(raw: &str) -> String {
 
 /// 导出写入上限：数据本已由渲染层经 IPC 进过一次内存，此闸只防无界放大，与导入侧同 100MB 口径。
 fn decode_export_payload(data_b64: &str) -> Result<Vec<u8>, String> {
-    let bytes = STANDARD
-        .decode(data_b64.as_bytes())
-        .map_err(|_| "导出数据编码无效".to_string())?;
-    if bytes.len() as u64 > BACKUP_READ_LIMIT {
-        return Err("导出数据超过 100MB 上限".to_string());
-    }
-    Ok(bytes)
+    decode_bounded_b64(
+        data_b64,
+        BACKUP_READ_LIMIT,
+        Some("导出数据编码无效"),
+        "导出数据超过 100MB 上限",
+    )
 }
 
 /// 壳侧弹原生「另存为」对话框（owner＝调用窗，capability 使其只可能是主窗），
@@ -505,17 +543,84 @@ pub async fn desktop_import_read_b64(
         .map_err(|_| "文件选择对话框返回了非本地路径，已放弃读取".to_string())?;
     let path_str = target.to_string_lossy().into_owned();
     let data_b64 = file_task(move || {
-        let meta = fs::metadata(&target).map_err(|e| format!("读取所选文件失败：{e}"))?;
-        if meta.len() > BACKUP_READ_LIMIT {
-            return Err("所选文件超过 100MB 上限".to_string());
-        }
-        let bytes = fs::read(&target).map_err(|e| format!("读取所选文件失败：{e}"))?;
+        let bytes = read_file_limited(
+            &target,
+            BACKUP_READ_LIMIT,
+            "所选文件超过 100MB 上限",
+            Some("读取所选文件失败："),
+        )?;
         Ok(STANDARD.encode(bytes))
     }).await?;
     Ok(Some(ImportReadOutcome {
         data_b64,
         path: path_str,
     }))
+}
+
+/// 流式比较两个文件内容是否完全一致（先比长度再按 64KB 块读，不把大工程文件整体塞入内存）
+fn files_have_same_content(a: &Path, b: &Path) -> std::io::Result<bool> {
+    let meta_a = fs::metadata(a)?;
+    let meta_b = fs::metadata(b)?;
+    if meta_a.len() != meta_b.len() {
+        return Ok(false);
+    }
+    let mut fa = fs::File::open(a)?;
+    let mut fb = fs::File::open(b)?;
+    let mut buf_a = [0u8; 64 * 1024];
+    let mut buf_b = [0u8; 64 * 1024];
+    loop {
+        let na = fa.read(&mut buf_a)?;
+        if na == 0 {
+            return Ok(fb.read(&mut buf_b)? == 0);
+        }
+        let mut read_b = 0;
+        while read_b < na {
+            let nb = fb.read(&mut buf_b[read_b..na])?;
+            if nb == 0 {
+                return Ok(false);
+            }
+            read_b += nb;
+        }
+        if buf_a[..na] != buf_b[..na] {
+            return Ok(false);
+        }
+    }
+}
+
+/// 避免不同文件夹的同名模板覆盖已有档位母版：同文件/同内容直接复用原名，不同内容按 `-2/-3` 顺序避让（P2-19）
+fn pick_template_target(source: &Path, dir: &Path) -> Result<PathBuf, String> {
+    let name = source.file_name().ok_or("无法取得模板文件名")?;
+    let canonical_source = dunce::canonicalize(source).ok();
+    let first = dir.join(name);
+    if !first.exists() {
+        return Ok(first);
+    }
+    if canonical_source.is_some() && dunce::canonicalize(&first).ok() == canonical_source {
+        return Ok(first);
+    }
+    if files_have_same_content(source, &first).unwrap_or(false) {
+        return Ok(first);
+    }
+    let stem = Path::new(name)
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_else(|| name.to_string_lossy().into_owned());
+    let ext = Path::new(name)
+        .extension()
+        .map(|e| e.to_string_lossy().into_owned());
+    for n in 2u32..=10_000 {
+        let candidate_name = match &ext {
+            Some(e) if !e.is_empty() => format!("{stem}-{n}.{e}"),
+            _ => format!("{stem}-{n}"),
+        };
+        let candidate = dir.join(candidate_name);
+        if !candidate.exists()
+            || files_have_same_content(source, &candidate).unwrap_or(false)
+        {
+            return Ok(candidate);
+        }
+    }
+    Err("模板库中同名文件过多，请重命名后再试".to_string())
 }
 
 /// 由壳侧选择源文件，母版只能写进文档目录下的拾绘模板库。
@@ -530,9 +635,8 @@ pub async fn desktop_pick_template(window: Window, title: String) -> Result<Opti
 }
 
 fn store_template_master(source: &Path, docs: &Path) -> Result<PathBuf, String> {
-    let name = source.file_name().ok_or("无法取得模板文件名")?;
     let dir = resolve_within_dir(&docs.join("拾绘").join("templates").to_string_lossy(), docs)?;
-    let target = dir.join(name);
+    let target = pick_template_target(source, &dir)?;
     copy_atomic(source, &target).map_err(|e| format!("模板复制到库内失败：{e}"))?;
     Ok(target)
 }

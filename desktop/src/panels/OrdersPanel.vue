@@ -8,6 +8,7 @@ import { computed } from 'vue'
 import type { ArtistOrderItem, DeadlineSoonItem, OrderStatus } from '../api/types'
 import type { LocalOrder } from '../stores/localLedger'
 import { deadlineLevel } from '../components/home/deadline'
+import { cloudCalendarDay } from '../schedule/band'
 import { localDaysLeft } from '../components/home/localGlance'
 import TornPlaceholder from '../components/home/TornPlaceholder.vue'
 import CachedImg from '../components/home/CachedImg.vue'
@@ -145,7 +146,7 @@ const localDeads = computed(() =>
         :key="d.id"
         class="dead"
         :class="deadlineLevel(d.daysLeft).cls"
-        :title="`${d.clientName ?? d.orderNo} · 截稿 ${d.deadline}`"
+        :title="`${d.clientName ?? d.orderNo} · 截稿 ${cloudCalendarDay(d.deadline, d.orderTimezone) ?? d.deadline}`"
       >{{ d.clientName ?? d.orderNo }} {{ deadlineLevel(d.daysLeft).text }}</span>
     </div>
   </template>

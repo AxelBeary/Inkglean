@@ -5,7 +5,7 @@
 import { closeLocalDb, localDbPath, saveFile, shihuiHome, importReadB64, fileSizes } from '../bridge'
 import type { ImportReadOutcome } from '../bridge'
 import { isDesktop } from '../bridge'
-import { broadcastCloseAllDb, deleteDbSidecar, validateBackupDb } from '../bridge/db'
+import { broadcastCloseAllDb, broadcastUnfreezeAllDb, deleteDbSidecar, validateBackupDb } from '../bridge/db'
 import { holdTimerWrites } from '../stores/timer'
 import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
@@ -189,88 +189,92 @@ export async function runImport(
   //    悬浮窗还持连接时它先失败（"备份已中止"），导入直接挂；且关连接必须在覆写前完成。
   //    有任何悬浮窗没在超时内回执就中止——句柄未释放时覆写轻则失败、重则脏库。此时本地库一个字节都没动。
   const closeReport = await broadcastCloseAllDb()
-  if (closeReport.missing.length > 0) {
-    const names = closeReport.missing.map(floatingNameOf).join('、')
-    return {
-      ok: false,
-      reason: `悬浮窗（${names}）未响应关闭请求，已取消导入以免损坏本地数据；请稍后重试，或先贴回悬浮窗`,
-      backupPath: ''
-    }
-  }
-  await closeLocalDb()
-
-  // ① 有本地数据 → 自动备份（REQ：万一后悔可恢复；静默落「我的文档\拾绘\backups\」）
-  //    DSK-08：判定扩展为五类任一有数据；DSK-03：文件名带时分秒防同日二次导入静默覆写。
-  const needBackup = hasLocal ?? (orders.length > 0 || files.length > 0)
-  let backupPath = ''
-  if (needBackup) {
-    const blob = await buildBackupBlob(files, orders)
-    const home = await shihuiHome()
-    const sep = home.includes('\\') ? '\\' : '/'
-    backupPath = `${home}${sep}backups${sep}${importBackupFileName()}`
-    await saveFile(backupPath, new Uint8Array(await blob.arrayBuffer()))
-    // F0039: 备份里 checkpointWalForBackup 会通过 openLocalDb 重开连接，覆写前必须再关一次
-    await closeLocalDb()
-  }
-
-  // ③ 清边车：F0040——清理失败不再静默放过覆写，复查字节数仍 >0 就中止，防旧 WAL 污染新库
   try {
-    await deleteDbSidecar()
-  } catch {
-    // eslint-disable-next-line no-console -- 边车清理降级诊断：桥命令未登记/清理失败时唯一的现场线索，刻意保留
-    console.warn('[拾绘] 导入前 -wal/-shm 边车清理未生效（桥命令未登记或清理失败），改用字节数复核')
-  }
-  const dbPath = await localDbPath()
-  let sidecarBytes: number[]
-  try {
-    sidecarBytes = await fileSizes([`${dbPath}-wal`, `${dbPath}-shm`])
-  } catch {
-    // F0040: 连字节数都读不到 → 无法证明边车已清，保守中止
-    return { ok: false, reason: '无法确认本地库边车已清理，已取消导入以免旧 WAL 污染新库；请稍后重试', backupPath }
-  }
-  if (sidecarBytes.some(n => typeof n === 'number' && n > 0)) {
-    return {
-      ok: false,
-      reason: '本地库 -wal/-shm 边车未清理干净，已取消导入以免旧 WAL 污染新库；请关闭悬浮窗后重试',
-      backupPath
-    }
-  }
-  // ④ 设置先行。写库是最后的提交点，失败时用内存中的原值补偿，不依赖是否有自动备份。
-  const bytes = b64ToBytes(dbB64)
-  let original: Record<string, string> | undefined
-  // 确认和自动备份完成后才隔离心跳。旧包不替换设置，不干预计时。
-  const releaseTimer = preview.prefs ? holdTimerWrites() : null
-  let committed = false
-  let reason = '设置写入失败，数据库未替换'
-  try {
-    if (preview.prefs) {
-      original = dumpLocalPrefs(localStorage)
-      restorePrefs(preview.prefs, localStorage)
-    }
-    reason = '数据库写入失败'
-    await saveFile(dbPath, bytes)
-    committed = true
-  } catch {
-    if (original) {
-      try {
-        restorePrefs(original, localStorage, 'rollback')
-        reason += '，原设置已恢复'
-      } catch {
-        reason += '，原设置未完全恢复'
+    if (closeReport.missing.length > 0) {
+      const names = closeReport.missing.map(floatingNameOf).join('、')
+      return {
+        ok: false,
+        reason: `悬浮窗（${names}）未响应关闭请求，已取消导入以免损坏本地数据；请稍后重试，或先贴回悬浮窗`,
+        backupPath: ''
       }
     }
-    if (backupPath) reason += '。\n替换前备份：' + backupPath
-    return { ok: false, reason, backupPath }
+    await closeLocalDb()
+
+    // ① 有本地数据 → 自动备份（REQ：万一后悔可恢复；静默落「我的文档\拾绘\backups\」）
+    //    DSK-08：判定扩展为五类任一有数据；DSK-03：文件名带时分秒防同日二次导入静默覆写。
+    const needBackup = hasLocal ?? (orders.length > 0 || files.length > 0)
+    let backupPath = ''
+    if (needBackup) {
+      const blob = await buildBackupBlob(files, orders)
+      const home = await shihuiHome()
+      const sep = home.includes('\\') ? '\\' : '/'
+      backupPath = `${home}${sep}backups${sep}${importBackupFileName()}`
+      await saveFile(backupPath, new Uint8Array(await blob.arrayBuffer()))
+      // F0039: 备份里 checkpointWalForBackup 会通过 openLocalDb 重开连接，覆写前必须再关一次
+      await closeLocalDb()
+    }
+
+    // ③ 清边车：F0040——清理失败不再静默放过覆写，复查字节数（含 -journal）仍 >0 就中止，防旧日志污染新库
+    try {
+      await deleteDbSidecar()
+    } catch {
+      // eslint-disable-next-line no-console -- 边车清理降级诊断：桥命令未登记/清理失败时唯一的现场线索，刻意保留
+      console.warn('[拾绘] 导入前 -wal/-shm/-journal 边车清理未生效（桥命令未登记或清理失败），改用字节数复核')
+    }
+    const dbPath = await localDbPath()
+    let sidecarBytes: number[]
+    try {
+      sidecarBytes = await fileSizes([`${dbPath}-wal`, `${dbPath}-shm`, `${dbPath}-journal`])
+    } catch {
+      // F0040: 连字节数都读不到 → 无法证明边车已清，保守中止
+      return { ok: false, reason: '无法确认本地库边车已清理，已取消导入以免旧 WAL 污染新库；请稍后重试', backupPath }
+    }
+    if (sidecarBytes.some(n => typeof n === 'number' && n > 0)) {
+      return {
+        ok: false,
+        reason: '本地库 -wal/-shm/-journal 边车未清理干净，已取消导入以免旧日志污染新库；请关闭悬浮窗后重试',
+        backupPath
+      }
+    }
+    // ④ 设置先行。写库是最后的提交点，失败时用内存中的原值补偿，不依赖是否有自动备份。
+    const bytes = b64ToBytes(dbB64)
+    let original: Record<string, string> | undefined
+    // 确认和自动备份完成后才隔离心跳。旧包不替换设置，不干预计时。
+    const releaseTimer = preview.prefs ? holdTimerWrites() : null
+    let committed = false
+    let reason = '设置写入失败，数据库未替换'
+    try {
+      if (preview.prefs) {
+        original = dumpLocalPrefs(localStorage)
+        restorePrefs(preview.prefs, localStorage)
+      }
+      reason = '数据库写入失败'
+      await saveFile(dbPath, bytes)
+      committed = true
+    } catch {
+      if (original) {
+        try {
+          restorePrefs(original, localStorage, 'rollback')
+          reason += '，原设置已恢复'
+        } catch {
+          reason += '，原设置未完全恢复'
+        }
+      }
+      if (backupPath) reason += '。\n替换前备份：' + backupPath
+      return { ok: false, reason, backupPath }
+    } finally {
+      releaseTimer?.(committed)
+    }
+
+    // 库和设置已经提交，通知失败不能回滚设置或让用户重复导入。
+    if (preview.prefs && !notifyBackupRestored(backupPath)) {
+      return { ok: true, reason: '已导入，请重启拾绘以刷新数据', backupPath }
+    }
+
+    return { ok: true, reason: '', backupPath }
   } finally {
-    releaseTimer?.(committed)
+    await broadcastUnfreezeAllDb()
   }
-
-  // 库和设置已经提交，通知失败不能回滚设置或让用户重复导入。
-  if (preview.prefs && !notifyBackupRestored(backupPath)) {
-    return { ok: true, reason: '已导入，请重启拾绘以刷新数据', backupPath }
-  }
-
-  return { ok: true, reason: '', backupPath }
 }
 
 /** 选备份包并读回字节（S5B 合并件）：壳侧原生「打开文件」对话框选任意位置文件 →

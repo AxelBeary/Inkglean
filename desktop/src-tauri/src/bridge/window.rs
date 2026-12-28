@@ -146,9 +146,10 @@ pub(crate) fn repair_main_window_size<R: Runtime>(win: &WebviewWindow<R>) -> tau
     let (min_w, min_h) = match win.current_monitor().ok().flatten() {
         Some(m) => {
             let work = m.work_area().size;
+            let monitor_scale = m.scale_factor().max(f64::EPSILON);
             (
-                MAIN_MIN_LOGICAL_WIDTH.min((work.width as f64 / scale).max(1.0)),
-                MAIN_MIN_LOGICAL_HEIGHT.min((work.height as f64 / scale).max(1.0)),
+                MAIN_MIN_LOGICAL_WIDTH.min((work.width as f64 / monitor_scale).max(1.0)),
+                MAIN_MIN_LOGICAL_HEIGHT.min((work.height as f64 / monitor_scale).max(1.0)),
             )
         }
         None => (MAIN_MIN_LOGICAL_WIDTH, MAIN_MIN_LOGICAL_HEIGHT),

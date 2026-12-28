@@ -12,11 +12,13 @@ const props = defineProps<{
 
 const cache = useImageCacheStore()
 const src = ref('')
+const retried = ref(false)
 
 watch(
   () => props.url,
   (u) => {
     src.value = ''
+    retried.value = false
     if (!u) return
     void cache.resolve(u).then(s => {
       // 竞态自卫：url 已换时不回填旧图
@@ -25,10 +27,23 @@ watch(
   },
   { immediate: true }
 )
+
+async function onImgError() {
+  const u = props.url
+  if (!u || retried.value) {
+    src.value = ''
+    return
+  }
+  retried.value = true
+  src.value = ''
+  await cache.invalidate(u)
+  const fresh = await cache.resolve(u)
+  if (props.url === u && fresh) src.value = fresh
+}
 </script>
 
 <template>
-  <img v-if="src" class="cached-img" :src="src" :alt="alt ?? ''" loading="lazy" />
+  <img v-if="src" class="cached-img" :src="src" :alt="alt ?? ''" loading="lazy" @error="onImgError" />
 </template>
 
 <style scoped>

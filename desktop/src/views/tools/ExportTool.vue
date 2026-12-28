@@ -9,6 +9,8 @@ import { notifyLocalLedgerUpdated, useLocalLedgerStore } from '../../stores/loca
 import { useLocalFilesStore } from '../../stores/localFiles'
 import { useLocalProfileStore } from '../../stores/localProfile'
 import { useLocalTemplatesStore } from '../../stores/localTemplates'
+import { useAutoTimeStore } from '../../stores/autoTime'
+import { useImageCacheStore } from '../../stores/imageCache'
 import { runExport } from '../../tools/exportData'
 import { hasLocalData, parseBackup, pickAndReadBackup, preferenceConflicts, runImport } from '../../tools/importData'
 import { buildWorklogCsv } from '../../tools/worklogCsv'
@@ -24,6 +26,8 @@ const ledger = useLocalLedgerStore()
 const filesStore = useLocalFilesStore()
 const profile = useLocalProfileStore()
 const templates = useLocalTemplatesStore()
+const autoTime = useAutoTimeStore()
+const imageCache = useImageCacheStore()
 
 const busy = ref(false)
 
@@ -157,10 +161,15 @@ async function doImport() {
       return
     }
     // 只有数据库的旧备份保留当前设置，原地更新数据
+    imageCache.reset()
     await ledger.loadAll()
     await filesStore.loadAll()
     await profile.load()
     await templates.loadAll()
+    await autoTime.loadToday()
+    await autoTime.loadOrderTimes()
+    await autoTime.loadWeek()
+    await autoTime.loadMonths()
     await notifyLocalLedgerUpdated()
     toast.show(r.backupPath ? '导入成功（替换前数据已自动备份）' : '导入成功')
   } catch {

@@ -13,6 +13,9 @@ import { useLocalProfileStore } from '../stores/localProfile'
 // ─── 工具 t（F6 复用）：本地档案有昵称时覆盖价目卡/小票署名与印章 ───
 export function useToolT() {
   const profileStore = useLocalProfileStore()
+  if (!profileStore.loaded && isDesktop()) {
+    void profileStore.load()
+  }
   return computed<TFn>(() => {
     const nick = profileStore.profile.nickname.trim()
     if (!nick) return makeT()

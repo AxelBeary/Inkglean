@@ -3,7 +3,7 @@
 // 自卫口径：目录名白名单字符校验（防路径穿越）、限长防滥用、失败返错不恐慌。
 use super::files::{allowed_roots, resolve_within_roots, write_atomic};
 use std::fs;
-use std::io::ErrorKind;
+use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};
 use tauri::{AppHandle, Manager};
 
@@ -19,10 +19,39 @@ fn modules_dir(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir)
 }
 
-/// 目录名合法性：字母/数字/连字符/下划线/中文，1~64 字符；拒「.」开头与一切特殊字符（防穿越）
+fn is_windows_reserved_name(name: &str) -> bool {
+    let upper = name.to_ascii_uppercase();
+    matches!(
+        upper.as_str(),
+        "CON"
+            | "PRN"
+            | "AUX"
+            | "NUL"
+            | "COM1"
+            | "COM2"
+            | "COM3"
+            | "COM4"
+            | "COM5"
+            | "COM6"
+            | "COM7"
+            | "COM8"
+            | "COM9"
+            | "LPT1"
+            | "LPT2"
+            | "LPT3"
+            | "LPT4"
+            | "LPT5"
+            | "LPT6"
+            | "LPT7"
+            | "LPT8"
+            | "LPT9"
+    )
+}
+
+/// 目录名合法性：字母/数字/连字符/下划线/中文，1~64 字符；拒「.」开头、特殊字符与 Windows 保留设备名
 fn is_safe_dir_name(name: &str) -> bool {
     let n = name.chars().count();
-    if n == 0 || n > 64 || name.starts_with('.') {
+    if n == 0 || n > 64 || name.starts_with('.') || is_windows_reserved_name(name) {
         return false;
     }
     name.chars().all(|c| {
@@ -60,13 +89,19 @@ fn read_module_file(root: &Path, dir_name: &str, name: &str, limit_kb: u64) -> R
         return Err(format!("缺少 {name}"));
     }
     let path = dunce::canonicalize(path).map_err(|e| e.to_string())?;
-    if !path.starts_with(&root) {
+    if !dunce::simplified(&path).starts_with(dunce::simplified(&root)) {
         return Err("模块路径越界".to_string());
     }
-    if fs::metadata(&path).map_err(|e| e.to_string())?.len() > limit_kb * 1024 {
+    let limit = limit_kb.saturating_mul(1024);
+    let file = fs::File::open(&path).map_err(|e| e.to_string())?;
+    let mut bytes = Vec::new();
+    file.take(limit.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    if bytes.len() as u64 > limit {
         return Err(format!("{name} 超过 {limit_kb}KB 上限"));
     }
-    fs::read_to_string(path).map_err(|e| e.to_string())
+    String::from_utf8(bytes).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -85,16 +120,23 @@ const SAMPLE_MODULE_ID: &str = "mood-weather";
 const SAMPLE_MANIFEST: &str = include_str!("../../sample-module/mood-weather/manifest.json");
 const SAMPLE_ENTRY: &str = include_str!("../../sample-module/mood-weather/panel.js");
 
-/// 一键安装示例模块：写入 modules/mood-weather/；已存在不覆盖（防覆盖画师改过的版本）
+/// 一键安装示例模块：写入 modules/mood-weather/；已存在不覆盖（防覆盖画师改过的版本），失败回滚目录
 #[tauri::command]
 pub fn desktop_install_sample_module(app: AppHandle) -> Result<(), String> {
     let dir = modules_dir(&app)?.join(SAMPLE_MODULE_ID);
-    if dir.exists() {
-        return Err("示例模块已存在（不覆盖；重装请先删文件夹）".to_string());
+    fs::create_dir(&dir).map_err(|e| {
+        if e.kind() == ErrorKind::AlreadyExists {
+            "示例模块已存在（不覆盖；重装请先删文件夹）".to_string()
+        } else {
+            e.to_string()
+        }
+    })?;
+    for (name, content) in [("panel.js", SAMPLE_ENTRY), ("manifest.json", SAMPLE_MANIFEST)] {
+        if let Err(err) = write_atomic(&dir.join(name), content.as_bytes()) {
+            let _ = fs::remove_dir_all(&dir);
+            return Err(err);
+        }
     }
-    fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
-    fs::write(dir.join("manifest.json"), SAMPLE_MANIFEST).map_err(|e| e.to_string())?;
-    fs::write(dir.join("panel.js"), SAMPLE_ENTRY).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -194,5 +236,14 @@ mod tests {
             assert!(alias_result.is_ok());
         }
         assert_eq!(saved, original.map(|(_, content)| content));
+    }
+
+    #[test]
+    fn windows_reserved_device_names_are_rejected() {
+        for name in ["CON", "con", "PRN", "AUX", "nul", "COM1", "com9", "LPT1", "lpt9"] {
+            assert!(!is_safe_dir_name(name), "{name} should be rejected");
+        }
+        assert!(is_safe_dir_name("console-helper"));
+        assert!(is_safe_dir_name("com10"));
     }
 }

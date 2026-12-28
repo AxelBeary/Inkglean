@@ -40,7 +40,7 @@ export const NON_PORTABLE_PREF_KEYS: ReadonlySet<string> = new Set([
   'shihui-desktop-auth-changed'
 ])
 
-/** 导出时的本地设置快照（布局偏好/关闭行为/工具草稿等，shihui- 与 huiyue_ 前缀键；排除登录/模式标记） */
+/** 导出时的本地设置快照（布局偏好/关闭行为/工具草稿/本地模式等，shihui- 与 huiyue_ 前缀键；排除瞬时广播键） */
 export function dumpLocalPrefs(storage: Storage): Record<string, string> {
   const out: Record<string, string> = {}
   for (let i = 0; i < storage.length; i++) {

@@ -42,11 +42,26 @@ export function extOfUrl(url: string): string {
   return ['.png', '.jpg', '.jpeg', '.webp', '.gif'].includes(ext) ? ext : '.png'
 }
 
+/** 判定缓存文件路径是否位于本机 cacheDir 内（防跨机导入旧 local_img_cache 路径失效） */
+export function isPathWithinCacheDir(filePath: string, dir: string): boolean {
+  if (!filePath || !dir) return false
+  const norm = (p: string) => p.replace(/\\/g, '/').replace(/\/+$/, '')
+  const normFile = norm(filePath)
+  const normDir = norm(dir)
+  if (!normDir) return false
+  const isWin = /^[a-zA-Z]:\//.test(normDir) || /^[a-zA-Z]:\//.test(normFile)
+  const f = isWin ? normFile.toLowerCase() : normFile
+  const d = isWin ? normDir.toLowerCase() : normDir
+  return f.startsWith(`${d}/`)
+}
+
 export const useImageCacheStore = defineStore('desktop-image-cache', () => {
   const auth = useAuthStore()
   /** 资源键 → 本地文件路径（登记表内存镜像） */
   const registry = ref<Record<string, string>>({})
   const loaded = ref(false)
+  /** 单飞门闩：并发 loadRegistry 共用同一次查库，失败清零允许重试（P2-20） */
+  let loadingPromise: Promise<void> | null = null
   /** 并发去重：同一画师的同一资源在途只拉一次 */
   const inflight = new Map<string, Promise<string | null>>()
 
@@ -75,25 +90,77 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
 
   async function loadRegistry(): Promise<void> {
     if (!isDesktop() || loaded.value) return
+    if (loadingPromise) return loadingPromise
+    const run = async (): Promise<void> => {
+      try {
+        const db = await openLocalDb()
+        let currentCacheDir = ''
+        try {
+          currentCacheDir = await cacheDir()
+        } catch {
+          currentCacheDir = ''
+        }
+        // 按 fetched_at 升序（旧在前）：既供建镜像，又供超限淘汰从最旧下手（波15）
+        const rows = await db.select<CacheRow[]>(
+          'SELECT url, file_path, fetched_at FROM local_img_cache ORDER BY fetched_at ASC'
+        )
+        const foreignUrls = new Set<string>()
+        if (currentCacheDir) {
+          for (const r of rows) {
+            if (typeof r.url === 'string' && typeof r.file_path === 'string' && !isPathWithinCacheDir(r.file_path, currentCacheDir)) {
+              foreignUrls.add(r.url)
+              try { await db.execute('DELETE FROM local_img_cache WHERE url = $1', [r.url]) } catch { /* 幂等跳过 */ }
+            }
+          }
+        }
+        const validRows = foreignUrls.size > 0 ? rows.filter(r => !foreignUrls.has(r.url)) : rows
+        // F0035: 复用已查出的 rows 做淘汰，避免连续两次相同 SELECT
+        const doomedUrls = await evictOverflow(db, validRows)
+        const map: Record<string, string> = {}
+        for (const r of validRows) {
+          if (doomedUrls.has(r.url)) continue
+          if (typeof r.url === 'string' && typeof r.file_path === 'string') map[r.url] = r.file_path
+        }
+        registry.value = map
+        loaded.value = true
+      } catch {
+        // 登记表读失败：不置 loaded=true，允许后续请求自愈重试；当前退为「无缓存」行为
+      }
+    }
+    const task: Promise<void> = run().finally(() => {
+      if (loadingPromise === task) loadingPromise = null
+    })
+    loadingPromise = task
+    return task
+  }
+
+  /** 失效单条缓存（img @error 时清除损坏/跨机失效登记，便于触发重拉，P1-17） */
+  async function invalidate(url: string): Promise<void> {
+    const artistId = auth.artist?.id
+    if (!url || !isDesktop() || artistId == null) return
+    const key = imageKey(url, artistId)
+    if (!key) return
+    const oldPath = registry.value[key]
+    if (oldPath) {
+      const next = { ...registry.value }
+      delete next[key]
+      registry.value = next
+      try { await deleteCacheFile(oldPath) } catch { /* 文件不存在或已失效 */ }
+    }
     try {
       const db = await openLocalDb()
-      // 按 fetched_at 升序（旧在前）：既供建镜像，又供超限淘汰从最旧下手（波15）
-      const rows = await db.select<CacheRow[]>(
-        'SELECT url, file_path, fetched_at FROM local_img_cache ORDER BY fetched_at ASC'
-      )
-      // F0035: 复用已查出的 rows 做淘汰，避免连续两次相同 SELECT
-      const doomedUrls = await evictOverflow(db, rows)
-      const map: Record<string, string> = {}
-      for (const r of rows) {
-        if (doomedUrls.has(r.url)) continue
-        if (typeof r.url === 'string' && typeof r.file_path === 'string') map[r.url] = r.file_path
-      }
-      registry.value = map
+      await db.execute('DELETE FROM local_img_cache WHERE url = $1', [key])
     } catch {
-      // 登记表读失败：退为「无缓存」行为（每次走网络），不影响显示
-    } finally {
-      loaded.value = true
+      /* 忽略库写入失败 */
     }
+  }
+
+  /** 重置内存登记镜像（旧备份无 prefs 原地重载时调用，避免命中导入前的陈旧镜像） */
+  function reset(): void {
+    registry.value = {}
+    loaded.value = false
+    loadingPromise = null
+    inflight.clear()
   }
 
   /** 解析可渲染地址：命中缓存→asset 地址；未命中→拉取+落盘+登记；失败返 null */
@@ -141,5 +208,5 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
     return task
   }
 
-  return { registry, loaded, loadRegistry, resolve }
+  return { registry, loaded, loadRegistry, resolve, invalidate, reset }
 })

@@ -158,6 +158,7 @@ export interface DeadlineSoonItem {
   orderNo: string
   clientName: string | null
   deadline: string
+  orderTimezone?: string | null
   daysLeft: number
 }
 

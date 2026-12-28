@@ -83,13 +83,19 @@ function cloudCalendar(value: string | null, timezone: string | null | undefined
   return parsed ? { day: format.format(parsed), format } : null
 }
 
+/** 云端日期按订单时区换算 YYYY-MM-DD；无法换算时只保留原始日期前缀作事实展示，不用于倒计时/逾期计算 */
+export function cloudCalendarDay(value: string | null | undefined, timezone: string | null | undefined): string | null {
+  if (!value) return null
+  return cloudCalendar(value, timezone)?.day ?? value.trim().slice(0, 10)
+}
+
 /** 月历、列表共用日期事实。云单无法换算时只显示原始日期，不据此计算剩余日数。 */
 export function orderCalendarDay(o: SchedOrder, value: string | null): string | null {
   if (o.key.startsWith('local-')) {
     const date = parseDate(value)
     return date && dateKey(date)
   }
-  return cloudCalendar(value, o.orderTimezone)?.day ?? value?.trim().slice(0, 10) ?? null
+  return cloudCalendarDay(value, o.orderTimezone)
 }
 
 export function orderDeadlineDay(o: SchedOrder): string | null {
