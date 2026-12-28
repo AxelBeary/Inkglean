@@ -1,4 +1,4 @@
-import { configure, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js/lib/zip-core-native.js'
+import { configure, resetConfiguration, Uint8ArrayReader, ZipReader } from '@zip.js/zip.js/lib/zip-core-native.js'
 import type { FileEntry } from '@zip.js/zip.js'
 
 /** base64 → Uint8Array（分块防栈溢出） */
@@ -137,6 +137,7 @@ async function readOptionalJson(entry: FileEntry | null, budget: { remaining: nu
 /** 替换前预检：只读取已知条目，按实际解压字节共用同一份预算。 */
 export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPANDED_LIMIT): Promise<BackupPreview> {
   let reader: { close(): Promise<void> } | null = null
+  let configured = false
   try {
     const bytes = b64ToBytes(zipB64)
     const entryCount = countZipEntries(bytes)
@@ -144,6 +145,7 @@ export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPAN
       return failedBackupPreview(`备份包条目过多（${entryCount} > ${MAX_BACKUP_ENTRIES}），已拒绝导入`)
     }
     configure({ chunkSize: 1024 })
+    configured = true
     const zipReader = new ZipReader(new Uint8ArrayReader(bytes), { strictness: 'strict', useWebWorkers: false })
     reader = zipReader
     let dbFile: FileEntry | null = null
@@ -190,5 +192,6 @@ export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPAN
     if (reader) {
       try { await reader.close() } catch { /* 忽略关闭异常 */ }
     }
+    if (configured) resetConfiguration()
   }
 }

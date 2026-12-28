@@ -39,8 +39,8 @@ export async function buildPackZip(
 
 /** 先预检目录，再按条目限制流式解压并校验 CRC。 */
 export async function readPackZip(bytes: Uint8Array): Promise<ReadPackZipResult> {
-  const { configure, Uint8ArrayReader, ZipReader } = await import('@zip.js/zip.js/lib/zip-core-native.js')
-  // 每次只给解压器少量压缩数据，限制流取消前的额外工作。
+  const { configure, resetConfiguration, Uint8ArrayReader, ZipReader } = await import('@zip.js/zip.js/lib/zip-core-native.js')
+  // 每次只给解压器少量压缩数据，限制流取消前的额外工作；finally 恢复默认配置，避免拖慢后续写包。
   configure({ chunkSize: 1024 })
   const reader = new ZipReader(new Uint8ArrayReader(bytes), { strictness: 'strict', useWebWorkers: false })
   try {
@@ -93,6 +93,7 @@ export async function readPackZip(bytes: Uint8Array): Promise<ReadPackZipResult>
     return { files, names }
   } finally {
     await reader.close()
+    resetConfiguration()
   }
 }
 
