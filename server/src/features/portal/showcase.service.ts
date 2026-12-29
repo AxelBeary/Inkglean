@@ -101,9 +101,19 @@ export function listPublicShowcase(): ShowcasePublicItem[] {
   const orderedIds = getShowcaseArtistIds()
   if (orderedIds.length === 0) return []
 
-  const artists = artistService.listPublicArtistCards({ orderedIds, limit: SHOWCASE_MAX })
+  const artists = artistService.listPublicArtistCards({ orderedIds, limit: SHOWCASE_MAX, includePreview: false })
   const covers = getCoversByArtist(artists.map(a => a.id))
-  return artists.map((artist, rank) => ({ ...artist, rank, cover: covers.get(artist.id) ?? null }))
+  return artists.map((artist, rank) => ({
+    id: artist.id,
+    subdomain: artist.subdomain,
+    name: artist.name,
+    avatar: artist.avatar,
+    bio: artist.bio,
+    status: artist.status,
+    customLinks: artist.customLinks,
+    rank,
+    cover: covers.get(artist.id) ?? null
+  }))
 }
 
 /** getCoversByArtist 读出的作品行（唯一消费列集） */

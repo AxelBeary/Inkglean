@@ -1,3 +1,4 @@
+import DOMPurify from 'isomorphic-dompurify'
 import db from '../../db/connection.js'
 import type { Artist } from '../../types/entities.js'
 
@@ -8,7 +9,7 @@ import type { Artist } from '../../types/entities.js'
 //   - 仅统计 is_active = 1 的画风；
 //   - multi_style_enabled = 0 时仅统计排序最前的默认启用画风（rn = 1）；
 //   - 仅统计 display_status != 'closed' 的公开尺寸；
-//   - 须知富文本剥离 HTML 标签为纯文本摘要（防 XSS，且截断控长）。
+//   - 须知富文本经 isomorphic-dompurify 真 DOM 解析提取纯文本摘要（与 shared/sanitize.ts 同源，无手写 HTML 正则）。
 // ============================================
 
 export interface ArtistPeekPriceSummary {
@@ -37,26 +38,44 @@ interface RuleRow {
 
 const MAX_STYLE_NAMES = 4
 const MAX_NOTICE_CHARS = 140
+const BLOCK_SEPARATOR_TAGS = new Set(['P', 'DIV', 'LI', 'BR', 'HR', 'TR', 'BLOCKQUOTE', 'PRE', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6'])
 
-/** 将富文本须知安全剥离为纯文本摘要（单行折叠、截断至 maxLen） */
+/** 遍历已由 DOMPurify 清洗后的 DOM 树提取纯文本，块级元素与 <br> 自动补空格防粘连 */
+function collectNodeText(node: Node, chunks: string[]): void {
+  if (node.nodeType === 3) {
+    if (node.nodeValue) chunks.push(node.nodeValue)
+    return
+  }
+  if (node.nodeType !== 1) return
+  const tag = (node as Element).tagName?.toUpperCase() ?? ''
+  const isBlock = BLOCK_SEPARATOR_TAGS.has(tag)
+  if (isBlock) chunks.push(' ')
+  for (const child of Array.from(node.childNodes)) {
+    collectNodeText(child, chunks)
+  }
+  if (isBlock) chunks.push(' ')
+}
+
+/** 将富文本须知经 DOMPurify 安全提取为纯文本摘要（单行折叠、按 Unicode 码点截断至 maxLen） */
 export function stripHtmlToSummary(html: string | null | undefined, maxLen = MAX_NOTICE_CHARS): string | null {
   if (!html) return null
-  const plain = html
-    .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<br\s*\/?>/gi, ' ')
-    .replace(/<\/(?:p|div|li|h[1-6]|tr)>/gi, ' ')
-    .replace(/<[^>]*>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .replace(/&amp;/gi, '&')
-    .replace(/&lt;/gi, '<')
-    .replace(/&gt;/gi, '>')
-    .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
-    .replace(/\s+/g, ' ')
-    .trim()
+  const dom = DOMPurify.sanitize(html, {
+    ALLOWED_TAGS: ['p', 'div', 'li', 'br', 'hr', 'tr', 'blockquote', 'pre', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6'],
+    ALLOWED_ATTR: [],
+    ALLOW_DATA_ATTR: false,
+    RETURN_DOM: true
+  })
+  const chunks: string[] = []
+  if (dom) {
+    for (const child of Array.from(dom.childNodes)) {
+      collectNodeText(child, chunks)
+    }
+  }
+  const plain = chunks.join('').replace(/\u00a0/g, ' ').replace(/\s+/g, ' ').trim()
   if (!plain) return null
-  if (plain.length <= maxLen) return plain
-  return `${plain.slice(0, maxLen).trimEnd()}…`
+  const chars = Array.from(plain)
+  if (chars.length <= maxLen) return plain
+  return `${chars.slice(0, maxLen).join('').trimEnd()}…`
 }
 
 /**

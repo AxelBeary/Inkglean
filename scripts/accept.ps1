@@ -302,7 +302,7 @@ if ($parallelGates.Count -gt 0) {
   $parallelGates | ForEach-Object -Parallel $gateBlock -ThrottleLimit $MaxParallel | ForEach-Object { $byId[$_.id] = $_ }
 }
 if ($serialGates.Count -gt 0) {
-  Write-Host "串行段：$($serialGates.Count) 道 E2E 门禁（单服务器/单库，禁止并行）" -ForegroundColor DarkGray
+  Write-Host "串行段：$($serialGates.Count) 道后置门禁（依赖 web build 产物 / 单服务器 E2E，禁止并行）" -ForegroundColor DarkGray
   $serialGates | ForEach-Object -Parallel $gateBlock -ThrottleLimit 1 | ForEach-Object { $byId[$_.id] = $_ }
 }
 

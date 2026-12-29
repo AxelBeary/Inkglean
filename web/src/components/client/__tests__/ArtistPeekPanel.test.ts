@@ -209,16 +209,22 @@ describe('内容契约', () => {
     minimal.unmount()
   })
 
-  it('W3-2：单一价格不显示区间破折号，英文语境走 CN¥ 货币符号', () => {
-    document.documentElement.lang = 'en'
+  it('W3-2：单一价格不显示区间破折号，且打开状态下切换语言实时同步货币符号', async () => {
+    document.documentElement.lang = 'zh-CN'
+    const i18n = realI18n('zh-CN')
     const singlePrice: ArtistListItem = {
       ...ARTIST,
       priceSummary: { minPrice: 260, maxPrice: 260, styleNames: ['Flat color'], sizeCount: 1 }
     }
     const w = mount(ArtistPeekPanel, {
       props: { artist: singlePrice, artworks: [] },
-      global: { plugins: [realI18n('en')] }
+      global: { plugins: [i18n] }
     })
+    expect(w.find('.peek-price-range').text()).toBe('¥260')
+
+    document.documentElement.lang = 'en'
+    i18n.global.locale.value = 'en'
+    await w.vm.$nextTick()
     expect(w.find('.peek-price-range').text()).toBe('CN¥260')
     expect(w.find('.peek-price-count').text()).toBe('Open options: 1')
     w.unmount()

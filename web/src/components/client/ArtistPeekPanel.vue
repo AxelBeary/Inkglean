@@ -129,7 +129,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ (e: 'close'): void; (e: 'go', subdomain: string, workId?: number): void }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const panelRef = ref<HTMLElement | null>(null)
 const closeRef = ref<HTMLButtonElement | null>(null)
 const titleId = 'artist-peek-title'
@@ -142,6 +142,7 @@ const brokenWorks = reactive(new Set<number>())
 
 const hasPreviewMeta = computed(() => Boolean(props.artist.priceSummary || props.artist.noticeSummary))
 const priceRangeLabel = computed(() => {
+  void locale.value
   const summary = props.artist.priceSummary
   if (!summary) return ''
   const minText = formatYuanValue(summary.minPrice)

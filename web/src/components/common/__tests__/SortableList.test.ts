@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { defineComponent, nextTick, ref } from 'vue'
 import { mount } from '@vue/test-utils'
 import Sortable from 'sortablejs'
 import type { Options, SortableEvent } from 'sortablejs'
@@ -123,5 +124,90 @@ describe('SortableList（替代 vuedraggable 的轻量 SortableJS 封装）', ()
     await w.setProps({ disabled: true })
     expect(mockOption).toHaveBeenCalledWith('disabled', true)
     w.unmount()
+  })
+
+  it('P0 回归：真实双向 v-model 下拖拽（0→1 / 1→2）与原地松手（0→0 / 2→2）后再删增条目，DOM 与 VDOM 保持严格同步', async () => {
+    const makeHost = () => {
+      const list = ref<Row[]>([
+        { id: 1, label: 'A' },
+        { id: 2, label: 'B' },
+        { id: 3, label: 'C' }
+      ])
+      const Host = defineComponent({
+        components: { SortableList },
+        setup() {
+          return { list }
+        },
+        template: `
+          <SortableList v-model="list" item-key="id">
+            <template #item="{ element }">
+              <div class="row" :data-id="element.id">{{ element.label }}</div>
+            </template>
+          </SortableList>
+        `
+      })
+      const w = mount(Host)
+      const container = w.element as HTMLElement
+      const labels = () => Array.from(container.children).map((el) => el.textContent?.trim())
+      const simulateDrag = async (fromIdx: number, toIdx: number) => {
+        const item = container.children[fromIdx] as HTMLElement
+        capturedOptions?.onStart?.({ from: container, item, oldIndex: fromIdx } as unknown as SortableEvent)
+        if (fromIdx !== toIdx) {
+          // 模拟 SortableJS 在真实 DOM 中将 item 挪到 toIdx
+          container.removeChild(item)
+          const refEl = container.children[toIdx] ?? null
+          container.insertBefore(item, refEl)
+        }
+        capturedOptions?.onEnd?.({ from: container, item, oldIndex: fromIdx, newIndex: toIdx } as unknown as SortableEvent)
+        await nextTick()
+      }
+      return { w, list, labels, simulateDrag }
+    }
+
+    // 场景 1：0 → 1 后删除原第 0 项 A，不得残留僵尸节点
+    {
+      const { w, list, labels, simulateDrag } = makeHost()
+      await simulateDrag(0, 1)
+      expect(labels()).toEqual(['B', 'A', 'C'])
+      list.value = list.value.filter((x) => x.id !== 1)
+      await nextTick()
+      expect(labels()).toEqual(['B', 'C'])
+      w.unmount()
+    }
+
+    // 场景 2：1 → 2 后删除原第 1 项 B，不得残留僵尸节点
+    {
+      const { w, list, labels, simulateDrag } = makeHost()
+      await simulateDrag(1, 2)
+      expect(labels()).toEqual(['A', 'C', 'B'])
+      list.value = list.value.filter((x) => x.id !== 2)
+      await nextTick()
+      expect(labels()).toEqual(['A', 'C'])
+      w.unmount()
+    }
+
+    // 场景 3：原地松手（0 → 0）后删除邻项 B，不得连带误删 A
+    {
+      const { w, list, labels, simulateDrag } = makeHost()
+      await simulateDrag(0, 0)
+      expect(labels()).toEqual(['A', 'B', 'C'])
+      list.value = list.value.filter((x) => x.id !== 2)
+      await nextTick()
+      expect(labels()).toEqual(['A', 'C'])
+      w.unmount()
+    }
+
+    // 场景 4：末项原地松手（2 → 2）后新增 D 再删 C，位置与删除均须准确
+    {
+      const { w, list, labels, simulateDrag } = makeHost()
+      await simulateDrag(2, 2)
+      list.value = [...list.value, { id: 4, label: 'D' }]
+      await nextTick()
+      expect(labels()).toEqual(['A', 'B', 'C', 'D'])
+      list.value = list.value.filter((x) => x.id !== 3)
+      await nextTick()
+      expect(labels()).toEqual(['A', 'B', 'D'])
+      w.unmount()
+    }
   })
 })

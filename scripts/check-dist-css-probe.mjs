@@ -33,10 +33,16 @@ if (!fs.existsSync(indexHtmlPath)) {
 }
 
 const indexHtml = fs.readFileSync(indexHtmlPath, 'utf8')
-const entryCssHrefs = [...indexHtml.matchAll(/<link\b[^>]*rel=["']stylesheet["'][^>]*href=["']([^"']+\.css)["'][^>]*>/gi)]
+const entryCssHrefs = [...indexHtml.matchAll(/<link\b([^>]*)>/gi)]
   .map((m) => m[1])
-const entryJsSrcs = [...indexHtml.matchAll(/<script\b[^>]*type=["']module["'][^>]*src=["']([^"']+\.js)["'][^>]*>/gi)]
+  .filter((attrs) => /\brel=["']stylesheet["']/i.test(attrs))
+  .map((attrs) => attrs.match(/\bhref=["']([^"']+\.css)["']/i)?.[1])
+  .filter(Boolean)
+const entryJsSrcs = [...indexHtml.matchAll(/<script\b([^>]*)>/gi)]
   .map((m) => m[1])
+  .filter((attrs) => /\btype=["']module["']/i.test(attrs))
+  .map((attrs) => attrs.match(/\bsrc=["']([^"']+\.js)["']/i)?.[1])
+  .filter(Boolean)
 
 if (entryCssHrefs.length === 0) {
   errors.push('index.html 未引用任何入口 CSS 文件')
@@ -90,7 +96,9 @@ let foundReducedMotion = false
 
 const unscopedMoteRe = /(?:^|[},;\s])\.food-mote\s*\{([^}]+)\}/g
 const keyframesRe = /@keyframes\s+food-mote-drift\s*\{/
-const reducedMotionRe = /prefers-reduced-motion\s*:\s*reduce[\s\S]*?\.food-mote/
+// 严格限定在单个 @media (prefers-reduced-motion: reduce) { ... } 块内命中 .food-mote 降级（禁止跨块误匹配）
+const reducedMotionRe =
+  /@media\s*\(\s*prefers-reduced-motion\s*:\s*reduce\s*\)\s*\{(?:[^{}]|\{[^{}]*\})*\.food-mote\b[^{]*\{[^}]*(?:animation\s*:\s*none|opacity\s*:\s*0)/i
 
 for (const file of cssFiles) {
   const content = fs.readFileSync(file, 'utf8')
@@ -114,7 +122,7 @@ if (!foundKeyframes) {
   errors.push('产物 CSS 缺少 @keyframes food-mote-drift 关键帧定义')
 }
 if (!foundReducedMotion) {
-  errors.push('产物 CSS 缺少 .food-mote 的 prefers-reduced-motion:reduce 降级规则')
+  errors.push('产物 CSS 缺少位于 @media (prefers-reduced-motion: reduce) 块内的 .food-mote 降级规则')
 }
 
 if (errors.length > 0) {

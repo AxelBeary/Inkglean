@@ -160,11 +160,17 @@ describe('W3-2 公开画师预览聚合（listPublicArtistCards / GET /api/artis
     expect(list.map(a => a.subdomain)).toEqual(['vis1'])
   })
 
-  it('stripHtmlToSummary 剥离标签并按上限截断', () => {
+  it('stripHtmlToSummary 经 DOMPurify 剥离标签、防止双重反转义并按码点安全截断', () => {
     expect(stripHtmlToSummary('<p>  </p>')).toBeNull()
     expect(stripHtmlToSummary('<div>第一行<br/>第二行</div>')).toBe('第一行 第二行')
+    expect(stripHtmlToSummary('<script>alert(1)</script ><p>正文</p>')).toBe('正文')
+    expect(stripHtmlToSummary('<script>unclosed_xss')).toBeNull()
+    expect(stripHtmlToSummary('<p>&amp;lt;b&amp;gt;不二次解码</p>')).toBe('&lt;b&gt;不二次解码')
     const longText = '<p>' + '约'.repeat(200) + '</p>'
     const trimmed = stripHtmlToSummary(longText, 20)
     expect(trimmed).toBe('约'.repeat(20) + '…')
+    // Emoji 代理对不被拦腰截断（不产生孤立代理码元）
+    const emojiTrimmed = stripHtmlToSummary('<p>🎨🖌️✨🖋️🌟</p>', 3)
+    expect(emojiTrimmed).toBe('🎨🖌️…')
   })
 })

@@ -458,16 +458,16 @@ async function main() {
   console.log(bold('[1/4] 检查你的电脑环境'))
 
   const nodeMajor = Number(process.versions.node.split('.')[0])
-  // 支持 Node 24~26（better-sqlite3 v13 与 sharp 均提供预编译二进制）；
-  // 推荐 Node 26 Active LTS（支持至 2029-04，与 Docker 生产环境一致）；超出范围时有编译工具的老手放行
+  // 与 package.json engines.node (>=26 <27) 保持一致：要求 Node 26 Active LTS（支持至 2029-04）；
+  // 高于 26 时若检测到编译工具允许老手继续尝试
   const NODE26_URL = 'https://nodejs.org/dist/latest-v26.x/'
-  if (nodeMajor < 24) {
-    fail(`当前 Node.js 版本是 ${process.versions.node}，过旧（推荐 Node.js 26 LTS）`)
+  if (nodeMajor < 26) {
+    fail(`当前 Node.js 版本是 ${process.versions.node}，低于要求的 Node.js 26 LTS`)
     console.log(`  已经帮你打开了推荐版本的下载页面：${NODE26_URL}`)
     if (IS_WIN) {
       console.log('  提示：如果只想在 Windows 运行服务端且不想装 Node.js，也可直接下载 GitHub Releases 里的独立 EXE。')
     }
-    console.log('  请下载安装后重新运行本脚本。')
+    console.log('  请下载安装 Node.js 26 LTS 后重新运行本脚本。')
     openUrl(NODE26_URL)
     process.exit(1)
   }
@@ -491,8 +491,6 @@ async function main() {
       openUrl(NODE26_URL)
       process.exit(1)
     }
-  } else if (nodeMajor < 26) {
-    warn(`你的 Node.js 是 ${process.versions.node}，可继续安装，建议升级到 Node 26 LTS（与 Docker 生产环境一致）`)
   }
   ok(`Node.js ${process.versions.node}`)
 
