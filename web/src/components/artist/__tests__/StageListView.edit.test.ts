@@ -7,21 +7,6 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key })
 }))
 
-vi.mock('vuedraggable', () => ({
-  default: {
-    name: 'draggable',
-    props: ['modelValue', 'itemKey', 'handle'],
-    emits: ['update:modelValue', 'end'],
-    setup(props: { modelValue: unknown[] }, { slots }: { slots: Record<string, unknown> }) {
-      return () => {
-        const items = props.modelValue || []
-        const itemSlot = slots.item as ((p: { element: unknown; index: number }) => unknown) | undefined
-        return items.map((item, index) => (itemSlot ? itemSlot({ element: item, index }) : null))
-      }
-    }
-  }
-}))
-
 const STUBS = {
   'el-input': {
     props: ['modelValue'],

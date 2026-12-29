@@ -30,7 +30,7 @@
            刷新期间保留旧数据渲染，新数据到达后原子替换，避免点操作后整块闪没 -->
       <HySkeleton v-if="loading && queue.length === 0" count="6" />
       <div class="queue-container" v-if="!loading || queue.length > 0">
-        <draggable
+        <SortableList
           v-model="queueModel"
           item-key="id"
           handle=".drag-handle"
@@ -146,7 +146,7 @@
               />
             </div>
           </template>
-        </draggable>
+        </SortableList>
 
         <InkEmpty v-if="!loading && queue.length === 0" :title="$t('queue.empty')" />
       </div>
@@ -265,7 +265,7 @@
 import { ref, computed, onMounted } from 'vue'
 import type { PropType } from 'vue'
 import { useRouter } from 'vue-router'
-import draggable from 'vuedraggable'
+import SortableList from '../../common/SortableList.vue'
 import { artistApi } from '../../../api/index'
 import type { ApiError } from '../../../api/index'
 import type { WorkflowStageDTO } from '../../../api/types'

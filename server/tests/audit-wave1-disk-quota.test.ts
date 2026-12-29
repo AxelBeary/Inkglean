@@ -214,8 +214,12 @@ describe('GHSA-6pf3 闸③：reference_uploads 未绑定行 TTL（先删行 → 
     await flushStartupGc()
 
     expect(countUploads(rel)).toBe(0)
-    expect(existsSync(join(UPLOAD_DIR, rel))).toBe(false)
-    expect(inRecycleBin(rel)).toBe(true)
+    // gcUploads() 内部使用 async fs/promises，并行高负载下单次 setImmediate 仅保证启动而不保证 I/O 落盘；
+    // 用 vi.waitFor 轮询等待异步回收完成（不改变断言严格度）。
+    await vi.waitFor(() => {
+      expect(existsSync(join(UPLOAD_DIR, rel))).toBe(false)
+      expect(inRecycleBin(rel)).toBe(true)
+    }, { timeout: 2000 })
   })
 
   it('TC-W1-04: 已绑定订单的行不删——即使远超窗，文件也保留（订单归属凭据不销毁）', async () => {

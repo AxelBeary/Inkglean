@@ -11,26 +11,6 @@ vi.mock('vue-i18n', () => ({
   })
 }))
 
-// draggable stub：正确渲染 scoped slot #item（chip 位于其中）
-vi.mock('vuedraggable', () => ({
-  default: {
-    name: 'draggable',
-    // inheritAttrs:false 消除父级传 class="size-row-list"/"style-grid" 到 fragment root 的 Vue warn
-    inheritAttrs: false,
-    props: ['modelValue', 'itemKey', 'handle', 'ghostClass'],
-    emits: ['update:modelValue', 'end'],
-    setup(props: { modelValue: unknown[] }, { slots }: { slots: Record<string, unknown> }) {
-      return () => {
-        const items = props.modelValue || []
-        return items.map((item: unknown, index: number) => {
-          const itemSlot = slots.item as ((p: { element: unknown; index: number }) => unknown) | undefined
-          return itemSlot ? itemSlot({ element: item, index }) : null
-        })
-      }
-    }
-  }
-}))
-
 const EP_STUBS = {
   'el-card': { template: '<div class="el-card-stub"><slot name="header" /><slot /></div>' },
   'el-image': { template: '<div class="el-image-stub" />' },

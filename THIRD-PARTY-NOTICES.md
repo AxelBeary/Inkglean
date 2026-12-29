@@ -59,7 +59,7 @@
 | pinia | MIT |
 | dompurify | Apache-2.0 / MPL-2.0 双许可 |
 | simple-icons | CC0-1.0 |
-| vuedraggable | MIT |
+| sortablejs | MIT |
 | chart.js | MIT |
 | tesseract.js | Apache-2.0 |
 | @sentry/vue | MIT |

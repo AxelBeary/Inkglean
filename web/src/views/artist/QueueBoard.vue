@@ -237,7 +237,7 @@ async function undoReorder() {
 
 /**
  * P1-2: 拖拽结束 — 发送完整排序后的 ID 数组
- * vuedraggable 已就地移动数组，直接把新顺序的 ID 列表发给后端
+ * SortableList 已先同步发出 update:modelValue 更新数组，直接把新顺序的 ID 列表发给后端
  */
 async function onDragEnd(evt: { oldIndex?: number; newIndex?: number }) {
   const { oldIndex, newIndex } = evt

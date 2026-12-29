@@ -12,7 +12,7 @@
       </button>
       <span v-if="!focusedSpeechId" class="speech-vars-hint">{{ $t('workflow.speechVarNoFocus') }}</span>
     </div>
-    <draggable v-model="localStages" item-key="id" handle=".drag-handle" @end="onDragEnd">
+    <SortableList v-model="localStages" item-key="id" handle=".drag-handle" :disabled="readonly" @end="onDragEnd">
       <template #item="{ element: s, index }">
         <div class="stage-item">
           <div class="stage-row" :class="{ 'is-final': s.isFinal }">
@@ -66,7 +66,7 @@
             <!-- 收款区（固定宽度，右对齐） -->
             <div class="stage-pay">
               <span v-if="s.takesPayment" class="pay-badge" :class="{ auto: s.isFinal }">
-                {{ s.isFinal ? $t('workflow.auto') : (s.basisPoints / 100).toFixed(1).replace(/\.0$/, '') + '%' }}
+                {{ s.isFinal ? $t('workflow.auto') : ((s.basisPoints ?? 0) / 100).toFixed(1).replace(/\.0$/, '') + '%' }}
               </span>
               <span v-else class="pay-badge ghost">—</span>
               <el-switch
@@ -80,7 +80,7 @@
             <div class="stage-actions">
               <el-popconfirm
                 v-if="!s.isFinal && !readonly"
-                :title="s.takesPayment ? $t('workflow.deletePayHint', { pct: (s.basisPoints / 100).toFixed(1).replace(/\.0$/, '') }) : $t('workflow.deleteHint')"
+                :title="s.takesPayment ? $t('workflow.deletePayHint', { pct: ((s.basisPoints ?? 0) / 100).toFixed(1).replace(/\.0$/, '') }) : $t('workflow.deleteHint')"
                 @confirm="$emit('delete', s.id)"
               >
                 <template #reference>
@@ -137,7 +137,7 @@
           </div>
         </div>
       </template>
-    </draggable>
+    </SortableList>
 
     <!-- 添加 -->
     <div v-if="!readonly" class="add-row">
@@ -153,7 +153,7 @@
 <script setup lang="ts">
 import { ref, computed, watch, nextTick } from 'vue'
 import type { PropType } from 'vue'
-import draggable from 'vuedraggable'
+import SortableList from '../common/SortableList.vue'
 
 /** 流程节点行（父级 stages 消费子集） */
 interface StageRow {

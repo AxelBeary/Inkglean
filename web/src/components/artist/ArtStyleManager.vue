@@ -18,7 +18,7 @@
     <!-- v0.35 补漏 A3: 画风卡片拖拽排序（flex class 放 draggable 自身——v0.26 教训） -->
     <!-- F-09 拆分（施工员戊）：卡片内部（卡头/尺寸区/加购项池）原样搬入 StyleCard，
          本组件仍是唯一状态与写路径持有者（load/M-12 序号守卫、L-13 排序在途锁、dragPayload、CRUD 全在父级） -->
-    <draggable
+    <SortableList
       v-if="styles.length"
       v-model="styles"
       item-key="id"
@@ -66,7 +66,7 @@
           @pool-drop="(ev: DragEvent) => onDropToPool(style, ev)"
         />
       </template>
-    </draggable>
+    </SortableList>
     <!-- 812-B B7: 无画风空态引导 + 直达既有创建入口 -->
     <el-empty v-else-if="!loading" :description="$t('styleManage.styleEmpty')" :image-size="80">
       <div class="style-empty-guide">
@@ -108,7 +108,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import draggable from 'vuedraggable'
+import SortableList from '../common/SortableList.vue'
 import { artistApi } from '../../api/index'
 import type { AddonTemplate } from '../../api/types'
 import { ElMessage, ElMessageBox } from 'element-plus'
