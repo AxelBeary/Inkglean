@@ -16,6 +16,8 @@ export default defineConfig({
     // 旧写法等于没封顶 → 回到 ~27 fork，28 核 Windows 上门禁必红（实测 186/188 文件、1303/1308 用例，
     // 单个 worker 进程被系统回收）。顶层 maxWorkers 是 Vitest 4 的等价口径。
     maxWorkers: 8,
+    // Node 25+/26 内置 Web Storage getter 未传 --localstorage-file 时返回 undefined，会遮蔽 happy-dom；交回 happy-dom 接管。
+    execArgv: Number(process.versions.node.split('.')[0]) >= 25 ? ['--no-webstorage'] : [],
     setupFiles: ['src/test-setup.ts']
   }
 })

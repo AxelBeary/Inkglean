@@ -24,13 +24,13 @@ jobs:
   build-server-exe:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 1
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@v7
         with:
-          node-version: '22'
+          node-version: '26'
           cache: 'npm'
           cache-dependency-path: |
             shared/package-lock.json
@@ -95,7 +95,7 @@ jobs:
           Get-FileHash $exe.FullName -Algorithm SHA256 | Format-List
 
       - name: 上传未签名 EXE
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@v7
         with:
           name: inkglean-server-unsigned
           path: ${{ runner.temp }}/server-build/Inkglean-Windows-Server-x64-*.exe

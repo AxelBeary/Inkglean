@@ -102,7 +102,7 @@ body:
     attributes:
       label: Node.js 版本（可选）
       description: 终端执行 node -v 查看；没装过就写"没装"。
-      placeholder: 例如 v22.23.2
+      placeholder: 例如 v26.15.1
     validations:
       required: false
   - type: dropdown

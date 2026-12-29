@@ -14,9 +14,10 @@ where node >nul 2>nul
 if not errorlevel 1 goto run
 
 echo.
-echo [Node.js missing] Install Node.js 22, then run this file again.
-echo Download the node-v22 Windows x64 MSI and follow its installer.
-start "" "https://nodejs.org/dist/latest-v22.x/"
+echo [Node.js missing] Install Node.js 26 LTS, then run this file again.
+echo Download the node-v26 Windows x64 MSI and follow its installer.
+echo (Tip: For Windows without Node.js, you can also use the standalone Windows Server EXE from Releases.)
+start "" "https://nodejs.org/dist/latest-v26.x/"
 echo.
 pause
 exit /b 1

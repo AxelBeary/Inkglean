@@ -53,7 +53,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
 
       # 镜像名必须全小写（首跑实测：ghcr.io/AxelBeary/... → "repository name must be lowercase"）。
       # 用 bash 的 ${VAR,,} 转小写再写进 GITHUB_ENV，后面所有步骤共享 $IMAGE。
@@ -99,7 +99,7 @@ jobs:
           TAG_ARGS="-t ${IMAGE}:sha-${GITHUB_SHA::7} -t ${IMAGE}:latest"
           if [ -n "$VERSION_TAG" ]; then TAG_ARGS="$TAG_ARGS -t ${IMAGE}:$VERSION_TAG"; fi
           # 每次都拉最新基础镜像（2026-12-05 漏洞扫描批）：不 --pull 就会复用 runner 缓存里
-          # 几个月前的 node:22-slim，把它的 Debian CVE 一起烤进发行镜像（实测 11-18 镜像 126 条里 79 条来自旧 base）
+          # 几个月前的 node:26-slim，把它的 Debian CVE 一起烤进发行镜像（实测 11-18 镜像 126 条里 79 条来自旧 base）
           docker buildx build \
             --builder ci-builder \
             --pull \

@@ -5,7 +5,7 @@
   "author": "AxelBeary",
   "license": "AGPL-3.0-only",
   "engines": {
-    "node": ">=22 <=26"
+    "node": ">=26 <27"
   },
   "type": "module",
   "scripts": {

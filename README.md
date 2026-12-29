@@ -55,7 +55,7 @@
 
 ### 方式一：一键安装（推荐，全平台）
 
-需要先装好 [Node.js](https://nodejs.org) **22~26 版**（推荐 22 版，与 Docker 生产环境一致；下载地址 https://nodejs.org/dist/latest-v22.x/，选 x64 的 .msi/.pkg 一路下一步即可）。
+需要先装好 [Node.js](https://nodejs.org) **26 LTS**（与 Docker 生产环境一致，支持至 2029-04；下载地址 https://nodejs.org/dist/latest-v26.x/，选 x64 的 .msi/.pkg 一路下一步即可；Windows 免装 Node 也可直接下载 Release 里的独立服务端 EXE）。
 
 - **Windows**：双击仓库里的 `install.bat`
 - **Linux / macOS**：终端里执行 `node install.mjs`
@@ -74,7 +74,7 @@ cp .env.example .env
 # 默认 NODE_ENV=production、AUTH_DEV_MODE=false；开发本地调试按需改
 
 docker compose up -d
-# 访问：统一走 Caddy（80/443）；v0.42 起 compose 默认不把 3000 映射到宿主机，仅 expose（容器内自检：docker compose exec -T web node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>r.text()).then(console.log).catch(()=>process.exit(1))"，镜像 node:22-slim 无 curl）
+# 访问：统一走 Caddy（80/443）；v0.42 起 compose 默认不把 3000 映射到宿主机，仅 expose（容器内自检：docker compose exec -T web node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>r.text()).then(console.log).catch(()=>process.exit(1))"，镜像 node:26-slim 无 curl）
 ```
 
 ### 方式三：本地开发

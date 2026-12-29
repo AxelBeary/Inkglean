@@ -3,7 +3,7 @@
 # ============================================
 
 # ─── Stage 1: 构建前端 ───
-FROM node:22-slim AS frontend-build
+FROM node:26-slim AS frontend-build
 WORKDIR /app/web
 # 仅前端构建阶段。旧上限 896 MiB 已会触发 V8 堆耗尽，可用构建参数覆盖。
 # 小内存服务器优先拉取预构建镜像，见 docs/运维手册-日常与故障.md。
@@ -26,7 +26,7 @@ RUN npm run build && touch /tmp/.frontend-done
 #   npx tsx 起服 → 50 个进程 / cgroup current 211.9MB / anon 187.8MB
 #   node dist/index.js → 27 个进程 / cgroup current 170.6MB / anon 152.2MB
 # 省下的 41MB 全来自 npm exec 包装（81MB 进程）与 tsx loader（57MB 进程）——纯启动开销。
-FROM node:22-slim AS server-build
+FROM node:26-slim AS server-build
 WORKDIR /app/server
 # ⚠️ 串行化护栏（2026-12-03 实测踩到）：buildkit 会并行调度互不依赖的阶段。
 # 没有这一行时，本阶段的 npm ci + tsc 会与 Stage 1 的 vite build 同时跑（实测日志里
@@ -35,8 +35,8 @@ WORKDIR /app/server
 COPY --from=frontend-build /tmp/.frontend-done /tmp/.frontend-done
 COPY server/package.json server/package-lock.json* ./
 # 这里要装 devDeps（typescript），所以不能 --omit=dev；
-# better-sqlite3@13 自带 8 平台 prebuilds（gypfile: false），但 node:22-slim 内置 npm 10 仍会因 binding.gyp 触发 node-gyp rebuild，
-# 加 --ignore-scripts 直接使用随包预编译产物并收窄构建期供应链攻击面。
+# better-sqlite3@13 自带 8 平台 prebuilds（gypfile: false），加 --ignore-scripts
+# 直接使用随包预编译产物并收窄构建期供应链攻击面。
 RUN npm ci --no-audit --no-fund --ignore-scripts
 COPY server/ ./
 # 一次编译整个 server（src + scripts），输出 build/src 与 build/scripts 同级。
@@ -48,7 +48,7 @@ COPY server/ ./
 RUN npx tsc -p tsconfig.build.json --outDir build
 
 # ─── Stage 3: 生产运行 ───
-FROM node:22-slim
+FROM node:26-slim
 WORKDIR /app
 
 # ⚠️ 小内存机顺序纪律：把前端产物**先**拷进来，再装后端依赖。
