@@ -21,7 +21,8 @@
     "preview": "vite preview",
     "test:web": "vitest run",
     "typecheck": "vue-tsc --noEmit && tsc -p tsconfig.scripts.json --noEmit",
-    "check:i18n": "tsx scripts/check-i18n.ts"
+    "check:i18n": "tsx scripts/check-i18n.ts",
+    "check:dist-css": "node ../scripts/check-dist-css-probe.mjs ./dist"
   },
   "dependencies": {
     "@element-plus/icons-vue": "^2.3.1",

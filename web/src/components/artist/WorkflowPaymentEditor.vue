@@ -186,10 +186,10 @@ const api = computed<EditorApi>(() => {
   if (props.mode === 'template') {
     return {
       get: () => adminApi.getDefaultWorkflow().then(mapTemplateRows),
-      add: (_d: { name: string }) => Promise.reject(new Error('模板不支持添加')),
-      update: (_id: number, _d: Record<string, unknown>) => Promise.reject(new Error('模板不支持编辑')),
-      del: (_id: number) => Promise.reject(new Error('模板不支持删除')),
-      reorder: (_ids: number[]) => Promise.reject(new Error('模板不支持排序')),
+      add: (_d: { name: string }) => Promise.reject(new Error(t('workflow.templateNoAdd'))),
+      update: (_id: number, _d: Record<string, unknown>) => Promise.reject(new Error(t('workflow.templateNoEdit'))),
+      del: (_id: number) => Promise.reject(new Error(t('workflow.templateNoDelete'))),
+      reorder: (_ids: number[]) => Promise.reject(new Error(t('workflow.templateNoReorder'))),
       save: saveTemplatePayment
     }
   }
@@ -197,10 +197,10 @@ const api = computed<EditorApi>(() => {
     // 仅 get/save 供 load()/savePayment 复用；结构操作走 handler 的本地分支
     return {
       get: () => adminApi.getDefaultWorkflow().then(mapTemplateRows),
-      add: (_d: { name: string }) => Promise.reject(new Error('管理员默认模板走本地编辑')),
-      update: (_id: number, _d: Record<string, unknown>) => Promise.reject(new Error('管理员默认模板走本地编辑')),
-      del: (_id: number) => Promise.reject(new Error('管理员默认模板走本地编辑')),
-      reorder: (_ids: number[]) => Promise.reject(new Error('管理员默认模板走本地编辑')),
+      add: (_d: { name: string }) => Promise.reject(new Error(t('workflow.adminTemplateLocalOnly'))),
+      update: (_id: number, _d: Record<string, unknown>) => Promise.reject(new Error(t('workflow.adminTemplateLocalOnly'))),
+      del: (_id: number) => Promise.reject(new Error(t('workflow.adminTemplateLocalOnly'))),
+      reorder: (_ids: number[]) => Promise.reject(new Error(t('workflow.adminTemplateLocalOnly'))),
       save: saveTemplatePayment
     }
   }

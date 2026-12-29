@@ -97,7 +97,7 @@
         <div class="wm-preview">
           <h4 class="wm-preview-title">{{ $t('watermark.preview') }}</h4>
           <div v-if="previewDataUrl" class="wm-preview-body">
-            <img :src="previewDataUrl" alt="watermarked preview" />
+            <img :src="previewDataUrl" :alt="$t('watermark.previewAlt')" />
           </div>
           <p v-else class="wm-empty">{{ $t('watermark.noImage') }}</p>
         </div>

@@ -635,6 +635,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     passkeyRenameFailed: '设备名保存失败，请重试',
     passkeyDeleteFailed: '删除 Passkey 失败，请重试',
     totpRebindFailed: 'TOTP 重绑失败，请重试',
+    totpQrAlt: '动态口令二维码',
     // oimimo 吸纳批一：日历订阅（ICS）——手机日历同步排期与截稿日
     feedSection: '日历订阅',
     feedTitle: '同步到手机日历',
@@ -909,6 +910,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     exporting: '导出中…',
     noImage: '请先选择图片',
     preview: '预览',
+    previewAlt: '水印效果图预览',
     renderError: '图片合成失败，请换一张图片重试',
     fileTypeError: '请选择图片文件（LOGO 需 PNG）',
     fileTooBig: '图片超过 {mb}MB 限制，可能撑爆画布，请换小图重试', // F0305
@@ -2857,6 +2859,11 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     reorderLabel: '调整节点顺序', moveUp: '上移节点', moveDown: '下移节点', deleteStage: '删除节点', dragSort: '拖拽排序',
     reset: '恢复默认模板', resetConfirm: '确定恢复默认模板？你当前的所有自定义节点和比例将被覆盖，此操作无法撤销。', resetDone: '已恢复默认模板',
     descPlaceholder: '点击添加说明',
+    templateNoAdd: '模板不支持添加',
+    templateNoEdit: '模板不支持编辑',
+    templateNoDelete: '模板不支持删除',
+    templateNoReorder: '模板不支持排序',
+    adminTemplateLocalOnly: '管理员默认模板走本地编辑',
     // plan-node-speech：节点话术（{客户名}等为后端变量契约，中英文界面均保持中文原文）
     // Bug 1: 花括号会被 vue-i18n 当 ICU 占位符解析（中文非合法标识符→崩溃），用 {'{'} 字面量转义
     speechLabel: '话术', speechPlaceholder: "{'{'}客户名{'}'}，你的订单已{'{'}节点名{'}'}。",
@@ -2969,6 +2976,7 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
     totpRegenerate: '重新生成二维码', totpRegenerateHint: '重新生成会使旧二维码立即失效，画师需重新扫码',
     // F0189（B6）: 打开弹窗不再自动换绑——生成改为显式确认触发，两键分别承载首产按钮与副作用警示文案
     totpGenerate: '生成二维码',
+    totpQrAlt: '动态口令二维码',
     totpGenConfirm: '生成新二维码会覆盖「{name}」现有的动态口令密钥：旧绑定立即失效，画师当前全部登录会话将被踢出，须重新扫码绑定后才能登录。确定生成？',
     orderColNo: '订单号', orderColQq: '客户QQ', orderColStatus: '状态',
     orderColType: '类型', orderColTime: '下单时间',
