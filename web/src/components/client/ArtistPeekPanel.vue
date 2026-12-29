@@ -47,6 +47,11 @@
           {{ statusLabel }}
         </p>
 
+        <div v-if="artist.announcement" class="peek-announcement">
+          <span class="peek-announcement-tag">{{ $t('artists.peekAnnouncement') }}</span>
+          <p class="peek-announcement-text">{{ artist.announcement }}</p>
+        </div>
+
         <p v-if="artist.bio" class="peek-bio">{{ artist.bio }}</p>
         <p v-else class="peek-bio peek-bio--empty">{{ $t('landing.noBio') }}</p>
 
@@ -72,12 +77,31 @@
         </ul>
         <p v-else class="peek-hint">{{ $t('artists.peekNoWorks') }}</p>
 
-        <p class="peek-hint peek-hint--foot">{{ $t('artists.peekMoreOnPage') }}</p>
+        <!-- 价目概览：由 GET /api/artists 服务端聚合提供，无公开档位时不臆造 -->
+        <section v-if="artist.priceSummary" class="peek-section">
+          <h3 class="peek-h3">{{ $t('artists.peekPricing') }}</h3>
+          <div class="peek-price-card">
+            <div class="peek-price-row">
+              <span class="peek-price-range">{{ priceRangeLabel }}</span>
+              <span class="peek-price-count">{{ $t('artists.peekSizesCount', { count: artist.priceSummary.sizeCount }) }}</span>
+            </div>
+            <ul v-if="artist.priceSummary.styleNames.length" class="peek-style-tags">
+              <li v-for="styleName in artist.priceSummary.styleNames" :key="styleName" class="peek-style-tag">
+                {{ styleName }}
+              </li>
+            </ul>
+          </div>
+        </section>
 
-        <!-- TODO(B1 展示位 / B2 主题 token 落地后)：预览补「档位价格」与「约稿须知」两节。
-             现在不写，是因为 /api/artists 列表项不含价格与须知；现取要靠 getPublicPricing +
-             getProfile 两个额外请求（预览里点多一次请求，且价格口径可能与展示位接口不同），
-             届时随展示位一次拿全。在此之前不臆造价格——写死一个「¥… 起」比不写更糟。 -->
+        <!-- 约稿须知摘要：后端已剥离 HTML 为纯文本，模板只做纯文本插值防 XSS -->
+        <section v-if="artist.noticeSummary" class="peek-section">
+          <h3 class="peek-h3">{{ $t('artists.peekNotice') }}</h3>
+          <p class="peek-notice">{{ artist.noticeSummary }}</p>
+        </section>
+
+        <p class="peek-hint peek-hint--foot">
+          {{ hasPreviewMeta ? $t('artists.peekMoreDetails') : $t('artists.peekMoreOnPage') }}
+        </p>
       </div>
 
       <div class="peek-foot">
@@ -96,6 +120,7 @@
 import { computed, nextTick, onMounted, onUnmounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { ArtistListItem } from '../../api/types'
+import { formatYuanValue } from '../../utils/money'
 
 const props = defineProps<{
   artist: ArtistListItem
@@ -114,6 +139,16 @@ const initial = computed(() => props.artist.name?.charAt(0) ?? '')
 const imgUrl = (path: string | null | undefined) => (path ? `/uploads/${path}` : '')
 const avatarBroken = ref(false)
 const brokenWorks = reactive(new Set<number>())
+
+const hasPreviewMeta = computed(() => Boolean(props.artist.priceSummary || props.artist.noticeSummary))
+const priceRangeLabel = computed(() => {
+  const summary = props.artist.priceSummary
+  if (!summary) return ''
+  const minText = formatYuanValue(summary.minPrice)
+  const maxText = formatYuanValue(summary.maxPrice)
+  if (summary.minPrice === summary.maxPrice) return minText
+  return t('artists.peekPriceRange', { min: minText, max: maxText })
+})
 
 watch([() => props.artist.id, () => props.artist.avatar], () => {
   avatarBroken.value = false
@@ -330,6 +365,79 @@ onUnmounted(() => {
   object-fit: cover;
   border-radius: var(--portal-r-ctl);
   background: var(--bg-inset);
+}
+.peek-announcement {
+  margin-top: var(--sp-4);
+  padding: var(--sp-3) var(--sp-4);
+  border-radius: var(--portal-r-ctl);
+  border: 1px solid var(--portal-line);
+  background: var(--bg-inset);
+}
+.peek-announcement-tag {
+  display: inline-block;
+  font-size: var(--fs-eyebrow);
+  letter-spacing: 0.14em;
+  color: var(--portal-seal);
+}
+.peek-announcement-text {
+  margin-top: var(--sp-1);
+  font-size: var(--fs-aux);
+  line-height: 1.65;
+  color: var(--portal-text);
+  word-break: break-word;
+}
+.peek-price-card {
+  padding: var(--sp-4);
+  border-radius: var(--portal-r-ctl);
+  border: 1px solid var(--portal-line);
+  background: var(--bg-inset);
+}
+.peek-price-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+.peek-price-range {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+  color: var(--portal-text);
+}
+.peek-price-count {
+  font-size: var(--fs-aux);
+  color: var(--portal-text-dim);
+}
+.peek-style-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  margin-top: var(--sp-3);
+  padding: 0;
+  list-style: none;
+}
+.peek-style-tag {
+  padding: var(--sp-1) var(--sp-3);
+  border-radius: var(--portal-r-pill);
+  border: 1px solid var(--portal-line);
+  background: var(--portal-surface);
+  font-size: var(--fs-aux);
+  color: var(--portal-text-dim);
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.peek-notice {
+  font-size: var(--fs-aux);
+  line-height: 1.75;
+  color: var(--portal-text-dim);
+  word-break: break-word;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 .peek-foot {
   display: flex;

@@ -33,6 +33,7 @@ function mountPeek(artworks: Array<{ id: number; image_path: string }> = []) {
 
 afterEach(() => {
   document.body.innerHTML = ''
+  document.documentElement.lang = ''
   vi.restoreAllMocks()
 })
 
@@ -175,6 +176,51 @@ describe('内容契约', () => {
       global: { plugins: [realI18n('en')] }
     })
     expect(w.find('.peek-eyebrow').text()).toContain(en.common.status.open)
+    w.unmount()
+  })
+
+  it('W3-2：有价目概览、须知摘要与公告时正确展示，且无数据时优雅省略不臆造', () => {
+    const richArtist: ArtistListItem = {
+      ...ARTIST,
+      announcement: '1月档期已开',
+      priceSummary: { minPrice: 180, maxPrice: 520, styleNames: ['厚涂古风', '日系水彩'], sizeCount: 3 },
+      noticeSummary: '草图免费修改 2 次，买断 ×2。'
+    }
+    const w = mount(ArtistPeekPanel, {
+      props: { artist: richArtist, artworks: [] },
+      global: { plugins: [realI18n('zh-CN')] }
+    })
+    expect(w.find('.peek-announcement-text').text()).toBe('1月档期已开')
+    expect(w.find('.peek-price-range').text()).toBe('¥180 – ¥520')
+    expect(w.find('.peek-price-count').text()).toBe('共 3 个公开档位')
+    expect(w.findAll('.peek-style-tag').map((el) => el.text())).toEqual(['厚涂古风', '日系水彩'])
+    expect(w.find('.peek-notice').text()).toBe('草图免费修改 2 次，买断 ×2。')
+    expect(w.find('.peek-hint--foot').text()).toBe(zhCN.artists.peekMoreDetails)
+    w.unmount()
+
+    const minimal = mount(ArtistPeekPanel, {
+      props: { artist: { ...ARTIST, priceSummary: null, noticeSummary: null, announcement: null }, artworks: [] },
+      global: { plugins: [realI18n('zh-CN')] }
+    })
+    expect(minimal.find('.peek-announcement').exists()).toBe(false)
+    expect(minimal.find('.peek-price-card').exists()).toBe(false)
+    expect(minimal.find('.peek-notice').exists()).toBe(false)
+    expect(minimal.find('.peek-hint--foot').text()).toBe(zhCN.artists.peekMoreOnPage)
+    minimal.unmount()
+  })
+
+  it('W3-2：单一价格不显示区间破折号，英文语境走 CN¥ 货币符号', () => {
+    document.documentElement.lang = 'en'
+    const singlePrice: ArtistListItem = {
+      ...ARTIST,
+      priceSummary: { minPrice: 260, maxPrice: 260, styleNames: ['Flat color'], sizeCount: 1 }
+    }
+    const w = mount(ArtistPeekPanel, {
+      props: { artist: singlePrice, artworks: [] },
+      global: { plugins: [realI18n('en')] }
+    })
+    expect(w.find('.peek-price-range').text()).toBe('CN¥260')
+    expect(w.find('.peek-price-count').text()).toBe('Open options: 1')
     w.unmount()
   })
 })
