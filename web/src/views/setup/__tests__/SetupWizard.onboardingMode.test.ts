@@ -307,7 +307,7 @@ describe('在入驻方式步刷新：进度恢复不跳过该步', () => {
   it('安装口令不落进度标记，刷新后可在本步重新填写并继续', async () => {
     const key = 'inkglean-setup-pending-totp'
     window.sessionStorage.setItem(key, JSON.stringify({
-      totpSecret: 'sample', otpauthUri: 'sample', adminQq: '12345678', step: 3, onboardingMode: 'manual'
+      otpauthUri: 'otpauth://totp/test?secret=sample', adminQq: '12345678', step: 3, onboardingMode: 'manual'
     }))
     const wrapper = await mountWizard('zh-CN')
     await flushPromises()
@@ -380,6 +380,8 @@ describe('进度标记的写入（PR146 审计 m2：读侧之外，写侧也要�
     // 写侧①：建好管理员即落「入驻方式步」——若写成扫码步，刷新会把本步静默跳过（原缺陷）
     expect(store.currentStep).toBe(3)
     expect(marker()).toMatchObject({ step: 3, onboardingMode: 'invite' })
+    expect(marker()).not.toHaveProperty('totpSecret')
+    expect(marker()).toHaveProperty('otpauthUri')
 
     // 写侧②：停在本步改选也落盘
     await wrapper.findAll('[name="setup-onboarding-mode"]')[1].setValue(true)
@@ -393,13 +395,53 @@ describe('进度标记的写入（PR146 审计 m2：读侧之外，写侧也要�
     expect(store.currentStep).toBe(4)
     expect(marker()).toMatchObject({ step: 4, onboardingMode: 'manual' })
     wrapper.unmount()
+    expect(store.totpSecret).toBe('')
+    expect(store.otpauthUri).toBe('')
 
     // 模拟刷新：新 pinia + 重新挂载 → 直达扫码步
     setActivePinia(createPinia())
     const reloaded = await mountWizard('zh-CN')
     await flushPromises()
     expect(useSetupStore().currentStep).toBe(4)
+    expect(marker()).toHaveProperty('otpauthUri')
     reloaded.unmount()
+  })
+
+  it.each([true, false])('建号后离开 20 分钟仍可续绑，成功后不再写回（触发 pagehide = %s）', async (pagehide) => {
+    const store = useSetupStore()
+    store.createStudio = false
+    store.currentStep = 2
+    const wrapper = await mountWizard('zh-CN')
+    await wrapper.get('input[inputmode="numeric"]').setValue('12345678')
+    await wrapper.findAll('.field-input')[1].setValue('管理员甲')
+    await navButton(wrapper, copy.step2Submit).trigger('click')
+    await flushPromises()
+    if (pagehide) window.dispatchEvent(new Event('pagehide'))
+    // 浏览器回收时未必执行 pagehide 或组件卸载，直接取当时的快照。
+    const snapshot = window.sessionStorage.getItem(KEY)!
+    wrapper.unmount()
+    window.sessionStorage.setItem(KEY, snapshot)
+    setActivePinia(createPinia())
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 20 * 60_000)
+    try {
+      const restored = await mountWizard('zh-CN')
+      expect(useSetupStore().currentStep).toBe(3)
+      expect(useSetupStore().totpSecret).toBeTruthy()
+      await navButton(restored, copy.stepModeSubmit).trigger('click')
+      await flushPromises()
+      await restored.get('#setup-code').setValue('123456')
+      await navButton(restored, copy.step3Confirm).trigger('click')
+      await flushPromises()
+      expect(useSetupStore().currentStep).toBe(5)
+      expect(useSetupStore().totpSecret).toBe('')
+      expect(useSetupStore().otpauthUri).toBe('')
+      expect(marker()).toBeNull()
+      window.dispatchEvent(new Event('pagehide'))
+      restored.unmount()
+      expect(marker()).toBeNull()
+    } finally {
+      clock.mockRestore()
+    }
   })
 
   it('入驻方式写入失败：标记不推进（刷新后仍回到本步重试）', async () => {

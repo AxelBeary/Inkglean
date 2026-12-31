@@ -7,9 +7,7 @@
  *   - 浏览器本地识别：识别在访问者自己的浏览器里跑，图片不出本机（隐私）；
  *     三种部署形态（安装包/自部署/展示端）行为一致，展示端无需特殊处理。
  *   - 懒加载：tesseract.js 走动态 import 独立分包，只有真正点「识别图片」才下载；
- *     引擎/worker/语言文件默认走公共 CDN（免费），浏览器缓存后不再重复下载。
- *   - CDN 可切换：若公共 CDN 不通畅，给 createWorker 传 corePath/workerPath/langPath
- *     指向自托管静态文件即可，本模块逻辑不变。
+ *     Vite 将 worker、引擎和语言文件随站点分发，运行时仅访问同源 /ocr/。
  *   - 识别不出不猜：校验/识别失败一律抛错由 UI 层明示 + 重试，
  *     文字粘贴主链路不受牵连（本函数只被图片入口调用）。
  */
@@ -47,7 +45,14 @@ let workerPromise: Promise<TesseractNS.Worker> | null = null
 function getWorker(): Promise<TesseractNS.Worker> {
   if (!workerPromise) {
     workerPromise = loadTesseract()
-      .then(t => t.createWorker([...OCR_LANGS]))
+      .then(t => t.createWorker([...OCR_LANGS], undefined, {
+        workerPath: '/ocr/worker.min.js',
+        workerBlobURL: false,
+        corePath: '/ocr',
+        langPath: '/ocr',
+        // 避免复用旧版公共 CDN 留在 IndexedDB 的数据，静态资源走浏览器的 HTTP 缓存。
+        cacheMethod: 'none'
+      }))
       .catch((e) => {
         // 创建失败（多为识别库下载失败）→ 释放单例，允许下次重试
         workerPromise = null

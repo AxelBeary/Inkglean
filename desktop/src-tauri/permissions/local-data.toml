@@ -13,9 +13,14 @@ description = "读取本地截稿投影所需的账目字段，不接收数据�
 permissions = ["allow-desktop-local-deadline-orders"]
 
 [[set]]
-identifier = "db-sidecar"
-description = "删除本地库 -wal/-shm 边车（desktop_delete_db_sidecar，DSK-09 整库覆写前清场）：改的是账本底座文件，仅主窗"
-permissions = ["allow-desktop-delete-db-sidecar"]
+identifier = "db-operations"
+description = "仅主窗可使用固定的本地库操作"
+permissions = ["allow-desktop-local-db-open", "allow-desktop-local-db-query", "allow-desktop-local-db-close"]
+
+[[set]]
+identifier = "db-restore"
+description = "仅主窗可在持锁校验后恢复本地库"
+permissions = ["allow-desktop-restore-backup-db"]
 
 [[set]]
 identifier = "db-backup-validate"

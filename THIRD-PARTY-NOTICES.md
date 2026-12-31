@@ -62,11 +62,12 @@
 | sortablejs | MIT |
 | chart.js | MIT |
 | tesseract.js | Apache-2.0 |
+| @tesseract.js-data/chi_sim、@tesseract.js-data/eng（均为 1.0.0） | npm 包标记为 MIT，内含的 Tesseract 语言数据为 Apache-2.0 |
 | @sentry/vue | MIT |
 | qrcode | MIT（实测 1.5.4。**两端各一份**：后端 `server/package.json` 同为直接依赖，见下表） |
 | vite / vitest / eslint 等开发依赖 | MIT / Apache-2.0 等 |
 
-> **tesseract.js 运行时说明（本地图片识别，手动录单「识别图片」功能）**：识别本身在用户浏览器本地完成，图片不上传任何服务器；但首次使用时会从公共 CDN 懒加载识别引擎与中文/英文语言数据（约几 MB，浏览器缓存后不再重复下载）。语言数据基于 Google 主导的 Tesseract OCR 项目（Apache-2.0）。如需离线/自托管，可将引擎与语言文件改为随部署包分发（web/src/utils/ocr.ts 头部注释有切换指引）。
+> **本地图片识别**　手动录单时，浏览器从本站的 `/ocr/` 目录按需加载 tesseract.js Worker、tesseract.js-core 引擎及简体中文和英文语言数据（`4.0.0_best_int`）。图片只在浏览器本地处理。构建时原样分发上述文件，Apache-2.0 许可和 Worker 附带的声明分别见部署目录的 `ocr/LICENSE.txt` 与 `ocr/worker.min.js.LICENSE.txt`。
 
 ### 后端（server/package.json）
 | 依赖 | 许可 |

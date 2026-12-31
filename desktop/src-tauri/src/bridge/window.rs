@@ -280,10 +280,21 @@ pub async fn desktop_floating_open(app: AppHandle, kind: FloatingKind) -> Result
     win.show().map_err(|e| e.to_string())
 }
 
+fn can_close_floating(caller: &str, kind: &FloatingKind) -> bool {
+    caller == MAIN_WINDOW || caller == kind.label()
+}
+
 /// 贴回：关闭对应悬浮窗；不存在视为静默成功（不报错不 panic）。
 /// close 后主动 destroy 兑底：确保 label 释放，下次撕出不撞车。
 #[tauri::command]
-pub async fn desktop_floating_close(app: AppHandle, kind: FloatingKind) -> Result<(), String> {
+pub async fn desktop_floating_close(
+    app: AppHandle,
+    window: WebviewWindow,
+    kind: FloatingKind,
+) -> Result<(), String> {
+    if !can_close_floating(window.label(), &kind) {
+        return Err("悬浮窗只能关闭自身".into());
+    }
     if let Some(win) = app.get_webview_window(&kind.label()) {
         if win.close().is_err() {
             let _ = win.destroy();
@@ -342,6 +353,25 @@ mod tests {
             &WindowEvent::Resized(PhysicalSize::new(0, 42)),
         )
         .expect("窗口尺寸修复应成功"));
+    }
+
+    #[test]
+    fn only_main_and_the_target_can_close_a_floating_window() {
+        let kinds = [
+            FloatingKind::Timer,
+            FloatingKind::TodayTodo,
+            FloatingKind::Deadline,
+        ];
+        for target in &kinds {
+            assert!(can_close_floating(MAIN_WINDOW, target));
+            assert!(!can_close_floating("other", target));
+            for caller in &kinds {
+                assert_eq!(
+                    can_close_floating(&caller.label(), target),
+                    caller.label() == target.label()
+                );
+            }
+        }
     }
 
     #[test]

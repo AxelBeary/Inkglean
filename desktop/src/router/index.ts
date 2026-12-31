@@ -3,6 +3,8 @@
 // 波12：首次启动引导守卫（未完成先进引导页，引导页无需登录态）。
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
+import { fetchDeadlineSoon, fetchTodos } from '../api/artist'
+import { floatingKind, serveFloatingCards } from '../bridge/floatingProjection'
 import { isOnboarded } from '../tools/onboarding'
 import LoginView from '../views/Login.vue'
 import HomeView from '../views/Home.vue'
@@ -36,9 +38,19 @@ const router = createRouter({
 let restored = false
 router.beforeEach(async (to) => {
   const auth = useAuthStore()
+  const projection = floatingKind()
+  if (projection) {
+    const route = 'float-' + projection
+    return to.name === route ? true : { name: route }
+  }
   if (!restored) {
     restored = true
     await auth.restore()
+    await serveFloatingCards({
+      session: () => auth.token,
+      todos: fetchTodos,
+      deadlines: fetchDeadlineSoon
+    }).catch(() => { /* 事件服务不可用时主窗仍可正常启动。 */ })
   }
   // 首次启动引导（波12）：未完成先进引导页（全可跳过，标记后不再拦）
   if (!isOnboarded() && to.name !== 'onboarding') return { name: 'onboarding' }

@@ -88,24 +88,22 @@ fi
 if [ -n "${RCLONE_REMOTE:-}" ]; then
   REMOTE="${RCLONE_REMOTE%/}"
   if ! command -v rclone >/dev/null 2>&1; then
-    echo "[$TS] WARN 异地同步失败：PATH 里没有 rclone（RCLONE_REMOTE=$RCLONE_REMOTE）"
+    echo "[$TS] WARN 异地同步失败：PATH 里没有 rclone"
   else
-    RCLONE_ERR="${TMPDIR:-/tmp}/inkglean-rclone.$$"
+    # 远端地址和原始诊断可能含敏感信息。只记录步骤和退出码，不落临时文件。
     SYNC_RC=0
-    rclone copy "$BK/commission.db.bak-$TS" "$REMOTE/db/" 2>"$RCLONE_ERR" || SYNC_RC=$?
+    rclone copy "$BK/commission.db.bak-$TS" "$REMOTE/db/" >/dev/null 2>&1 || SYNC_RC=$?
     if [ "$UP_OK" -eq 1 ]; then
-      rclone copy "$BK/uploads-$TS.tar.gz" "$REMOTE/uploads/" 2>>"$RCLONE_ERR" || SYNC_RC=$?
+      rclone copy "$BK/uploads-$TS.tar.gz" "$REMOTE/uploads/" >/dev/null 2>&1 || SYNC_RC=$?
     fi
     if [ "$SYNC_RC" -eq 0 ]; then
       if [ "$UP_OK" -eq 1 ]; then
-        echo "[$TS] OK 异地同步：db+uploads -> $REMOTE"
+        echo "[$TS] OK 异地同步：db+uploads"
       else
-        echo "[$TS] OK 异地同步：db -> $REMOTE（uploads 本次打包失败，未传）"
+        echo "[$TS] OK 异地同步：db（uploads 本次打包失败，未传）"
       fi
     else
-      # 只取错误输出最后一行（rclone 把致命原因放最后），并截断，避免把整段重试刷进 cron.log
-      REASON=$(tail -n 1 "$RCLONE_ERR" 2>/dev/null | tr -d '\r' | cut -c1-200)
-      echo "[$TS] WARN 异地同步失败（rc=$SYNC_RC）：${REASON:-无错误输出}"
+      echo "[$TS] WARN 异地同步失败（rc=$SYNC_RC）：请检查 rclone 配置与网络"
     fi
     # 远端轮转：仅在显式配置时动手，且只删"远端 N 天前的档"
     if [ -n "${RCLONE_KEEP_DAYS:-}" ]; then
@@ -114,14 +112,13 @@ if [ -n "${RCLONE_REMOTE:-}" ]; then
           echo "[$TS] WARN 异地轮转跳过：RCLONE_KEEP_DAYS 需为 ≥1 的整数（当前 '$RCLONE_KEEP_DAYS'），远端一份未删"
           ;;
         *)
-          rclone delete "$REMOTE/db/" --min-age "${RCLONE_KEEP_DAYS}d" 2>"$RCLONE_ERR" \
-            || echo "[$TS] WARN 异地轮转失败（db）：$(tail -n 1 "$RCLONE_ERR" 2>/dev/null | tr -d '\r' | cut -c1-200)"
-          rclone delete "$REMOTE/uploads/" --min-age "${RCLONE_KEEP_DAYS}d" 2>"$RCLONE_ERR" \
-            || echo "[$TS] WARN 异地轮转失败（uploads）：$(tail -n 1 "$RCLONE_ERR" 2>/dev/null | tr -d '\r' | cut -c1-200)"
+          rclone delete "$REMOTE/db/" --min-age "${RCLONE_KEEP_DAYS}d" >/dev/null 2>&1 \
+            || echo "[$TS] WARN 异地轮转失败（db，rc=$?）"
+          rclone delete "$REMOTE/uploads/" --min-age "${RCLONE_KEEP_DAYS}d" >/dev/null 2>&1 \
+            || echo "[$TS] WARN 异地轮转失败（uploads，rc=$?）"
           ;;
       esac
     fi
-    rm -f "$RCLONE_ERR"
   fi
 fi
 

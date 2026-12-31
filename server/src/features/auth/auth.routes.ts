@@ -24,7 +24,7 @@ import type { Artist } from '../../types/entities.js'
 /** 823 公网事故加固：协议一律以 request.protocol 为准。
  *  fastify 仅在直连来源落入 trustProxy 白名单（app.ts 统一配置）时才解析 X-Forwarded-Proto，
  *  堵掉 812 旧实现「无条件信任转发头」的窟窿——公网事故实测非回源链路的请求可用该头谎报协议。
- *  生产反代经内网段（可信）透传不受影响；生产另有 WEBAUTHN_ORIGIN 环境变量钉死双保险 */
+ *  显式配置为可信的反代可以透传协议头；生产另有 WEBAUTHN_ORIGIN 环境变量钉死双保险 */
 function reqScheme(request: FastifyRequest): string {
   return request.protocol
 }
@@ -547,6 +547,11 @@ export default async function authRoutes(fastify: FastifyInstance) {
    * 删除凭据
    */
   fastify.delete('/api/auth/webauthn/credentials/:id', { preHandler: requireAuth }, async (request) => {
+    guardRateLimit(`webauthn-delete:${request.ip}`, 10, 5 * 60_000)
+    const artist = request.artist
+    if (!artist.totp_secret || !artist.totp_verified) throw new AppError(E.TOTP_NOT_BOUND, 400)
+    checkTotpLocked(artist)
+    consumeCurrentTotpCode(artist, (request.body as { code?: unknown } | null)?.code)
     const { deleteCredential } = await import('./webauthn.js')
     const { id } = request.params as { id: string }
     deleteCredential(Number(id), request.artist.id)
@@ -665,7 +670,7 @@ export default async function authRoutes(fastify: FastifyInstance) {
     clearTotpFailures(artist.id)
   }
 
-  // 老客户端仅校验，新客户端将结果绑定到本次重绑，扫码后不再重验过期的旧码。
+  // 新旧客户端均消费动态码，新客户端另将验证结果绑定到本次重绑。
   fastify.post('/api/auth/totp/verify-current', { preHandler: requireAuth }, async (request) => {
     guardRateLimit(`totp-verify-current:${request.ip}`, 10, 5 * 60_000)
 
@@ -675,19 +680,10 @@ export default async function authRoutes(fastify: FastifyInstance) {
     }
     checkTotpLocked(artist)
     const { code, tempKey } = (request.body ?? {}) as { code?: unknown; tempKey?: unknown }
-    if (tempKey !== undefined) {
-      const entry = pendingRebind(tempKey, artist.id)
-      if (!entry) throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
-      consumeCurrentTotpCode(artist, code)
-      entry.verifiedVersion = artist.token_version
-      return { ok: true }
-    }
-    if (typeof code !== 'string' || !/^\d{6}$/.test(code)) throw new AppError(E.VALIDATION, 400, { field: 'code' })
-    if (!verifyTotp(artist.totp_secret, code, Date.now())) {
-      registerTotpFailure(artist.id)
-      throw new AppError(E.TOTP_INVALID, 401)
-    }
-    clearTotpFailures(artist.id)
+    const entry = pendingRebind(tempKey, artist.id)
+    if (tempKey !== undefined && !entry) throw new AppError(E.WEBAUTHN_CHALLENGE_INVALID, 400)
+    consumeCurrentTotpCode(artist, code)
+    if (entry) entry.verifiedVersion = artist.token_version
     return { ok: true }
   })
 

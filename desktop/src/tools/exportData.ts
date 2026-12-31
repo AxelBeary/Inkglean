@@ -36,19 +36,39 @@ export function buildManifest(files: LocalFile[], orders: LocalOrder[], sizes: n
   })
 }
 
-/** 仅当前会话瞬时广播用的内部键：不进备份，也不允许被旧备份覆盖或删除 */
+/** 本机会话广播和模块安装来源：不进备份，也不允许被旧备份覆盖或删除 */
 export const NON_PORTABLE_PREF_KEYS: ReadonlySet<string> = new Set([
-  'shihui-desktop-auth-changed'
+  'shihui-desktop-auth-changed',
+  'shihui-module-packs-v1'
 ])
 
-/** 导出时的本地设置快照（布局偏好/关闭行为/工具草稿/本地模式等，shihui- 与 huiyue_ 前缀键；排除瞬时广播键） */
+export const MODULE_PREFS_KEY = 'shihui-module-prefs-v1'
+
+/** 只迁移用户设置。违规记录由本机维护，旧包里的同名字段一律忽略。 */
+export function modulePreferences(raw: string | null, local?: string | null): string | null {
+  function parse(value?: string | null): Record<string, unknown> {
+    if (!value) return {}
+    try {
+      const parsed: unknown = JSON.parse(value)
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>
+    } catch { /* 与模块 store 一样，损坏的记录按空值处理 */ }
+    return {}
+  }
+  const { disabled, settings } = parse(raw)
+  const { violations } = parse(local)
+  const merged = JSON.stringify({ disabled, settings, violations })
+  return merged === '{}' ? null : merged
+}
+
+/** 导出时的本地设置快照（布局偏好/关闭行为/工具草稿/本地模式等，shihui- 与 huiyue_ 前缀键；排除本机记录） */
 export function dumpLocalPrefs(storage: Storage): Record<string, string> {
   const out: Record<string, string> = {}
   for (let i = 0; i < storage.length; i++) {
     const key = storage.key(i)
     if (!key || NON_PORTABLE_PREF_KEYS.has(key)) continue
     if (key.startsWith('shihui-') || key.startsWith('huiyue_')) {
-      const v = storage.getItem(key)
+      const raw = storage.getItem(key)
+      const v = key === MODULE_PREFS_KEY ? modulePreferences(raw) : raw
       if (v !== null) out[key] = v
     }
   }

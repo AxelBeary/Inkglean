@@ -55,7 +55,7 @@ export function redactArtistContacts<T extends object>(
 /**
  * 按调用方隐私边界脱敏画师订单行（fail-closed）：
  * - 无条件剥离内部鉴权哈希 customer_token_hash；
- * - 无 privateOrders 权限时隐藏约稿私稿需求正文与参考图路径（保留状态/排期/金额供排查）；
+ * - 无 privateOrders 权限时隐藏约稿私稿需求正文、报价快照与参考图路径（保留状态/排期/金额供排查）；
  * - 无 contacts 权限时隐藏买家 QQ 与称呼。
  */
 export function redactOrderForAdmin<
@@ -64,6 +64,7 @@ export function redactOrderForAdmin<
     client_qq?: string | null
     client_name?: string | null
     focus_image_path?: string | null
+    quote_snapshot?: string | null
     customer_token_hash?: string | null
   }
 >(row: T, access: AdminAccessContext | undefined): Omit<T, 'customer_token_hash'> & { privateRedacted?: boolean } {
@@ -78,6 +79,7 @@ export function redactOrderForAdmin<
       ? {
           description: null,
           focus_image_path: null,
+          quote_snapshot: null,
           privateRedacted: true
         }
       : {}),

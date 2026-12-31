@@ -7,12 +7,11 @@
 // ============================================
 import { spawn, spawnSync } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
-import { appendFileSync, closeSync, constants, existsSync, fchmodSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
+import { closeSync, constants, existsSync, fchmodSync, ftruncateSync, mkdirSync, openSync, readFileSync, writeFileSync } from 'node:fs'
 import os from 'node:os'
-import { join } from 'node:path'
+import { delimiter, dirname, isAbsolute, join } from 'node:path'
 import { createInterface } from 'node:readline/promises'
 import { fileURLToPath } from 'node:url'
-import { dirname } from 'node:path'
 
 const ROOT = dirname(fileURLToPath(import.meta.url))
 const ENV_FILE = join(ROOT, '.env')
@@ -126,13 +125,26 @@ function hasBuildTools() {
     (compiler) => spawnSync(compiler, ['--version'], { stdio: 'ignore' }).status === 0
   )
 }
+// npm.cmd 需要 cmd.exe。直接用当前 Node 运行随 Node 或 PATH 中 npm 安装的 CLI。
+function windowsNpmCli() {
+  for (const dir of [dirname(process.execPath), ...(process.env.PATH || '').split(delimiter)]) {
+    if (!isAbsolute(dir)) continue
+    const cli = join(dir, 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    if (existsSync(cli)) return cli
+  }
+  throw Error('找不到 npm，请安装包含 npm 的 Node.js')
+}
 function runCapture(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', shell: IS_WIN, timeout: 30_000, ...opts })
+  const r = spawnSync(cmd, args, { encoding: 'utf8', timeout: 30_000, ...opts })
   return { code: r.status ?? 1, out: ((r.stdout || '') + (r.stderr || '')).trim() }
 }
 function runStream(cmd, args, opts = {}) {
   const { cwd = ROOT, ...rest } = opts
-  const r = spawnSync(cmd, args, { stdio: 'inherit', shell: IS_WIN, cwd: fixCwd(cwd), ...rest })
+  if (IS_WIN && cmd === 'npm') {
+    args = [windowsNpmCli(), ...args]
+    cmd = process.execPath
+  }
+  const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: fixCwd(cwd), ...rest })
   return r.status === 0
 }
 
@@ -144,15 +156,37 @@ function envHasKey(content, key) {
 function envHasValue(content, key) {
   return new RegExp(`^${key}=.`, 'm').test(content)
 }
+function secureEnvAcl() {
+  // 使用固定 SID 重建访问列表，不保留共享目录继承项或旧的显式授权。
+  const script = `
+    $ErrorActionPreference = 'Stop'
+    $acl = [Security.AccessControl.FileSecurity]::new()
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in @([Security.Principal.WindowsIdentity]::GetCurrent().User.Value, 'S-1-5-18', 'S-1-5-32-544')) {
+      $identity = [Security.Principal.SecurityIdentifier]::new($sid)
+      $acl.SetAccessRule([Security.AccessControl.FileSystemAccessRule]::new($identity, 'FullControl', 'Allow'))
+    }
+    if ([IO.File]::GetAttributes($env:INKGLEAN_CONFIG_PATH) -band [IO.FileAttributes]::ReparsePoint) { throw 'Unsupported link' }
+    [IO.File]::SetAccessControl($env:INKGLEAN_CONFIG_PATH, $acl)
+  `
+  const result = spawnSync(join(process.env.SystemRoot, 'System32/WindowsPowerShell/v1.0/powershell.exe'),
+    ['-NoProfile', '-NonInteractive', '-Command', script], {
+      env: { ...process.env, INKGLEAN_CONFIG_PATH: ENV_FILE },
+      timeout: 15000,
+    })
+  if (result.status !== 0) throw Error('无法收紧 .env ACL，已停止写入，请检查文件权限')
+}
+
 function ensureEnv(updates) {
   let content = existsSync(ENV_FILE) ? readFileSync(ENV_FILE, 'utf8') : '# 拾绘 Inkglean 环境配置（由 install.mjs 自动生成）\n'
   const added = []
   for (const [key, value] of Object.entries(updates)) {
     if (value == null) continue
+    if (/[\r\n]/.test(value)) throw Error('配置值不能包含换行符')
     if (envHasValue(content, key)) continue
     if (envHasKey(content, key)) {
       // 空值就地填入（不追加新行：dotenv 以首行为准，追加会被空行赢过）
-      content = content.replace(new RegExp(`^${key}=$`, 'm'), `${key}=${value}`)
+      content = content.replace(new RegExp(`^${key}=$`, 'm'), () => `${key}=${value}`)
       added.push(key)
       continue
     }
@@ -163,28 +197,12 @@ function ensureEnv(updates) {
   const fd = openSync(ENV_FILE, constants.O_WRONLY | constants.O_CREAT, 0o600)
   try {
     // 创建模式不影响已有文件；写入密钥前先收紧权限。Windows 使用 ACL。
-    if (!IS_WIN) fchmodSync(fd, 0o600)
+    if (IS_WIN) secureEnvAcl()
+    else fchmodSync(fd, 0o600)
     ftruncateSync(fd, 0)
     writeFileSync(fd, content)
   } finally {
     closeSync(fd)
-  }
-  // Windows 没有 POSIX mode：openSync 的 0o600 只映射只读位，必须显式收紧 ACL。
-  // 只保留当前用户 / SYSTEM / Administrators，去掉继承，避免共享目录下密钥被其他账户读取。
-  if (IS_WIN) {
-    const user = process.env.USERDOMAIN
-      ? `${process.env.USERDOMAIN}\\${process.env.USERNAME}`
-      : process.env.USERNAME
-    const acl = spawnSync('icacls', [
-      ENV_FILE,
-      '/inheritance:r',
-      '/grant:r', `${user}:F`,
-      '/grant:r', 'SYSTEM:F',
-      '/grant:r', 'Administrators:F'
-    ], { encoding: 'utf8' })
-    if (acl.status !== 0) {
-      console.warn(yellow(`  ⚠ 无法收紧 .env ACL（icacls 退出码 ${acl.status}）；请手动检查 ${ENV_FILE} 权限`))
-    }
   }
   return added
 }
@@ -218,14 +236,13 @@ async function waitHttpHealthy(url, timeoutSec = 90) {
   return false
 }
 
-function waitDockerHealthy(composeCmd, timeoutSec = 120) {
+async function waitDockerHealthy(composeCmd, timeoutSec = 120) {
   const probe = "fetch('http://127.0.0.1:3000/api/health').then(r=>{if(!r.ok)process.exit(1);return r.text()}).then(t=>{if(!t.includes('\"status\":\"ok\"'))process.exit(1)}).catch(()=>process.exit(1))"
   const deadline = Date.now() + timeoutSec * 1000
   process.stdout.write('  ')
   while (Date.now() < deadline) {
     const r = spawnSync(composeCmd[0], [...composeCmd.slice(1), 'exec', '-T', 'web', 'node', '-e', probe], {
       cwd: ROOT,
-      shell: IS_WIN,
       encoding: 'utf8',
       timeout: 15_000,
     })
@@ -234,7 +251,7 @@ function waitDockerHealthy(composeCmd, timeoutSec = 120) {
       return true
     }
     process.stdout.write('.')
-    spawnSync(IS_WIN ? 'timeout' : 'sleep', IS_WIN ? ['/t', '2'] : ['2'], { stdio: 'ignore', shell: IS_WIN })
+    await new Promise((r) => setTimeout(r, 2000))
   }
   console.log('')
   return false
@@ -428,7 +445,35 @@ async function maybeRelocateToOpt() {
   process.exit(rerun.status ?? 0)
 }
 
+function parsePort(value) {
+  if (!/^\d{1,5}$/.test(value) || Number(value) < 1 || Number(value) > 65535) {
+    throw Error('端口必须是 1 到 65535 之间的整数')
+  }
+  return Number(value)
+}
+
+function checkDomain(value) {
+  const [host, port, ...rest] = value.split(':')
+  if (rest.length || host.length > 253 || host.split('.').some(label =>
+    !/^[\p{L}\p{N}](?:[\p{L}\p{N}-]{0,61}[\p{L}\p{N}])?$/u.test(label))) {
+    throw Error('请填写域名或 localhost，可附带端口')
+  }
+  if (port != null) parsePort(port)
+}
+
+function checkAdminQQ(value) {
+  if (value && !/^\d{5,15}$/.test(value)) throw Error('管理员 QQ 号应为 5 到 15 位数字')
+}
+
 async function main() {
+  for (const name of ['--domain', '--admin-qq', '--port']) {
+    if (hasFlag(name) && getArg(name) == null) throw Error(name + ' 缺少参数')
+  }
+  let domain = getArg('--domain')
+  let adminQQ = getArg('--admin-qq')
+  if (domain != null) checkDomain(domain)
+  checkAdminQQ(adminQQ)
+  if (hasFlag('--port')) parsePort(getArg('--port'))
   console.log('')
   console.log(cyan('╔════════════════════════════════════════╗'))
   console.log(cyan('║   拾绘 Inkglean · 安装向导             ║'))
@@ -447,7 +492,7 @@ async function main() {
       fail('这个文件夹里还没有安装过网站，请先双击 install.bat 完成安装')
       process.exit(1)
     }
-    const startPort = Number(getArg('--port') || envValue('PORT') || 3000)
+    const startPort = parsePort(getArg('--port') || envValue('PORT') || 3000)
     console.log(bold('正在启动网站，请稍等...'))
     await launchNativeSite(startPort)
     rl?.close()
@@ -556,24 +601,20 @@ async function main() {
     SETUP_TOKEN: randomBytes(16).toString('hex'),
   }
 
-  let domain = getArg('--domain')
   if (mode === 'docker') {
     if (domain == null) domain = await ask('你的网站要绑定域名吗？（没有就先默认，以后再改）', 'localhost')
+    checkDomain(domain)
     envUpdates.DOMAIN = domain
     envUpdates.NODE_ENV = 'production'
   }
 
-  let adminQQ = getArg('--admin-qq')
   if (adminQQ == null && !AUTO_YES) {
     adminQQ = await ask('你的 QQ 号（用于管理员账号，也可以跳过以后在网页里填）', '')
   }
+  checkAdminQQ(adminQQ)
   if (adminQQ) envUpdates.ADMIN_QQ = adminQQ
 
-  const port = Number(getArg('--port') || envValue('PORT') || 3000)
-  if (mode === 'native' && !Number.isInteger(port)) {
-    fail(`端口 "${getArg('--port')}" 不是有效数字`)
-    process.exit(1)
-  }
+  const port = mode === 'native' ? parsePort(getArg('--port') || envValue('PORT') || 3000) : undefined
 
   // Linux 原生安装默认 NODE_ENV=production，WebAuthn 这两项生产环境必填（缺失即拒启），按实际访问来源推导一次；
   // ensureEnv 只补空位，用户自己配过的不会覆盖。仅 Linux 需要：Windows/macOS 原生走 development，保持按请求推导。
@@ -609,7 +650,7 @@ async function main() {
       process.exit(1)
     }
     ok('程序打包完成，正在等待网站就绪')
-    if (!waitDockerHealthy(composeCmd)) {
+    if (!await waitDockerHealthy(composeCmd)) {
       fail('安装未成功：等待两分钟后网站仍没有响应')
       console.log('  排查办法：')
       console.log(`  1. ${[...composeCmd, 'logs', '--tail', '100', 'web'].join(' ')}`)

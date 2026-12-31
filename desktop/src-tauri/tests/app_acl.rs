@@ -219,7 +219,7 @@ fn every_command_is_grouped_and_references_are_valid() {
     }
 }
 
-/// 四轨一致性③：悬浮窗的两份 capability 里不出现文件读写 / 凭据写删 / 模块 / 主窗窗口控制等标识符。
+/// 四轨一致性③：悬浮窗的两份 capability 里不出现文件读写 / 凭据读写删 / 模块 / 主窗窗口控制等标识符。
 /// （真 IPC 见下面的 floating_windows_* 用例，这里补一道**声明面**的防线：改 JSON 时肉眼漏不掉。）
 #[test]
 fn floating_capabilities_list_no_sensitive_permissions() {
@@ -241,7 +241,9 @@ fn floating_capabilities_list_no_sensitive_permissions() {
         "file-dialog",
         "allow-desktop-export-save-b64",
         "allow-desktop-import-read-b64",
-        // 凭据写删（读见下面的 granted 用例）
+        // 凭据读写删均限主窗
+        "secure-store-read",
+        "allow-secure-load",
         "secure-store-write",
         "allow-secure-save",
         "allow-secure-delete",
@@ -250,7 +252,12 @@ fn floating_capabilities_list_no_sensitive_permissions() {
         "modules-install",
         "allow-desktop-install-sample-module",
         "allow-desktop-read-module-entry",
-        "db-sidecar",
+        "db-operations",
+        "db-restore",
+        "allow-desktop-local-db-open",
+        "allow-desktop-local-db-query",
+        "allow-desktop-local-db-close",
+        "allow-desktop-restore-backup-db",
         "db-path",
         "allow-desktop-local-db-path",
         "db-backup-validate",
@@ -290,15 +297,13 @@ fn floating_capabilities_list_no_sensitive_permissions() {
         .iter()
         .filter_map(serde_json::Value::as_str)
         .collect();
-    for needed in ["window-float-close", "secure-store-read"] {
-        assert!(
-            ids.contains(&needed),
-            "floating.json 应保留投影窗必需的 {needed}，实际: {ids:?}"
-        );
-    }
+    assert!(
+        ids.contains(&"window-float-close"),
+        "floating.json 应保留贴回权限，实际: {ids:?}"
+    );
 }
 
-/// 核心断言（真 IPC）：悬浮窗对文件读写、凭据写删、模块面一律 invoke 不通。
+/// 核心断言（真 IPC）：悬浮窗对文件读写、凭据读写删、模块面一律 invoke 不通。
 /// 收紧前这 31 条自有命令对所有窗无条件放行，本用例当时必然全红。
 #[test]
 fn floating_windows_cannot_reach_file_credential_or_module_commands() {
@@ -329,8 +334,13 @@ fn floating_windows_cannot_reach_file_credential_or_module_commands() {
         ("desktop_delete_cache_file", json!({ "path": "local.db" })),
         ("desktop_shihui_home", json!({})),
         ("desktop_cache_dir", json!({})),
-        ("desktop_delete_db_sidecar", json!({})),
+        ("desktop_local_db_open", json!({})),
+        ("desktop_local_db_query", json!({})),
+        ("desktop_local_db_close", json!({})),
+        ("desktop_restore_backup_db", json!({})),
         ("desktop_validate_backup_db", json!({ "dataB64": "" })),
+        ("secure_load", json!({ "key": "session-token" })),
+        ("secure_load", json!({ "key": "session-artist" })),
         ("secure_save", json!({ "key": "session-token", "value": "x" })),
         ("secure_delete", json!({ "key": "session-token" })),
         ("desktop_install_sample_module", json!({})),
@@ -375,13 +385,13 @@ fn floating_windows_keep_only_the_granted_projection_commands() {
         let path_out = ipc(webview, "desktop_local_db_path", json!({}));
         let close_out = ipc(webview, "desktop_floating_close", json!({ "kind": "timer" }));
         eprintln!(
-            "投影窗放行样例 [{}]: secure_load → {} | local_db_path → {} | floating_close → {}",
+            "投影窗权限样例 [{}]: secure_load → {} | local_db_path → {} | floating_close → {}",
             webview.label(),
             load_out,
             path_out,
             close_out
         );
-        assert_granted(&load_out, "secure_load", webview.label());
+        assert_denied(&load_out, "secure_load", webview.label());
         assert_denied(&path_out, "desktop_local_db_path", webview.label());
         assert_granted(&close_out, "desktop_floating_close", webview.label());
     }
@@ -406,6 +416,10 @@ fn main_window_keeps_file_credential_and_module_access() {
         "desktop_import_read_b64",
         "desktop_shihui_home",
         "desktop_validate_backup_db",
+        "desktop_local_db_open",
+        "desktop_local_db_query",
+        "desktop_local_db_close",
+        "desktop_restore_backup_db",
         "secure_load",
         "secure_save",
         "secure_delete",

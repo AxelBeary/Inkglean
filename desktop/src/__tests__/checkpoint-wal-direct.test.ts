@@ -3,6 +3,8 @@
 // 钉住两条：①真的执行 PRAGMA wal_checkpoint(TRUNCATE)；②返回 -wal 边车字节数原值。
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
+import operations from '../bridge/local-operations.json'
+
 const win = window as unknown as Record<string, unknown>
 const DB_PATH = '/appdata/shihui/local.db'
 
@@ -13,18 +15,11 @@ const h = vi.hoisted(() => {
   return { executeCalls, get walBytes() { return walBytes }, set walBytes(v: number) { walBytes = v }, sizeQueries }
 })
 
-vi.mock('@tauri-apps/plugin-sql', () => ({
-  default: {
-    load: async () => ({
-      execute: async (sql: string) => { h.executeCalls.push(sql); return { rowsAffected: 0, lastInsertId: 0 } },
-      select: async () => [],
-      close: async () => true
-    })
-  }
-}))
-
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(async (cmd: string, args?: { paths?: string[] }) => {
+  invoke: vi.fn(async (cmd: string, args?: { paths?: string[]; operation?: keyof typeof operations }) => {
+    if (cmd === 'desktop_local_db_query' && args?.operation) {
+      h.executeCalls.push(operations[args.operation].sql)
+    }
     if (cmd === 'desktop_local_db_path') return DB_PATH
     if (cmd === 'desktop_file_sizes' && args?.paths) {
       h.sizeQueries.push(args.paths)

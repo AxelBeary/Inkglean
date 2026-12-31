@@ -7,6 +7,7 @@ import zhCN from '../../../locales/zh-CN'
 import en from '../../../locales/en'
 
 const h = vi.hoisted(() => ({
+  query: {} as Record<string, string | string[]>,
   routerReplace: vi.fn(() => Promise.resolve()),
   delivery: vi.fn(),
   downloadStart: vi.fn(),
@@ -19,7 +20,7 @@ const h = vi.hoisted(() => ({
 }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ params: { subdomain: 'alice', orderNo: 'ALICE-001' }, query: { token: 'tok-123' } }),
+  useRoute: () => ({ params: { subdomain: 'alice', orderNo: 'ALICE-001' }, query: h.query, hash: '#files' }),
   useRouter: () => ({ replace: h.routerReplace })
 }))
 
@@ -89,6 +90,8 @@ function mountPage() {
 }
 
 beforeEach(() => {
+  h.query = { token: 'tok-123', lang: 'zh' }
+  h.routerReplace.mockClear()
   h.delivery.mockReset().mockResolvedValue({
     orderNo: 'ALICE-001',
     artistName: 'Alice',
@@ -105,6 +108,31 @@ beforeEach(() => {
 })
 
 describe('DeliveryPage 一次性下载', () => {
+  it('粘贴其他订单时，复制链接只使用实际验证的订单和当前站点', async () => {
+    h.delivery.mockRejectedValueOnce(new Error('expired'))
+    const wrapper = mountPage()
+    await flushPromises()
+    h.delivery.mockResolvedValueOnce({ orderNo: 'ALICE-002', artistName: 'Alice', deliverables: [] })
+    await wrapper.get('input').setValue('https://example.test/?no=ALICE-002&token=next')
+    await wrapper.findAll('button').find(b => b.text() === 'track.search')!.trigger('click')
+    await flushPromises()
+    expect(h.delivery).toHaveBeenLastCalledWith('ALICE-002', 'next')
+    expect(h.routerReplace).toHaveBeenCalledTimes(1)
+    expect(wrapper.getComponent({ name: 'InAppBrowserDialog' }).props('url')).toBe(
+      window.location.origin + '/artist/alice/delivery/ALICE-002?token=next'
+    )
+    wrapper.unmount()
+  })
+
+  it('清理重复令牌且不自动验证', async () => {
+    h.query.token = ['first', 'second']
+    const wrapper = mountPage()
+    await flushPromises()
+    expect(h.routerReplace).toHaveBeenCalledWith({ query: { lang: 'zh' }, hash: '#files' })
+    expect(h.delivery).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('画师不可见时，已锁定文件引导客户联系管理员补发', async () => {
     h.delivery.mockResolvedValue({
       orderNo: 'ALICE-001', artistName: 'Alice', deliveryOnly: true,
@@ -163,6 +191,8 @@ describe('DeliveryPage 一次性下载', () => {
     await flushPromises()
     expect(h.delivery).toHaveBeenCalledTimes(1)
     expect(h.delivery).toHaveBeenLastCalledWith('ALICE-001', 'tok-123')
+    expect(h.routerReplace).toHaveBeenCalledWith({ query: { lang: 'zh' }, hash: '#files' })
+    expect(h.routerReplace.mock.invocationCallOrder[0]).toBeLessThan(h.delivery.mock.invocationCallOrder[0]!)
 
     h.delivery.mockResolvedValueOnce({ orderNo: 'ALICE-001', artistName: 'Alice', deliverables: [] })
     await wrapper.find('input').setValue('http://localhost/artist/alice/delivery/ALICE-001?token=tok-new')
@@ -171,8 +201,11 @@ describe('DeliveryPage 一次性下载', () => {
 
     // 回归：旧实现 query.token 优先，粘贴的新令牌根本不参与，失效链接无法在页内恢复
     expect(h.delivery).toHaveBeenLastCalledWith('ALICE-001', 'tok-new')
-    // PR146 审计 n2：地址栏失效的旧令牌换成新令牌，刷新不再拿旧令牌自动验证报错
-    expect(h.routerReplace).toHaveBeenCalledWith({ query: { token: 'tok-new' } })
+    // 新令牌仅用于当前页面，刷新时不会重新提交任一令牌。
+    expect(h.routerReplace).toHaveBeenCalledTimes(1)
+    expect(wrapper.getComponent({ name: 'InAppBrowserDialog' }).props('url')).toBe(
+      window.location.origin + '/artist/alice/delivery/ALICE-001?token=tok-new'
+    )
     wrapper.unmount()
   })
 

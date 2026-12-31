@@ -18,10 +18,48 @@ export const MAX_CACHE_ENTRIES = 200
 function imageKey(url: string, artistId: number): string | null {
   try {
     const resource = new URL(url)
+    if (resource.protocol !== 'https:' || resource.username || resource.password) return null
     resource.searchParams.delete('sig')
     return `${artistId}:${resource.href}`
   } catch {
     return null
+  }
+}
+
+// 与平台参考图上传口径一致。响应长度可缺失，也可能只反映压缩传输大小。
+const MAX_IMAGE_BYTES = 10 * 1024 * 1024
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp'])
+
+async function downloadImage(url: string): Promise<Uint8Array | null> {
+  const res = await fetch(url, { redirect: 'error', credentials: 'omit' })
+  const type = res.headers.get('Content-Type')?.split(';')[0].trim().toLowerCase()
+  const length = Number(res.headers.get('Content-Length'))
+  if (!res.ok || !type || !IMAGE_TYPES.has(type) || length > MAX_IMAGE_BYTES || !res.body) {
+    await res.body?.cancel()
+    return null
+  }
+  const reader = res.body.getReader()
+  let data = new Uint8Array(0)
+  let used = 0
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) return used ? data.subarray(0, used) : null
+      const next = used + value.byteLength
+      if (next > MAX_IMAGE_BYTES) {
+        await reader.cancel()
+        return null
+      }
+      if (next > data.length) {
+        const grown = new Uint8Array(Math.min(MAX_IMAGE_BYTES, Math.max(next, data.length * 2)))
+        grown.set(data)
+        data = grown
+      }
+      data.set(value, used)
+      used = next
+    }
+  } finally {
+    reader.releaseLock()
   }
 }
 
@@ -190,10 +228,8 @@ export const useImageCacheStore = defineStore('desktop-image-cache', () => {
         if (!stillCurrent()) return null
         const rehit = registry.value[key]
         if (rehit) return convertFileSrc(rehit)
-        const res = await fetch(url)
-        if (!res.ok) return null
-        const bytes = new Uint8Array(await res.arrayBuffer())
-        if (bytes.length === 0 || !stillCurrent()) return null
+        const bytes = await downloadImage(url)
+        if (!bytes || !stillCurrent()) return null
         const dir = await cacheDir()
         if (!stillCurrent()) return null
         const sep = dir.includes('\\') ? '\\' : '/'

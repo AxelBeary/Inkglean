@@ -16,6 +16,23 @@ describe('审计批 F-1 更新事务回滚', () => {
     artist = seedArtist({ qq_number: '88301', subdomain: 'f1-tx' })
   })
 
+  it('创建画风只接受本人上传目录下的封面', () => {
+    expect(() => styleService.createArtStyle(artist.id, {
+      name: '日系', cover_image: `images/${artist.id + 1}/cover.png`
+    })).toThrow('ILLEGAL_PATH')
+    expect(styleService.getArtStyles(artist.id)).toHaveLength(0)
+  })
+
+  it('更新为其他画师的封面时整单回滚，原封面仍可清除', () => {
+    const own = `images/${artist.id}/cover.png`
+    const style = styleService.createArtStyle(artist.id, { name: '原名', cover_image: own })
+    expect(() => styleService.updateArtStyle(artist.id, style.id, {
+      name: '新名', cover_image: `images/${artist.id + 1}/cover.png`
+    })).toThrow('ILLEGAL_PATH')
+    expect(styleService.getArtStyle(artist.id, style.id)).toMatchObject({ name: '原名', cover_image: own })
+    expect(styleService.updateArtStyle(artist.id, style.id, { cover_image: null }).cover_image).toBeNull()
+  })
+
   it('TC-F1-01: updateArtStyle 先写 name 后置 cover_image 非法 → name 不落库', () => {
     const style = styleService.createArtStyle(artist.id, { name: '日系' })
 

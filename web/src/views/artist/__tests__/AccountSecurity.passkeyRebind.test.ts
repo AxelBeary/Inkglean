@@ -4,6 +4,8 @@ import { mount, flushPromises } from '@vue/test-utils'
 
 const h = vi.hoisted(() => ({
   rebindInit: vi.fn(),
+  prompt: vi.fn(),
+  remove: vi.fn(),
   verifyCurrent: vi.fn(),
   rebindConfirm: vi.fn(),
   loginOptions: vi.fn(async () => ({ challenge: 'YWJj' })),
@@ -31,7 +33,7 @@ vi.mock('../../../api/index.js', () => ({
     getCredentials: h.getCredentials,
     loginOptions: h.loginOptions,
     registerOptions: h.registerOptions, registerVerify: h.registerVerify, loginVerify: vi.fn(),
-    updateCredential: vi.fn(), deleteCredential: vi.fn()
+    updateCredential: vi.fn(), deleteCredential: h.remove
   },
   totpRebindApi: { verifyCurrent: h.verifyCurrent, rebindInit: h.rebindInit, rebindConfirm: h.rebindConfirm },
   calendarFeedApi: { get: vi.fn(() => Promise.resolve({ enabled: false, url: null })), setEnabled: vi.fn(), rotate: vi.fn() },
@@ -50,7 +52,7 @@ vi.mock('../../../utils/webauthn.js', async (importOriginal) => ({
 
 vi.mock('element-plus', () => ({
   ElMessage: { success: vi.fn(), error: h.msgError, warning: vi.fn(), info: h.info },
-  ElMessageBox: { confirm: vi.fn() }
+  ElMessageBox: { confirm: vi.fn(), prompt: h.prompt }
 }))
 
 import AccountSecurity from '../AccountSecurity.vue'
@@ -81,6 +83,21 @@ describe('AccountSecurity Passkey', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     Reflect.deleteProperty(navigator, 'credentials')
+  })
+
+  it('删除 Passkey 需在确认框输入当前码，取消不发送删除请求', async () => {
+    const { wrapper } = mountPage()
+    await flushPromises()
+    const vm = wrapper.vm as unknown as { deleteCredential: (id: number) => Promise<void> }
+    h.prompt.mockRejectedValueOnce('cancel')
+    await vm.deleteCredential(1)
+    expect(h.remove).not.toHaveBeenCalled()
+    expect(h.msgError).not.toHaveBeenCalled()
+    h.prompt.mockResolvedValueOnce({ value: '123456' })
+    await vm.deleteCredential(1)
+    expect(h.remove).toHaveBeenCalledExactlyOnceWith(1, '123456')
+    expect(h.getCredentials).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('重绑使用已有凭据 ID，复用一次 init 进入扫码步骤', async () => {

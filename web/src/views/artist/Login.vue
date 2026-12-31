@@ -103,6 +103,7 @@
 import { ref, nextTick, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import type { RouteLocationNormalizedLoaded } from 'vue-router'
+import { isSafeInternalRedirect } from '../../utils/navigation'
 import { useI18n } from 'vue-i18n'
 import { useArtistStore } from '../../stores/artist'
 import { useLocaleSwitch } from '../../composables/useLocaleSwitch'
@@ -144,9 +145,7 @@ let loginNavTimer: number | null = null
 function goAfterLogin(route: RouteLocationNormalizedLoaded) {
   const redirect = route.query.redirect
   // 812-B6: 管理员与普通画师默认落地一致为画师面板；手动访问 /admin 由 requiresAdmin 守卫放行
-  const target = typeof redirect === 'string' && redirect.startsWith('/') && !redirect.startsWith('//')
-    ? redirect
-    : '/dashboard'
+  const target = isSafeInternalRedirect(redirect) ? redirect : '/dashboard'
   if (loginNavTimer) clearTimeout(loginNavTimer)
   loginNavTimer = setTimeout(() => router.push(target), 500)
 }

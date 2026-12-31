@@ -2,7 +2,7 @@
 // 举报提交/限流/处理留痕/内容下架生效/封禁（登录拒绝+客户端过滤+解封恢复）/敏感词 warning 不硬拦
 // v75（P4 后端批）：四条留痕链路 + 举报链路的取证 IP（含 CF 链路与反伪造前缀）
 // v76（P4 后端批）：作品下架改「行保留可恢复」语义、主页内容级下架（幂等 + 管理员账号豁免）
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi, beforeAll, afterAll } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, seedOrder, type ArtistRow } from './setup.js'
 import { createSession, bindTotpInit, confirmTotpBind } from '../src/features/auth/auth.service.js'
@@ -19,6 +19,9 @@ const AUTH_PREFIX = 'Bear' + 'er '
 
 const REAL_CLIENT_IP = '203.0.113.7'      // CF→Caddy 换算后的真实用户 IP（TEST-NET-3）
 const CADDY_CONTAINER_IP = '172.18.0.5'   // Caddy 容器内网地址（TRUST_PROXY 可信代理）
+
+beforeAll(() => { vi.stubEnv('TRUST_PROXY', CADDY_CONTAINER_IP) })
+afterAll(() => { vi.unstubAllEnvs() })
 
 /** COUNT(*) 行 */
 interface CountRow {

@@ -46,7 +46,8 @@ MARKER="INKGLEAN-MANAGED-SHORTCUT"
 do_status() {
   if [ -f "$TARGET" ]; then
     local r
-    r=$(sed -n 's/^REPO="\(.*\)"$/\1/p' "$TARGET" | head -1)
+    # 只读路径注释，兼容之前的双引号赋值，不执行包装脚本。
+    r=$(sed -n -e 's/^# REPO=//p' -e 's/^REPO="\(.*\)"$/\1/p' "$TARGET" | head -1)
     printf '  ✓ 已安装：%s\n' "$TARGET"
     printf '    指向仓库：%s\n' "${r:-<解析不出>}"
     if [ -n "$r" ] && [ -f "$r/scripts/menu.sh" ]; then
@@ -102,12 +103,12 @@ do_install() {
     exit 1
   fi
 
+  [[ $ROOT != *[[:cntrl:]]* ]] || { echo "仓库路径不能包含控制字符" >&2; exit 1; }
   local tmp
   tmp=$(mktemp) || exit 1
-  # heredoc 用单引号 'WRAPPER' 防止提前展开：不加引号时 shell 会先把 $ROOT / $REPO 展开，
-  # 导致写出的包装脚本里 REPO 变成空串（实测踩过：报 REPO: unbound variable，
-  # 而且 mv 失败后仍打印「已安装」，是假成功）。仓库路径改用 sed 单独替换。
-  cat > "$tmp" <<'WRAPPER'
+  # 固定脚本文本不展开变量，路径在赋值处按 Bash 字面量编码。
+  if ! {
+    cat <<'WRAPPER' &&
 #!/usr/bin/env bash
 # INKGLEAN-MANAGED-SHORTCUT · 拾绘全局入口（由 scripts/install-shortcut.sh 生成，勿手工编辑）
 #
@@ -118,7 +119,9 @@ do_install() {
 #
 # 仓库搬家后此文件失效，重装即可：cd <repo> && sudo bash scripts/install-shortcut.sh
 set -uo pipefail
-REPO="__REPO_PLACEHOLDER__"
+WRAPPER
+    printf '# REPO=%s\nREPO=%q\n' "$ROOT" "$ROOT" &&
+    cat <<'WRAPPER'
 # 用 -f 判断：通过 `bash menu.sh` 调用，不依赖执行位（生产上踩过 644 权限位的坑）
 if [ ! -f "$REPO/scripts/menu.sh" ]; then
   echo "快捷方式失效：找不到 $REPO/scripts/menu.sh" >&2
@@ -128,9 +131,11 @@ fi
 # exec：不留额外 bash 进程，退出码与 Ctrl+C 原样传导
 exec bash "$REPO/scripts/menu.sh" "$@"
 WRAPPER
-  # 把占位符换成真实仓库路径（用 | 作分隔符，避免路径里的 / 冲突）
-  sed -i "s|__REPO_PLACEHOLDER__|$ROOT|" "$tmp" || { rm -f "$tmp"; echo "包装脚本生成失败" >&2; exit 1; }
-  chmod 755 "$tmp"
+  } > "$tmp" || ! chmod 755 "$tmp"; then
+    rm -f "$tmp"
+    echo "包装脚本生成失败" >&2
+    exit 1
+  fi
   # 真检查：mv 失败就不能说「已安装」（上次就是这里假成功）
   mkdir -p "$(dirname "$TARGET")" || { rm -f "$tmp"; echo "安装失败：无法创建 $(dirname "$TARGET")" >&2; exit 1; }
   if ! mv -f "$tmp" "$TARGET"; then

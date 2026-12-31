@@ -4,7 +4,7 @@ using System.Reflection;
 using System.IO.Compression;
 using System.Diagnostics;
 using System.Security.Cryptography;
-[assembly: AssemblyVersion("1.4.0.0")]
+[assembly: AssemblyVersion("1.5.1.0")]
 [assembly: AssemblyProduct("Inkglean Windows Server")]
 class Launcher {
  static int Main(string[] args) {
@@ -17,6 +17,20 @@ class Launcher {
    if(String.IsNullOrWhiteSpace(home)) home=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"InkgleanServer");
    if(smoke) home=Path.Combine(home,"smoke-"+Guid.NewGuid().ToString("N"));
    home=Path.GetFullPath(home); Directory.CreateDirectory(home);
+   try { return Launch(home,smoke); }
+   finally {
+    // Dispose the child and instance.lock before deleting this invocation's temporary home.
+    if(smoke && Directory.Exists(home)) DeleteRunDirectory(home);
+   }
+  } catch(Exception e) {Console.Error.WriteLine("Inkglean: "+e.Message);return 1;}
+ }
+
+ // Use the same extended path format for cleanup as for payload extraction.
+ static void DeleteRunDirectory(string path) {
+   Directory.Delete(path.StartsWith(@"\\",StringComparison.Ordinal) ? path : @"\\?\"+path,true);
+ }
+
+ static int Launch(string home,bool smoke) {
    using(var guard=new FileStream(Path.Combine(home,"instance.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None)) {
     var assembly=Assembly.GetExecutingAssembly();
     var dir=Path.Combine(home,"runtime-"+assembly.ManifestModule.ModuleVersionId.ToString("N").Substring(0,12));
@@ -32,7 +46,7 @@ class Launcher {
       }
       Directory.Move(temp,dir);
      } catch {
-      try { if(Directory.Exists(temp)) Directory.Delete(temp,true); } catch {}
+      try { if(Directory.Exists(temp)) DeleteRunDirectory(temp); } catch {}
       throw;
      }
     }
@@ -41,6 +55,5 @@ class Launcher {
     Console.CancelKeyPress+=(sender,ev)=>{ev.Cancel=true;};
     using(var child=Process.Start(ps)) {child.WaitForExit();return child.ExitCode;}
    }
-  } catch(Exception e) {Console.Error.WriteLine("Inkglean: "+e.Message);return 1;}
  }
 }

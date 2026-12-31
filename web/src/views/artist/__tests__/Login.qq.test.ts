@@ -7,6 +7,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import type { VueWrapper } from '@vue/test-utils'
 
 const h = vi.hoisted(() => ({
+  redirect: '',
   status: vi.fn(),
   register: vi.fn(),
   totpConfirm: vi.fn(),
@@ -22,7 +23,7 @@ vi.mock('vue-i18n', () => ({
 }))
 
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: {} }),
+  useRoute: () => ({ query: { redirect: h.redirect } }),
   useRouter: () => ({ push: (...args: unknown[]) => h.push(...args) })
 }))
 
@@ -94,6 +95,7 @@ function mountWith(component: typeof Login | typeof InviteOverlay): VueWrapper {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.redirect = ''
   localStorage.clear()
   sessionStorage.clear()
   h.status.mockResolvedValue({ enabled: true })
@@ -104,6 +106,23 @@ beforeEach(() => {
 afterEach(() => {
   for (const wrapper of wrappers.splice(0)) wrapper.unmount()
   vi.useRealTimers()
+})
+
+describe('登录跳转与路由守卫使用同一站内路径规则', () => {
+  it.each([
+    ['/orders?tab=recent#top', '/orders?tab=recent#top'],
+    ['/%2Forders', '/dashboard'],
+    ['/\\orders', '/dashboard']
+  ])('校验目标 %s', async (redirect, target) => {
+    vi.useFakeTimers()
+    h.redirect = redirect
+    const vm = mountWith(Login).vm as unknown as LoginVM
+    vm.qqNumber = '12345'
+    vm.code = '654321'
+    await vm.login()
+    await vi.advanceTimersByTimeAsync(600)
+    expect(h.push).toHaveBeenCalledWith(target)
+  })
 })
 
 describe('#188-6 QQ 位数校验（与后端 ^[0-9]{5,15}$ 对齐）', () => {
