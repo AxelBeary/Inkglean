@@ -1,6 +1,6 @@
 // inviteProgress 存储逻辑测试（824：首绑防刷新 + 绑定失效旗标）
 // 覆盖：进行中状态存取/坏数据降级/清除；旗标 set/take/clear 消费语义；存储禁用不抛错
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import {
   saveInviteTotpProgress,
   loadInviteTotpProgress,
@@ -22,10 +22,30 @@ beforeEach(() => {
 })
 
 afterEach(() => {
+  vi.useRealTimers()
   Object.defineProperty(window, 'sessionStorage', originalDescriptor)
 })
 
 describe('inviteProgress 首绑进行中状态', () => {
+  it('刷新读取不续期，页面一直打开时也按时清除', () => {
+    vi.useFakeTimers()
+    const progress = { qqNumber: '12345678', otpauthUri: 'fixture' }
+    saveInviteTotpProgress(progress)
+    vi.advanceTimersByTime(14 * 60_000)
+    expect(loadInviteTotpProgress()).toEqual(progress)
+    vi.advanceTimersByTime(60_000)
+    expect(sessionStorage.getItem(INVITE_TOTP_PROGRESS_KEY)).toBeNull()
+    expect(loadInviteTotpProgress()).toBeNull()
+  })
+
+  it('恢复时删除已过期的记录', () => {
+    sessionStorage.setItem(INVITE_TOTP_PROGRESS_KEY, JSON.stringify({
+      qqNumber: '12345678', otpauthUri: 'fixture', expiresAt: Date.now() - 1000
+    }))
+    expect(loadInviteTotpProgress()).toBeNull()
+    expect(sessionStorage.getItem(INVITE_TOTP_PROGRESS_KEY)).toBeNull()
+  })
+
   it('save/load 往返：原样读回', () => {
     saveInviteTotpProgress({ qqNumber: '12345678', otpauthUri: 'otpauth://totp/x?secret=AAA' })
     expect(loadInviteTotpProgress()).toEqual({ qqNumber: '12345678', otpauthUri: 'otpauth://totp/x?secret=AAA' })
@@ -38,6 +58,7 @@ describe('inviteProgress 首绑进行中状态', () => {
   it('坏 JSON 返回 null 不抛错', () => {
     sessionStorage.setItem(INVITE_TOTP_PROGRESS_KEY, '{not-json')
     expect(loadInviteTotpProgress()).toBeNull()
+    expect(sessionStorage.getItem(INVITE_TOTP_PROGRESS_KEY)).toBeNull()
   })
 
   it('非对象/字段缺失/空串一律返回 null（防陈旧坏数据卡死恢复流程）', () => {

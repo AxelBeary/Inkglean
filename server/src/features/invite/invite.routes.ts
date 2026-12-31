@@ -106,7 +106,7 @@ export default async function inviteRoutes(fastify: FastifyInstance) {
     guardRateLimit(`invite-totp:${request.ip}`, 10, 5 * 60_000)
 
     const body = request.body as { qqNumber: string; code: string }
-    const result = confirmInviteTotp(body)
+    const result = confirmInviteTotp(body, request.ip)
 
     // 登录留痕批（v72）：首绑确认即首次登录，刷新上次登录时间+来源 IP（仅管理后台可见）
     recordLastLogin(result.artist.id, request.ip)

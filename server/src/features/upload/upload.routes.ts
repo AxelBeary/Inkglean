@@ -70,12 +70,13 @@ const CLEANUP_PATH_MAX_LEN = 200
  * 往返」还漏表；表名/列名全是本文件常量字面量，值一律 `?` 占位（无拼接注入面）。
  */
 function findReferencedImagePaths(paths: string[]): string[] {
+  // 上传文件名是 ASCII，按不区分大小写的文件系统保守保护四类引用。
   const marks = paths.map(() => '?').join(', ')
   const rows = db.prepare(`
-    SELECT image_path AS path FROM artworks    WHERE image_path IN (${marks})
-    UNION SELECT cover_image FROM art_styles   WHERE cover_image IN (${marks})
-    UNION SELECT avatar      FROM artists      WHERE avatar      IN (${marks})
-    UNION SELECT image       FROM style_sizes  WHERE image       IN (${marks})
+    SELECT image_path AS path FROM artworks    WHERE image_path COLLATE NOCASE IN (${marks})
+    UNION SELECT cover_image FROM art_styles   WHERE cover_image COLLATE NOCASE IN (${marks})
+    UNION SELECT avatar      FROM artists      WHERE avatar COLLATE NOCASE IN (${marks})
+    UNION SELECT image       FROM style_sizes  WHERE image COLLATE NOCASE IN (${marks})
   `).all(...paths, ...paths, ...paths, ...paths) as Array<{ path: string }>
   return rows.map(r => r.path).sort()
 }
@@ -88,6 +89,21 @@ function findReferencedImagePaths(paths: string[]): string[] {
 //   ③ 未绑定行的 TTL 清理（app.ts gcDatabaseTtl，REFERENCE_UPLOAD_TTL_DAYS 默认 3 天）
 // 配额阈值 env REFERENCE_UPLOAD_MAX_TOTAL_MB（MB，默认 50；0 = 显式关闭配额）。
 const REFERENCE_UNBOUND_MAX_MB_DEFAULT = 50
+
+// 单进程服务中，查询台账、检查在途字节与预留之间不能 await。
+// 同一次上传涉及的维度全部通过才占用，登记或失败后由 finally 同步释放。
+const pendingUploads = new Map<string, number>()
+
+function reserveUploads(...keys: string[]): () => void {
+  for (const key of keys) pendingUploads.set(key, (pendingUploads.get(key) ?? 0) + MAX_FILE_SIZE)
+  return () => {
+    for (const key of keys) {
+      const remaining = (pendingUploads.get(key) ?? 0) - MAX_FILE_SIZE
+      if (remaining > 0) pendingUploads.set(key, remaining)
+      else pendingUploads.delete(key)
+    }
+  }
+}
 
 /** 未绑定参考图的累计字节上限（每次请求现读 env，运维不改码即可调档） */
 function referenceUnboundMaxBytes(): number {
@@ -377,26 +393,30 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
 
     // 闸②：未绑定累计字节配额（per-anon 与 per-IP 各算一份，任一超限即拒）
     // 预留本请求的最坏用量（单文件上限 10MB）：写盘前拒，避免「先落盘再回滚」留下半文件与额外 IO
+    let release: (() => void) | undefined
     const maxBytes = referenceUnboundMaxBytes()
     if (maxBytes > 0) {
-      const usedByAnon = unboundBytesByAnon(anonId)
+      const anonKey = `anon:${anonId}`
+      const ipKey = `ip:${request.ip}`
+      const usedByAnon = unboundBytesByAnon(anonId) + (pendingUploads.get(anonKey) ?? 0)
       if (usedByAnon + MAX_FILE_SIZE > maxBytes) {
         return rejectQuota(reply, usedByAnon, maxBytes, 'anon')
       }
-      const usedByIp = unboundBytesByIp(request.ip)
+      const usedByIp = unboundBytesByIp(request.ip) + (pendingUploads.get(ipKey) ?? 0)
       if (usedByIp + MAX_FILE_SIZE > maxBytes) {
         return rejectQuota(reply, usedByIp, maxBytes, 'ip')
       }
-    }
-
-    const data = await request.file()
-    if (!data) return reply.code(400).send({ error: '未收到文件' })
-
-    if (safeExt(data.filename, ALLOWED_EXTENSIONS) === null || !ALLOWED_MIME_TYPES.includes(data.mimetype)) {
-      return reply.code(400).send({ error: '仅支持 JPG / PNG / WebP / GIF 格式的图片' })
+      release = reserveUploads(anonKey, ipKey)
     }
 
     try {
+      const data = await request.file()
+      if (!data) return reply.code(400).send({ error: '未收到文件' })
+
+      if (safeExt(data.filename, ALLOWED_EXTENSIONS) === null || !ALLOWED_MIME_TYPES.includes(data.mimetype)) {
+        return reply.code(400).send({ error: '仅支持 JPG / PNG / WebP / GIF 格式的图片' })
+      }
+
       const result = await saveUpload(data, 'references', UPLOAD_DIR)
       if (!result) return reply.code(400).send({ error: '文件大小超过10MB限制' })
 
@@ -432,6 +452,8 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
     } catch (err) {
       if (err instanceof AppError) return reply.code(err.statusCode).send({ code: err.code, error: err.message })
       throw err
+    } finally {
+      release?.()
     }
   })
 
@@ -545,22 +567,26 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
     }
 
     // 闸②：未挂单累计字节配额（预留本请求最坏 10MB，写盘前拒，不产生半文件）
+    let release: (() => void) | undefined
     const maxBytes = previewUnboundMaxBytes()
     if (maxBytes > 0) {
+      const artistKey = `artist:${request.artist.id}`
       const used = unboundPreviewByArtist(request.artist.id)
-      if (used.bytes + MAX_FILE_SIZE > maxBytes) {
-        return rejectPreviewQuota(reply, used.bytes, maxBytes, used.count)
+      const pending = pendingUploads.get(artistKey) ?? 0
+      if (used.bytes + pending + MAX_FILE_SIZE > maxBytes) {
+        return rejectPreviewQuota(reply, used.bytes + pending, maxBytes, used.count + pending / MAX_FILE_SIZE)
       }
-    }
-
-    const data = await request.file()
-    if (!data) return reply.code(400).send({ error: '未收到文件' })
-
-    if (safeExt(data.filename, ALLOWED_EXTENSIONS) === null || !ALLOWED_MIME_TYPES.includes(data.mimetype)) {
-      return reply.code(400).send({ error: '仅支持 JPG / PNG / WebP / GIF 格式的图片' })
+      release = reserveUploads(artistKey)
     }
 
     try {
+      const data = await request.file()
+      if (!data) return reply.code(400).send({ error: '未收到文件' })
+
+      if (safeExt(data.filename, ALLOWED_EXTENSIONS) === null || !ALLOWED_MIME_TYPES.includes(data.mimetype)) {
+        return reply.code(400).send({ error: '仅支持 JPG / PNG / WebP / GIF 格式的图片' })
+      }
+
       const result = await saveUpload(data, join('previews', String(request.artist.id)), UPLOAD_DIR)
       if (!result) return reply.code(400).send({ error: '文件大小超过10MB限制' })
 
@@ -578,6 +604,8 @@ export default async function uploadRoutes(fastify: FastifyInstance, opts: { upl
     } catch (err) {
       if (err instanceof AppError) return reply.code(err.statusCode).send({ code: err.code, error: err.message })
       throw err
+    } finally {
+      release?.()
     }
   })
 

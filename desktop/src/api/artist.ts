@@ -7,6 +7,7 @@
 import { requireApiBase } from '../config'
 import { ApiError } from './errors'
 import { useAuthStore } from '../stores/auth'
+import { floatingKind, requestFloatingCard } from '../bridge/floatingProjection'
 import type {
   ArtistOrderItem,
   ArtistProfile,
@@ -67,6 +68,7 @@ export function fetchSchedule(): Promise<{ bars: ScheduleBar[] }> {
 
 /** 合并待办（6 级排序，含待收尾款/待确认/待交付等） */
 export function fetchTodos(): Promise<{ items: TodoItem[] }> {
+  if (floatingKind()) return requestFloatingCard('today-todo')
   return getJson('/api/artist/dashboard/todo')
 }
 
@@ -170,6 +172,7 @@ export function fetchOrders(): Promise<Collected<ArtistOrderItem>> {
 
 /** 截稿倒计时（含已逾期，按截稿日升序） */
 export function fetchDeadlineSoon(days = 14, limit = 8): Promise<DeadlineSoonResult> {
+  if (floatingKind()) return requestFloatingCard('deadline')
   return getJson(`/api/artist/dashboard/deadline-soon?days=${days}&limit=${limit}`)
 }
 

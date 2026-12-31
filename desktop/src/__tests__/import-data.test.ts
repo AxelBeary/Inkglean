@@ -1,13 +1,13 @@
 // 本地核心环波10 测试：数据导入——解包预检/设置恢复/字节转换 + 导出导入成环（zip 往返）。
 // 波2 DSK-08：本地数据判定扩面（档案/模板/工时任一有数据即算「有」）；
-// 波2 DSK-09：跨窗广播关连接 + 边车清理桥的纯浏览器逃生门。
+// 波2 DSK-09：跨窗广播关连接 + 原生恢复桥的纯浏览器逃生门。
 import { describe, it, expect, beforeEach } from 'vitest'
 import { makeZipBase64 } from './zipTestHelper'
 import { b64ToBytes, hasLocalData, hasSqliteHeader, parseBackup, restorePrefs, runImport } from '../tools/importData'
-import { inspectBackup } from '../tools/backupPreview'
+import { countZipEntries, inspectBackup } from '../tools/backupPreview'
 import type { LocalDataParts } from '../tools/importData'
-import { backupFileName } from '../tools/exportData'
-import { broadcastCloseAllDb, deleteDbSidecar, DB_CLOSE_ALL_EVENT } from '../bridge/db'
+import { backupFileName, dumpLocalPrefs } from '../tools/exportData'
+import { broadcastCloseAllDb, restoreBackupDb, DB_CLOSE_ALL_EVENT } from '../bridge/db'
 import { BridgeUnavailableError } from '../bridge'
 
 beforeEach(() => localStorage.clear())
@@ -75,6 +75,60 @@ describe('restorePrefs（替换口径：先清后写）', () => {
     expect(localStorage.getItem('shihui-desktop-prefs-v1')).toBe('new')
     expect(localStorage.getItem('huiyue_price_card_draft')).toBeNull() // 快照里没有即清除
     expect(localStorage.getItem('other-key')).toBe('keep') // 无关键不动
+  })
+})
+
+describe('模块设置迁移', () => {
+  const prefs = 'shihui-module-prefs-v1'
+  const packs = 'shihui-module-packs-v1'
+  const violations = { paint: { count: 3, firstAt: 1234 } }
+  const settings = { paint: { ink: 'blue' } }
+
+  beforeEach(() => {
+    localStorage.setItem(packs, 'local')
+    localStorage.setItem(prefs, JSON.stringify({ disabled: ['draw'], settings, violations }))
+  })
+
+  it('只导出可迁移的设置和手动停用记录', () => {
+    const snapshot = dumpLocalPrefs(localStorage)
+    expect(snapshot[packs]).toBeUndefined()
+    expect(JSON.parse(snapshot[prefs])).toEqual({ disabled: ['draw'], settings })
+  })
+
+  it('导入旧包时只替换模块设置，不信任包内安装来源和违规记录', () => {
+    restorePrefs({ [packs]: 'other', [prefs]: JSON.stringify({ settings, violations: {} }) }, localStorage)
+    expect(localStorage.getItem(packs)).toBe('local')
+    expect(JSON.parse(localStorage.getItem(prefs)!)).toEqual({ settings, violations })
+  })
+
+  it('空快照清除设置后仍保留本机记录，回滚后恢复可迁移设置', () => {
+    const original = dumpLocalPrefs(localStorage)
+    restorePrefs({}, localStorage)
+    expect(localStorage.getItem(packs)).toBe('local')
+    expect(JSON.parse(localStorage.getItem(prefs)!)).toEqual({ violations })
+    restorePrefs(original, localStorage, 'rollback')
+    expect(JSON.parse(localStorage.getItem(prefs)!)).toEqual({ disabled: ['draw'], settings, violations })
+  })
+
+  it('全新设备也不从旧包建立安装和违规记录', () => {
+    localStorage.clear()
+    restorePrefs({ [packs]: 'other', [prefs]: JSON.stringify({ settings, violations }) }, localStorage)
+    expect(localStorage.getItem(packs)).toBeNull()
+    expect(JSON.parse(localStorage.getItem(prefs)!)).toEqual({ settings })
+  })
+})
+
+describe('备份包 ZIP 注释', () => {
+  it('只识别注释长度与文件末尾一致的目录结束记录', async () => {
+    const bytes = b64ToBytes(await makeZipBase64([{ name: 'local.db', text: SQLITE_DB_TEXT }]))
+    const commented = new Uint8Array(bytes.length + 3)
+    commented.set(bytes)
+    commented.set([65, 66, 67], bytes.length)
+    expect(countZipEntries(commented)).toBe(0)
+    expect((await inspectBackup(btoa(String.fromCharCode(...commented)))).ok).toBe(false)
+    commented[bytes.length - 2] = 3
+    expect(countZipEntries(commented)).toBe(1)
+    expect((await inspectBackup(btoa(String.fromCharCode(...commented)))).ok).toBe(true)
   })
 })
 
@@ -269,7 +323,7 @@ describe('DSK-09 跨窗广播 / 边车桥（纯浏览器环境逃生门）', () 
     await expect(broadcastCloseAllDb()).resolves.toEqual({ missing: [] })
   })
 
-  it('deleteDbSidecar 浏览器环境抛 BridgeUnavailableError', async () => {
-    await expect(deleteDbSidecar()).rejects.toThrow(BridgeUnavailableError)
+  it('restoreBackupDb 浏览器环境抛 BridgeUnavailableError', async () => {
+    await expect(restoreBackupDb(btoa(SQLITE_DB_TEXT))).rejects.toThrow(BridgeUnavailableError)
   })
 })

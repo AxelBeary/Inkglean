@@ -2359,7 +2359,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     parseConfirmTip: 'Amount and deadline are hints only — never auto-filled. Please review before filling in.',
     parseApply: 'Fill into form',
     parseApplied: 'Filled into the form — please review before submitting',
-    // 820 batch 2: local image OCR (lazy-loaded from public CDN; first use downloads OCR data)
+    // 820 batch 2: local image OCR (loaded from this site on demand; first use downloads OCR data)
     parseImageBtn: 'Read image',
     parseImageBusy: 'Recognizing… first use downloads a few MB of OCR data, please wait',
     parseImageTip: 'Paste a chat screenshot with Ctrl+V — text is read and parsed automatically',
@@ -3558,7 +3558,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
           title: '8. Third-Party Services',
           paragraphs: [
             'Error monitoring: when the website or admin console encounters errors, error reports (including IP address, browser information and the failing page) are automatically sent to the third-party service Sentry, solely for troubleshooting. This data is stored by Sentry and may be located outside mainland China.',
-            'Image recognition: the “Recognize image” feature runs locally in your browser — images are never uploaded to any server. On first use, your browser downloads the recognition engine and language data (a few megabytes, cached afterwards) from a public content delivery network (CDN).'
+            'Image recognition runs in your browser. It downloads the recognition engine and language data from this site as needed. Your images stay on your device during recognition.'
           ]
         },
         {

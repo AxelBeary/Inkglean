@@ -64,13 +64,20 @@ interface CreateArtStyleInput {
   importAddons?: boolean
 }
 
+/** 封面与尺寸示例图都只能引用当前画师上传目录下的文件。 */
+function validateArtistImage(artistId: number, image: string | null | undefined): string | null {
+  if (image == null || image === '') return null
+  const prefix = `images/${artistId}/`
+  if (typeof image !== 'string' || !image.startsWith(prefix) || image.length === prefix.length || image.includes('..')) {
+    throw new AppError(E.ILLEGAL_PATH)
+  }
+  return image
+}
+
 /** 新建画风（可选从增项库一键导入） */
 export function createArtStyle(artistId: number, input: CreateArtStyleInput): ArtStyleWithDetails {
   if (!input.name || !input.name.trim()) throw new AppError(E.STYLE_NAME_EMPTY)
-  // M1 修复：封面图路径校验（对照 avatar 写法）— 必须在 images/ 目录下，拒绝路径穿越
-  if (input.cover_image && (String(input.cover_image).includes('..') || !String(input.cover_image).startsWith('images/'))) {
-    throw new AppError(E.ILLEGAL_PATH)
-  }
+  const coverImage = validateArtistImage(artistId, input.cover_image)
 
   const maxOrder = (db.prepare(
     'SELECT MAX(sort_order) AS m FROM art_styles WHERE artist_id = ?'
@@ -79,7 +86,7 @@ export function createArtStyle(artistId: number, input: CreateArtStyleInput): Ar
   const result = db.prepare(`
     INSERT INTO art_styles (artist_id, name, description, cover_image, sort_order, is_active)
     VALUES (?, ?, ?, ?, ?, 1)
-  `).run(artistId, sanitizeStoredText(input.name).trim(), sanitizeStoredText(input.description) || null, input.cover_image || null, maxOrder + 1)
+  `).run(artistId, sanitizeStoredText(input.name).trim(), sanitizeStoredText(input.description) || null, coverImage, maxOrder + 1)
 
   const styleId = Number(result.lastInsertRowid)
 
@@ -141,11 +148,8 @@ export function updateArtStyle(artistId: number, styleId: number, fields: Update
       db.prepare('UPDATE art_styles SET description = ? WHERE id = ?').run(sanitizeStoredText(fields.description) || null, styleId)
     }
     if (fields.cover_image !== undefined) {
-      // M1 修复：封面图路径校验（对照 avatar 写法）— 必须在 images/ 目录下，拒绝路径穿越
-      if (fields.cover_image && (String(fields.cover_image).includes('..') || !String(fields.cover_image).startsWith('images/'))) {
-        throw new AppError(E.ILLEGAL_PATH)
-      }
-      db.prepare('UPDATE art_styles SET cover_image = ? WHERE id = ?').run(fields.cover_image || null, styleId)
+      const coverImage = validateArtistImage(artistId, fields.cover_image)
+      db.prepare('UPDATE art_styles SET cover_image = ? WHERE id = ?').run(coverImage, styleId)
     }
     if (fields.sort_order !== undefined) {
       db.prepare('UPDATE art_styles SET sort_order = ? WHERE id = ?').run(fields.sort_order, styleId)
@@ -241,10 +245,7 @@ function validateSizeImageFields(
     if (!artwork) throw new AppError(E.ARTWORK_NOT_FOUND, 404)
     imageArtworkId = fields.image_artwork_id
   } else if (fields.image != null) {
-    if (fields.image && (String(fields.image).includes('..') || !String(fields.image).startsWith(`images/${artistId}/`))) {
-      throw new AppError(E.ILLEGAL_PATH)
-    }
-    image = fields.image || null
+    image = validateArtistImage(artistId, fields.image)
   }
 
   return { image, image_artwork_id: imageArtworkId }

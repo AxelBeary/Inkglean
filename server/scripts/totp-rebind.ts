@@ -22,7 +22,8 @@
 // ============================================
 import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
-import { mkdirSync } from 'fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { createRequire } from 'module'
 import type Sqlite from 'better-sqlite3'
 import { revokeAccountSessions } from '../src/features/auth/session-revocation.js'
@@ -37,7 +38,7 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..') // 仓库
 // 可用环境变量 DB_PATH 覆盖（测试用，勿指向生产库）。
 const DB_PATH = process.env.DB_PATH || resolve(ROOT, 'data/commission.db')
 
-const qq = (process.argv[2] || '').trim()
+const qq = (process.argv[process.argv[2] === '--' ? 3 : 2] || '').trim()
 if (!/^\d{5,15}$/.test(qq)) {
   console.error('❌ 用法: npm run totp:rebind -- <QQ号>')
   console.error('   示例: npm run totp:rebind -- 123456789')
@@ -45,44 +46,39 @@ if (!/^\d{5,15}$/.test(qq)) {
 }
 
 // ─── 1. 打开数据库（裸开：只设 busy_timeout，绝不碰 journal_mode） ───
-const db = new Database(DB_PATH)
+const db = new Database(DB_PATH, { fileMustExist: true })
 db.pragma('busy_timeout = 5000')
 
-// ─── 2. 重绑并作废所有旧会话（任一写入失败则全部回滚） ───
+// ─── 2. 独立临时目录保存二维码，写入失败时不改动旧绑定 ───
 const secret = generateSecret()
-const artist = db.transaction(() => {
+const png = await QRCode.toBuffer(buildOtpAuthUri(secret, qq), { margin: 1, width: 400 })
+const tempDir = mkdtempSync(resolve(tmpdir(), 'inkglean-recovery-'))
+const qrPath = resolve(tempDir, 'totp.png')
+const rebind = db.transaction(() => {
   const artist = db.prepare(
-    'SELECT id, name FROM artists WHERE qq_number = ? AND deleted_at IS NULL'
-  ).get(qq) as { id: number; name: string } | undefined
-  if (!artist) return undefined
+    'SELECT id FROM artists WHERE qq_number = ? AND deleted_at IS NULL'
+  ).get(qq) as { id: number } | undefined
+  if (!artist) throw new Error('未找到对应账号，请核对 QQ 号及账号状态')
 
-  db.prepare(
-    'UPDATE artists SET totp_secret = ?, totp_verified = 1, totp_failed_attempts = 0, totp_locked_until = NULL WHERE id = ?'
-  ).run(secret, artist.id)
+  db.prepare(`
+    UPDATE artists SET totp_secret = ?, totp_verified = 1, totp_failed_attempts = 0,
+      totp_locked_until = NULL, totp_rebound_at = datetime('now') WHERE id = ?
+  `).run(secret, artist.id)
   revokeAccountSessions(db, artist.id)
-  return artist
-}).immediate()
-db.close()
-
-if (!artist) {
-  console.error(`❌ 未找到 QQ ${qq} 对应的账号（已删除账号不在此列）`)
-  process.exit(1)
+})
+try {
+  writeFileSync(qrPath, png, { flag: 'wx', mode: 0o600 })
+  rebind.immediate()
+} catch (err) {
+  rmSync(tempDir, { recursive: true, force: true })
+  throw err
+} finally {
+  db.close()
 }
-console.log(`✅ 账号「${artist.name}」(QQ ${qq}) 已重新绑定（旧密钥与旧会话立即失效）`)
+process.stdout.write('✅ 已重新绑定，旧密钥与旧会话立即失效\n')
+process.stdout.write(`请用验证器 App 扫码，完成后立即删除二维码文件 ${qrPath}\n`)
 
-// ─── 3. 出二维码 + 密钥（手动录入备用） ───
-const uri = buildOtpAuthUri(secret, qq)
-console.log('')
-console.log('otpauth URI:', uri)
-console.log('密钥（手动录入用，妥善保管）:', secret)
-console.log('')
-const tempDir = resolve(ROOT, 'temp')
-mkdirSync(tempDir, { recursive: true })
-const qrPath = resolve(tempDir, `totp-rebind-${qq}.png`)
-await QRCode.toFile(qrPath, uri, { margin: 1, width: 400 })
-console.log('二维码已生成，用验证器 App 扫码:', qrPath)
-
-// ─── 4. 尽力而为的端到端验证（服务没在跑也不阻塞，只提示） ───
+// ─── 3. 尽力而为的端到端验证（服务没在跑也不阻塞，只提示） ───
 try {
   const code = computeTotp(secret, Date.now())
   const res = await fetch('http://localhost:3000/api/auth/verify', {
@@ -92,10 +88,10 @@ try {
   })
   const body = await res.json().catch(() => null)
   if (res.ok && body?.artist) {
-    console.log(`✅ 端到端验证通过：登录接口 ${res.status}，账号 ${body.artist.name} 可用`)
+    process.stdout.write(`✅ 端到端验证通过，登录接口返回 ${res.status}\n`)
   } else {
-    console.log(`⚠️ 登录接口返回 ${res.status}（${JSON.stringify(body)}）——请检查后手动登录验证`)
+    console.warn(`⚠️ 登录接口返回 ${res.status}，请检查后手动登录验证`)
   }
 } catch {
-  console.log('ℹ️ 服务未在 localhost:3000 运行，跳过端到端验证。扫码后直接登录页验证即可。')
+  console.warn('ℹ️ 服务未在 localhost:3000 运行，跳过端到端验证。扫码后直接登录页验证即可。')
 }

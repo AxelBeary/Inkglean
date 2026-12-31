@@ -7,6 +7,7 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
 const h = vi.hoisted(() => ({
+  query: {} as Record<string, string | string[]>,
   replace: vi.fn(),
   setOnboardingMode: vi.fn(),
   applySession: vi.fn(),
@@ -23,7 +24,7 @@ vi.mock('../../../stores/theme.js', () => ({
   useThemeStore: () => ({ enterArtistScope: (...a: unknown[]) => h.enterArtistScope(...a) })
 }))
 vi.mock('vue-router', () => ({
-  useRoute: () => ({ query: {} }),
+  useRoute: () => ({ query: h.query, hash: '#setup' }),
   useRouter: () => ({ replace: h.replace })
 }))
 vi.mock('vue-i18n', () => ({
@@ -57,6 +58,7 @@ function mountWizard() {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  h.query = {}
   setActivePinia(createPinia())
 })
 
@@ -66,6 +68,38 @@ afterEach(() => {
 })
 
 describe('WEB-09: 安装口令输入框渲染', () => {
+  it('不恢复损坏的首绑数据', async () => {
+    const key = 'inkglean-setup-pending-totp'
+    window.sessionStorage.setItem(key, JSON.stringify({
+      otpauthUri: 'fixture', adminQq: '12345678'
+    }))
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json({ initialized: false, tokenRequired: true })))
+    const wrapper = mountWizard()
+    await flushPromises()
+    expect(window.sessionStorage.getItem(key)).toBeNull()
+    expect(useSetupStore().totpSecret).toBe('')
+    expect(useSetupStore().currentStep).toBe(1)
+    wrapper.unmount()
+  })
+
+  it('探测前移除直达口令，断网重试后仍能预填', async () => {
+    h.query = { token: 'fixture', lang: 'zh' }
+    const request = vi.fn().mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce(Response.json({ initialized: false, tokenRequired: true }))
+    vi.stubGlobal('fetch', request)
+    const wrapper = mountWizard()
+    await flushPromises()
+    expect(h.replace).toHaveBeenCalledWith({ query: { lang: 'zh' }, hash: '#setup' })
+    expect(h.replace.mock.invocationCallOrder[0]).toBeLessThan(request.mock.invocationCallOrder[0]!)
+    delete h.query.token
+    await wrapper.get('button.btn-primary').trigger('click')
+    await flushPromises()
+    expect(useSetupStore().setupToken).toBe('fixture')
+    expect(useSetupStore().currentStep).toBe(2)
+    wrapper.unmount()
+    expect(useSetupStore().setupToken).toBe('')
+  })
+
   it('直达已安装站点时先等状态，再清理过期进度并替换为登录页', async () => {
     const key = 'inkglean-setup-pending-totp'
     window.sessionStorage.setItem(key, '{}')

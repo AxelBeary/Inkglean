@@ -290,6 +290,22 @@ describe('GHSA-6pf3 闸②：per-anon / per-IP 未绑定累计字节配额', () 
     mockHealthyDisk()
   })
 
+  it.each(['anon', 'ip'])('并发参考图按 %s 预留额度，落盘后改按真实字节计', async subject => {
+    process.env.REFERENCE_UPLOAD_MAX_TOTAL_MB = '15'
+    const first = await issueAnon(app, '127.0.0.1')
+    const second = subject === 'anon' ? first : await issueAnon(app, '127.0.0.1')
+    const results = await Promise.all([
+      uploadReference(app, first.token, '127.0.0.1'),
+      uploadReference(app, second.token, subject === 'anon' ? '127.0.0.2' : '127.0.0.1')
+    ])
+    expect(results.map(r => r.statusCode).sort()).toEqual([200, 429])
+    expect(results.find(r => r.statusCode === 429)?.json()).toMatchObject({
+      code: 'REFERENCE_QUOTA_EXCEEDED', detail: { subject, usedMb: 10, maxMb: 15 }
+    })
+    expect(db.prepare('SELECT COUNT(*) AS n FROM reference_uploads').get()).toEqual({ n: 1 })
+    expect((await uploadReference(app, first.token, '127.0.0.1')).statusCode).toBe(200)
+  })
+
   it('TC-W1-08: 上传成功后登记行带 ip 与真实落盘字节（配额求和的数据源）', async () => {
     const { token, id } = await issueAnon(app, '203.0.113.20')
     const res = await uploadReference(app, token, '203.0.113.20')

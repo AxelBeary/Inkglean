@@ -5,6 +5,7 @@ import { ref, computed, onScopeDispose } from 'vue'
 import { desktopLogin, desktopLogout, type DesktopArtist, type DesktopLoginResult } from '../api/desktop'
 import { saveSecret, loadSecret, deleteSecret } from '../bridge/secureStore'
 import { isDesktop } from '../bridge/env'
+import { floatingKind } from '../bridge/floatingProjection'
 
 const KEY_TOKEN = 'session-token'
 const KEY_ARTIST = 'session-artist'
@@ -18,7 +19,7 @@ const FORCE_REAUTH_TOMBSTONE = 'FORCE_REAUTH_REQUIRED__v1'
 // 827 用户终验整改：本地模式标记落盘（原纯内存，撕出的悬浮小窗是独立页认不出本地态被拦回登录页；
 // 重开会话也按上次选择直接进本地，不再逼回登录页重选）。归一同款纪律：读失败当非本地。
 const LOCAL_MODE_KEY = 'shihui-desktop-local-mode-v1'
-// 只广播会话已变化，其他窗口从系统保险箱重新读取。
+// 只广播会话已变化。悬浮窗按标记重新取投影，不读取保险箱。
 const AUTH_CHANGED = 'shihui-desktop-auth-changed'
 
 // 保险箱两把键必须成组读写。WebView2 用同源锁协调各窗，缺少 Web Locks 时串行处理本窗操作。
@@ -71,6 +72,7 @@ async function invalidateSecret(key: string): Promise<boolean> {
 }
 
 export const useAuthStore = defineStore('auth', () => {
+  const projection = floatingKind()
   const token = ref<string | null>(null)
   const artist = ref<DesktopArtist | null>(null)
   let revision = 0
@@ -81,7 +83,10 @@ export const useAuthStore = defineStore('auth', () => {
   // 827 起标记落盘：撕出的悬浮窗与重开会话都能恢复本地态（路由守卫放行凭据）。
   const localMode = ref(readLocalModePref())
   /** 运行模式：云端（已登录）/ 本地（未登录脱网） */
-  const mode = computed<'cloud' | 'local'>(() => loggedIn.value ? 'cloud' : 'local')
+  const mode = computed<'cloud' | 'local'>(() =>
+    (projection ? !localMode.value : loggedIn.value) ? 'cloud' : 'local')
+  // 只用本窗递增序号触发卡片重建，换号时无需读取或伪造画师信息。
+  const projectionRevision = ref(0)
 
   function useLocalSession() {
     revision++
@@ -92,6 +97,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 登录页「暂不登录 · 本地模式」入口：放行路由守卫进首页 */
   function enterLocalMode() {
+    if (projection) return
     useLocalSession()
     writeLocalModePref(true)
   }
@@ -107,7 +113,7 @@ export const useAuthStore = defineStore('auth', () => {
   }
 
   async function restore(): Promise<void> {
-    if (!isDesktop() || loggedIn.value || readLocalModePref()) return
+    if (projection || !isDesktop() || loggedIn.value || readLocalModePref()) return
     await readSession(false)
   }
 
@@ -134,6 +140,11 @@ export const useAuthStore = defineStore('auth', () => {
 
   function onStorage(event: StorageEvent): void {
     if (event.key !== AUTH_CHANGED && !(event.key === LOCAL_MODE_KEY && event.newValue === '1')) return
+    if (projection) {
+      localMode.value = readLocalModePref()
+      projectionRevision.value++
+      return
+    }
     if (readLocalModePref()) useLocalSession()
     else void readSession(true)
   }
@@ -145,6 +156,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 桌面登录（首发仅 TOTP）；401 错误由调用方按 api.error 文案展示 */
   async function login(qqNumber: string, code: string): Promise<void> {
+    if (projection) throw new Error('请在主窗登录')
     const deviceUuid = await ensureDeviceUuid()
     const result = await desktopLogin({ qqNumber, code, deviceUuid })
     await withSessionLock(() => commitLogin(result))
@@ -209,6 +221,7 @@ export const useAuthStore = defineStore('auth', () => {
 
   /** 登出（切出）：先撕服务端账本再清本地；827 用户终验口径：切出默认回本地模式（用户报障：切出能回本地但需重新选） */
   async function logout(): Promise<void> {
+    if (projection) throw new Error('请在主窗切出')
     const current = ++revision
     // 260830 审计 H-2：切出必须先注销服务端会话（bumpTokenVersion → 撕光桌面设备账本），
     // 否则旧 token 在 90 天账本有效期内仍可通过门禁。口径同网页登出＝全端踢人；
@@ -237,5 +250,5 @@ export const useAuthStore = defineStore('auth', () => {
     })
   }
 
-  return { token, artist, loggedIn, localMode, mode, enterLocalMode, restore, login, logout }
+  return { token, artist, loggedIn, localMode, mode, projectionRevision, enterLocalMode, restore, login, logout }
 })

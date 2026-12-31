@@ -16,11 +16,7 @@ const SQLITE_HEADER_MAGIC = 'SQLite format 3\0'
 /**
  * 校验 base64 载荷确为 SQLite 主库（审计 #22 条目 2）
  *
- * 导入是「替换」策略：`saveFile(dbPath, ...)` 走 Rust `fs::write`，先 truncate 再写，
- * 一旦包里的 `local.db` 其实不是 SQLite（导出中断/被改后缀/传错文件/截断），
- * 本地账本会被一份打不开的文件原地换掉——而替换前那份自动备份本身也可能不可靠。
- * 所以坏包必须在**动手之前**判出来，这与本文件既有的「入参校验先行」纪律一致。
- *
+ * 预检失败时不触碰本地设置或数据库。提交阶段由原生桥重新校验并原子替换。
  * 只解前 24 个 base64 字符（=16 字节），不把整库（上限 100MB）解码进内存。
  * 空文件/短文件按非法处理：0 字节虽被 SQLite 视作「新库」，但作为备份它一定意味着丢数据。
  */
@@ -55,12 +51,13 @@ const BACKUP_EXPANDED_LIMIT = 100 * 1024 * 1024
 // 在解析中央目录前先数条目，避免百万空条目在预算生效前撑爆渲染进程。
 const MAX_BACKUP_ENTRIES = 16
 
-/** 只读 EOCD 的 total entries，不解析条目；找不到/zip64 交给 ZipReader 按坏包处理。 */
+/** 只读 EOCD 的 total entries，不解析条目；找不到合法记录或空包均返回 0。 */
 export function countZipEntries(bytes: Uint8Array): number {
   const min = Math.max(0, bytes.length - 65_557)
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength)
   for (let i = bytes.length - 22; i >= min; i--) {
     if (view.getUint32(i, true) !== 0x06054b50) continue
+    if (i + 22 + view.getUint16(i + 20, true) !== bytes.length) continue
     const count = view.getUint16(i + 10, true)
     // 0xFFFF 表示 zip64 或条目溢出；备份包不该出现，按超限拒绝。
     return count === 0xffff ? Number.MAX_SAFE_INTEGER : count
@@ -149,6 +146,7 @@ export async function inspectBackup(zipB64: string, expandedLimit = BACKUP_EXPAN
     return failedBackupPreview('备份包打不开（文件损坏或不是 zip）')
   }
   const entryCount = countZipEntries(bytes)
+  if (!entryCount) return failedBackupPreview('备份包打不开（文件损坏或不是 zip）')
   if (entryCount > MAX_BACKUP_ENTRIES) {
     return failedBackupPreview(`备份包条目过多（${entryCount} > ${MAX_BACKUP_ENTRIES}），已拒绝导入`)
   }

@@ -1,32 +1,81 @@
 use std::{
     fs,
+    path::{Path, PathBuf},
     time::{Duration, Instant},
 };
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use sqlx::{sqlite::SqliteConnectOptions, ConnectOptions, Connection, SqliteConnection};
 
-use super::files::BACKUP_READ_LIMIT;
+use super::files::{delete_db_sidecars, write_atomic, BACKUP_READ_LIMIT};
 #[cfg(test)]
 use super::test_dir as tempdir;
+use tauri::Manager;
 #[cfg(not(test))]
 use tempfile::tempdir;
 
 const SCHEMA: &str = include_str!("../../../src/bridge/local-schema.sql");
 const CATALOG: &str = "SELECT type, name, tbl_name, sql FROM main.sqlite_schema";
 const CATALOG_LIMITED: &str = "SELECT type, name, tbl_name, sql FROM main.sqlite_schema LIMIT ?";
+type BackupError = Box<dyn std::error::Error + Send + Sync>;
 type SchemaEntry = (String, String, String, Option<String>);
 
 #[tauri::command]
 pub async fn desktop_validate_backup_db(data_b64: String) -> Result<(), String> {
-    validate_backup_db(&data_b64)
+    validate_backup_db(data_b64)
         .await
+        .map(drop)
         .map_err(|error| error.to_string())
 }
 
-async fn validate_backup_db(
-    data_b64: &str,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+#[tauri::command]
+pub async fn desktop_restore_backup_db(
+    app: tauri::AppHandle,
+    data_b64: String,
+) -> Result<(), String> {
+    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
+    restore_backup_db(dir, data_b64).await
+}
+
+async fn restore_backup_db(dir: PathBuf, data_b64: String) -> Result<(), String> {
+    // The frontend preflight is advisory. Validate the bytes supplied to this
+    // command while native database users are excluded, then commit those bytes.
+    let guard = super::db::lock_for_restore().await?;
+    let bytes = validate_backup_db(data_b64)
+        .await
+        .map_err(|e| e.to_string())?;
+    tauri::async_runtime::spawn_blocking(move || {
+        // Keep the lock even if the caller stops waiting for the blocking task.
+        let _guard = guard;
+        replace_closed_database(&dir, &bytes)
+    })
+    .await
+    .map_err(|e| e.to_string())?
+}
+
+fn replace_closed_database(dir: &Path, bytes: &[u8]) -> Result<(), String> {
+    fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // Never discard recovery data, even if the frontend reports a clean DB.
+    for name in [
+        "local.db",
+        "local.db-wal",
+        "local.db-shm",
+        "local.db-journal",
+    ] {
+        match fs::symlink_metadata(dir.join(name)) {
+            Ok(meta) if !meta.is_file() || (name != "local.db" && meta.len() != 0) => {
+                return Err("本地数据库或日志尚未就绪，已取消导入".into());
+            }
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.to_string()),
+        }
+    }
+    delete_db_sidecars(dir)?;
+    write_atomic(&dir.join("local.db"), bytes)
+}
+
+fn stage_backup(data_b64: String) -> Result<(tempfile::TempDir, Vec<u8>), BackupError> {
     // Same uncompressed database limit as export, including for highly compressed imports.
     let max_bytes = BACKUP_READ_LIMIT as usize;
     if data_b64.len() > max_bytes.div_ceil(3) * 4 {
@@ -46,6 +95,14 @@ async fn validate_backup_db(
         return Err("invalid backup database page size or length".into());
     }
 
+    let staging = tempdir()?;
+    fs::write(staging.path().join("backup.db"), &bytes)?;
+    Ok((staging, bytes))
+}
+
+async fn validate_backup_db(data_b64: String) -> Result<Vec<u8>, BackupError> {
+    let (staging, bytes) =
+        tauri::async_runtime::spawn_blocking(move || stage_backup(data_b64)).await??;
     // Let SQLite normalize our trusted DDL exactly as it does on first launch,
     // including the sqlite_sequence and implicit index entries it creates.
     let mut reference = SqliteConnection::connect("sqlite::memory:").await?;
@@ -61,9 +118,7 @@ async fn validate_backup_db(
 
     // Never open the live database for preflight. A checkpointed WAL backup
     // contains only the main file, which SQLite can read in immutable mode.
-    let staging = tempdir()?;
     let path = staging.path().join("backup.db");
-    fs::write(&path, bytes)?;
     let mut candidate = SqliteConnectOptions::new()
         .filename(&path)
         .read_only(true)
@@ -74,13 +129,14 @@ async fn validate_backup_db(
     let result = check_catalog_and_integrity(&mut candidate, expected).await;
     // Release the file before the temporary directory is removed on Windows.
     candidate.close().await?;
-    result
+    result?;
+    Ok(bytes)
 }
 
 async fn check_catalog_and_integrity(
     candidate: &mut SqliteConnection,
     mut expected: Vec<SchemaEntry>,
-) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+) -> Result<(), BackupError> {
     // One deadline across catalog and integrity checks, enforced by SQLite,
     // so stopping the wait on the frontend cannot leave a runaway query.
     let start = Instant::now();
@@ -141,6 +197,45 @@ mod tests {
     }
 
     #[test]
+    fn restore_revalidates_the_submitted_payload_before_touching_live_data() {
+        tauri::async_runtime::block_on(async {
+            let dir = tempdir().unwrap();
+            let path = dir.path().join("local.db");
+            let journal = dir.path().join("local.db-journal");
+            fs::write(&path, b"original").unwrap();
+            fs::write(&journal, []).unwrap();
+            let valid = backup(SCHEMA, "SELECT 1").await;
+            desktop_validate_backup_db(valid.clone()).await.unwrap();
+            let altered = backup(SCHEMA, "ALTER TABLE local_orders ADD COLUMN extra TEXT;").await;
+            let error = restore_backup_db(dir.path().to_owned(), altered)
+                .await
+                .unwrap_err();
+            assert_eq!(error, "unexpected backup database schema");
+            assert_eq!(fs::read(&path).unwrap(), b"original");
+            assert!(journal.exists());
+            restore_backup_db(dir.path().to_owned(), valid.clone())
+                .await
+                .unwrap();
+            assert!(!journal.exists());
+            assert_eq!(fs::read(path).unwrap(), STANDARD.decode(valid).unwrap());
+        });
+    }
+
+    #[test]
+    fn restore_refuses_unmerged_sidecars_without_deleting_recovery_data() {
+        for name in ["local.db-wal", "local.db-shm", "local.db-journal"] {
+            let dir = tempdir().unwrap();
+            let path = dir.path().join("local.db");
+            let sidecar = dir.path().join(name);
+            fs::write(&path, b"original").unwrap();
+            fs::write(&sidecar, b"recovery").unwrap();
+            assert!(replace_closed_database(dir.path(), b"new").is_err());
+            assert_eq!(fs::read(path).unwrap(), b"original");
+            assert_eq!(fs::read(sidecar).unwrap(), b"recovery");
+        }
+    }
+
+    #[test]
     fn accepts_current_and_original_backup_schema() {
         tauri::async_runtime::block_on(async {
             for schema in [
@@ -192,11 +287,17 @@ mod tests {
                     break;
                 }
             }
-            assert!(corrupted, "fixture should allocate at least one b-tree page");
+            assert!(
+                corrupted,
+                "fixture should allocate at least one b-tree page"
+            );
             let err = desktop_validate_backup_db(STANDARD.encode(bytes))
                 .await
                 .unwrap_err();
-            assert!(err.contains("integrity"), "expected integrity error, got: {err}");
+            assert!(
+                err.contains("integrity"),
+                "expected integrity error, got: {err}"
+            );
         });
     }
 

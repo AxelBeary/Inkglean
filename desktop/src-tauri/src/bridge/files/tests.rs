@@ -13,7 +13,11 @@ impl TempTree {
         let outside = base.path().join("outside-root");
         fs::create_dir(&root).expect("建白名单根临时目录");
         fs::create_dir(&outside).expect("建越界临时目录");
-        Self { base, root, outside }
+        Self {
+            base,
+            root,
+            outside,
+        }
     }
 
     /// 白名单根一律先规范化：Windows 下 temp 常带 8.3 短名/junction，不规范化会假失败
@@ -29,7 +33,13 @@ impl TempTree {
 #[test]
 fn restore_removes_only_local_db_sidecars() {
     let tree = TempTree::new("restore-sidecars");
-    let files = ["local.db-wal", "local.db-shm", "local.db-journal", "local.db", "other.db-journal"];
+    let files = [
+        "local.db-wal",
+        "local.db-shm",
+        "local.db-journal",
+        "local.db",
+        "other.db-journal",
+    ];
     for name in files {
         fs::write(tree.root.join(name), b"demo").unwrap();
     }
@@ -49,7 +59,13 @@ fn selected_template_from_materials_drive_is_copied_and_can_be_reselected() {
     let source = tree.outside.join("稿纸.clip");
     fs::write(&source, b"artwork").unwrap();
     let master = store_template_master(&source, &tree.root).unwrap();
-    assert_eq!(master, tree.roots()[0].join("拾绘").join("templates").join("稿纸.clip"));
+    assert_eq!(
+        master,
+        tree.roots()[0]
+            .join("拾绘")
+            .join("templates")
+            .join("稿纸.clip")
+    );
     assert_eq!(fs::read(&source).unwrap(), b"artwork");
     store_template_master(&master, &tree.root).unwrap();
     assert_eq!(fs::read(master).unwrap(), b"artwork");
@@ -62,7 +78,7 @@ fn copy_rejects_same_file_without_changing_master() {
     let master = tree.root.join("master.clip");
     fs::write(&master, b"artwork").unwrap();
     let path = master.to_string_lossy();
-    let error = copy_file_within_roots(&path, &path, &tree.roots()).unwrap_err();
+    let error = copy_file_within_roots(&path, &path, &tree.roots(), &tree.roots()).unwrap_err();
     assert!(error.contains("同一文件"), "{error}");
     assert_eq!(fs::read(&master).unwrap(), b"artwork");
     tree.cleanup();
@@ -76,7 +92,12 @@ fn copy_replaces_only_the_selected_file_and_creates_missing_parents() {
     let sibling = tree.root.join("sibling.clip");
     fs::write(&master, b"first").unwrap();
     let copy = || {
-        copy_file_within_roots(&master.to_string_lossy(), &order.to_string_lossy(), &tree.roots())
+        copy_file_within_roots(
+            &master.to_string_lossy(),
+            &order.to_string_lossy(),
+            &tree.roots(),
+            &tree.roots(),
+        )
     };
     copy().unwrap();
     assert_eq!(fs::read(&order).unwrap(), b"first");
@@ -122,10 +143,16 @@ fn copy_rejects_dangling_destination_link() {
         #[cfg(unix)]
         panic!("创建测试链接失败：{err}");
     }
-    let err =
-        copy_file_within_roots(&master.to_string_lossy(), &link.to_string_lossy(), &tree.roots())
-            .expect_err("禁止复制到悬空链接");
+    let err = copy_file_within_roots(
+        &master.to_string_lossy(),
+        &link.to_string_lossy(),
+        &tree.roots(),
+        &tree.roots(),
+    )
+    .expect_err("禁止复制到悬空链接");
     assert!(err.contains("普通文件"), "{err}");
+    let save = save_file_within_roots(&link.to_string_lossy(), "YQ==", &tree.roots()).unwrap_err();
+    assert!(save.contains("普通文件"), "{save}");
     assert!(!missing.exists());
     assert!(!fs::symlink_metadata(&link).unwrap().is_file());
     tree.cleanup();
@@ -138,8 +165,8 @@ fn inside_root_allowed_and_read_back() {
     let file = tree.root.join("avatar.png");
     fs::write(&file, b"png-bytes").expect("写测试文件");
 
-    let resolved = resolve_within_roots(&file.to_string_lossy(), &roots)
-        .expect("白名单根内的路径应放行");
+    let resolved =
+        resolve_within_roots(&file.to_string_lossy(), &roots).expect("白名单根内的路径应放行");
     assert_eq!(resolved, dunce::canonicalize(&file).unwrap());
 
     // 放行后确实读得到本体（口径：放行＝真的能干活，不是只过校验）
@@ -165,9 +192,11 @@ fn path_outside_roots_rejected() {
     let roots = tree.roots();
     let foreign = tree.outside.join("secret.bin");
     fs::write(&foreign, b"x").expect("写越界测试文件");
-    let err =
-        resolve_within_roots(&foreign.to_string_lossy(), &roots).expect_err("根外应拒");
-    assert!(err.contains("超出应用允许目录"), "拒因应点名越界，实际: {err}");
+    let err = resolve_within_roots(&foreign.to_string_lossy(), &roots).expect_err("根外应拒");
+    assert!(
+        err.contains("超出应用允许目录"),
+        "拒因应点名越界，实际: {err}"
+    );
     tree.cleanup();
 }
 
@@ -180,8 +209,8 @@ fn system_directory_rejected() {
     };
     let target = system_root.join("win.ini");
     let tree = TempTree::new("system");
-    let err = resolve_within_roots(&target.to_string_lossy(), &tree.roots())
-        .expect_err("系统目录应拒");
+    let err =
+        resolve_within_roots(&target.to_string_lossy(), &tree.roots()).expect_err("系统目录应拒");
     assert!(err.contains("超出应用允许目录"), "实际: {err}");
     tree.cleanup();
 }
@@ -206,7 +235,13 @@ fn other_volume_rejected() {
         }
         let candidate_root = PathBuf::from(format!("{letter}:\\"));
         if dunce::canonicalize(&candidate_root).is_ok() {
-            probe = Some(candidate_root.join("Windows").join("System32").join("config").join("sam"));
+            probe = Some(
+                candidate_root
+                    .join("Windows")
+                    .join("System32")
+                    .join("config")
+                    .join("sam"),
+            );
             break;
         }
     }
@@ -215,8 +250,8 @@ fn other_volume_rejected() {
         tree.cleanup();
         return;
     };
-    let err = resolve_within_roots(&target.to_string_lossy(), &roots)
-        .expect_err("其他盘的绝对路径应拒");
+    let err =
+        resolve_within_roots(&target.to_string_lossy(), &roots).expect_err("其他盘的绝对路径应拒");
     assert!(err.contains("超出应用允许目录"), "实际: {err}");
     tree.cleanup();
 }
@@ -273,8 +308,8 @@ fn nonexistent_leaf_under_root_resolves_for_write() {
     // 写新件场景：目标不存在，但祖先在根内 → 应放行并给出接回后的路径（备份/导出的常态）
     let tree = TempTree::new("write-new");
     let target = tree.root.join("orders").join("客户-约稿").join("copy.psd");
-    let resolved = resolve_within_roots(&target.to_string_lossy(), &tree.roots())
-        .expect("根内新建路径应放行");
+    let resolved =
+        resolve_within_roots(&target.to_string_lossy(), &tree.roots()).expect("根内新建路径应放行");
     assert!(resolved.ends_with(target.strip_prefix(&tree.root).unwrap()));
     tree.cleanup();
 }
@@ -373,14 +408,12 @@ fn cache_dir_scope_rule_still_narrows() {
     assert!(resolve_within_dir(&inside.to_string_lossy(), &cache).is_ok());
 
     let escape = cache.join("..").join("local.db");
-    let err =
-        resolve_within_dir(&escape.to_string_lossy(), &cache).expect_err(".. 段应拒");
+    let err = resolve_within_dir(&escape.to_string_lossy(), &cache).expect_err(".. 段应拒");
     assert!(err.contains("非法段"), "实际: {err}");
 
     let foreign = tree.outside.join("local.db");
     fs::write(&foreign, b"x").expect("写越界文件");
-    let err =
-        resolve_within_dir(&foreign.to_string_lossy(), &cache).expect_err("缓存目录外应拒");
+    let err = resolve_within_dir(&foreign.to_string_lossy(), &cache).expect_err("缓存目录外应拒");
     assert!(err.contains("超出应用允许目录"), "实际: {err}");
     tree.cleanup();
 }
@@ -392,7 +425,8 @@ fn verbatim_root_prefix_still_matches_plain_path() {
     let tree = TempTree::new("prefix");
     let file = tree.root.join("backup.zip");
     fs::write(&file, b"pk").expect("写测试文件");
-    let verbatim_root = std::fs::canonicalize(&tree.root).expect("std canonicalize 给 verbatim 形态");
+    let verbatim_root =
+        std::fs::canonicalize(&tree.root).expect("std canonicalize 给 verbatim 形态");
     assert!(
         verbatim_root.to_string_lossy().starts_with("\\\\?\\"),
         "本用例前提：std canonicalize 应给 `\\\\?\\` 形态，实际 {}",
@@ -418,7 +452,10 @@ fn empty_path_rejected() {
 
 #[test]
 fn suggested_name_keeps_leaf_and_cjk() {
-    assert_eq!(sanitize_suggested_name("拾绘备份-20261024.zip"), "拾绘备份-20261024.zip");
+    assert_eq!(
+        sanitize_suggested_name("拾绘备份-20261024.zip"),
+        "拾绘备份-20261024.zip"
+    );
     // 只取末段：渲染层塞路径分隔符也带不出目录
     assert_eq!(sanitize_suggested_name("a/b/拾绘.png"), "拾绘.png");
     assert_eq!(sanitize_suggested_name(r"C:\x\y\..\z.csv"), "z.csv");
@@ -435,7 +472,9 @@ fn suggested_name_strips_illegal_chars() {
 
 #[test]
 fn suggested_name_falls_back_on_empty_or_traversal() {
-    for raw in ["", "  ", "..", ".", "\\", "///", "...", "..\\..", "???" /* 全非法字符→空 */] {
+    for raw in [
+        "", "  ", "..", ".", "\\", "///", "...", "..\\..", "???", /* 全非法字符→空 */
+    ] {
         assert_eq!(sanitize_suggested_name(raw), "拾绘导出", "入参 {raw:?}");
     }
 }
@@ -465,6 +504,12 @@ fn export_payload_rejects_over_limit() {
     let encoded = STANDARD.encode(&bytes);
     let err = decode_export_payload(&encoded).expect_err("超过 100MB 应拒");
     assert!(err.contains("100MB"), "实际: {err}");
+    let tree = TempTree::new("save-limit");
+    let target = tree.root.join("image.png");
+    let err =
+        save_file_within_roots(&target.to_string_lossy(), &encoded, &tree.roots()).unwrap_err();
+    assert!(err.contains("100MB"), "实际: {err}");
+    assert!(!target.exists());
 }
 
 // ─── #22-2：原子落盘（临时文件 + fsync + rename）──────────────────────────
@@ -482,7 +527,10 @@ fn atomic_write_replaces_existing_file_without_temp_residue() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|name| name.ends_with(".tmp"))
         .collect();
-    assert!(leftovers.is_empty(), "临时件应清理干净，实际残留: {leftovers:?}");
+    assert!(
+        leftovers.is_empty(),
+        "临时件应清理干净，实际残留: {leftovers:?}"
+    );
     tree.cleanup();
 }
 
@@ -528,7 +576,10 @@ fn atomic_write_keeps_original_when_target_is_busy() {
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .filter(|name| name.ends_with(".tmp"))
         .collect();
-    assert!(leftovers.is_empty(), "失败路径也应清理临时件，实际: {leftovers:?}");
+    assert!(
+        leftovers.is_empty(),
+        "失败路径也应清理临时件，实际: {leftovers:?}"
+    );
     tree.cleanup();
 }
 
@@ -536,7 +587,11 @@ fn atomic_write_keeps_original_when_target_is_busy() {
 fn background_backup_roundtrip_and_limit() {
     let tree = TempTree::new("backup");
     let roots = tree.roots();
-    let path = tree.root.join("nested/backup.bin").to_string_lossy().into_owned();
+    let path = tree
+        .root
+        .join("nested/backup.bin")
+        .to_string_lossy()
+        .into_owned();
     let caller = std::thread::current().id();
     let encoded = STANDARD.encode(b"backup");
     let result = tauri::async_runtime::block_on(file_task(move || {
@@ -568,7 +623,11 @@ fn store_template_master_avoids_overwriting_different_content_with_same_filename
     assert_ne!(master_a, master_b, "不同内容的同名模板不得互相覆盖");
     assert_eq!(fs::read(&master_a).unwrap(), b"tier-a-template");
     assert_eq!(fs::read(&master_b).unwrap(), b"tier-b-different-template");
-    assert!(master_b.file_name().unwrap().to_string_lossy().contains("canvas-2.clip"));
+    assert!(master_b
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .contains("canvas-2.clip"));
     tree.cleanup();
 }
 
@@ -607,3 +666,34 @@ fn store_template_master_reuses_same_file_and_identical_content_without_rewritin
     fs::set_permissions(&master, rw).unwrap();
     tree.cleanup();
 }
+
+#[test]
+fn reject_windows_aliases_and_streams_in_any_component() {
+    let tree = TempTree::new("path-components");
+    for name in [
+        "canvas.png:copy",
+        "aux.png",
+        "CON .psd",
+        "LpT1.txt",
+        "COM²",
+        "NUL",
+        "PRN",
+        "example.",
+        "example ",
+        "parent:other/image.png",
+        "conin$/sample.clip",
+    ] {
+        let path = tree.root.join(name);
+        assert_eq!(
+            resolve_within_roots(&path.to_string_lossy(), &tree.roots()),
+            Err(ERR_TRAVERSAL.to_owned()),
+            "{name}"
+        );
+    }
+    for name in ["concert.png", "LPT10.psd", "约稿.png"] {
+        let path = tree.root.join(name);
+        assert!(resolve_within_roots(&path.to_string_lossy(), &tree.roots()).is_ok());
+    }
+}
+
+mod scope_tests;

@@ -17,19 +17,43 @@ rem MANAGED list (data/server.log, local non-Docker server log), same 5MB x 3 co
 rem Optional args: --tier <daily|deploy|weekly> (default daily)
 rem NOTE: keep this file ASCII-only; non-ASCII bytes break cmd.exe batch parsing under GBK codepage
 rem ============================================
-setlocal EnableExtensions
+setlocal EnableExtensions DisableDelayedExpansion
 cd /d "%~dp0"
 if not exist "%~dp0data\backups" mkdir "%~dp0data\backups"
 set "BACKUP_LOG=%~dp0data\backups\daily-backup.log"
 set "TMP_OUT=%TEMP%\commission-backup-out-%RANDOM%.txt"
+rem Only fixed literals are passed to Docker. Never expand a caller's tier in a command.
+set "BACKUP_OPTION=%~1"
+set "BACKUP_ARG=%~2"
+set "BACKUP_EXTRA=%~3"
+setlocal EnableDelayedExpansion
+if defined BACKUP_EXTRA goto :tier_invalid
+if not defined BACKUP_OPTION if not defined BACKUP_ARG goto :tier_daily
+if not "!BACKUP_OPTION!"=="--tier" goto :tier_invalid
+if not defined BACKUP_ARG goto :tier_missing
+if "!BACKUP_ARG!"=="daily" goto :tier_daily
+if "!BACKUP_ARG!"=="deploy" goto :tier_deploy
+if "!BACKUP_ARG!"=="weekly" goto :tier_weekly
+:tier_invalid
+endlocal
+echo TIER_ARG_INVALID >> "%BACKUP_LOG%"
+exit /b 1
+:tier_missing
+endlocal
+echo TIER_ARG_MISSING >> "%BACKUP_LOG%"
+exit /b 1
+:tier_deploy
+endlocal
+set "BACKUP_TIER=deploy"
+goto :tier_ready
+:tier_weekly
+endlocal
+set "BACKUP_TIER=weekly"
+goto :tier_ready
+:tier_daily
+endlocal
 set "BACKUP_TIER=daily"
-if "%~1"=="--tier" (
-  if "%~2"=="" (
-    echo TIER_ARG_MISSING >> "%BACKUP_LOG%"
-    exit /b 1
-  )
-  set "BACKUP_TIER=%~2"
-)
+:tier_ready
 
 rem ---- 0) log rotation (best-effort) + UTF-8 timestamped start marker ----
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\rotate-log.ps1" -Path "%BACKUP_LOG%"
@@ -40,7 +64,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\backup-log.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\backup-log.ps1" -LogPath "%BACKUP_LOG%" -Message "BACKUP_TIER=%BACKUP_TIER%"
 
 rem ---- 1) DB backup (VACUUM INTO), capture BACKUP_OK path ----
-docker compose exec -T -w /app/server web node dist/scripts/backup-db.js --tier %BACKUP_TIER% > "%TMP_OUT%" 2>&1
+docker compose exec -T -w /app/server web node dist/scripts/backup-db.js --tier "%BACKUP_TIER%" > "%TMP_OUT%" 2>&1
 set "BACKUP_CODE=%ERRORLEVEL%"
 type "%TMP_OUT%" >> "%BACKUP_LOG%"
 if not "%BACKUP_CODE%"=="0" (
@@ -101,7 +125,7 @@ if errorlevel 1 (
   goto :after_weekly
 )
 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\backup-log.ps1" -LogPath "%BACKUP_LOG%" -Message "WEEKLY_COPY_OK %WEEKLY_NAME%"
-powershell -NoProfile -Command "$d='%~dp0data\backups'; Get-ChildItem -LiteralPath $d -Filter 'commission.db.bak-weekly-????-??-??T??-??-??-???Z' -File | Sort-Object Name -Descending | Select-Object -Skip 4 | Remove-Item -Force"
+powershell -NoProfile -Command "$d=Split-Path -Parent $env:BACKUP_LOG; Get-ChildItem -LiteralPath $d -Filter 'commission.db.bak-weekly-????-??-??T??-??-??-???Z' -File | Sort-Object Name -Descending | Select-Object -Skip 4 | Remove-Item -Force"
 if errorlevel 1 powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\backup-log.ps1" -LogPath "%BACKUP_LOG%" -Message "WEEKLY_ROTATE_WARN weekly rotation failed"
 :after_weekly
 

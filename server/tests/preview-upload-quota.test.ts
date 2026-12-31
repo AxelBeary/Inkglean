@@ -62,9 +62,9 @@ function multipartBody(filename: string, contentType: string, content: Buffer): 
 }
 
 /** 过程稿上传（登录画师） */
-async function uploadPreview(app: FastifyInstance, artist: ArtistRow, remoteAddress: string) {
+async function uploadPreview(app: FastifyInstance, artist: ArtistRow, remoteAddress: string, filename = 'wip.png') {
   const session = createSession(artist.id, artist.token_version as number)
-  const { boundary, body } = multipartBody('wip.png', 'image/png', PNG_1X1)
+  const { boundary, body } = multipartBody(filename, 'image/png', PNG_1X1)
   return app.inject({
     method: 'POST',
     url: '/api/upload/preview',
@@ -182,6 +182,22 @@ describe('A1 闸②：per-artist 未挂单累计字节配额', () => {
     delete process.env.PREVIEW_UPLOAD_MAX_TOTAL_MB
     vi.mocked(statfs).mockReset()
     mockHealthyDisk()
+  })
+
+  it('同画师并发预留，其他画师不受影响，格式拒绝和成功均释放预留', async () => {
+    const a = seedArtist({ qq_number: '88731', subdomain: 'a1-parallel' })
+    const b = seedArtist({ qq_number: '88732', subdomain: 'a1-parallel-b' })
+    process.env.PREVIEW_UPLOAD_MAX_TOTAL_MB = '15'
+    const source = '127.0.0.1'
+    expect((await uploadPreview(app, a, source, 'wrong.txt')).statusCode).toBe(400)
+    const [first, second, other] = await Promise.all([
+      uploadPreview(app, a, source), uploadPreview(app, a, source), uploadPreview(app, b, source)
+    ])
+    expect([first.statusCode, second.statusCode].sort()).toEqual([200, 429])
+    expect([first, second].find(r => r.statusCode === 429)?.json().code).toBe('PREVIEW_QUOTA_EXCEEDED')
+    expect(other.statusCode).toBe(200)
+    expect(previewFileCount(a.id)).toBe(1)
+    expect((await uploadPreview(app, a, source)).statusCode).toBe(200)
   })
 
   it('TC-A1-03: 未挂单累计 + 本次最坏 > 上限 → 429 PREVIEW_QUOTA_EXCEEDED，不落盘', async () => {

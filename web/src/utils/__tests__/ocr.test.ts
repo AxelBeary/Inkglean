@@ -39,10 +39,16 @@ describe('recognizeImageText 基础链路', () => {
     await expect(recognizeImageText(pngFile())).resolves.toBe('')
   })
 
-  it('识别语言含中文（chi_sim）', async () => {
+  it('中英识别只从本站加载 worker、引擎与语言数据', async () => {
     mockWorkerOk('ok')
     await recognizeImageText(pngFile())
-    expect(createWorkerMock).toHaveBeenCalledWith(expect.arrayContaining(['chi_sim', 'eng']))
+    expect(createWorkerMock).toHaveBeenCalledWith(['chi_sim', 'eng'], undefined, {
+      workerPath: '/ocr/worker.min.js',
+      workerBlobURL: false,
+      corePath: '/ocr',
+      langPath: '/ocr',
+      cacheMethod: 'none'
+    })
   })
 })
 

@@ -5,8 +5,8 @@ import crypto from 'crypto'
 import db from '../../db/connection.js'
 import { AppError, E } from '../../shared/errors.js'
 import { RESERVED_SUBDOMAINS } from '../../shared/validate.js'
-import { generateSecret, buildOtpAuthUri, verifyTotpWithCounter, hashTotpCode } from '../auth/totp.js'
-import { bindTotpInit, createSession, checkTotpLocked, registerTotpFailure } from '../auth/auth.service.js'
+import { generateSecret, buildOtpAuthUri, hashTotpCode } from '../auth/totp.js'
+import { bindTotpInit, createSession, verifyInitialTotp } from '../auth/auth.service.js'
 import { seedArtistStages } from '../artist/workflow.service.js'
 import type { Artist } from '../../types/entities.js'
 
@@ -96,7 +96,7 @@ export function isSetupCompleted(): boolean {
  */
 export function getSetupStatus(): { initialized: boolean; tokenRequired: boolean } {
   const initialized = isSetupCompleted()
-  const tokenRequired = !initialized && !!process.env.SETUP_TOKEN
+  const tokenRequired = !initialized && (process.env.NODE_ENV === 'production' || !!process.env.SETUP_TOKEN)
   return { initialized, tokenRequired }
 }
 
@@ -110,11 +110,12 @@ export function isSetupMode(): boolean {
 
 /**
  * 校验安装口令
- * SETUP_TOKEN 未设置时不需要口令；已设置时恒时比较
+ * 仅非生产环境允许省略 SETUP_TOKEN；已设置时恒时比较
  */
 export function validateSetupToken(token: string | undefined): boolean {
   const setupToken = process.env.SETUP_TOKEN
-  if (!setupToken) return true // 未设置口令，不需要校验
+  if (!setupToken) return process.env.NODE_ENV !== 'production'
+  if (!setupToken.trim()) return false
   if (!token) return false
   // A02-02: SHA-256 归一为定长 32 字节后再恒时比较（消除长度侧信道），异常分支 fail-closed
   try {
@@ -309,7 +310,7 @@ export interface TotpConfirmResult {
  * 确认 TOTP 绑定并完成设置
  * 验证 6 位码 → 置 totp_verified=1 → 写 setup_completed=1 → 签发会话 cookie
  */
-export function confirmTotpAndComplete(params: TotpConfirmParams): TotpConfirmResult {
+export function confirmTotpAndComplete(params: TotpConfirmParams, ip?: string): TotpConfirmResult {
   if (isSetupCompleted()) {
     throw new AppError(E.SETUP_ALREADY_DONE, 403, '系统已完成初始化')
   }
@@ -339,15 +340,8 @@ export function confirmTotpAndComplete(params: TotpConfirmParams): TotpConfirmRe
     throw new AppError(E.TOTP_NOT_BOUND, 400)
   }
 
-  // 815 审计 P1-5：防爆破对齐登录路径——锁定期内任何尝试都拒绝；失败计数达阈值锁定
-  checkTotpLocked(artist)
-
-  // 验证 TOTP 码
-  const hitCounter = verifyTotpWithCounter(artist.totp_secret, code, Date.now())
-  if (hitCounter === null) {
-    registerTotpFailure(artist.id) // 计数 +1，达阈值抛 TOTP_LOCKED
-    throw new AppError(E.TOTP_BIND_INVALID, 400)
-  }
+  const hitCounter = verifyInitialTotp(artist, artist.totp_secret, code, ip)
+  if (hitCounter === null) throw new AppError(E.TOTP_BIND_INVALID, 400)
 
   // 重放防护
   const codeHash = hashTotpCode(artist.id, code, hitCounter)

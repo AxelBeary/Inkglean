@@ -9,7 +9,8 @@
 //      isSetupCompleted() 保持 true，/api/ 不被 503（未登录请求到达处理器得 401）；
 //   3. 非管理员行 bind-init/reset 行为不变（不回归）。
 // ============================================
-import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
+import { randomUUID } from 'node:crypto'
+import { vi, describe, it, expect, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, type ArtistRow } from './setup.js'
 import { buildApp } from '../src/app.js'
@@ -34,6 +35,7 @@ describe('GHSA-6pf3-g4xq-854w Wave1 S3：生产 503 门下的管理员自指守�
   }
 
   beforeAll(() => {
+    vi.stubEnv('SETUP_TOKEN', randomUUID())
     process.env.NODE_ENV = 'production'
     process.env.SESSION_SECRET = STRONG_SESSION_SECRET
     // cookie 密钥兜底链：COOKIE_SECRET 未设时回落 SESSION_SECRET——删掉避免继承外层弱值
@@ -44,6 +46,7 @@ describe('GHSA-6pf3-g4xq-854w Wave1 S3：生产 503 门下的管理员自指守�
   })
 
   afterAll(() => {
+    vi.unstubAllEnvs()
     if (savedEnv.nodeEnv === undefined) delete process.env.NODE_ENV
     else process.env.NODE_ENV = savedEnv.nodeEnv
     if (savedEnv.sessionSecret === undefined) delete process.env.SESSION_SECRET

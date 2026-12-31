@@ -4,7 +4,7 @@
 // 偏好与违规账存 localStorage（前缀键 shihui- 随导出包迁移口径）；扫描数据不落盘（每次启动重扫，§3.7 不热更）。
 import { defineStore } from 'pinia'
 import { reactive, ref } from 'vue'
-import { listModuleDirs, readModuleManifest, readModuleEntry } from '../bridge/modules'
+import { listModuleDirs, readScannedFile } from '../bridge/modules'
 import { isDesktop } from '../bridge'
 import { buildRegistry, recordViolation, clearViolations, violationCount } from './registry'
 import { VIOLATION_LIMIT } from './manifest'
@@ -130,8 +130,15 @@ export const useModulesStore = defineStore('desktop-modules', () => {
   const prefs = reactive<ModulePrefs>(loadPrefs());
   const packRecords = reactive<Record<string, PackRecord>>(loadPackRecords());
 
-  function persist() {
-    try { localStorage.setItem(PREFS_KEY, JSON.stringify(prefs)) } catch { /* 偏好非关键路径 */ }
+  const diskPacks = ref(new Set<string>())
+
+  function persist(): boolean {
+    try {
+      localStorage.setItem(PREFS_KEY, JSON.stringify(prefs))
+      return true
+    } catch {
+      return false
+    }
   }
 
   function persistPacks() {
@@ -145,14 +152,18 @@ export const useModulesStore = defineStore('desktop-modules', () => {
     try {
       const dirs = await listModuleDirs()
       const manifestTexts: Record<string, string> = {}
-      // 装包账用于来源判定（P0-3）：导入包装入的模块不得被判 official
+      const packs = new Set<string>()
+      const sampleManifests = new Set<string>()
+      // 本机安装账只能降权。磁盘带包标记或内容与内嵌样本不符时，不能授予受限视图。
       const scannedMods = await Promise.all(
         dirs.map(async dirName => {
           const installedFromPack = packRecords[dirName] != null
           try {
-            const text = await readModuleManifest(dirName)
-            manifestTexts[dirName] = text
-            return { dirName, manifestText: text, installedFromPack }
+            const file = await readScannedFile(dirName, 'manifest')
+            if (file.hasPack) packs.add(dirName)
+            if (file.matchesSample) sampleManifests.add(dirName)
+            manifestTexts[dirName] = file.text
+            return { dirName, manifestText: file.text, installedFromPack: installedFromPack || file.hasPack }
           } catch (e) {
             return { dirName, manifestText: null, installedFromPack, readError: e instanceof Error ? e.message : String(e) }
           }
@@ -166,16 +177,23 @@ export const useModulesStore = defineStore('desktop-modules', () => {
       for (const e of built) {
         if (e.state !== 'ok') continue
         try {
-          const code = await readModuleEntry(e.dirName)
+          const file = await readScannedFile(e.dirName, 'entry')
+          if (file.hasPack) packs.add(e.dirName)
+          if (e.manifest && (!sampleManifests.has(e.dirName) || !file.matchesSample || packs.has(e.dirName))) {
+            e.manifest.source = 'external'
+          }
+          const code = file.text
           codes[e.dirName] = code
           const fp = moduleFingerprint(manifestTexts[e.dirName] ?? '', code)
           fps[e.dirName] = { manifest: fp.manifestDigest, entry: fp.entryDigest, short: fp.short }
           hits[e.dirName] = scanModuleCode(code)
         } catch (err) {
+          if (e.manifest) e.manifest.source = 'external'
           e.state = 'invalid'
           e.reasons = [...e.reasons, err instanceof Error ? err.message : String(err)]
         }
       }
+      diskPacks.value = packs
       entries.value = built
       entryCodes.value = codes
       fingerprints.value = fps
@@ -195,6 +213,8 @@ export const useModulesStore = defineStore('desktop-modules', () => {
   /** 条目来源（壳判定）：官方 / 导入包 / 导入后已改 / 本地文件 */
   function sourceOf(entry: ModuleEntry): ModuleSource {
     const id = entry.manifest?.id ?? entry.dirName
+    // 有磁盘标记而本机无可信的安装时指纹，不能声称包内容未经改动。
+    if (diskPacks.value.has(entry.dirName) && !packRecords[id]) return 'edited'
     return composeSource(entry, packRecords[id], fingerprints.value[entry.dirName])
   }
 
@@ -227,7 +247,11 @@ export const useModulesStore = defineStore('desktop-modules', () => {
   function reportViolation(moduleId: string): boolean {
     const r = recordViolation(prefs.violations, moduleId, Date.now())
     prefs.violations = r.ledger
-    persist()
+    if (!persist()) {
+      // 违规无法持久化时立即停用，避免本次会话继续运行时丢账。
+      if (!prefs.disabled.includes(moduleId)) prefs.disabled.push(moduleId)
+      return true
+    }
     return r.tripped
   }
 

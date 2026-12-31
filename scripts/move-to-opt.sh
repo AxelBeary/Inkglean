@@ -39,6 +39,9 @@ echo "  目标：$TARGET_DIR"
 
 # ── 0) 前置检查 ──
 [ "$(id -u)" = "0" ] || fail "请用 root 运行（需要写 /opt 和改 crontab）"
+# crontab 中既有带引号也有裸路径。目标必须在两种上下文都能直接使用。
+[[ $TARGET_DIR =~ ^/[a-zA-Z0-9_./-]+$ ]] || fail "目标须为绝对路径，且只含字母、数字、点、下划线、短横线和斜杠"
+[[ $SOURCE_DIR != *[[:cntrl:]]* ]] || fail "来源路径不能包含控制字符"
 [ -d "$SOURCE_DIR" ] || fail "来源目录不存在：$SOURCE_DIR"
 git -C "$SOURCE_DIR" rev-parse --git-dir >/dev/null 2>&1 || warn "来源不是 git 仓库（仍可搬，但之后无法一键更新）"
 [ -e "$TARGET_DIR" ] && fail "目标已存在：$TARGET_DIR（为安全绝不覆盖，请先确认或换目标）"
@@ -78,8 +81,29 @@ ok "目录已搬到 $TARGET_DIR"
 cd "$TARGET_DIR" || fail "搬完进不了新目录"
 
 # ── 4) 改 crontab 里的旧路径 ──
-if crontab -l >/dev/null 2>&1; then
-  crontab -l | sed "s#$SOURCE_DIR#$TARGET_DIR#g" | crontab - && ok "crontab 路径已更新" || warn "crontab 更新失败，请手动改"
+if current=$(crontab -l 2>/dev/null); then
+  # 使用字面路径且检查两端，避开同名前缀。整表读取和转换成功后才允许写回。
+  if ! updated=$(OLD_DIR="$SOURCE_DIR" NEW_DIR="$TARGET_DIR" awk '
+    BEGIN { old = ENVIRON["OLD_DIR"]; newdir = ENVIRON["NEW_DIR"] }
+    {
+      rest = $0
+      out = ""
+      while ((pos = index(rest, old)) > 0) {
+        before = substr(rest, 1, pos - 1)
+        rest = substr(rest, pos + length(old))
+        if ((before == "" || before ~ /[[:space:]"\047=<>;&|]$/) &&
+            (rest == "" || rest ~ /^[\/[:space:]"\047<>;&|]/))
+          out = out before newdir
+        else
+          out = out before old
+      }
+      print out rest
+    }
+  ' <<< "$current"); then
+    warn "crontab 路径转换失败，请手动改"
+  elif [ "$updated" != "$current" ]; then
+    crontab - <<< "$updated" && ok "crontab 路径已更新" || warn "crontab 更新失败，请手动改"
+  fi
 else
   warn "当前无 crontab，跳过"
 fi

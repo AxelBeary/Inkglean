@@ -239,6 +239,15 @@ describe('POST /api/upload/cleanup（F0200 孤儿图清理）', () => {
     expect(JSON.stringify(json)).not.toContain(UPLOAD_ROOT)
   })
 
+  it('文件名大小写不一致时仍保护四类引用，整批拒绝', async () => {
+    const paths = Object.values(seedAllReferences())
+    const orphan = ensureImageFile(artist.id, 'orphan-case.png')
+    const res = await cleanup([...paths.map(p => p.replace('ref-', 'REF-')), orphan])
+    expect(res.statusCode).toBe(409)
+    expect(res.json()).toMatchObject({ code: 'UPLOAD_IN_USE', detail: { referenced: [...paths].sort() } })
+    for (const p of [...paths, orphan]) expect(existsSync(join(UPLOAD_ROOT, p))).toBe(true)
+  })
+
   it('TC-CLN-12: 引用与孤儿混批 → 整单 409（fail-closed：孤儿也不删，不做部分执行）', async () => {
     const refs = seedAllReferences()
     const orphan = ensureImageFile(artist.id, 'orphan-with-ref.png')

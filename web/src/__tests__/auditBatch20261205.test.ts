@@ -38,7 +38,7 @@ const h = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   useRoute: () => ({ params: { subdomain: 'alice', orderNo: 'ALICE-001' }, query: { token: 'tok-123' } }),
-  useRouter: () => ({ push: h.push })
+  useRouter: () => ({ push: h.push, replace: vi.fn() })
 }))
 
 vi.mock('vue-i18n', async (importOriginal) => {

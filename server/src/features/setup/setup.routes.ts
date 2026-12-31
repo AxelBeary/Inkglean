@@ -32,6 +32,9 @@ function guardSetupGone(): void {
 }
 
 export default async function setupRoutes(fastify: FastifyInstance) {
+  if (process.env.NODE_ENV === 'production' && !process.env.SETUP_TOKEN?.trim() && !isSetupCompleted()) {
+    throw new Error('首次部署需要设置 SETUP_TOKEN，完成初始化后可移除')
+  }
 
   /**
    * GET /api/setup/status
@@ -128,7 +131,7 @@ export default async function setupRoutes(fastify: FastifyInstance) {
     const { qqNumber, code } = request.body as { qqNumber: string; code: string }
 
     try {
-      const result = confirmTotpAndComplete({ qqNumber, code })
+      const result = confirmTotpAndComplete({ qqNumber, code }, request.ip)
 
       // 签发会话 cookie（与 auth.routes.ts 一致）
       reply.setCookie('artist_token', result.token, {

@@ -47,6 +47,22 @@ echo -e "${YELLOW}[2/4] 生成网站配置${NC}"
 read -r -p "  你的网站要绑定域名吗？（没有就按回车，默认 localhost）： " DOMAIN
 DOMAIN="${DOMAIN:-localhost}"
 
+valid_domain() {
+  local LC_ALL=C host="${1%%:*}" port="${1#*:}"
+  local label='[a-zA-Z0-9]([a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?'
+  [[ ${#host} -le 253 && $host =~ ^$label(\.$label)*$ ]] || return 1
+  [[ $1 != *:* ]] || { [[ $port =~ ^[0-9]{1,5}$ ]] && (( 10#$port >= 1 && 10#$port <= 65535 )); }
+}
+if ! valid_domain "$DOMAIN"; then
+  echo "  域名格式无效，请输入主机名，可附带端口号（1–65535）。" >&2
+  exit 1
+fi
+read -r -p "  你的 QQ 号（用于管理员账号，也可以按回车跳过）： " ADMIN_QQ
+if [[ -n $ADMIN_QQ && ! $ADMIN_QQ =~ ^[0-9]{5,15}$ ]]; then
+  echo "  QQ 号应为 5–15 位数字。" >&2
+  exit 1
+fi
+
 SESSION_SECRET=$(openssl rand -hex 32)
 COOKIE_SECRET=$(openssl rand -hex 32)
 # 安装口令（REQ-038）：保护未初始化系统的 /setup 向导，开箱第一步要输入
@@ -55,40 +71,54 @@ SETUP_TOKEN=$(openssl rand -hex 16)
 SETUP_TOKEN_IS_NEW=""
 
 ENV_FILE=".env"
-# 仅限制 .env 的创建权限，不改变后续 Docker 挂载目录的权限。
-if [ ! -f "$ENV_FILE" ]; then
-  (umask 077; echo "# 拾绘 Inkglean 环境配置（由 setup.sh 自动生成）" > "$ENV_FILE")
+if [ -f "$ENV_FILE" ]; then
+  mapfile -t env_lines < "$ENV_FILE"
+  chmod 600 "$ENV_FILE" 2>/dev/null || echo -e "${YELLOW}  ⚠ 无法收紧 .env 权限，请手动检查 $ENV_FILE${NC}"
+else
+  env_lines=("# 拾绘 Inkglean 环境配置（由 setup.sh 自动生成）")
 fi
-# 已有 .env 可能由别的账户创建；chmod 失败不应打断安装（root 检查在后面）。
-chmod 600 "$ENV_FILE" 2>/dev/null || echo -e "${YELLOW}  ⚠ 无法收紧 .env 权限，请手动检查 $ENV_FILE${NC}"
+env_changed=false
 
+# 仅按字面量填入配置，不将输入拼入替换命令。已有非空值优先。
 set_env_if_missing() {
-  local key="$1" value="${2//&/\\&}"
-  if grep -q "^${key}=." "$ENV_FILE" 2>/dev/null; then
+  local key="$1" value="$2" i line
+  local -a empty=()
+  for i in "${!env_lines[@]}"; do
+    line=${env_lines[i]%$'\r'}
+    [[ $line == "$key="* ]] || continue
+    if [[ $line == "$key=" ]]; then
+      empty+=("$i")
+      continue
+    fi
     echo -e "  ${key} 已存在，跳过"
-  elif grep -q "^${key}=$" "$ENV_FILE" 2>/dev/null; then
-    # 清扫批（实测踩坑）：从 .env.example 复制来的空行（KEY=）会被旧逻辑误判为已配置，
-    # 致密钥空着起不了服。空值就地填入（不追加新行，dotenv 以首行为准，追加会被空行赢过）
-    sed -i "s|^${key}=$|${key}=${value}|" "$ENV_FILE"
+    return 0
+  done
+  if (( ${#empty[@]} )); then
+    for i in "${empty[@]}"; do env_lines[i]="$key=$value"; done
     echo -e "  ${GREEN}${key} 原为空值，已自动填入${NC}"
   else
-    echo "${key}=${value}" >> "$ENV_FILE"
+    env_lines+=("$key=$value")
     echo -e "  ${GREEN}${key} 已写入${NC}"
   fi
+  env_changed=true
+  if [[ $key == SETUP_TOKEN ]]; then SETUP_TOKEN_IS_NEW=yes; fi
 }
 
 set_env_if_missing "DOMAIN" "$DOMAIN"
 set_env_if_missing "NODE_ENV" "production"
 set_env_if_missing "SESSION_SECRET" "$SESSION_SECRET"
 set_env_if_missing "COOKIE_SECRET" "$COOKIE_SECRET"
-if ! grep -q "^SETUP_TOKEN=." "$ENV_FILE" 2>/dev/null; then
-  SETUP_TOKEN_IS_NEW="yes"
-fi
 set_env_if_missing "SETUP_TOKEN" "$SETUP_TOKEN"
 
-read -r -p "  你的 QQ 号（用于管理员账号，也可以按回车跳过）： " ADMIN_QQ
 if [ -n "$ADMIN_QQ" ]; then
   set_env_if_missing "ADMIN_QQ" "$ADMIN_QQ"
+fi
+if [ "$env_changed" = true ]; then
+  env_tmp=$(mktemp "$ENV_FILE.XXXXXX")
+  trap 'rm -f -- "$env_tmp"' EXIT
+  printf '%s\n' "${env_lines[@]}" > "$env_tmp"
+  mv -f -- "$env_tmp" "$ENV_FILE"
+  trap - EXIT
 fi
 echo ""
 

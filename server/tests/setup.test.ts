@@ -1,5 +1,7 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { db, cleanDb, seedArtist, type ArtistRow } from './setup.js'
+import Fastify from 'fastify'
+import setupRoutes from '../src/features/setup/setup.routes.js'
 import { initDatabase } from '../src/db/init.js'
 import { isSetupCompleted, getSetupStatus, validateSetupToken, createAdminArtist, confirmTotpAndComplete, seedDefaultAddonTemplates } from '../src/features/setup/setup.service.js'
 import { computeTotp, generateSecret } from '../src/features/auth/totp.js'
@@ -24,6 +26,7 @@ describe('REQ-038 开箱设置 (Setup)', () => {
   })
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     // 恢复环境变量
     if (ORIGINAL_SETUP_TOKEN === undefined) {
       delete process.env.SETUP_TOKEN
@@ -70,6 +73,34 @@ describe('REQ-038 开箱设置 (Setup)', () => {
   })
 
   // ─── 口令校验 ───
+
+  it.each([undefined, '', '   '])('生产环境未完成初始化时要求非空安装口令（%s）', async (value) => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('SETUP_TOKEN', value)
+    const app = Fastify()
+    try {
+      await expect(setupRoutes(app)).rejects.toThrow('SETUP_TOKEN')
+      expect(getSetupStatus()).toEqual({ initialized: false, tokenRequired: true })
+      expect(validateSetupToken(value)).toBe(false)
+      expect(validateSetupToken(undefined)).toBe(false)
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('生产环境已完成初始化可以移除安装口令', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
+    vi.stubEnv('SETUP_TOKEN', undefined)
+    db.prepare("UPDATE platform_config SET value = '10001' WHERE key = 'admin_qq'").run()
+    seedArtist({ qq_number: '10001', subdomain: 'admin' })
+    const app = Fastify()
+    try {
+      await setupRoutes(app)
+      expect(getSetupStatus()).toEqual({ initialized: true, tokenRequired: false })
+    } finally {
+      await app.close()
+    }
+  })
 
   it('TC-SETUP-05: 未设置 SETUP_TOKEN 时任何口令都通过', () => {
     delete process.env.SETUP_TOKEN

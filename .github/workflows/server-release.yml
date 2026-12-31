@@ -18,17 +18,18 @@ on:
 
 permissions:
   contents: read
-  actions: read
 
 jobs:
   build-server-exe:
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
         with:
+          persist-credentials: false
           fetch-depth: 1
 
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
           cache: 'npm'
@@ -48,7 +49,7 @@ jobs:
           $v = $env:INPUT_VERSION
           if (-not $v -and $env:REF_TYPE -eq "tag") { $v = $env:REF_NAME -replace '^server-v', '' }
           if (-not $v) { $v = (Get-Content server/package.json -Raw | ConvertFrom-Json).version }
-          if ($v -notmatch '^\d+\.\d+\.\d+$') { throw "版本号不合法：$v" }
+          if ($v -notmatch '\A[0-9]+\.[0-9]+\.[0-9]+\z') { throw '版本号不合法' }
           "version=$v" >> $env:GITHUB_OUTPUT
 
       - name: 准备源码树与 Node 许可证
@@ -70,13 +71,16 @@ jobs:
         working-directory: ${{ runner.temp }}/server-build/src/web
         run: |
           npm ci --no-audit --no-fund
+          if ($LASTEXITCODE -ne 0) { throw "web 依赖安装失败" }
           npm run build
 
       - name: 安装、编译并裁剪 server
         working-directory: ${{ runner.temp }}/server-build/src/server
         run: |
           npm ci --no-audit --no-fund --ignore-scripts
-          npx tsc -p tsconfig.build.json
+          if ($LASTEXITCODE -ne 0) { throw "server 依赖安装失败" }
+          npx --no-install tsc -p tsconfig.build.json
+          if ($LASTEXITCODE -ne 0) { throw "server 编译失败" }
           npm prune --omit=dev
 
       - name: 打包自解压 EXE
@@ -95,9 +99,8 @@ jobs:
           Get-FileHash $exe.FullName -Algorithm SHA256 | Format-List
 
       - name: 上传未签名 EXE
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: inkglean-server-unsigned
           path: ${{ runner.temp }}/server-build/Inkglean-Windows-Server-x64-*.exe
-          archive: false
           if-no-files-found: error

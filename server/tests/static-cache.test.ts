@@ -18,6 +18,9 @@ import { tmpdir } from 'os'
 async function makeAppWithDist(): Promise<{ dist: string; app: FastifyInstance }> {
   const dist = mkdtempSync(join(tmpdir(), 'commission-web-dist-'))
   mkdirSync(join(dist, 'assets'), { recursive: true })
+  mkdirSync(join(dist, 'ocr'))
+  writeFileSync(join(dist, 'ocr', 'worker.min.js'), '/* worker */')
+  writeFileSync(join(dist, 'ocr', 'core.wasm'), '')
   writeFileSync(join(dist, 'index.html'), '<!doctype html><title>test</title>')
   writeFileSync(join(dist, 'assets', 'app.abc123.js'), 'console.log(1)')
   writeFileSync(join(dist, 'assets', 'font.abc123.woff2'), 'font')
@@ -43,6 +46,19 @@ describe('SPA 静态资源缓存头 (B1)', () => {
     await app.close()
     delete process.env.WEB_DIST
     rmSync(dist, { recursive: true, force: true })
+  })
+
+  it('仅 OCR worker 可以编译 WebAssembly，页面和普通脚本保持原策略', async () => {
+    const worker = await app.inject({ url: '/ocr/worker.min.js?v=1' })
+    expect(worker.headers['content-security-policy']).toBe(
+      "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'"
+    )
+    const core = await app.inject({ url: '/ocr/core.wasm' })
+    expect(core.headers['content-type']).toBe('application/wasm')
+    for (const url of ['/', '/assets/app.abc123.js', '/ocr/other.js']) {
+      const response = await app.inject({ url })
+      expect(response.headers['content-security-policy']).not.toContain('wasm-unsafe-eval')
+    }
   })
 
   it('TC-ENV-06: /assets/* 长缓存 immutable', async () => {

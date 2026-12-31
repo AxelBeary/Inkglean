@@ -53,12 +53,12 @@
         <el-result icon="info" :title="$t('delivery.notDelivered')" />
       </el-card>
     </div>
-    <InAppBrowserDialog v-model="showInAppBrowserDialog" />
+    <InAppBrowserDialog v-model="showInAppBrowserDialog" :url="deliveryUrl" />
   </div>
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { orderApi, type ApiError } from '../../api/index'
 import type { ArtistPublicProfile, VisibleArtistProfile, OrderDeliveryResult } from '../../api/types'
@@ -68,6 +68,7 @@ import { useI18n } from 'vue-i18n'
 import { usePalette } from '../../composables/usePalette'
 import { formatBytes } from '../../utils/image-resize'
 import { isInAppBrowser } from '../../utils/inAppBrowser'
+import { consumeQueryToken } from '../../utils/navigation'
 import { confirmOneTimeDownload, downloadOneTimeFile } from '../../composables/useOneTimeDownload'
 import InAppBrowserDialog from '../../components/client/InAppBrowserDialog.vue'
 
@@ -96,6 +97,14 @@ const downloadingId = ref<number | null>(null)
 const pendingConfirm = ref<{ fileId: number; confirmationToken: string } | null>(null)
 // A07-01: 微信 / QQ / 微博内置浏览器下载防丢引导弹窗开关
 const showInAppBrowserDialog = ref(false)
+// 地址栏已去掉令牌。内置浏览器引导复制时，按实际验证通过的订单重建同源链接。
+const deliveryUrl = computed(() => {
+  if (!delivery.value || !token.value) return ''
+  const path = '/artist/' + encodeURIComponent(subdomain) + '/delivery/' + encodeURIComponent(delivery.value.orderNo)
+  const url = new URL(path, window.location.origin)
+  url.searchParams.set('token', token.value)
+  return url.href
+})
 
 async function downloadFile(d: OrderDeliveryResult['deliverables'][number]) {
   if (d.downloadPending || downloadingId.value !== null) return
@@ -172,11 +181,9 @@ let verifySeq = 0
 
 async function verify() {
   if (verifying.value) return
-  // 支持直达（?token=）与粘贴完整链接两种入口。
-  // 粘贴内容优先：地址栏的 ?token= 可能是已失效的旧令牌（从查单页跳来时总会带上），
-  // 此前 query 分支压过粘贴框，导致失效后粘贴新链接也无法恢复（2026-12-08 深调 M-3）。
+  // 粘贴新链接时只用其中的令牌，避免拿直达令牌去验证别的订单。
   let no = orderNo
-  let tok = token.value || (route.query.token as string) || ''
+  let tok = token.value
   if (linkInput.value.trim()) {
     let url
     try {
@@ -186,7 +193,8 @@ async function verify() {
       return
     }
     no = url.searchParams.get('no') || no
-    tok = url.searchParams.get('token') || tok
+    const values = url.searchParams.getAll('token')
+    tok = values.length === 1 ? values[0]! : ''
   }
   if (!tok) return ElMessage.warning(t('track.enterLink'))
 
@@ -198,17 +206,10 @@ async function verify() {
     if (mySeq !== verifySeq) return // 晚到旧响应：丢弃，不覆盖新查询结果
     delivery.value = data
     pendingConfirm.value = null
-    // 一次性下载的 start/confirm 都要带同一枚令牌；此前只写进局部变量，token.value 恒为空串
+    // 一次性下载的 start/confirm 都要使用当前验证过的令牌。
     token.value = tok
     verified.value = true
-    // 粘贴新链接验证成功后，地址栏里失效的旧 ?token= 一并换掉：否则刷新会再拿旧令牌自动验证并报错（PR146 审计 n2）。
-    // 仅当验证的就是本页路径上的订单时写回新令牌；跨订单（?no= 不同）只去掉旧令牌，不把别单的令牌挂到本单地址上。
-    const queryToken = route.query.token
-    if (typeof queryToken === 'string' && queryToken !== tok) {
-      const rest = { ...route.query }
-      delete rest.token
-      router.replace({ query: no === orderNo ? { ...rest, token: tok } : rest }).catch(() => { /* 导航被取消：不影响已验证的页面 */ })
-    }
+    linkInput.value = ''
   } catch (err) {
     if (mySeq !== verifySeq) return
     ElMessage.error((err as Error).message)
@@ -219,8 +220,12 @@ async function verify() {
 }
 
 // 如果 URL 带了 token 参数，自动验证
-onMounted(() => {
-  if (route.query.token) verify()
+let disposed = false
+onUnmounted(() => { disposed = true })
+onMounted(async () => {
+  token.value = await consumeQueryToken(route, router)
+  if (disposed) return
+  if (token.value) verify()
   // M2: 轻量拉画师信息取 paletteId（失败静默回落 paper）；战役留账：in-flight 去重共享请求
   fetchArtistPublicProfile(subdomain).then((a) => { artist.value = a }).catch(err => {
     console.warn('[DeliveryPage] getArtistPublicProfile 失败，配色回落默认', err) // eslint-disable-line no-console -- 审计 F-3：失败留痕，回落逻辑不变

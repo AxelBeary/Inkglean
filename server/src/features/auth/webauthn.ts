@@ -424,23 +424,6 @@ export async function verifyLogin(
     throw new AppError(E.WEBAUTHN_AUTHENTICATION_FAILED, 401)
   }
 
-  // 查找画师
-  const { getArtistById } = await import('../../features/artist/artist.service.js')
-  const artist = getArtistById(credentialRow.artist_id) as Artist | undefined
-  if (!artist || artist.deleted_at) {
-    throw new AppError(E.WEBAUTHN_AUTHENTICATION_FAILED, 401)
-  }
-  // REQ-042: Passkey 登录同样拦截封禁画师（明确错误码，前端可读）
-  if (artist.is_banned) {
-    throw new AppError(E.ARTIST_BANNED, 403)
-  }
-  // 会话门禁批：动态口令未绑定（被重置/未完成绑定）的画师禁止 Passkey 登录——
-  // 与 requireAuth/requireAdmin 门禁同语义：未绑定不允许持有/获得任何有效会话。
-  // 抛 TOTP_BIND_REQUIRED 而非 WEBAUTHN_*：login-verify 路由只吞 WEBAUTHN_* 两码，本码原样透传给前端。
-  if (!artist.totp_verified) {
-    throw new AppError(E.TOTP_BIND_REQUIRED, 401)
-  }
-
   // 验证认证响应
   const verificationOpts: VerifyAuthenticationResponseOpts = {
     response: credential as AuthenticationResponseJSON,
@@ -457,7 +440,9 @@ export async function verifyLogin(
     }
   }
 
-  const verification = await verifyAuthenticationResponse(verificationOpts)
+  const verification = await verifyAuthenticationResponse(verificationOpts).catch(() => {
+    throw new AppError(E.WEBAUTHN_AUTHENTICATION_FAILED, 401)
+  })
   if (!verification.verified) {
     throw new AppError(E.WEBAUTHN_AUTHENTICATION_FAILED, 401)
   }
@@ -466,6 +451,23 @@ export async function verifyLogin(
   // counter 递增校验（防克隆）——平台验证器永远上报 0 时跳过（见 isCounterRegression 注释）
   if (isCounterRegression(authenticationInfo.newCounter, credentialRow.counter)) {
     throw new AppError(E.WEBAUTHN_AUTHENTICATION_FAILED, 401)
+  }
+
+  // 仅在身份验证通过后才检查并返回账号状态。
+  const { getArtistById } = await import('../../features/artist/artist.service.js')
+  const artist = getArtistById(credentialRow.artist_id) as Artist | undefined
+  if (!artist || artist.deleted_at) {
+    throw new AppError(E.WEBAUTHN_AUTHENTICATION_FAILED, 401)
+  }
+  // REQ-042: Passkey 登录同样拦截封禁画师（明确错误码，前端可读）
+  if (artist.is_banned) {
+    throw new AppError(E.ARTIST_BANNED, 403)
+  }
+  // 会话门禁批：动态口令未绑定（被重置/未完成绑定）的画师禁止 Passkey 登录——
+  // 与 requireAuth/requireAdmin 门禁同语义：未绑定不允许持有/获得任何有效会话。
+  // 抛 TOTP_BIND_REQUIRED 而非 WEBAUTHN_*：login-verify 路由只吞 WEBAUTHN_* 两码，本码原样透传给前端。
+  if (!artist.totp_verified) {
+    throw new AppError(E.TOTP_BIND_REQUIRED, 401)
   }
 
   // SRV-14 修复（2026-09-17）：乐观守卫——UPDATE 加 AND counter = 旧值，

@@ -5,7 +5,10 @@
   "windows": ["main"],
   "permissions": [
     "core:default",
-    "opener:default",
+    {
+      "identifier": "opener:allow-open-url",
+      "allow": [{ "url": "https://*" }, { "url": "http://localhost:5173" }]
+    },
     "dialog:default",
     "updater:default",
     "core:window:allow-start-dragging",
@@ -16,8 +19,6 @@
     "window-state:default",
     "autostart:default",
     "notification:default",
-    "sql:default",
-    "sql:allow-execute",
     "file-write",
     "file-read",
     "file-dirs",
@@ -26,7 +27,8 @@
     "secure-store-read",
     "secure-store-write",
     "db-path",
-    "db-sidecar",
+    "db-operations",
+    "db-restore",
     "db-backup-validate",
     "activity-monitor",
     "bridge-diagnostics",

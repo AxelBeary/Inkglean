@@ -128,9 +128,12 @@ describe('Login 首绑防刷新（824）', () => {
       code: 'ABCD1234', qqNumber: '12345678', name: '画师甲', subdomain: 'myart',
       agreementVersionDisplayed: '', termsAgreed: true, crossBorderAgreed: true, consentLocale: 'zh-CN'
     })
-    expect(sessionStorage.getItem(INVITE_TOTP_PROGRESS_KEY)).toBe(
-      JSON.stringify({ qqNumber: '12345678', otpauthUri: 'otpauth://totp/x?secret=AAA' })
-    )
+    const saved = JSON.parse(sessionStorage.getItem(INVITE_TOTP_PROGRESS_KEY) || 'null')
+    expect(saved).toEqual({
+      qqNumber: '12345678', otpauthUri: 'otpauth://totp/x?secret=AAA', expiresAt: expect.any(Number)
+    })
+    expect(saved.expiresAt).toBeGreaterThan(Date.now())
+    expect(saved.expiresAt).toBeLessThanOrEqual(Date.now() + 15 * 60_000)
     // 已进入扫码步（四步流程第 4 步）：6 位码输入框 + 防刷新提示在场
     expect(wrapper.find('#invite-totp').exists()).toBe(true)
     expect(wrapper.find('.invite-warn').text()).toContain('invite.noRefreshNotice')

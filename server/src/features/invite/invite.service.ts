@@ -5,9 +5,9 @@ import { AppError, E } from '../../shared/errors.js'
 import { clampInt, isValidArtistCode } from '../../shared/validate.js'
 import { RESERVED_SUBDOMAINS } from '../../shared/validate.js'
 import { seedArtistStages } from '../artist/workflow.service.js'
-import { bindTotpInit, createSession, checkTotpLocked, registerTotpFailure } from '../auth/auth.service.js'
+import { bindTotpInit, createSession, verifyInitialTotp } from '../auth/auth.service.js'
 import { isAdminQq } from '../../shared/middleware/auth.js'
-import { generateSecret, buildOtpAuthUri, verifyTotpWithCounter, hashTotpCode } from '../auth/totp.js'
+import { generateSecret, buildOtpAuthUri, hashTotpCode } from '../auth/totp.js'
 import type { Artist } from '../../types/entities.js'
 
 // ============================================
@@ -413,7 +413,7 @@ function rejectInviteTotp(reason: string, artistId: number | null): never {
  * 仅允许经由邀请码注册流程入库且已生成密钥但未验证的画师（P0-1 纵深：非邀请流程产物拒绝）。
  * GHSA-6pf3：所有失败态对外统一 TOTP_INVALID（见 rejectInviteTotp），并补 is_banned 拒绝（不签发会话、不改 verified）。
  */
-export function confirmInviteTotp(params: InviteTotpConfirmParams): InviteTotpConfirmResult {
+export function confirmInviteTotp(params: InviteTotpConfirmParams, ip?: string): InviteTotpConfirmResult {
   const { qqNumber, code } = params
   const artist = db.prepare('SELECT * FROM artists WHERE qq_number = ? AND deleted_at IS NULL').get(qqNumber) as Artist | undefined
   if (!artist) rejectInviteTotp('artist_not_found', null)
@@ -435,26 +435,14 @@ export function confirmInviteTotp(params: InviteTotpConfirmParams): InviteTotpCo
   if (!inviteCode || inviteCode.status === 'revoked') rejectInviteTotp('invite_revoked', artist.id)
   if (!isInviteOnboardingEnabled()) rejectInviteTotp('onboarding_disabled', artist.id)
 
-  // 815 审计 P1-5：防爆破对齐登录路径——锁定期内任何尝试（含正确码）都拒绝；
-  // checkTotpLocked/registerTotpFailure 内部仍写库维持锁定，对外统一 TOTP_INVALID 不泄露锁定态。
+  let hitCounter: number | null
   try {
-    checkTotpLocked(artist)
+    hitCounter = verifyInitialTotp(artist, artist.totp_secret, code, ip)
   } catch (err) {
     if (err instanceof AppError && err.code === E.TOTP_LOCKED) rejectInviteTotp('locked', artist.id)
     throw err
   }
-
-  const hitCounter = verifyTotpWithCounter(artist.totp_secret, code, Date.now())
-  if (hitCounter === null) {
-    // 失败计数 +1（达阈值时 registerTotpFailure 落库锁定并抛 TOTP_LOCKED，此处吞掉其对外语义、统一响应）
-    try {
-      registerTotpFailure(artist.id)
-    } catch (err) {
-      if (err instanceof AppError && err.code === E.TOTP_LOCKED) rejectInviteTotp('locked_after_failure', artist.id)
-      throw err
-    }
-    rejectInviteTotp('wrong_code', artist.id)
-  }
+  if (hitCounter === null) rejectInviteTotp('wrong_code', artist.id)
 
   // 重放防护：同一 (画师, 时间步, 码) 只准成功一次（v48 totp_used_codes 唯一索引）
   const codeHash = hashTotpCode(artist.id, code, hitCounter)

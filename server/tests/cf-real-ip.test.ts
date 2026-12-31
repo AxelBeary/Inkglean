@@ -1,9 +1,9 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import { buildApp } from '../src/app.js'
 
 // ============================================
 // Cloudflare 代理下的客户端 IP 解析（OPS §12，2026-08-19 拍板方案 A）
-// 链路：用户 → CF → 宿主机 Caddy → 容器 Fastify（trustProxy 默认只信内网三段）
+// 链路：用户 → CF → 宿主机 Caddy → 容器 Fastify（trustProxy 仅信任指定的 Caddy 地址）
 // Caddy 端已配置 header_up X-Forwarded-For {CF-Connecting-IP}，
 // 后端应拿到用户真实 IP 而非 CF 边缘节点 IP——限流按人计防误伤。
 // ============================================
@@ -11,6 +11,9 @@ import { buildApp } from '../src/app.js'
 const REAL_CLIENT_IP = '203.0.113.7'   // 文档用 TEST-NET-3 段
 const CF_EDGE_IP = '172.68.0.9'        // CF 边缘段示例（公网，不可信）
 const CADDY_CONTAINER_IP = '172.18.0.5' // Caddy 容器内网地址（可信代理）
+
+beforeAll(() => { vi.stubEnv('TRUST_PROXY', CADDY_CONTAINER_IP) })
+afterAll(() => { vi.unstubAllEnvs() })
 
 describe('CF 代理真实 IP 透传 (OPS §12)', () => {
 
