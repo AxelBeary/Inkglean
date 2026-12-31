@@ -170,7 +170,10 @@ test('launcher removes only its own smoke directory after success and failure', 
   const csc = join(process.env.SystemRoot, 'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
   writeFileSync(join(cwd, 'stub.cs'), 'class Stub { static int Main(){return int.Parse(System.Environment.GetEnvironmentVariable("STUB_CODE"));} }')
   execFileSync(csc, ['/nologo', '/out:node.exe', 'stub.cs'], { cwd })
-  powershell(cwd, 'Compress-Archive -LiteralPath node.exe -DestinationPath payload.zip')
+  // A nested dependency in a real server build can put extracted files beyond MAX_PATH.
+  const longName = 'x'.repeat(194) + '.js'
+  writeFileSync(join(cwd, longName), 'fixture')
+  powershell(cwd, `Compress-Archive -LiteralPath node.exe,${longName} -DestinationPath payload.zip`)
   execFileSync(csc, ['/nologo', '/platform:x64', '/r:System.IO.Compression.dll', '/resource:payload.zip,payload',
     '/out:launch.exe', join(root, 'scripts/windows-server-launcher.cs')], { cwd })
   const home = join(cwd, 'home')

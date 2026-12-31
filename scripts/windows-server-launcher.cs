@@ -20,9 +20,14 @@ class Launcher {
    try { return Launch(home,smoke); }
    finally {
     // Dispose the child and instance.lock before deleting this invocation's temporary home.
-    if(smoke && Directory.Exists(home)) Directory.Delete(home,true);
+    if(smoke && Directory.Exists(home)) DeleteRunDirectory(home);
    }
   } catch(Exception e) {Console.Error.WriteLine("Inkglean: "+e.Message);return 1;}
+ }
+
+ // Use the same extended path format for cleanup as for payload extraction.
+ static void DeleteRunDirectory(string path) {
+   Directory.Delete(path.StartsWith(@"\\",StringComparison.Ordinal) ? path : @"\\?\"+path,true);
  }
 
  static int Launch(string home,bool smoke) {
@@ -41,7 +46,7 @@ class Launcher {
       }
       Directory.Move(temp,dir);
      } catch {
-      try { if(Directory.Exists(temp)) Directory.Delete(temp,true); } catch {}
+      try { if(Directory.Exists(temp)) DeleteRunDirectory(temp); } catch {}
       throw;
      }
     }
