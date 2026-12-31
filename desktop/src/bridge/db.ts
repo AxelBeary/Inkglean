@@ -7,23 +7,37 @@ import { getCurrentWindow } from '@tauri-apps/api/window'
 import { isDesktop } from './env'
 import { BridgeUnavailableError } from './errors'
 import { fileSizes } from './files'
-import schemaSql from './local-schema.sql?raw'
+import operations from './local-operations.json'
 
-/** @tauri-apps/plugin-sql 的 Database 类型（动态 import，避免纯浏览器环境解析失败） */
-export type LocalDatabase = Awaited<ReturnType<typeof loadDatabase>>
-
-async function loadDatabase(path: string) {
-  const { default: Database } = await import('@tauri-apps/plugin-sql')
-  return Database.load(`sqlite:${path}`)
+// 兼容现有 store 的调用接口。IPC 只传业务名和绑定值，原生端独立使用编译时内置的语句表。
+const bySql = new Map(Object.entries(operations).map(([name, op]) => [op.sql, name]))
+type Param = string | number | null
+interface WriteResult { rowsAffected: number; lastInsertId: number }
+export interface LocalDatabase {
+  select<T>(sql: string, values?: Param[]): Promise<T>
+  execute(sql: string, values?: Param[]): Promise<WriteResult>
+  close(): Promise<void>
 }
 
-/** 建表（幂等）：local_orders ＝ F2 本地委托记账 / local_files ＝ F1 文件关联（只记路径不搬迁）
- *  / local_profile ＝ F6 画师本地档案（单行，id 恒 1）
- *  / local_templates ＝ F1a 工程文件模板绑定（title='' 为全局默认）
- *  / local_img_cache ＝ F5 图缓存登记（url → 本地文件，首拉后免流量）
- *  / local_time_log ＝ F8 自动识别按日累计（在画/离开/其他，仅存本机永不上传）
- *  / local_order_time ＝ F8 归属匹配（波11）：窗口标题↔委托，工时归单累计 */
-const SCHEMA_STATEMENTS = schemaSql.split(';').map(stmt => stmt.trim()).filter(Boolean).map(stmt => stmt + ';')
+async function loadDatabase(): Promise<LocalDatabase> {
+  await invoke('desktop_local_db_open')
+  let closed = false
+  async function query<T>(read: boolean, sql: string, values: Param[] = []): Promise<T> {
+    if (closed) throw new Error('本地数据库已关闭')
+    const normalized = sql.trim().replace(/\s+/g, ' ')
+    const operation = bySql.get(normalized)
+    if (!operation || read !== normalized.startsWith('SELECT ')) throw new Error('未知的本地数据库操作')
+    return invoke<T>('desktop_local_db_query', { operation, values })
+  }
+  return {
+    select: <T>(sql: string, values?: Param[]) => query<T>(true, sql, values),
+    execute: (sql, values) => query<WriteResult>(false, sql, values),
+    async close() {
+      closed = true
+      await invoke('desktop_local_db_close')
+    }
+  }
+}
 
 export async function validateBackupDb(dataB64: string): Promise<void> {
   if (!isDesktop()) throw new BridgeUnavailableError('validateBackupDb')
@@ -66,7 +80,7 @@ function releaseDbImportFreeze(requestId?: string): void {
   release?.()
 }
 
-/** 本地数据库绝对路径（波9 导出用；与 openLocalDb 内部同源命令） */
+/** 本地数据库绝对路径（波9 导出用；与原生读写连接同源） */
 export async function localDbPath(): Promise<string> {
   if (!isDesktop()) throw new BridgeUnavailableError('localDbPath')
   return await invoke<string>('desktop_local_db_path')
@@ -100,12 +114,7 @@ export function openLocalDb(): Promise<LocalDatabase> {
   // F0001: 跨窗关库握手进行中，先等旧连接真正关闭再重开，避免留下未关闭连接破坏覆写握手
   if (closingDb) return closingDb.then(() => openLocalDb())
   if (!dbPromise) {
-    dbPromise = (async () => {
-      const path = await invoke<string>('desktop_local_db_path')
-      const db = await loadDatabase(path)
-      for (const stmt of SCHEMA_STATEMENTS) await db.execute(stmt)
-      return db
-    })().catch((e) => {
+    dbPromise = loadDatabase().catch((e) => {
       dbPromise = null // 失败不缓存，允许重试（首启目录竞态等自愈）
       throw e
     })
@@ -229,11 +238,10 @@ export async function broadcastCloseAllDb(explicitRequestId?: string): Promise<D
   return { missing: missingAcks(expected, acked, stillOpen) }
 }
 
-/** 删除本地库 -wal/-shm 边车（DSK-09 覆写前清场）：纯浏览器抛 BridgeUnavailableError。
- *  调用方须容错——连接干净关闭时 SQLite 本会自删边车，本命令兜底崩溃/强杀残留。 */
-export async function deleteDbSidecar(): Promise<void> {
-  if (!isDesktop()) throw new BridgeUnavailableError('deleteDbSidecar')
-  await invoke('desktop_delete_db_sidecar')
+/** 恢复时由原生端在独占锁下复核备份，清理边车并替换固定位置的账本。 */
+export async function restoreBackupDb(dataB64: string): Promise<void> {
+  if (!isDesktop()) throw new BridgeUnavailableError('restoreBackupDb')
+  await invoke('desktop_restore_backup_db', { dataB64 })
 }
 
 /** 备份前置：把 WAL 里已提交的页折叠回主库并清空 -wal，返回折叠后边车字节数（审计 #22 条目 1）。

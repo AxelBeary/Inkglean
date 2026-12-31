@@ -1,4 +1,5 @@
 import crypto from 'crypto'
+import { isWeakSessionSecret } from './secrets.js'
 
 // ============================================
 // 安全：文件访问签名 — 替代 /uploads/ 全目录公开
@@ -28,7 +29,7 @@ function getSecret(): string {
     return devSecret
   }
   // 815 审计拍板 #12：与 auth.service 同款弱值 fail-fast（dev 前缀/默认值/过短拒绝启动）
-  if (process.env.NODE_ENV === 'production' && (secret.startsWith('dev-') || secret.length < 32)) {
+  if (process.env.NODE_ENV === 'production' && isWeakSessionSecret(secret)) {
     throw new Error('SESSION_SECRET 为弱值 — 生产环境拒绝启动，请更换为强随机值')
   }
   return secret

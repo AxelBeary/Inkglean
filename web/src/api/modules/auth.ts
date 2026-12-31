@@ -1,7 +1,7 @@
 // 端点方法 · 认证 · Passkey/TOTP 重绑/二次验证/开箱向导/邀请注册（F-09 自 web/src/api/index.ts 按域纯搬移拆分，端点 URL / 请求方法 / 参数名 / 注释一字未改）
 // 由 api/index.ts（barrel）再导出，调用方 import 路径不变
 
-import { getJson, postJson, patchJson, deleteJson } from './http'
+import api, { getJson, postJson, patchJson } from './http'
 import type { AuthVerifyResult, AuthMeResult, LogoutResult, OnboardingMode, SetOnboardingModeResult, InviteStatusResult, InviteRegisterRequest, InviteRegisterResult, InviteTotpConfirmRequest, InviteTotpConfirmResult } from '../types'
 // DTO 类型统一从 '../types'（barrel）按名取用；inline import('../types') 为原 import('./types') 的路径等价改写
 
@@ -19,8 +19,8 @@ export const webauthnApi = {
     getJson('/auth/webauthn/credentials'),
   updateCredential: (id: number, deviceName: string): Promise<import('../types').WebAuthnUpdateCredentialResult> =>
     patchJson(`/auth/webauthn/credentials/${id}`, { deviceName }),
-  deleteCredential: (id: number): Promise<{ success: boolean }> =>
-    deleteJson(`/auth/webauthn/credentials/${id}`)
+  deleteCredential: (id: number, code: string): Promise<{ success: boolean }> =>
+    api.request('DELETE', `/auth/webauthn/credentials/${id}`, { code })
 }
 
 export const totpRebindApi = {

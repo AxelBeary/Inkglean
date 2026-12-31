@@ -26,9 +26,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      # 每次构建都重新拉基础镜像（2026-12-05 漏洞扫描批）：node:22-slim 里的 Debian 补丁
-      # 只在 pull 时更新；不 pull 就会把 4 个月前的 base 层连同它的 CVE 一起复用。
-      # 实测：同一个 Dockerfile，11-18 的 base 有 79 条 deb 漏洞，刷新后同样的构建只剩残项。
+      # 基础镜像固定摘要，更新版本时一并更新 Dockerfile 中的摘要。
       pull: true
       args:
         VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
@@ -39,6 +37,11 @@ services:
         #   真正要开的是 swap（sudo bash scripts/server-swap.sh）与「别在这台机上构建」。
         NODE_OPTIONS: --max-old-space-size=${BUILD_NODE_HEAP:-896}
     container_name: commission-web
+    networks:
+      gateway:
+        ipv4_address: ${INKGLEAN_WEB_IP:-172.30.251.3}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     # P2-运维：日志轮转（10MB x 3 文件），防磁盘被日志撑爆
     # 合规整改：容量滚动、**不是**按日轮转、**不足 180 天保证**——实际覆盖口径见文件头「日志留存声明」
@@ -68,7 +71,7 @@ services:
       # 不在此处硬编码，否则 .env 的值会被覆盖
       - DB_PATH=/app/data/commission.db
       - UPLOAD_DIR=/app/uploads
-      - TRUST_PROXY=172.16.0.0/12,10.0.0.0/8,192.168.0.0/16  # 仅信任 Docker 内网段，防 X-Forwarded-For 伪造
+      - TRUST_PROXY=${INKGLEAN_CADDY_IP:-172.30.251.2}
       - TZ=Asia/Shanghai          # SQLite CURRENT_TIMESTAMP 恒为 UTC，时区换算由应用层 date.ts 处理（此注释原为误导）
       # GHSA-6pf3-g4xq-854w（S1）：生产 WebAuthn 必须显式钉死 RP_ID/ORIGIN，禁止按请求 Host 推导。
       # 全站单源（Caddy 只服务 {$DOMAIN}，画师主页走 {$DOMAIN}/artist/:sub 路径非子域），故 origin 钉 apex 正确。
@@ -91,6 +94,12 @@ services:
     # 取证：服务器执行 `docker exec commission-caddy caddy version` 应显示 2.11.x。
     image: caddy:2.11-alpine
     container_name: commission-caddy
+    networks:
+      gateway:
+        ipv4_address: ${INKGLEAN_CADDY_IP:-172.30.251.2}
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
     restart: unless-stopped
     # P2-运维：日志轮转（10MB x 3 文件）
     # 合规整改：同上，容量滚动覆盖、无 max-age，口径见文件头「日志留存声明」
@@ -108,11 +117,19 @@ services:
       - ./desktop-updates:/srv/desktop-updates:ro   # 桌面端更新通道（825）：只读托管签名成品，投递规程见执行手册
       - caddy_data:/data
       - caddy_config:/config
-    env_file:
-      - .env              # 提供 DOMAIN 变量给 Caddyfile
+    environment:
+      DOMAIN: ${DOMAIN}
     depends_on:
       web:
         condition: service_healthy
+
+# 与已有网络冲突时，在 .env 中同时指定子网、网关和两个容器的独立地址。
+networks:
+  gateway:
+    ipam:
+      config:
+        - subnet: ${INKGLEAN_SUBNET:-172.30.251.0/28}
+          gateway: ${INKGLEAN_GATEWAY:-172.30.251.1}
 
 volumes:
   caddy_data:

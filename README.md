@@ -70,7 +70,10 @@
 
 ```bash
 cp .env.example .env
-# 编辑 .env：至少修改 SESSION_SECRET、COOKIE_SECRET、ADMIN_QQ；生产再设置 DOMAIN（Caddy 域名）
+# 编辑 .env，分别设置 SESSION_SECRET、COOKIE_SECRET 和首装必需的 SETUP_TOKEN。
+# DOMAIN 填写域名，不带协议、路径或端口。完成 /setup 后可移除安装口令。
+# 首次安装先创建 data 和 uploads，确认容器内运行用户（UID 1000）可写。
+mkdir -p data uploads
 # 默认 NODE_ENV=production、AUTH_DEV_MODE=false；开发本地调试按需改
 
 docker compose up -d

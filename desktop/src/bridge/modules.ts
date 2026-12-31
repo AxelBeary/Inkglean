@@ -22,6 +22,19 @@ export async function readModuleEntry(dirName: string): Promise<string> {
   return await invoke<string>('desktop_read_module_entry', { dirName })
 }
 
+// 扫描取原文和这份原文的内嵌内容比对结果，避免另读一次校验到不同文件。
+interface ScannedFile {
+  text: string
+  matchesSample: boolean
+  hasPack: boolean
+}
+
+export async function readScannedFile(dirName: string, file: 'manifest' | 'entry'): Promise<ScannedFile> {
+  if (!isDesktop()) throw new BridgeUnavailableError('readScannedFile')
+  const cmd = file === 'manifest' ? 'desktop_read_module_manifest' : 'desktop_read_module_entry'
+  return await invoke<ScannedFile>(cmd, { dirName, withSource: true })
+}
+
 /** 一键安装示例模块「稿情气象台」（随壳内嵌；已存在报错不覆盖） */
 export async function installSampleModule(): Promise<void> {
   if (!isDesktop()) throw new BridgeUnavailableError('installSampleModule')

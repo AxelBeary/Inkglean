@@ -62,16 +62,6 @@ vi.mock('@tauri-apps/api/window', () => ({
   getCurrentWindow: () => ({ label: h.currentLabel() })
 }))
 
-vi.mock('@tauri-apps/plugin-sql', () => ({
-  default: {
-    load: async () => ({
-      execute: async () => ({ rowsAffected: 0, lastInsertId: 0 }),
-      select: async () => [],
-      close: async () => true
-    })
-  }
-}))
-
 async function freshDbModule(): Promise<typeof import('../bridge/db')> {
   vi.resetModules()
   return await import('../bridge/db')

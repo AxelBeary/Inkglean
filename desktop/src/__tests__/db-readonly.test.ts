@@ -2,63 +2,16 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createPinia } from 'pinia'
 import { invoke } from '@tauri-apps/api/core'
 import { createApp } from 'vue'
+import schemaSql from '../bridge/local-schema.sql?raw'
 
 const win = window as unknown as Record<string, unknown>
 
-const DB_PATH = '/appdata/shihui/local.db'
-
-/** 迷你库替身：记录每条 execute/select/close，便于按通道数调用次数 */
-const h = vi.hoisted(() => {
-  interface FakeDb {
-    path: string
-    executeCalls: string[]
-    selectCalls: string[]
-    closed: boolean
-    execute(sql: string): Promise<{ rowsAffected: number; lastInsertId: number }>
-    select<T>(sql: string): Promise<T>
-    close(): Promise<boolean>
-  }
-  const opened: FakeDb[] = []
-  const listened: Array<(event: { payload: unknown }) => Promise<void>> = []
-  const loadedPaths: string[] = []
-
-  function make(path: string): FakeDb {
-    const db: FakeDb = {
-      path,
-      executeCalls: [],
-      selectCalls: [],
-      closed: false,
-      async execute(sql: string) {
-        db.executeCalls.push(sql)
-        return { rowsAffected: 0, lastInsertId: 1 }
-      },
-      async select<T>(sql: string): Promise<T> {
-        db.selectCalls.push(sql)
-        return [] as unknown as T
-      },
-      async close() {
-        db.closed = true
-        return true
-      }
-    }
-    opened.push(db)
-    return db
-  }
-
-  return { opened, listened, loadedPaths, make }
-})
-
-vi.mock('@tauri-apps/plugin-sql', () => ({
-  default: {
-    load: async (path: string) => {
-      h.loadedPaths.push(path)
-      return h.make(path)
-    }
-  }
+const h = vi.hoisted(() => ({
+  listened: [] as Array<(event: { payload: unknown }) => Promise<void>>
 }))
 
 vi.mock('@tauri-apps/api/core', () => ({
-  invoke: vi.fn(async (cmd: string) => (cmd === 'desktop_local_db_path' ? DB_PATH : []))
+  invoke: vi.fn(async () => [])
 }))
 
 vi.mock('@tauri-apps/api/window', () => ({
@@ -80,9 +33,7 @@ async function freshDbModule(): Promise<typeof import('../bridge/db')> {
 }
 
 beforeEach(() => {
-  h.opened.length = 0
   h.listened.length = 0
-  h.loadedPaths.length = 0
   vi.clearAllMocks()
   win.__TAURI_INTERNALS__ = {}
 })
@@ -92,12 +43,12 @@ afterEach(() => {
 })
 
 describe('桌面账本连接', () => {
-  it('读写开库：execute 恰好 7 次（7 张建表），证明两条路径分离', async () => {
+  it('读写开库只调用无参原生命令，原生端使用的 schema 恰好包含 7 张表', async () => {
     const { openLocalDb } = await freshDbModule()
     await openLocalDb()
 
-    expect(h.opened).toHaveLength(1)
-    const stmts = h.opened[0].executeCalls
+    expect(invoke).toHaveBeenCalledExactlyOnceWith('desktop_local_db_open')
+    const stmts = schemaSql.split(';').map(sql => sql.trim()).filter(Boolean)
     expect(stmts).toHaveLength(7)
     const tables = stmts.map(s => /CREATE TABLE IF NOT EXISTS (\w+)/.exec(s)?.[1] ?? '')
     expect(tables.sort()).toEqual([
@@ -131,7 +82,7 @@ describe('桌面账本连接', () => {
     })
     await readLocalDeadlineOrders()
     expect(invoke).toHaveBeenCalledTimes(2)
-    expect(h.opened).toHaveLength(0)
+    expect(invoke).not.toHaveBeenCalledWith('desktop_local_db_open')
   })
 
   it('纯浏览器环境：两条通道都抛 BridgeUnavailableError（逃生门不变）', async () => {
@@ -147,7 +98,7 @@ describe('桌面账本连接', () => {
       name: 'BridgeUnavailableError',
       message: expect.stringContaining('readLocalDeadlineOrders')
     })
-    expect(h.opened).toHaveLength(0)
+    expect(invoke).not.toHaveBeenCalledWith('desktop_local_db_open')
   })
 })
 
@@ -165,7 +116,7 @@ describe('截稿窗的原生投影入口', () => {
     try {
       await vi.waitFor(() => expect(root.textContent).toContain('截稿客户'))
       expect(invoke).toHaveBeenCalledExactlyOnceWith('desktop_local_deadline_orders')
-      expect(h.loadedPaths).toEqual([])
+      expect(invoke).not.toHaveBeenCalledWith('desktop_local_db_open')
     } finally {
       app.unmount()
     }
@@ -178,8 +129,8 @@ describe('截稿窗的原生投影入口', () => {
     const ledger = useLocalLedgerStore(createPinia())
     await ledger.loadAll()
 
-    expect(h.opened).toHaveLength(1)
-    expect(h.opened[0].executeCalls).toHaveLength(7)
+    expect(invoke).toHaveBeenNthCalledWith(1, 'desktop_local_db_open')
+    expect(invoke).toHaveBeenNthCalledWith(2, 'desktop_local_db_query', { operation: 'orders', values: [] })
     expect(ledger.unavailable).toBe(false)
   })
 

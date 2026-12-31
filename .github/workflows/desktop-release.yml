@@ -1,9 +1,5 @@
-# 桌面端发布流水线（825 更新通道施工批）
-# 触发：推送 desktop-v* tag 或手动 dispatch
-# 链路：Windows 构建 NSIS → tauri 内置 Ed25519 签名（私钥仅存 CI secrets，永不进服务器）
-#       → 生成 latest.json（url 指向自托管目录）→ GitHub Release 产物发布
-# 防投毒口径①（REQ-014 安全口径三）：签名只发生在流水线内，服务器只托管签名成品；
-# 发布后由用户按《更新通道执行手册》把产物投递到服务器只读静态目录（保留前 3 版，坏版可回滚）。
+# 推送稳定标签时生成 NSIS 安装包和已签名的更新包，发布版本和固定更新清单。
+# 默认分支的手动构建只生成草稿。
 name: desktop-release
 
 on:
@@ -11,27 +7,55 @@ on:
     tags: ['desktop-v*']
   workflow_dispatch:
 
-# F-06（9/5 文档系统交叉审计批）补并发保护：发布与签名不可中途取消。
-# 同一 ref 的两次触发（连推两个 tag / tag 与手动 dispatch 撞车）排队而非抢占，
-# 防两个运行同时写同一份 latest.json 与 Release 产物（旧文件全程无 concurrency 块）。
+# 不同版本公用同一个更新源，签名、发布和切换清单必须串行。
 concurrency:
-  group: desktop-release-${{ github.ref }}
+  group: desktop-release
   cancel-in-progress: false
 
 jobs:
   release-windows:
     runs-on: windows-latest
-    # CodeQL #25 整改（826）：显式声明最小权限——仅发布 Release 产物需要写 contents，其余一概不给；
-    # secrets/vars 读取不受 permissions 块影响，签名私钥链路不变（防投毒口径①）
+    timeout-minutes: 45
     permissions:
       contents: write
     defaults:
       run:
         working-directory: desktop
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          fetch-depth: 0
 
-      - uses: actions/setup-node@v6
+      # 先验证来源，再执行仓内构建步骤。固定更新源已经初始化，无法读取时禁止覆盖。
+      - name: 检查发布来源与版本
+        shell: pwsh
+        env:
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git merge-base --is-ancestor HEAD "refs/remotes/origin/$env:DEFAULT_BRANCH"
+          if ($LASTEXITCODE -ne 0) { throw '提交不在默认分支历史中' }
+          $stable = '\A(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z'
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $package = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          if ($version -notmatch $stable -or $package -cne $version) { throw '桌面版版本须一致且为稳定版本号' }
+
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') {
+            if ($env:GITHUB_REF -cne "refs/heads/$env:DEFAULT_BRANCH") { throw '只允许默认分支构建草稿' }
+          } else {
+            if ($env:GITHUB_EVENT_NAME -ne 'push' -or $env:GITHUB_REF -cne "refs/tags/desktop-v$version") {
+              throw '正式标签须与桌面版本一致'
+            }
+            $json = gh release download desktop-latest --repo $env:GITHUB_REPOSITORY --pattern latest.json --output -
+            if ($LASTEXITCODE -ne 0) { throw '读取当前更新清单失败' }
+            $current = ($json | ConvertFrom-Json).version
+            if ($current -notmatch $stable -or [version]$version -le [version]$current) {
+              throw '当前更新清单不可用或待发布版本没有递增'
+            }
+          }
+
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: 22
           cache: npm
@@ -54,17 +78,7 @@ jobs:
       - name: 安装前端依赖
         run: npm ci
 
-      # 更新端点注入（825 修复）：tauri.conf.json 的 {{ }} 模板只在部分 CLI 路径生效，dev 运行时直接解析会 panic；
-      # 改为仓库存 *.invalid 占位，打包前用真实公网地址替换（仓库变量 DESKTOP_UPDATE_BASE）
-      #
-      # F-06（9/5 文档系统交叉审计批）守卫重写——旧写法是恒假守卫：
-      #   旧 env 键 DESKTOP_UPDATE_ENDPOINT 的值是「vars.DESKTOP_UPDATE_BASE 表达式 + 字面量 /latest.json」的拼接，
-      #   vars 未定义时展开成字面量 /latest.json（非空字符串），于是 if (-not $env:DESKTOP_UPDATE_ENDPOINT) 永不成立
-      #   → 流水线照绿，并把 conf 里的绝对端点静默替换成相对路径，产出「更新功能必然坏掉」的安装包
-      #   （实测仓库 variables/secrets 各 0 条，正是最容易踩中的那一支）。
-      #   现改为：把 vars 原值单独注入 env（不参与任何拼接），守卫直接判原值三重闸——
-      #   ① 去空白后为空（未配置 / 配成空串 / 只有空格）② 不以 http(s):// 开头（相对路径、残值）③ 仍是 *.invalid 占位域。
-      #   另加事后闸：占位串在 conf 里没命中 → 说明替换根本没发生，也判红（防占位串被改动后静默发坏包）。
+      # 更新地址必须是 HTTPS 目录，禁止把凭证、查询串或片段写入配置。
       - name: 注入更新端点
         shell: pwsh
         env:
@@ -72,15 +86,20 @@ jobs:
         run: |
           $base = "$env:DESKTOP_UPDATE_BASE".Trim().TrimEnd('/')
           if (-not $base) { throw '仓库变量 DESKTOP_UPDATE_BASE 未配置（vars 展开为空）——见《更新通道执行手册》第 3 步' }
-          if ($base -notmatch '^https://') { throw "仓库变量 DESKTOP_UPDATE_BASE 必须为 HTTPS 绝对 URL：$base ——见《更新通道执行手册》第 3 步" }
-          if ($base -match '\.invalid') { throw "仓库变量 DESKTOP_UPDATE_BASE 仍是占位域名：$base ——见《更新通道执行手册》第 3 步" }
+          $uri = $null
+          if (-not [Uri]::TryCreate($base, [UriKind]::Absolute, [ref]$uri) -or
+              $uri.Scheme -ne 'https' -or -not $uri.Host -or $uri.UserInfo -or
+              $uri.Query -or $uri.Fragment -or $base -match '[\s"\\]') {
+            throw '仓库变量 DESKTOP_UPDATE_BASE 必须为 HTTPS 目录地址'
+          }
+          if ($uri.Host.TrimEnd('.') -match '(^|\.)invalid$') { throw 'DESKTOP_UPDATE_BASE 仍是占位域名' }
           $endpoint = "$base/latest.json"
           $conf = 'src-tauri/tauri.conf.json'
           $text = Get-Content $conf -Raw
           $patched = $text.Replace('https://updates.invalid/desktop/latest.json', $endpoint)
           if ($patched -eq $text) { throw 'tauri.conf.json 未命中占位端点 https://updates.invalid/desktop/latest.json：替换没有发生（占位串被改动了？）' }
           Set-Content -Path $conf -Value $patched -Encoding utf8
-          Write-Host "updater endpoint -> $endpoint"
+          Write-Host "已注入 HTTPS 更新端点"
 
       # B8 / e03447c2（8/25 占位 pubkey 一字未换）：占位公钥的私钥生成当场即销毁，若原样打进包，
       # 客户端内置它验不过 CI 用正式私钥签出的包＝更新通道永久拒装（防投毒口径反成死锁）。
@@ -108,9 +127,9 @@ jobs:
         env:
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
-        run: npx tauri build --bundles nsis
+        run: npx --no-install tauri build --bundles nsis
 
-      # latest.json：客户端启动检查的版本清单；signature 取自构建产物 .sig，url 指向自托管目录
+      # latest.json：客户端启动检查的版本清单；signature 取自构建产物 .sig，url 指向固定更新源
       - name: 生成 latest.json
         shell: pwsh
         env:
@@ -120,7 +139,12 @@ jobs:
           $zip = Get-ChildItem $bundle -Filter *.nsis.zip | Select-Object -First 1
           if (-not $zip) { throw "未找到 .nsis.zip（签名私钥缺失或构建失败）" }
           $sig = (Get-Content "$($zip.FullName).sig" -Raw).Trim()
+          if (-not $sig) { throw '签名为空' }
           $conf = Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json
+          if ($env:GITHUB_EVENT_NAME -eq 'push' -and $env:GITHUB_REF_NAME -cne "desktop-v$($conf.version)") {
+            throw '构建版本与发布标签不符'
+          }
+          if ($zip.Name -cne "Inkglean_$($conf.version)_x64-setup.nsis.zip") { throw '更新包文件名与版本不符' }
           # 端点合法性已由「注入更新端点」步骤的守卫兜住（该步不过就走不到这里）；
           # 这里只做尾斜杠归一，防配置里带尾斜杠时 latest.json 出现双斜杠 url（F-06 顺带）
           $base = "$env:DESKTOP_UPDATE_BASE".Trim().TrimEnd('/')
@@ -136,7 +160,7 @@ jobs:
             }
           } | ConvertTo-Json -Depth 6
           Set-Content -Path "$bundle/latest.json" -Value $manifest -Encoding utf8
-          Write-Host $manifest
+          Write-Host "已生成 $($conf.version) 版更新清单"
 
       # ─── 发布 Release 产物（2026-11-29 改：gh CLI 替代第三方 action）───
       # 为什么不再用 softprops/action-gh-release：
@@ -148,7 +172,7 @@ jobs:
       # 改用 runner 预装的 gh CLI：零第三方依赖，且不必放开仓库安全策略。
       #
       # F-06 Ⓜ 空跑保险保留：手动 dispatch（不推 tag）只建草稿、不正式发布，
-      # 让「先验证 shared 安装 + vue-tsc 环节」这条路可走；tag 触发时 DRAFT_FLAG 为空，正式发布行为不变。
+      # 正式标签触发时上传完成后发布。
       - name: 发布 Release 产物（安装包 + 更新包 + 签名 + 清单）
         shell: pwsh
         env:
@@ -163,18 +187,14 @@ jobs:
           }
           if (-not $tag) { throw 'GITHUB_REF_NAME 为空，无法确定发布 tag' }
 
-          # ⚠ PowerShell 陷阱（2026-11-29 踩过，run 46186313289）：Get-ChildItem -Include 不带通配路径时恒返回空，
-          #   必须写成 "$bundle\*"。改用 -Filter 逐一收集，语义直白、无坑。
           $assets = @()
-          foreach ($pat in @('*.exe','*.nsis.zip','*.nsis.zip.sig','latest.json')) {
-            $assets += @(Get-ChildItem $bundle -Filter $pat -File)
+          foreach ($pattern in @('*.exe','*.nsis.zip','*.nsis.zip.sig')) {
+            $found = @(Get-ChildItem $bundle -Filter $pattern -File)
+            if ($found.Count -ne 1 -or $found[0].Length -eq 0) { throw "产物不唯一或为空：$pattern" }
+            $assets += $found
           }
-          if ($assets.Count -eq 0) { throw "未找到任何待发布产物（$bundle 为空）" }
-          foreach ($need in @('*.nsis.zip','*.nsis.zip.sig','latest.json')) {
-            if (-not (Get-ChildItem $bundle -Filter $need -File)) { throw "缺少必需产物：$need" }
-          }
-          Write-Host "待发布资产 $($assets.Count) 个"
-          $assets | ForEach-Object { Write-Host "  - $($_.Name) ($($_.Length) bytes)" }
+          $manifest = Join-Path $bundle 'latest.json'
+          if (-not (Test-Path -LiteralPath $manifest -PathType Leaf)) { throw '清单缺失' }
 
           # ⚠ 非 ASCII 文件名守卫（2026-11-29 踩过，run 46187166988）：
           #   productName 曾是「拾绘桌面版」，Tauri 用它生成产物名，而 GitHub 上传资产时会把
@@ -189,28 +209,34 @@ jobs:
             }
           }
 
-          # 已存在同 tag 的 Release 则复用（重跑 tag 时），否则新建
-          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          # 新版本先建草稿，清单和包全部上传成功后才公开。允许重试中断的发布。
+          $state = gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft,isPrerelease 2>$null
+          $publish = $env:GITHUB_EVENT_NAME -eq 'push'
           if ($LASTEXITCODE -eq 0) {
-            Write-Host "Release $tag 已存在，复用并覆盖资产"
+            $release = $state | ConvertFrom-Json
+            if ($release.isPrerelease -or (-not $publish -and -not $release.isDraft)) {
+              throw '目标 Release 状态不符合发布条件'
+            }
+            $draft = $release.isDraft
           } else {
-            $draftFlag = @()
-            if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $draftFlag = @('--draft') }
-            # --latest=false 是硬要求（2026-11-29 补）：本仓同时发网页版 Release，桌面版绝不能抢走
-            # releases/latest 标记——否则网页版 latest 会被桌面安装包顶掉，下载页指向错误产物。
-            # 实测踩过：desktop-v0.2.0 首发后 /releases/latest 指向了桌面版而非 v1.1.0。
             $createArgs = @('release','create',$tag,'--repo',$env:GITHUB_REPOSITORY,
                              '--title',"拾绘桌面版 $tag",'--notes',"由 desktop-release 流水线自动构建。",
-                             '--latest=false') + $draftFlag
+                             '--target',$env:GITHUB_SHA,'--draft','--latest=false')
+            if ($publish) { $createArgs += '--verify-tag' }
             & gh @createArgs
             if ($LASTEXITCODE -ne 0) { throw "Release $tag 创建失败" }
+            $draft = $true
           }
 
-          # 顺序即防线：先包装与签名，最后清单（反过来的话客户端会先读到新清单、包还没上传）
           $files = $assets.FullName
-          & gh release upload $tag $files --repo $env:GITHUB_REPOSITORY --clobber
-          if ($LASTEXITCODE -ne 0) { throw 'Release 资产上传失败' }
-          Write-Host "已发布 $($assets.Count) 个资产到 $tag"
+          gh release upload $tag $files --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Release 安装包或签名上传失败' }
+          gh release upload $tag $manifest --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { throw 'Release 清单上传失败' }
+          if ($publish -and $draft) {
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest=false
+            if ($LASTEXITCODE -ne 0) { throw '公开正式 Release 失败' }
+          }
 
       # ─── 同步固定更新源 Release（2026-11-28 拍板：桌面 0.2.0 更新通道改挂 GitHub Releases）───
       # 为什么要这一步：updater 的 endpoint 一旦发出去就写在用户机器上了，换域名 = 老用户全失联。
@@ -238,21 +264,10 @@ jobs:
           $manifest = Join-Path $bundle 'latest.json'
           if (-not (Test-Path $manifest)) { throw "未找到 latest.json，清单步骤未生成" }
 
-          # 滚动 Release 不存在则创建。--latest=false 是硬要求：它绝不能抢走网页版的 latest 标记
-          gh release view desktop-latest --repo ${{ github.repository }} *> $null
-          if ($LASTEXITCODE -ne 0) {
-            gh release create desktop-latest --repo ${{ github.repository }} `
-              --target ${{ github.sha }} `
-              --title '拾绘桌面版更新源' `
-              --notes '本 Release 由 desktop-release 流水线自动维护，是桌面端 updater 的固定端点。请勿手工修改其资产——覆盖后老客户端将无法验签更新。正式版本说明请看对应的 desktop-v* Release。' `
-              --latest=false
-            if ($LASTEXITCODE -ne 0) { throw 'desktop-latest 创建失败' }
-          }
-
           # 先包与签名，后清单（顺序即防线）
-          gh release upload desktop-latest --repo ${{ github.repository }} --clobber $zip.FullName $sig
+          gh release upload desktop-latest --repo $env:GITHUB_REPOSITORY --clobber $zip.FullName $sig
           if ($LASTEXITCODE -ne 0) { throw '更新包/签名上传失败' }
-          gh release upload desktop-latest --repo ${{ github.repository }} --clobber $manifest
+          gh release upload desktop-latest --repo $env:GITHUB_REPOSITORY --clobber $manifest
           if ($LASTEXITCODE -ne 0) { throw 'latest.json 上传失败' }
 
           Write-Host "更新源已同步：$($zip.Name) + .sig + latest.json -> desktop-latest"

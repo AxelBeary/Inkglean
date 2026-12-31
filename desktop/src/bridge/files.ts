@@ -1,7 +1,7 @@
 // 文件保存桥（工具箱波2）：导出物落盘。逃生门同既有桥。
 // S5B 起的两套口径（GHSA-6pf3 Claim6 之后）：
 //  - path-命令（saveFile/readFileB64/readBackupB64/copyFile…）＝程序化内部写，
-//    路径由 Rust 侧白名单根收敛（app_data / 我的文档\拾绘 / 个人目录），越界即拒；
+//    Rust 侧按命令限定缓存、备份、模板、委托目录和本地库的访问范围；
 //  - dialog-命令（exportSaveB64/importReadB64）＝用户主动导出/导入，原生对话框跑在壳侧，
 //    落点/取点由用户在 OS 对话框选定、不经渲染层传入——渲染层被攻破也伪造不了「用户已选」。
 // 业务侧「用户自选位置」的读写一律走 dialog-命令，不再「JS 对话框选路 → path-命令传 path」。
@@ -19,7 +19,7 @@ function uint8ToBase64(bytes: Uint8Array): string {
   return btoa(bin)
 }
 
-/** 保存二进制到白名单根内选定路径（程序化内部写：自动备份/缓存/local.db 覆写）；
+/** 保存自动备份或图片缓存到对应专用目录；
  *  用户自选位置导出请改用 exportSaveB64（S5B）。纯浏览器环境抛 BridgeUnavailableError */
 export async function saveFile(path: string, data: Uint8Array): Promise<void> {
   if (!isDesktop()) throw new BridgeUnavailableError('saveFile')
@@ -77,9 +77,9 @@ export async function checkFiles(paths: string[]): Promise<(boolean | null)[]> {
 }
 
 /** 原生选择同时授权所选工程文件在本次运行中打开；取消返回空数组。 */
-export async function pickProjectFiles(multiple: boolean, title: string): Promise<string[]> {
+export async function pickProjectFiles(multiple: boolean, _title: string): Promise<string[]> {
   if (!isDesktop()) throw new BridgeUnavailableError('pickProjectFiles')
-  return invoke<string[]>('desktop_pick_project_files', { multiple, title })
+  return invoke<string[]>('desktop_pick_project_files', { multiple })
 }
 
 export async function openProjectFile(path: string): Promise<void> {
@@ -100,7 +100,7 @@ export async function readFileB64(path: string): Promise<string> {
   return await invoke<string>('desktop_read_file_b64', { path })
 }
 
-/** 读备份包转 base64（波10 导入用，Rust 侧限 100MB） */
+/** 为导出和自动备份读取本地库（Rust 侧限 100MB） */
 export async function readBackupB64(path: string): Promise<string> {
   if (!isDesktop()) throw new BridgeUnavailableError('readBackupB64')
   return await invoke<string>('desktop_read_backup_b64', { path })
@@ -125,9 +125,9 @@ export async function cacheDir(): Promise<string> {
 }
 
 /** 从原生对话框选择一份模板并复制入库；取消时返回 null。 */
-export async function pickTemplateMaster(title: string): Promise<string | null> {
+export async function pickTemplateMaster(_title: string): Promise<string | null> {
   if (!isDesktop()) throw new BridgeUnavailableError('pickTemplateMaster')
-  return invoke<string | null>('desktop_pick_template', { title })
+  return invoke<string | null>('desktop_pick_template', {})
 }
 
 /** 复制文件（F1a 母版→复印件）：只复制不搬迁，源文件永不被改动 */

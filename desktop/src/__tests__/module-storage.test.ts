@@ -44,7 +44,10 @@ beforeEach(() => {
 
 afterEach(() => {
   app.unmount()
+  vi.unstubAllGlobals()
   localStorage.removeItem(key)
+  localStorage.removeItem('shihui-module-storage:other')
+  localStorage.removeItem('host-pref')
 })
 
 describe('module private storage bridge', () => {
@@ -79,4 +82,24 @@ describe('module private storage bridge', () => {
     expect(send('shihui/storage-write', '蓝'.repeat(charCount) + 'a')?.payload).toBe(false)
     expect(reportViolation).toHaveBeenCalledExactlyOnceWith('storage-test')
   })
+})
+
+it('保留宿主空间，重写同一项只计一次且超预算保留旧值', () => {
+  localStorage.setItem('shihui-module-storage:other', 'a'.repeat(1024 * 1024))
+  localStorage.setItem('host-pref', 'b'.repeat(512 * 1024))
+  const value = 'c'.repeat(400 * 1024)
+  expect(send('shihui/storage-write', value)?.payload).toBe(true)
+  expect(send('shihui/storage-write', value)?.payload).toBe(true)
+  expect(send('shihui/storage-write', 'd'.repeat(600 * 1024))?.payload).toBe(false)
+  expect(send('shihui/storage-read', null)?.payload).toBe(value)
+  expect(reportViolation).toHaveBeenCalledExactlyOnceWith('storage-test')
+})
+
+it('宿主存储确实已满时同样记账', () => {
+  vi.stubGlobal('localStorage', {
+    length: 0,
+    setItem: () => { throw new DOMException('存储已满', 'QuotaExceededError') }
+  })
+  expect(send('shihui/storage-write', 'test')?.payload).toBe(false)
+  expect(reportViolation).toHaveBeenCalledExactlyOnceWith('storage-test')
 })

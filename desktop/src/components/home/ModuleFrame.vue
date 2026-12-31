@@ -144,6 +144,20 @@ function storageRead(): unknown {
   }
 }
 
+// 除单模块 UTF-8 配额外，按 UTF-16 估算整个源写后占用，按 5 MiB 容量为宿主预留 1 MiB。
+// 覆写时只计新值，避免重写同一份数据导致重复扣费。
+function fitsHostStorage(key: string, text: string): boolean {
+  const budget = 4 * 1024 * 1024
+  let bytes = 2 * (key.length + text.length)
+  for (let i = 0; i < localStorage.length; i++) {
+    const other = localStorage.key(i)
+    if (other === null || other === key) continue
+    bytes += 2 * (other.length + (localStorage.getItem(other)?.length ?? 0))
+    if (bytes > budget) return false
+  }
+  return bytes <= budget
+}
+
 function storageWrite(payload: unknown): boolean {
   try {
     const value = payload ?? null
@@ -152,13 +166,14 @@ function storageWrite(payload: unknown): boolean {
       return false
     }
     const text = JSON.stringify(value)
-    if (new Blob([text]).size > MODULE_STORAGE_QUOTA_BYTES) {
+    if (new Blob([text]).size > MODULE_STORAGE_QUOTA_BYTES || !fitsHostStorage(STORAGE_NS.value, text)) {
       modulesStore.reportViolation(moduleId.value) // 超配额拒写记违规（不停用）
       return false
     }
     localStorage.setItem(STORAGE_NS.value, text)
     return true
   } catch {
+    modulesStore.reportViolation(moduleId.value)
     return false
   }
 }

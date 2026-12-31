@@ -1,4 +1,5 @@
 import { requireAdmin, isAdminQq } from '../../shared/middleware/auth.js'
+import { guardRateLimit } from '../../shared/middleware/rate-limit.js'
 import { isProtectedAdminTarget } from './admin-rbac.js'
 import { maskContact, redactDeviceForAdmin } from './admin-redaction.js'
 import * as artistService from '../artist/artist.service.js'
@@ -76,6 +77,8 @@ export async function adminArtistSecurityRoutes(fastify: FastifyInstance) {
     }
     if (!artist.totp_secret) return reply.code(400).send({ error: '请先生成绑定二维码' })
 
+    guardRateLimit(`admin-bind-ip:${request.ip}`, 10, 5 * 60_000)
+    guardRateLimit(`admin-bind-artist:${artist.id}`, 5, 5 * 60_000)
     try {
       confirmTotpBind(artist.id, (request.body as { code: string }).code)
     } catch (err) {

@@ -176,11 +176,11 @@ export async function adminSystemRoutes(fastify: FastifyInstance) {
     }
 
     // 验码走 verifyTotpLogin（含防爆破计数，失败计数不被事务回滚）
-    const currentResult = verifyTotpLogin(currentAdminQq, String(currentCode))
+    const currentResult = verifyTotpLogin(currentAdminQq, String(currentCode), request.ip)
     if (!currentResult.valid) {
       return reply.code(401).send({ error: '验证失败，请确认当前管理员的动态口令' })
     }
-    const newResult = verifyTotpLogin(String(newQq), String(newCode))
+    const newResult = verifyTotpLogin(String(newQq), String(newCode), request.ip)
     if (!newResult.valid) {
       return reply.code(401).send({ error: '验证失败，请确认新管理员的动态口令（须先完成绑定）' })
     }

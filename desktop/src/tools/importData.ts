@@ -5,11 +5,11 @@
 import { closeLocalDb, localDbPath, saveFile, shihuiHome, importReadB64, fileSizes } from '../bridge'
 import type { ImportReadOutcome } from '../bridge'
 import { isDesktop } from '../bridge'
-import { broadcastCloseAllDb, broadcastUnfreezeAllDb, deleteDbSidecar, validateBackupDb } from '../bridge/db'
+import { broadcastCloseAllDb, broadcastUnfreezeAllDb, restoreBackupDb, validateBackupDb } from '../bridge/db'
 import { holdTimerWrites } from '../stores/timer'
 import type { LocalFile } from '../stores/localFiles'
 import type { LocalOrder } from '../stores/localLedger'
-import { buildBackupBlob, dumpLocalPrefs, importBackupFileName, NON_PORTABLE_PREF_KEYS } from './exportData'
+import { buildBackupBlob, dumpLocalPrefs, importBackupFileName, MODULE_PREFS_KEY, modulePreferences, NON_PORTABLE_PREF_KEYS } from './exportData'
 
 import { b64ToBytes, failedBackupPreview, hasSqliteHeader, inspectBackup, INVALID_PREFS, isPreferenceSnapshot } from './backupPreview'
 import type { BackupPreview } from './backupPreview'
@@ -63,11 +63,18 @@ export function restorePrefs(prefs: Record<string, string>, storage: Storage, mo
     }
   }
   for (const [key, value] of Object.entries(current)) {
-    if (NON_PORTABLE_PREF_KEYS.has(key)) continue
+    if (key === MODULE_PREFS_KEY || NON_PORTABLE_PREF_KEYS.has(key)) continue
     if (prefs[key] !== value) apply(() => storage.removeItem(key))
   }
+  // 混合键不先删除，确保配额写入失败也不能丢失本机违规记录。
+  const local = storage.getItem(MODULE_PREFS_KEY)
+  const merged = modulePreferences(prefs[MODULE_PREFS_KEY], local)
+  if (local !== merged) {
+    if (merged === null) apply(() => storage.removeItem(MODULE_PREFS_KEY))
+    else apply(() => storage.setItem(MODULE_PREFS_KEY, merged))
+  }
   for (const [key, value] of Object.entries(prefs)) {
-    if (NON_PORTABLE_PREF_KEYS.has(key)) continue
+    if (key === MODULE_PREFS_KEY || NON_PORTABLE_PREF_KEYS.has(key)) continue
     if (current[key] !== value) apply(() => storage.setItem(key, value))
   }
   if (failed) throw new Error('原设置未完全恢复')
@@ -76,8 +83,7 @@ export function restorePrefs(prefs: Record<string, string>, storage: Storage, mo
 // 仅豁免已知的空状态。新增字段或未知键保守按用户偏好保护，不在导入时重做各 store 的归一化。
 const emptyPreferences: Record<string, Record<string, unknown>> = {
   'shihui-desktop-prefs-v1': { hidden: [], mount: 'plain', torn: [], focus: false, fontSize: 16, theme: 'auto', mainView: 'todo' },
-  'shihui-module-prefs-v1': { disabled: [], settings: {}, violations: {} },
-  'shihui-module-packs-v1': {}
+  [MODULE_PREFS_KEY]: { disabled: [], settings: {} }
 }
 
 function isDefaultPreference(key: string, raw: string): boolean {
@@ -108,7 +114,8 @@ export function preferenceConflicts(prefs: BackupPreview['prefs'], storage: Stor
   if (!prefs) return []
   const conflicts = new Set<string>()
   for (const [key, value] of Object.entries(dumpLocalPrefs(storage))) {
-    if (value === prefs[key] || isDefaultPreference(key, value)) continue
+    const incoming = key === MODULE_PREFS_KEY ? modulePreferences(prefs[key]) : prefs[key]
+    if (value === incoming || isDefaultPreference(key, value)) continue
     if (key === 'shihui-desktop-timer-v1') {
       if (hasTimerData(value)) conflicts.add('手动计时')
     } else if (key === 'huiyue_receipt_draft' || key === 'huiyue_price_card_draft') {
@@ -154,7 +161,7 @@ function floatingNameOf(label: string): string {
   }
 }
 
-/** 执行导入（替换）：跨窗关连接 → 有本地数据先备份 → 清边车 → 恢复设置 → 覆写库。
+/** 执行导入（替换）：跨窗关连接 → 有本地数据先备份 → 检查边车 → 恢复设置 → 原生恢复。
  *  hasLocal：调用方按 DSK-08 全量判定（数据库记录或将被替换的本地内容）后传入；
  *  缺省回退旧口径（orders/files 任一非空）以兼容既有调用。
  *  调用方在之后须重载各 store（loaded 复位 + loadAll）让界面吃到新数据。 */
@@ -223,13 +230,7 @@ export async function runImport(
       await closeLocalDb()
     }
 
-    // ③ 清边车：F0040——清理失败不再静默放过覆写，复查字节数（含 -journal）仍 >0 就中止，防旧日志污染新库
-    try {
-      await deleteDbSidecar()
-    } catch {
-      // eslint-disable-next-line no-console -- 边车清理降级诊断：桥命令未登记/清理失败时唯一的现场线索，刻意保留
-      console.warn('[拾绘] 导入前 -wal/-shm/-journal 边车清理未生效（桥命令未登记或清理失败），改用字节数复核')
-    }
+    // ③ 在触碰偏好前提示未合并的边车。原生恢复命令持锁后会独立复查。
     const dbPath = await localDbPath()
     let sidecarBytes: number[]
     try {
@@ -246,7 +247,6 @@ export async function runImport(
       }
     }
     // ④ 设置先行。写库是最后的提交点，失败时用内存中的原值补偿，不依赖是否有自动备份。
-    const bytes = b64ToBytes(dbB64)
     let original: Record<string, string> | undefined
     // 确认和自动备份完成后才隔离心跳。旧包不替换设置，不干预计时。
     const releaseTimer = preview.prefs ? holdTimerWrites() : null
@@ -258,7 +258,7 @@ export async function runImport(
         restorePrefs(preview.prefs, localStorage)
       }
       reason = '数据库写入失败'
-      await saveFile(dbPath, bytes)
+      await restoreBackupDb(dbB64)
       committed = true
     } catch {
       if (original) {
@@ -282,8 +282,11 @@ export async function runImport(
 
     return { ok: true, reason: '', backupPath }
   } finally {
-    if (freezeRequestId) await broadcastUnfreezeAllDb(freezeRequestId)
-    importInFlight = false
+    try {
+      if (freezeRequestId) await broadcastUnfreezeAllDb(freezeRequestId)
+    } finally {
+      importInFlight = false
+    }
   }
 }
 

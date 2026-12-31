@@ -33,10 +33,13 @@ const APP_COMMANDS: &[&str] = &[
     // bridge/autostart.rs：开机自启
     "desktop_autostart_set",
     "desktop_autostart_get",
-    // bridge/db.rs：本地库路径与 WAL 边车
+    // bridge/db.rs：本地数据库与恢复
     "desktop_local_db_path",
     "desktop_local_deadline_orders",
-    "desktop_delete_db_sidecar",
+    "desktop_local_db_open",
+    "desktop_local_db_query",
+    "desktop_local_db_close",
+    "desktop_restore_backup_db",
     "desktop_validate_backup_db",
     // bridge/files.rs：文件读写（高敏）
     "desktop_save_file",

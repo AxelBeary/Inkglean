@@ -15,7 +15,7 @@ const mocks = vi.hoisted(() => ({
   broadcastCloseAllDb: vi.fn(),
   broadcastUnfreezeAllDb: vi.fn(),
   validateBackupDb: vi.fn(),
-  deleteDbSidecar: vi.fn(),
+  restoreBackupDb: vi.fn(),
   shihuiHome: vi.fn(),
   checkpointWalForBackup: vi.fn(),
   readBackupB64: vi.fn(),
@@ -57,7 +57,7 @@ vi.mock('../bridge/db', () => ({
   broadcastCloseAllDb: mocks.broadcastCloseAllDb,
   broadcastUnfreezeAllDb: mocks.broadcastUnfreezeAllDb,
   validateBackupDb: mocks.validateBackupDb,
-  deleteDbSidecar: mocks.deleteDbSidecar,
+  restoreBackupDb: mocks.restoreBackupDb,
   closeLocalDb: mocks.closeLocalDb,
   localDbPath: mocks.localDbPath,
   DB_CLOSE_ALL_EVENT: 'desktop-db-close-all'
@@ -108,7 +108,7 @@ beforeEach(() => {
   mocks.localDbPath.mockResolvedValue('/appdata/local.db')
   mocks.closeLocalDb.mockResolvedValue(undefined)
   mocks.validateBackupDb.mockResolvedValue(undefined)
-  mocks.deleteDbSidecar.mockResolvedValue(undefined)
+  mocks.restoreBackupDb.mockResolvedValue(undefined)
   mocks.fileSizes.mockResolvedValue([0, 0, 0])
   mocks.broadcastCloseAllDb.mockResolvedValue({ missing: [] })
   mocks.broadcastUnfreezeAllDb.mockResolvedValue(undefined)
@@ -263,6 +263,7 @@ describe('Batch 3 deep debug desktop regressions', () => {
     const res = await firstImport
     expect(res.ok).toBe(false)
     expect(res.reason).toContain('-journal')
+    expect(mocks.restoreBackupDb).not.toHaveBeenCalled()
     expect(mocks.fileSizes).toHaveBeenCalledWith(['/appdata/local.db-wal', '/appdata/local.db-shm', '/appdata/local.db-journal'])
     expect(mocks.broadcastCloseAllDb).toHaveBeenCalledTimes(1)
     expect(mocks.broadcastUnfreezeAllDb).toHaveBeenCalledTimes(1)

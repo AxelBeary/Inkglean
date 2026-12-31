@@ -7,6 +7,7 @@ import { useThemeStore } from '../stores/theme'
 import { parseSetupStatus, useSetupStore, type SetupStatus } from '../stores/setup'
 import { DEFAULT_TIMEOUT_MS } from '../api/modules/http'
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../utils/storage'
+import { isSafeInternalRedirect } from '../utils/navigation'
 import { scrollBehavior } from './scrollBehavior'
 import { reportLoadError, clearLoadErrorPanel } from '../utils/loadErrorFallback'
 
@@ -233,26 +234,6 @@ router.afterEach((_to, _from, failure) => {
 // 源码保留定义，服务端重置后由逃逸口 addRoute 自动回归
 if (safeGetItem('setup_initialized') === '1') {
   router.removeRoute('SetupWizard')
-}
-
-/**
- * 站内重定向白名单（a3 防御加固）：仅放行同源 http(s) 路径。
- * `/\evil.com`、`//evil.com` 等经 URL 解析会落跨源 origin，一律拒绝；
- * 防未来把 redirect 交给 window.location 赋值时开出开放重定向。
- */
-function isSafeInternalRedirect(raw: string): boolean {
-  if (typeof raw !== 'string' || !raw.startsWith('/')) return false
-  try {
-    const url = new URL(raw, window.location.origin)
-    if (url.origin !== window.location.origin) return false
-    if (url.protocol !== 'http:' && url.protocol !== 'https:') return false
-    // 编码斜杠兜底：解码后仍以 // 或 /\ 开头的一律拒绝
-    const decoded = decodeURIComponent(url.pathname + url.search)
-    if (decoded.startsWith('//') || decoded.startsWith('/\\')) return false
-  } catch {
-    return false
-  }
-  return true
 }
 
 /** setup 状态探测结果：只有完整响应可以更新缓存，503 SETUP_REQUIRED 走向导，其余放行 */

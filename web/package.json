@@ -1,6 +1,6 @@
 {
   "name": "artist-commission-web",
-  "version": "1.5.0",
+  "version": "1.5.1",
   "description": "画师约稿管理平台 - 前端",
   "author": "AxelBeary",
   "license": "AGPL-3.0-only",
@@ -29,6 +29,8 @@
     "@element-plus/icons-vue": "^2.3.1",
     "@inkglean/shared": "file:../shared",
     "@sentry/vue": "^10.78.2",
+    "@tesseract.js-data/chi_sim": "1.0.0",
+    "@tesseract.js-data/eng": "1.0.0",
     "chart.js": "^4.6.4",
     "dompurify": "^3.5.2",
     "element-plus": "^2.14.10",

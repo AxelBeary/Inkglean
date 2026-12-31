@@ -15,7 +15,7 @@
 //
 // 保留策略：备份目录内只保留最近 2 份（按文件名排序，删最旧），防磁盘撑爆（2026-08-11 用户拍板：uploads 2 份 / DB 3 份）。
 // ============================================
-import { createWriteStream, existsSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs'
+import { constants, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, statSync, unlinkSync } from 'fs'
 import { mkdtemp, open, rename, rm } from 'fs/promises'
 import { createGzip } from 'zlib'
 import { pipeline } from 'stream/promises'
@@ -45,9 +45,10 @@ export function listUploadFiles(uploadDir: string): string[] {
   const files: string[] = []
   const walk = (dir: string): void => {
     for (const e of readdirSync(dir, { withFileTypes: true })) {
+      if (e.isSymbolicLink()) continue
       const full = join(dir, e.name)
       if (e.isDirectory()) walk(full)
-      else files.push(relative(uploadDir, full).replace(/\\/g, '/'))
+      else if (e.isFile()) files.push(relative(uploadDir, full).replace(/\\/g, '/'))
     }
   }
   walk(uploadDir)
@@ -101,13 +102,17 @@ function tarHeader(name: string, prefix: string, size: number, mtimeSec: number)
 async function* generateTarEntries(uploadDir: string, fileList: string[]): AsyncGenerator<Buffer> {
   for (const rel of fileList) {
     const abs = join(uploadDir, rel)
-    if (!statSync(abs).isFile()) continue
-    const file = await open(abs, 'r')
+    // 目录枚举后条目可能被替换。仅打开普通文件，并在首次读取前核对同一文件。
+    const source = lstatSync(abs, { bigint: true })
+    if (!source.isFile()) throw new Error(`Backup source changed before opening: ${rel}`)
+    const file = await open(abs, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0))
     try {
       // Use the same descriptor for metadata and content. Bytes appended during
       // backup must never spill past the entry size declared in the tar header.
       const st = await file.stat({ bigint: true })
-      if (!st.isFile()) throw new Error(`Backup source is no longer a regular file: ${rel}`)
+      if (!st.isFile() || source.dev !== st.dev || source.ino !== st.ino) {
+        throw new Error(`Backup source changed while opening: ${rel}`)
+      }
       if (st.size > 0o77777777777n) throw new Error(`Backup source exceeds ustar size limit: ${rel}`)
       const size = Number(st.size)
       const { name, prefix } = tarNameFields(rel)
@@ -177,7 +182,7 @@ async function main(): Promise<void> {
     throw new Error(`上传目录不存在: ${UPLOAD_DIR}`)
   }
   const result = await backupUploads({ uploadDir: UPLOAD_DIR, backupDir: BACKUP_DIR })
-  console.log('BACKUP_OK', result.path, `(${result.size} bytes, ${result.files} files)`)
+  process.stdout.write(`BACKUP_OK ${result.path} (${result.size} bytes, ${result.files} files)\n`)
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

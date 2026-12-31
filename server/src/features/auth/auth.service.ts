@@ -206,6 +206,49 @@ function attemptKey(ip: string | undefined, qqNumber: string): string {
   return `${ip ?? 'no-ip'}|${qqNumber}`
 }
 
+function registerPublicTotpFailure(key: string): boolean {
+  const attempt = loginAttemptStore.get(key)
+  // 失败：(IP,账号) 联合键计数（P1 修复：不再写账号列——单 IP 从此锁不死任意账号）
+  // 滚动窗口：距上次失败超一个锁周期（15min）重新起算；曾触发过锁定（lockUntil>0，此刻已过期）也从头起算
+  // ——对齐旧 DB 语义「触发锁定即清零计数」（P2-F3 的原子性关切由单线程内存操作天然满足）
+  const now = Date.now()
+  const baseFailures = attempt && attempt.expiresAt > now && attempt.lockUntil === 0 ? attempt.failures : 0
+  const failures = baseFailures + 1
+  if (failures >= TOTP_MAX_ATTEMPTS) {
+    // 触发锁定：15 分钟后自然到期（expiresAt 多留一个锁周期作计数冷却）
+    loginAttemptStore.set(key, {
+      failures,
+      lockUntil: now + TOTP_LOCK_DURATION_MS,
+      expiresAt: now + 2 * TOTP_LOCK_DURATION_MS
+    })
+    return true
+  }
+  loginAttemptStore.set(key, { failures, lockUntil: 0, expiresAt: now + TOTP_LOCK_DURATION_MS })
+  return false
+}
+
+/** 公开首绑只锁定该来源与账号的组合，仍尊重已有的账号锁。 */
+export function verifyInitialTotp(
+  artist: Pick<Artist, 'qq_number' | 'totp_locked_until'>,
+  secret: string,
+  code: string,
+  ip?: string
+): number | null {
+  checkTotpLocked(artist)
+  const key = 'bind|' + attemptKey(ip, artist.qq_number)
+  const now = Date.now()
+  const until = loginAttemptStore.get(key)?.lockUntil ?? 0
+  if (until > now) throw new AppError(E.TOTP_LOCKED, 429, { remainingLockMs: until - now })
+
+  const hitCounter = verifyTotpWithCounter(secret, code, now)
+  if (hitCounter !== null) {
+    loginAttemptStore.delete(key)
+  } else if (registerPublicTotpFailure(key)) {
+    throw new AppError(E.TOTP_LOCKED, 429, { remainingLockMs: TOTP_LOCK_DURATION_MS })
+  }
+  return hitCounter
+}
+
 /** 仅供测试：清空 IP+账号防爆破状态（同 resetRateLimitBuckets 先例；生产勿用） */
 export function resetTotpLoginAttemptStore(): void {
   loginAttemptStore.clear()
@@ -307,22 +350,9 @@ export function verifyTotpLogin(
     return { valid: true, artist }
   }
 
-  // 失败：(IP,账号) 联合键计数（P1 修复：不再写账号列——单 IP 从此锁不死任意账号）
-  // 滚动窗口：距上次失败超一个锁周期（15min）重新起算；曾触发过锁定（lockUntil>0，此刻已过期）也从头起算
-  // ——对齐旧 DB 语义「触发锁定即清零计数」（P2-F3 的原子性关切由单线程内存操作天然满足）
-  const now = Date.now()
-  const baseFailures = attempt && attempt.expiresAt > now && attempt.lockUntil === 0 ? attempt.failures : 0
-  const failures = baseFailures + 1
-  if (failures >= TOTP_MAX_ATTEMPTS) {
-    // 触发锁定：15 分钟后自然到期（expiresAt 多留一个锁周期作计数冷却）
-    loginAttemptStore.set(key, {
-      failures,
-      lockUntil: now + TOTP_LOCK_DURATION_MS,
-      expiresAt: now + 2 * TOTP_LOCK_DURATION_MS
-    })
+  if (registerPublicTotpFailure(key)) {
     return denyLogin('locked', { remainingLockMs: TOTP_LOCK_DURATION_MS, lockTriggered: true })
   }
-  loginAttemptStore.set(key, { failures, lockUntil: 0, expiresAt: now + TOTP_LOCK_DURATION_MS })
   return denyLogin('invalid_code')
 }
 

@@ -637,25 +637,25 @@ export default async function artistRoutes(fastify: FastifyInstance) {
 
   // ─── F1: 作品点赞（公开，匿名） ───
 
-  /** POST /api/public/artworks/:id/like — 点赞 +1（P1-5: IP 限流 5次/分钟/作品） */
-    fastify.post('/api/public/artworks/:id/like', async (request: FastifyRequest, reply: FastifyReply) => {
-      if (!rateLimit(`like:${request.ip}:${(request.params as { id: string }).id}`, 5, 60_000)) {
-        return reply.code(429).send({ error: '操作过于频繁，请稍后再试' })
-      }
-      const artwork = artistService.likeArtwork(parseInt((request.params as { id: string }).id, 10))
-      if (!artwork) return reply.code(404).send({ error: '作品不存在' })
-      return { likeCount: artwork.like_count }
-    })
+  // 同一来源共享总预算，只有规范的正整数作品号才能进入按作品计数的桶。
+  async function handleArtworkReaction(request: FastifyRequest, reply: FastifyReply) {
+    const raw = (request.params as { id: string }).id
+    const id = Number(raw)
+    if (!Number.isSafeInteger(id) || id < 1 || String(id) !== raw) {
+      return reply.code(400).send({ code: 'INVALID_PARAM', error: '作品 ID 无效' })
+    }
+    const like = request.method === 'POST'
+    if (!rateLimit(`artwork-reactions:${request.ip}`, 60, 60_000)
+      || !rateLimit(`${like ? 'like' : 'unlike'}:${request.ip}:${id}`, 5, 60_000)) {
+      return reply.code(429).send({ error: '操作过于频繁，请稍后再试' })
+    }
+    const artwork = like ? artistService.likeArtwork(id) : artistService.unlikeArtwork(id)
+    if (!artwork) return reply.code(404).send({ error: '作品不存在' })
+    return { likeCount: artwork.like_count }
+  }
 
-    /** DELETE /api/public/artworks/:id/like — 取消点赞 -1（P1-5: IP 限流 5次/分钟/作品） */
-    fastify.delete('/api/public/artworks/:id/like', async (request: FastifyRequest, reply: FastifyReply) => {
-      if (!rateLimit(`unlike:${request.ip}:${(request.params as { id: string }).id}`, 5, 60_000)) {
-        return reply.code(429).send({ error: '操作过于频繁，请稍后再试' })
-      }
-      const artwork = artistService.unlikeArtwork(parseInt((request.params as { id: string }).id, 10))
-      if (!artwork) return reply.code(404).send({ error: '作品不存在' })
-      return { likeCount: artwork.like_count }
-    })
+  fastify.post('/api/public/artworks/:id/like', handleArtworkReaction)
+  fastify.delete('/api/public/artworks/:id/like', handleArtworkReaction)
 
   // ─── 仪表盘（v0.18 第二批） ───
   const dashboardRoutes = await import('./dashboard.routes.js')

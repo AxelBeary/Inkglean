@@ -183,6 +183,7 @@ import { useArtistStore } from '../../stores/artist'
 import { useThemeStore } from '../../stores/theme'
 import { useLocaleSwitch } from '../../composables/useLocaleSwitch'
 import { setupApi } from '../../api/index'
+import { consumeQueryToken } from '../../utils/navigation'
 import type { OnboardingMode } from '../../api/types'
 import { safeSessionGetItem, safeSessionSetItem, safeSessionRemoveItem } from '../../utils/storage'
 
@@ -224,10 +225,10 @@ const submitError = ref('')
 const onboardingMode = ref<OnboardingMode>('invite')
 const modeError = ref('')
 const qrDataUrl = ref('')
-/** F0319: 「管理员已建、TOTP 未确认」进度标记的统一写入口（含当前步与入驻方式选择，刷新后原样恢复） */
+// 管理员不能重复创建，必须允许本标签页恢复到首绑成功。只保留一份扫码材料，不保存安装口令。
 function savePendingTotp(step: number): void {
+  if (!setupStore.otpauthUri || !setupStore.adminQq) return
   safeSessionSetItem(PENDING_KEY, JSON.stringify({
-    totpSecret: setupStore.totpSecret,
     otpauthUri: setupStore.otpauthUri,
     adminQq: setupStore.adminQq,
     step,
@@ -372,6 +373,8 @@ async function confirmTotp() {
     await setupStore.confirmTotp(code)
     // F0319: TOTP 确认成功，清除「待确认」进度标记
     safeSessionRemoveItem(PENDING_KEY)
+    qrDataUrl.value = ''
+    totpCode.value = ''
     // REQ-043 I6-e: 会话标记统一走 store action（单一数据源；profile 由后续登录补齐）
     artistStore.applySession(null, true)
     currentStep.value = STEP.done
@@ -383,9 +386,19 @@ async function confirmTotp() {
 }
 
 let disposed = false
-onUnmounted(() => { disposed = true })
+onUnmounted(() => {
+  disposed = true
+  setupStore.setupToken = ''
+  setupStore.totpSecret = ''
+  setupStore.otpauthUri = ''
+  setupStore.adminQq = ''
+  setupStore.currentStep = STEP.welcome
+})
 
-onMounted(() => {
+onMounted(async () => {
+  const token = await consumeQueryToken(route, router)
+  if (disposed) return
+  if (token) setupStore.setupToken = token
   themeStore.enterArtistScope()
   return loadStatus()
 })
@@ -400,6 +413,7 @@ async function loadStatus() {
     return
   }
   if (status.initialized) {
+    setupStore.setupToken = ''
     safeSessionRemoveItem(PENDING_KEY)
     await router.replace({ name: 'ArtistLogin' })
     return
@@ -408,29 +422,28 @@ async function loadStatus() {
   const pending = safeSessionGetItem(PENDING_KEY)
   if (pending) {
     try {
-      const p = JSON.parse(pending) as {
-        totpSecret?: string; otpauthUri?: string; adminQq?: string; step?: number; onboardingMode?: string
-      }
-      if (p.totpSecret && p.otpauthUri) {
-        setupStore.totpSecret = p.totpSecret
-        setupStore.otpauthUri = p.otpauthUri
-        if (p.adminQq) setupStore.adminQq = p.adminQq
-        if (p.onboardingMode === 'invite' || p.onboardingMode === 'manual') onboardingMode.value = p.onboardingMode
-        qrDataUrl.value = await generateQrCode(p.otpauthUri)
-        if (disposed) return
-        // 入驻方式尚未提交就刷新：回到入驻方式步，而不是直跳扫码步把它静默跳过
-        //（onboarding_mode 全仓只有本向导会写）。旧格式标记无 step 字段 → 保持原行为直达扫码步。
-        currentStep.value = p.step === STEP.mode ? STEP.mode : STEP.totp
-      }
-    } catch { safeSessionRemoveItem(PENDING_KEY) }
+      const p = JSON.parse(pending) as Record<string, unknown>
+      if (typeof p.otpauthUri !== 'string' || typeof p.adminQq !== 'string' || !p.adminQq) throw new Error()
+      const uri = new URL(p.otpauthUri)
+      const secret = uri.searchParams.get('secret')
+      if (uri.protocol !== 'otpauth:' || uri.hostname !== 'totp' || !secret) throw new Error()
+      setupStore.totpSecret = secret
+      setupStore.otpauthUri = p.otpauthUri
+      setupStore.adminQq = p.adminQq
+      if (p.onboardingMode === 'invite' || p.onboardingMode === 'manual') onboardingMode.value = p.onboardingMode
+      // 入驻方式尚未提交就刷新：回到入驻方式步。旧格式标记无 step 字段 → 直达扫码步。
+      const step = p.step === STEP.mode ? STEP.mode : STEP.totp
+      savePendingTotp(step)
+      qrDataUrl.value = await generateQrCode(p.otpauthUri)
+      if (disposed) return
+      currentStep.value = step
+    } catch {
+      safeSessionRemoveItem(PENDING_KEY)
+    }
   }
   // 直达链接可预填安装口令。服务端会在创建管理员时校验。
-  const qToken = route.query.token
-  if (typeof qToken === 'string' && qToken.length > 0) {
-    setupStore.setupToken = qToken
-    if (setupStore.tokenRequired && setupStore.currentStep === STEP.welcome) {
-      setupStore.currentStep = STEP.admin
-    }
+  if (setupStore.setupToken && setupStore.tokenRequired && setupStore.currentStep === STEP.welcome) {
+    setupStore.currentStep = STEP.admin
   }
   setupState.value = 'ready'
 }

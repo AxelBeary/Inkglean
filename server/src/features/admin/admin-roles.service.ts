@@ -28,6 +28,7 @@ export interface AdminRoleMemberDTO {
   subdomain: string
   role: AdminRole
   isSiteOwner: boolean
+  accountStatus?: 'deleted' | 'banned'
   privacy: AdminPrivacyScopes
   note: string | null
   grantedBy: number | null
@@ -106,12 +107,14 @@ export function getAdminRolesSnapshot(): AdminRolesSnapshotDTO {
       }
     : null
 
+  // 休眠账号的历史授权仍须可见、可撤销。新增授权和候选清单继续排除这类账号。
   const memberRows = db.prepare(`
     SELECT r.artist_id, r.role, r.can_view_private_orders, r.can_view_contacts, r.can_access_files,
-           r.note, r.granted_by, r.updated_at, a.name, a.subdomain, a.qq_number
+           r.note, r.granted_by, r.updated_at, a.name, a.subdomain, a.qq_number,
+           CASE WHEN a.deleted_at IS NOT NULL THEN 'deleted'
+                WHEN a.is_banned THEN 'banned' END AS account_status
     FROM admin_roles r
     JOIN artists a ON a.id = r.artist_id
-    WHERE a.deleted_at IS NULL AND COALESCE(a.is_banned, 0) = 0
     ORDER BY r.updated_at DESC, r.artist_id ASC
   `).all() as Array<{
     artist_id: number
@@ -125,6 +128,7 @@ export function getAdminRolesSnapshot(): AdminRolesSnapshotDTO {
     name: string
     subdomain: string
     qq_number: string
+    account_status: AdminRoleMemberDTO['accountStatus'] | null
   }>
 
   const assignedIds = new Set<number>()
@@ -141,6 +145,7 @@ export function getAdminRolesSnapshot(): AdminRolesSnapshotDTO {
       subdomain: row.subdomain,
       role: row.role,
       isSiteOwner: false,
+      ...(row.account_status && { accountStatus: row.account_status }),
       privacy: {
         privateOrders: row.can_view_private_orders === 1,
         contacts: row.can_view_contacts === 1,

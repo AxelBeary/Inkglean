@@ -39,7 +39,11 @@ describe('原生能力逃生门', () => {
   it('工程文件由专用桥打开，主窗口不再申请通用打开路径权限', async () => {
     const { default: main } = await import('../../../src-tauri/capabilities/default.json')
     expect(main.permissions).not.toContain('opener:allow-open-path')
-    expect(main.permissions).toContain('opener:default')
+    expect(main.permissions).not.toContain('opener:default')
+    expect(main.permissions).toContainEqual({
+      identifier: 'opener:allow-open-url',
+      allow: [{ url: 'https://*' }, { url: 'http://localhost:5173' }]
+    })
   })
 
   it('错误信息带能力名便于排查', async () => {

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-desktop-restore-backup-db"
+description = "Enables the desktop_restore_backup_db command without any pre-configured scope."
+commands.allow = ["desktop_restore_backup_db"]
+
+[[permission]]
+identifier = "deny-desktop-restore-backup-db"
+description = "Denies the desktop_restore_backup_db command without any pre-configured scope."
+commands.deny = ["desktop_restore_backup_db"]

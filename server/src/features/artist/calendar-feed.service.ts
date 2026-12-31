@@ -109,7 +109,7 @@ function escapeIcsText(text: string): string {
     .replace(/\\/g, '\\\\')
     .replace(/;/g, '\\;')
     .replace(/,/g, '\\,')
-    .replace(/\r?\n/g, '\\n')
+    .replace(/\r\n?|\n/g, '\\n')
 }
 
 /** 行长折叠：RFC 5545 规定按 75 八位组（UTF-8 字节）而非字符数折叠 */

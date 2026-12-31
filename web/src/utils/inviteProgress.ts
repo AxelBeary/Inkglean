@@ -9,7 +9,7 @@
  * 存储禁用/隐私模式时静默降级（同 P3-10 纪律）：防刷新与跨跳转带文案功能失效，
  * 但登录/入驻主流程不受影响，任何读写都不向业务抛错。
  */
-import { safeSessionGetItem, safeSessionSetItem, safeSessionRemoveItem } from './storage'
+import { safeSessionGetItem, safeSessionRemoveItem, safeSessionSetItem } from './storage'
 import { INVITE_TOTP_PROGRESS_KEY, TOTP_BIND_REQUIRED_NOTICE_KEY } from '../constants/auth'
 
 /** 首绑进行中状态（建号成功即写入；仅存重渲染二维码所需的最小集） */
@@ -18,29 +18,51 @@ export interface InviteTotpProgress {
   otpauthUri: string
 }
 
+// 仅邀请入驻允许超时后重新找回。安装向导无法重复建号，不共用本计时器。
+const RECOVERY_MS = 15 * 60_000
+let cleanupTimer: number | undefined
+
+function scheduleCleanup(expiresAt: number) {
+  window.clearTimeout(cleanupTimer)
+  cleanupTimer = window.setTimeout(clearInviteTotpProgress, expiresAt - Date.now())
+}
+
 /** 写入进行中状态（建号成功后调用） */
 export function saveInviteTotpProgress(progress: InviteTotpProgress): void {
-  safeSessionSetItem(INVITE_TOTP_PROGRESS_KEY, JSON.stringify(progress))
+  const { qqNumber, otpauthUri } = progress
+  const expiresAt = Date.now() + RECOVERY_MS
+  safeSessionSetItem(INVITE_TOTP_PROGRESS_KEY, JSON.stringify({ qqNumber, otpauthUri, expiresAt }))
+  scheduleCleanup(expiresAt)
 }
 
 /** 读取进行中状态；缺失或数据损坏（坏 JSON/字段缺失/空串）一律返回 null，永不抛错 */
 export function loadInviteTotpProgress(): InviteTotpProgress | null {
   const raw = safeSessionGetItem(INVITE_TOTP_PROGRESS_KEY)
-  if (!raw) return null
+  if (raw === null) return null
   try {
-    const parsed: unknown = JSON.parse(raw)
-    if (typeof parsed !== 'object' || parsed === null) return null
-    const { qqNumber, otpauthUri } = parsed as Partial<InviteTotpProgress>
-    if (typeof qqNumber !== 'string' || typeof otpauthUri !== 'string') return null
-    if (!qqNumber || !otpauthUri) return null
-    return { qqNumber, otpauthUri }
-  } catch {
-    return null
-  }
+    const { qqNumber, otpauthUri, expiresAt } = JSON.parse(raw) as Record<string, unknown>
+    if (typeof qqNumber === 'string' && qqNumber && typeof otpauthUri === 'string' && otpauthUri) {
+      const progress = { qqNumber, otpauthUri }
+      // 旧版记录首次恢复补上截止时间，后续读取不续期。
+      if (expiresAt === undefined) {
+        saveInviteTotpProgress(progress)
+        return progress
+      }
+      const now = Date.now()
+      if (typeof expiresAt === 'number' && expiresAt > now && expiresAt <= now + RECOVERY_MS) {
+        scheduleCleanup(expiresAt)
+        return progress
+      }
+    }
+  } catch { /* 损坏的记录同样清除 */ }
+  clearInviteTotpProgress()
+  return null
 }
 
 /** 清除进行中状态（找回成功 / 用户主动关闭叠加层 / 绑定流程完成） */
 export function clearInviteTotpProgress(): void {
+  window.clearTimeout(cleanupTimer)
+  cleanupTimer = undefined
   safeSessionRemoveItem(INVITE_TOTP_PROGRESS_KEY)
 }
 

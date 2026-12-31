@@ -1,4 +1,6 @@
-import { defineConfig } from 'vite'
+import { defineConfig, type Plugin } from 'vite'
+import { createReadStream, readFileSync } from 'node:fs'
+import { createRequire } from 'node:module'
 import vue from '@vitejs/plugin-vue'
 import Components from 'unplugin-vue-components/vite'
 import { ElementPlusResolver } from 'unplugin-vue-components/resolvers'
@@ -6,6 +8,42 @@ import { resolve, dirname } from 'path'
 import { fileURLToPath } from 'url'
 
 const __dirname = dirname(fileURLToPath(import.meta.url))
+
+/** 开发与打包共用固定清单。Tesseract 按浏览器能力自行选择三种 LSTM 引擎之一。 */
+function ocrAssets(): Plugin {
+  const require = createRequire(import.meta.url)
+  const files = new Map<string, string>()
+  function add(name: string, source: string) {
+    files.set('/ocr/' + name, require.resolve(source))
+  }
+  add('worker.min.js', 'tesseract.js/dist/worker.min.js')
+  add('worker.min.js.LICENSE.txt', 'tesseract.js/dist/worker.min.js.LICENSE.txt')
+  add('LICENSE.txt', 'tesseract.js-core/LICENSE')
+  for (const variant of ['', 'simd-', 'relaxedsimd-']) {
+    const name = 'tesseract-core-' + variant + 'lstm.wasm.js'
+    add(name, 'tesseract.js-core/' + name)
+  }
+  for (const lang of ['chi_sim', 'eng']) {
+    const name = lang + '.traineddata.gz'
+    add(name, '@tesseract.js-data/' + lang + '/4.0.0_best_int/' + name)
+  }
+  return {
+    name: 'ocr-assets',
+    generateBundle() {
+      for (const [url, path] of files) {
+        this.emitFile({ type: 'asset', fileName: url.slice(1), source: readFileSync(path) })
+      }
+    },
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const file = files.get(req.url?.split('?')[0] ?? '')
+        if (!file) return next()
+        res.setHeader('Content-Type', file.endsWith('.js') ? 'text/javascript' : 'application/octet-stream')
+        createReadStream(file).on('error', next).pipe(res)
+      })
+    }
+  }
+}
 
 export default defineConfig({
   // 815 审计 P1-7：envDir 指向仓库根——原生部署时 VITE_SENTRY_DSN 写在根 .env，
@@ -15,6 +53,7 @@ export default defineConfig({
   // v0.22 A4: importStyle 'css' — el-* 组件样式随注册自动注入，去掉全量 index.css（470kB→按需）
   // base.css（:root 变量）经 JS API 组件的 css.mjs 依赖链自动引入，位于 theme.css 之前
   plugins: [
+    ocrAssets(),
     vue(),
     Components({ resolvers: [ElementPlusResolver({ importStyle: 'css' })], dts: false })
   ],

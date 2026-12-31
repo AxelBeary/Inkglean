@@ -32,8 +32,8 @@ function isLowEntropySecret(secret: string): boolean {
 
 /**
  * 弱会话密钥判定：dev- 前缀 / 已知默认值 / 长度不足 32 / 低熵重复形态。
- * 四处共用同一判据：auth.service.ts(getSecret) / app.ts(cookie) /
- * shared/idempotency.ts(envelopeKey) 三处生产 fail-fast + admin health.service.ts(checkSecret) 诊断。
+ * 五处共用同一判据：auth.service.ts(getSecret) / app.ts(cookie) /
+ * shared/idempotency.ts(envelopeKey) / shared/file-sign.ts(getSecret) 四处生产 fail-fast + admin health.service.ts(checkSecret) 诊断。
  */
 export function isWeakSessionSecret(secret: string): boolean {
   return secret.startsWith('dev-') || KNOWN_DEFAULTS.includes(secret) || secret.length < 32 || isLowEntropySecret(secret)

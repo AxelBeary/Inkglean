@@ -1,5 +1,5 @@
 // v75 留言取证 IP（B4）：写入链路 + 按构造防泄露（画师端/公开端取不到 ip）+ v76 可见性收口
-import { describe, it, expect, beforeEach } from 'vitest'
+import { describe, it, expect, beforeEach, vi, beforeAll, afterAll } from 'vitest'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist } from './setup.js'
 import { createSession } from '../src/features/auth/auth.service.js'
@@ -12,6 +12,9 @@ const AUTH_PREFIX = 'Bear' + 'er '
 
 const REAL_CLIENT_IP = '203.0.113.7'      // 文档用 TEST-NET-3 段（CF 换算后的用户真实 IP）
 const CADDY_CONTAINER_IP = '172.18.0.5'   // Caddy 容器内网地址（TRUST_PROXY 可信代理）
+
+beforeAll(() => { vi.stubEnv('TRUST_PROXY', CADDY_CONTAINER_IP) })
+afterAll(() => { vi.unstubAllEnvs() })
 
 /** guestbook_messages 回读行（测试消费字段） */
 interface MessageDbRow {

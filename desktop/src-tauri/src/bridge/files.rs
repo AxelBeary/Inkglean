@@ -1,33 +1,9 @@
-// 文件保存桥（工具箱波2）：导出物（价目卡/小票 PNG）落盘 + 读回。
-//
-// GHSA-6pf3-g4xq-854w Claim6 收紧（本文件口径变了，注释即事实源）：
-// 旧口径＝路径全部由前端经系统对话框取得，本命令只做「不含 .. 段」的最低自卫，其余全信；
-// 叠上当时应用自有命令**不进 ACL**（Tauri 2 对 generate_handler! 命令默认对所有窗放行），
-// 结果任意能 invoke 到它的上下文（撕悬浮窗、注入内容、模块面板）都能读 `%USERPROFILE%\.ssh\*`、
-// 往启动目录写文件做持久化——这就是审计定性的「文件命令任意路径读写」。
-//
-// 新口径＝两道各自独立的防线：
-//  1) ACL：build.rs 的 AppManifest::commands + permissions/ + capabilities → 文件命令只授主窗；
-//  2) 本文件的白名单根 containment：入参先规范成**真实路径**（dunce::canonicalize 顺带解掉
-//     符号链接 / junction / 8.3 短名这三条绕过路），再要求落在白名单根内；文件尚不存在
-//     （写新件、建新目录）时取「最近的已存在祖先」规范化后把剩余段接回。越界一律拒并给人话原因。
-//
-// 白名单根（每次调用现取，天然随 Windows 用户隔离）：
-//   - app_data_dir                    ：local.db、img-cache、自动备份包（导入/导出/备份的自家落点）
-//   - 我的文档\拾绘                    ：与 desktop_shihui_home 同源（模板母版、委托文件夹）
-//   - 我的文档 / 下载 / 桌面 / 图片 / 音频 / 视频：系统「保存/打开」对话框的默认落点，
-//     即 REQ-014「用户显式选择路径」的现实口径（价目卡、小票、CSV 导出、头像导入、备份包导入）。
-// 白名单**不含**：系统目录（%WINDIR%、Program Files）、本应用之外的用户配置区（%APPDATA% 其余部分，
-// 含启动目录这个持久化点）、其他用户目录、非个人数据卷（如 D:\）。
-//
-// ⚠️ 已知取舍（S5 写下的，S5B 改了一半，别当没发生）：
-// S5B（GHSA 后续）新增两个 **dialog 跑在壳侧** 的命令 desktop_export_save_b64 / desktop_import_read_b64：
-// 用户主动「导出/导入到自选目录」改走它们——原生「另存为/打开」对话框由 Rust 侧调起
-// （tauri-plugin-dialog 的 Rust API），落点路径由壳侧从对话框结果取得、**不经渲染层传入**，
-// 渲染层被攻破也无法伪造「用户已选」，故 Claim6 边界不破（对话结果即用户授权，无需再过白名单根）。
-// 仍受白名单根约束的是下面的 path-命令（程序化内部写：自动备份/图缓存/local.db 覆写等）；
-// 工程文件的逐文件确认与打开见 project_files；其授权不供通用读写命令使用。
+// 渲染层传入的路径按用途分别授权，仅限缓存、自动备份、模板副本与本地库备份。
+// 任意位置的导入和导出由壳侧原生对话框取得授权，工程文件另由 project_files 管理。
+mod scope;
+use super::project_files::{is_project_file, ProjectFiles};
 use base64::{engine::general_purpose::STANDARD, Engine};
+pub(super) use scope::FileScope;
 use std::fs;
 use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
@@ -43,63 +19,19 @@ fn err_out_of_root() -> String {
     "路径超出应用允许目录".to_string()
 }
 
-/// 白名单根（canonicalize 后的真实路径）。解析不出或不存在的根直接跳过＝不授该根，不 panic。
-/// 每次调用现取：不缓存，省掉「用户中途改了 OneDrive/文档重定向」的陈旧口径问题。
-pub(crate) fn allowed_roots(app: &AppHandle) -> Vec<PathBuf> {
-    let resolver = app.path();
-    let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(dir) = resolver.app_data_dir() {
-        candidates.push(dir);
-    }
-    if let Ok(docs) = resolver.document_dir() {
-        candidates.push(docs.join("拾绘"));
-        candidates.push(docs);
-    }
-    if let Ok(dir) = resolver.download_dir() {
-        candidates.push(dir);
-    }
-    if let Ok(dir) = resolver.desktop_dir() {
-        candidates.push(dir);
-    }
-    if let Ok(dir) = resolver.picture_dir() {
-        candidates.push(dir);
-    }
-    if let Ok(dir) = resolver.audio_dir() {
-        candidates.push(dir);
-    }
-    if let Ok(dir) = resolver.video_dir() {
-        candidates.push(dir);
-    }
-
-    let mut out: Vec<PathBuf> = Vec::new();
-    for candidate in candidates {
-        if let Some(real) = canonicalize_existing(&candidate) {
-            if !out.contains(&real) {
-                out.push(real);
-            }
-        }
-    }
-    out
-}
-
-/// 取真实路径：目标存在直接 canonicalize；不存在（写新件/建新目录）时从最近的**已存在祖先**
-/// 规范化，再把缺失段接回。全部祖先都规范化不了（盘符不在等）返回 None——调用侧按越界拒。
+/// 只为真正缺失的路径段回退。悬空链接或不可访问的祖先不能当作可新建目录。
 fn canonicalize_existing(path: &Path) -> Option<PathBuf> {
-    if let Ok(canonical) = dunce::canonicalize(path) {
-        return Some(canonical);
-    }
-    let comps: Vec<Component<'_>> = path.components().collect();
-    for cut in (0..comps.len()).rev() {
-        let mut prefix = PathBuf::new();
-        for comp in &comps[..=cut] {
-            prefix.push(comp.as_os_str());
-        }
-        if let Ok(real) = dunce::canonicalize(&prefix) {
-            let mut full = real;
-            for comp in &comps[cut + 1..] {
-                full.push(comp.as_os_str());
+    for ancestor in path.ancestors() {
+        match fs::symlink_metadata(ancestor) {
+            Ok(_) => {
+                let mut resolved = dunce::canonicalize(ancestor).ok()?;
+                if ancestor != path {
+                    resolved.push(path.strip_prefix(ancestor).ok()?);
+                }
+                return Some(resolved);
             }
-            return Some(full);
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => continue,
+            Err(_) => return None,
         }
     }
     None
@@ -111,24 +43,51 @@ fn has_disallowed_prefix(raw: &str) -> bool {
     matches!(raw.as_bytes(), [b'\\' | b'/', b'\\' | b'/', ..])
 }
 
-/// 核心闸：规范成真实路径并校验落在 roots 内。越界/非法 → Err(拒因)。
-/// 纯函数（roots 由调用侧给）：单测不必起壳，见 files/tests.rs。
-pub(crate) fn resolve_within_roots(raw: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
-    if raw.trim().is_empty() {
-        return Err(ERR_ABSOLUTE.to_string());
-    }
-    let path = Path::new(raw);
-    // 与既有 desktop_save_file/desktop_copy_file 同款口径：任何位置的 `..` 段都拒。
-    // 注意这是「口径」而不是「绕过手段」——真正的绕过防线是下面的 canonicalize 比对。
-    if path.components().any(|c| c.as_os_str() == "..") {
-        return Err(ERR_TRAVERSAL.to_string());
-    }
+// Windows 的盘符属于 Prefix 组件，普通组件中的冒号则可能指定其他数据流。
+fn invalid_component(name: &str) -> bool {
+    let stem = name
+        .split('.')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches(' ')
+        .to_ascii_uppercase();
+    let port_number = stem
+        .strip_prefix("COM")
+        .or_else(|| stem.strip_prefix("LPT"));
+    name.contains(':')
+        || name.ends_with(['.', ' '])
+        || name.chars().any(char::is_control)
+        || matches!(
+            stem.as_str(),
+            "CON" | "PRN" | "AUX" | "NUL" | "CONIN$" | "CONOUT$"
+        )
+        || matches!(
+            port_number,
+            Some("1" | "2" | "3" | "4" | "5" | "6" | "7" | "8" | "9" | "¹" | "²" | "³")
+        )
+}
+
+pub(super) fn local_path(raw: &str) -> Result<&Path, String> {
     if has_disallowed_prefix(raw) {
         return Err(ERR_VERBATIM.to_string());
     }
+    let path = Path::new(raw);
     if !path.is_absolute() {
         return Err(ERR_ABSOLUTE.to_string());
     }
+    if path.components().any(|c| match c {
+        Component::ParentDir => true,
+        Component::Normal(name) => invalid_component(&name.to_string_lossy()),
+        _ => false,
+    }) {
+        return Err(ERR_TRAVERSAL.to_string());
+    }
+    Ok(path)
+}
+
+/// 核心闸：规范成真实路径并校验落在 roots 内。越界/非法 → Err(拒因)。
+pub(crate) fn resolve_within_roots(raw: &str, roots: &[PathBuf]) -> Result<PathBuf, String> {
+    let path = local_path(raw)?;
     let canonical = canonicalize_existing(path).ok_or_else(err_out_of_root)?;
     // 比对前两侧都过 dunce::simplified：根可能是 `C:\…` 形态而目标是 `\\?\C:\…` 形态
     // （超长路径 >260 时 std 保留 verbatim 前缀），前缀形态不一致会让 starts_with 假否，
@@ -144,14 +103,17 @@ pub(crate) fn resolve_within_roots(raw: &str, roots: &[PathBuf]) -> Result<PathB
     }
 }
 
-/// 限定在某个具体目录内（比白名单根更窄的组件级前缀，沿用 desktop_delete_cache_file 范式）：
-/// 两侧都先规范化，防用符号链接把「在 img-cache 里」的前缀比较骗过去。
-fn resolve_within_dir(raw: &str, dir: &Path) -> Result<PathBuf, String> {
-    let roots = match canonicalize_existing(dir) {
-        Some(real) => vec![real],
-        None => return Err(err_out_of_root()),
-    };
-    resolve_within_roots(raw, &roots)
+fn resolve_within_dir(raw: &str, dir: &PathBuf) -> Result<PathBuf, String> {
+    resolve_within_roots(raw, std::slice::from_ref(dir))
+}
+
+/// 必须检查原始末段。若先规范化，链接可能被当作可覆盖的普通文件。
+fn check_file_target(path: &Path) -> Result<(), String> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if !meta.is_file() => Err("目标必须是普通文件".into()),
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
 }
 
 /// 原子落盘（审计 #22 条目 2）：同目录临时文件 → 写满 → fsync → rename 覆盖目标。
@@ -180,9 +142,15 @@ pub(super) fn write_atomic(target: &Path, bytes: &[u8]) -> Result<(), String> {
         .unwrap_or_default();
     let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
     // 临时件与目标同目录：跨卷 rename 不原子（std 会退化成复制+删除）；加原子序号 + create_new 防并发同 tick 撞名
-    let tmp = parent.join(format!(".{file_name}.{}.{nanos}.{seq}.tmp", std::process::id()));
+    let tmp = parent.join(format!(
+        ".{file_name}.{}.{nanos}.{seq}.tmp",
+        std::process::id()
+    ));
     let outcome = (|| -> std::io::Result<()> {
-        let mut file = fs::OpenOptions::new().write(true).create_new(true).open(&tmp)?;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&tmp)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         drop(file);
@@ -218,9 +186,11 @@ fn decode_bounded_b64(
     if data_b64.len() as u64 > max_encoded {
         return Err(limit_err.to_string());
     }
-    let bytes = STANDARD
-        .decode(data_b64.as_bytes())
-        .map_err(|e| invalid_err.map(str::to_string).unwrap_or_else(|| e.to_string()))?;
+    let bytes = STANDARD.decode(data_b64.as_bytes()).map_err(|e| {
+        invalid_err
+            .map(str::to_string)
+            .unwrap_or_else(|| e.to_string())
+    })?;
     if bytes.len() as u64 > max_bytes {
         return Err(limit_err.to_string());
     }
@@ -250,27 +220,15 @@ fn read_file_limited(
 }
 
 fn save_file_within_roots(path: &str, data_b64: &str, roots: &[PathBuf]) -> Result<(), String> {
-    let bytes = decode_bounded_b64(data_b64, BACKUP_READ_LIMIT, None, "写入数据超过 100MB 上限")?;
+    check_file_target(local_path(path)?)?;
     let target = resolve_within_roots(path, roots)?;
+    let bytes = decode_bounded_b64(data_b64, BACKUP_READ_LIMIT, None, "写入数据超过 100MB 上限")?;
     if let Some(parent) = target.parent() {
         if !parent.as_os_str().is_empty() {
             fs::create_dir_all(parent).map_err(|e| e.to_string())?;
         }
     }
     write_atomic(&target, &bytes)
-}
-
-fn file_sizes_within_roots(paths: &[String], roots: &[PathBuf]) -> Vec<u64> {
-    paths
-        .iter()
-        .map(|p| {
-            resolve_within_roots(p, roots)
-                .ok()
-                .and_then(|canonical| fs::metadata(canonical).ok())
-                .map(|m| m.len())
-                .unwrap_or(0)
-        })
-        .collect()
 }
 
 fn read_file_b64_within_roots(
@@ -284,17 +242,18 @@ fn read_file_b64_within_roots(
     Ok(STANDARD.encode(bytes))
 }
 
-fn copy_file_within_roots(src: &str, dst: &str, roots: &[PathBuf]) -> Result<(), String> {
-    let source = resolve_within_roots(src, roots)?;
-    let target = resolve_within_roots(dst, roots)?;
+fn copy_file_within_roots(
+    src: &str,
+    dst: &str,
+    source_roots: &[PathBuf],
+    target_roots: &[PathBuf],
+) -> Result<(), String> {
+    check_file_target(local_path(src)?)?;
+    check_file_target(local_path(dst)?)?;
+    let source = resolve_within_roots(src, source_roots)?;
+    let target = resolve_within_roots(dst, target_roots)?;
     if source == target {
         return Err("源文件与目标不能是同一文件".into());
-    }
-    // 检查原始末段：规范化可能已解析链接，悬空链接则会按新文件处理。
-    match fs::symlink_metadata(dst) {
-        Ok(meta) if !meta.is_file() => return Err("复制目标必须是普通文件".into()),
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
-        _ => {}
     }
     copy_atomic(&source, &target).map_err(|e| format!("复制文件失败：{e}"))
 }
@@ -321,9 +280,10 @@ pub async fn desktop_save_file(
     data_b64: String,
 ) -> Result<(), String> {
     file_task(move || {
-        let roots = allowed_roots(&app);
-        save_file_within_roots(&path, &data_b64, &roots)
-    }).await
+        let target = FileScope::new(&app).save_path(&path)?;
+        save_file_within_roots(&path, &data_b64, &[target])
+    })
+    .await
 }
 
 /// 批量读文件字节大小（导出 manifest 用）：不存在/读失败/越界返 0，入参顺序一致。
@@ -331,8 +291,7 @@ pub async fn desktop_save_file(
 pub async fn desktop_file_sizes(app: AppHandle, paths: Vec<String>) -> Vec<u64> {
     let len = paths.len();
     tauri::async_runtime::spawn_blocking(move || {
-        let roots = allowed_roots(&app);
-        file_sizes_within_roots(&paths, &roots)
+        FileScope::new(&app).file_sizes(&paths, &app.state::<ProjectFiles>())
     })
     .await
     .unwrap_or_else(|_| vec![0; len])
@@ -344,22 +303,27 @@ const READ_LIMIT: u64 = 5 * 1024 * 1024;
 #[tauri::command]
 pub async fn desktop_read_file_b64(app: AppHandle, path: String) -> Result<String, String> {
     file_task(move || {
-        let roots = allowed_roots(&app);
-        read_file_b64_within_roots(&path, &roots, READ_LIMIT, "文件超过 5MB 上限")
-    }).await
+        let cache = FileScope::new(&app).cache_file(&path)?;
+        read_file_b64_within_roots(&path, &[cache], READ_LIMIT, "文件超过 5MB 上限")
+    })
+    .await
 }
 
-/// 读备份包转 base64（波10 导入用）：数据包口径几 MB，放宽到 100MB 仍防失控。
-/// 波2 DSK-02：导出/导入前自动备份打包 local.db 也走本命令（库含头像 base64 可超 5MB），
-/// 不再走 5MB 的 desktop_read_file_b64——后者本为头像单件设，撑大库后导出/备份双双失效。
+/// 仅允许为导出和自动备份读取本地库。用户选择的备份包由原生导入对话框读取。
 pub(super) const BACKUP_READ_LIMIT: u64 = 100 * 1024 * 1024;
 
 #[tauri::command]
 pub async fn desktop_read_backup_b64(app: AppHandle, path: String) -> Result<String, String> {
     file_task(move || {
-        let roots = allowed_roots(&app);
-        read_file_b64_within_roots(&path, &roots, BACKUP_READ_LIMIT, "备份包超过 100MB 上限")
-    }).await
+        let database = FileScope::new(&app).database(&path)?;
+        read_file_b64_within_roots(
+            &path,
+            &[database],
+            BACKUP_READ_LIMIT,
+            "备份包超过 100MB 上限",
+        )
+    })
+    .await
 }
 
 /// 删除缓存文件（波15 图缓存淘汰）：自卫口径＝只许 img-cache 目录内的文件，
@@ -367,12 +331,7 @@ pub async fn desktop_read_backup_b64(app: AppHandle, path: String) -> Result<Str
 /// Claim6 补强：前缀比较改在**两侧都规范化之后**做，符号链接/junction/短名不再能冒充「在缓存目录里」。
 #[tauri::command]
 pub fn desktop_delete_cache_file(app: AppHandle, path: String) -> Result<(), String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("img-cache");
-    let target = resolve_within_dir(&path, &dir)?;
+    let target = FileScope::new(&app).cache_file(&path)?;
     match fs::remove_file(&target) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -380,18 +339,8 @@ pub fn desktop_delete_cache_file(app: AppHandle, path: String) -> Result<(), Str
     }
 }
 
-/// 删除本地库的 -wal/-shm/-journal 边车文件（波2 DSK-09 导入整库覆写前清场）：
-/// WAL 模式下覆写 local.db 而残留旧 -wal/-shm，下次开库会把旧边车套到新库上致脏库/损坏。
-/// 自卫口径＝路径全部由 app_data_dir 内部推导（不收前端入参，杜绝路径穿越）；
-/// 文件名固定 local.db-wal / local.db-shm / local.db-journal（须与 bridge/db.rs desktop_local_db_path 的 local.db 同源）；
-/// 文件不在视为成功（幂等：连接干净关闭时 SQLite 本会自删边车，此处兜底崩溃残留）。
-#[tauri::command]
-pub fn desktop_delete_db_sidecar(app: AppHandle) -> Result<(), String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    delete_db_sidecars(&dir)
-}
-
-fn delete_db_sidecars(dir: &Path) -> Result<(), String> {
+/// 在恢复流程确认数据库已关闭后清除旧库边车。
+pub(super) fn delete_db_sidecars(dir: &Path) -> Result<(), String> {
     for name in ["local.db-wal", "local.db-shm", "local.db-journal"] {
         match fs::remove_file(dir.join(name)) {
             Ok(()) => {}
@@ -406,8 +355,7 @@ fn delete_db_sidecars(dir: &Path) -> Result<(), String> {
 /// 顺带建目录（首启可能不存在）。
 #[tauri::command]
 pub fn desktop_shihui_home(app: AppHandle) -> Result<String, String> {
-    let docs = app.path().document_dir().map_err(|e| e.to_string())?;
-    let home = docs.join("拾绘");
+    let home = FileScope::new(&app).home()?;
     fs::create_dir_all(&home).map_err(|e| e.to_string())?;
     Ok(home.to_string_lossy().to_string())
 }
@@ -415,11 +363,7 @@ pub fn desktop_shihui_home(app: AppHandle) -> Result<String, String> {
 /// 图缓存目录（app_data_dir/img-cache，F5）：与本地库同层，不侵入用户文档；顺带建目录。
 #[tauri::command]
 pub fn desktop_cache_dir(app: AppHandle) -> Result<String, String> {
-    let dir = app
-        .path()
-        .app_data_dir()
-        .map_err(|e| e.to_string())?
-        .join("img-cache");
+    let dir = FileScope::new(&app).cache()?;
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     Ok(dir.to_string_lossy().to_string())
 }
@@ -429,10 +373,7 @@ pub fn desktop_cache_dir(app: AppHandle) -> Result<String, String> {
 /// Claim6：src 与 dst **两侧**都过白名单根（旧口径 src 零校验＝任意文件可被复制进拾绘目录）。
 #[tauri::command]
 pub async fn desktop_copy_file(app: AppHandle, src: String, dst: String) -> Result<(), String> {
-    file_task(move || {
-        let roots = allowed_roots(&app);
-        copy_file_within_roots(&src, &dst, &roots)
-    }).await
+    file_task(move || FileScope::new(&app).copy_template(&src, &dst)).await
 }
 
 // ─── S5B：用户自选目录导出/导入（对话框跑壳侧）────────────────────────────
@@ -471,7 +412,7 @@ fn sanitize_suggested_name(raw: &str) -> String {
     trimmed.chars().take(MAX_CHARS).collect()
 }
 
-/// 导出写入上限：数据本已由渲染层经 IPC 进过一次内存，此闸只防无界放大，与导入侧同 100MB 口径。
+/// 自动保存和用户导出共用编码预检与解码后上限。
 fn decode_export_payload(data_b64: &str) -> Result<Vec<u8>, String> {
     decode_bounded_b64(
         data_b64,
@@ -508,9 +449,8 @@ pub async fn desktop_export_save_b64(
         .into_path()
         .map_err(|_| "保存对话框返回了非本地路径，已放弃写入".to_string())?;
     let saved_path = target.to_string_lossy().into_owned();
-    file_task(move || {
-        write_atomic(&target, &bytes).map_err(|e| format!("写入所选文件失败：{e}"))
-    }).await?;
+    file_task(move || write_atomic(&target, &bytes).map_err(|e| format!("写入所选文件失败：{e}")))
+        .await?;
     Ok(ExportSaveOutcome {
         saved_path: Some(saved_path),
     })
@@ -550,7 +490,8 @@ pub async fn desktop_import_read_b64(
             Some("读取所选文件失败："),
         )?;
         Ok(STANDARD.encode(bytes))
-    }).await?;
+    })
+    .await?;
     Ok(Some(ImportReadOutcome {
         data_b64,
         path: path_str,
@@ -559,13 +500,11 @@ pub async fn desktop_import_read_b64(
 
 /// 流式比较两个文件内容是否完全一致（先比长度再按 64KB 块读，不把大工程文件整体塞入内存）
 fn files_have_same_content(a: &Path, b: &Path) -> std::io::Result<bool> {
-    let meta_a = fs::metadata(a)?;
-    let meta_b = fs::metadata(b)?;
-    if meta_a.len() != meta_b.len() {
-        return Ok(false);
-    }
     let mut fa = fs::File::open(a)?;
     let mut fb = fs::File::open(b)?;
+    if fa.metadata()?.len() != fb.metadata()?.len() {
+        return Ok(false);
+    }
     let mut buf_a = [0u8; 64 * 1024];
     let mut buf_b = [0u8; 64 * 1024];
     loop {
@@ -592,6 +531,7 @@ fn pick_template_target(source: &Path, dir: &Path) -> Result<PathBuf, String> {
     let name = source.file_name().ok_or("无法取得模板文件名")?;
     let canonical_source = dunce::canonicalize(source).ok();
     let first = dir.join(name);
+    check_file_target(&first)?;
     if !first.exists() {
         return Ok(first);
     }
@@ -614,9 +554,8 @@ fn pick_template_target(source: &Path, dir: &Path) -> Result<PathBuf, String> {
             _ => format!("{stem}-{n}"),
         };
         let candidate = dir.join(candidate_name);
-        if !candidate.exists()
-            || files_have_same_content(source, &candidate).unwrap_or(false)
-        {
+        check_file_target(&candidate)?;
+        if !candidate.exists() || files_have_same_content(source, &candidate).unwrap_or(false) {
             return Ok(candidate);
         }
     }
@@ -625,8 +564,15 @@ fn pick_template_target(source: &Path, dir: &Path) -> Result<PathBuf, String> {
 
 /// 由壳侧选择源文件，母版只能写进文档目录下的拾绘模板库。
 #[tauri::command]
-pub async fn desktop_pick_template(window: Window, title: String) -> Result<Option<PathBuf>, String> {
-    let Some(file) = window.dialog().file().set_parent(&window).set_title(title).blocking_pick_file() else {
+pub async fn desktop_pick_template(window: Window) -> Result<Option<PathBuf>, String> {
+    let Some(file) = window
+        .dialog()
+        .file()
+        .set_parent(&window)
+        .set_title("选择要复制到拾绘模板库的工程文件")
+        .add_filter("工程文件", super::project_files::PROJECT_EXTENSIONS)
+        .blocking_pick_file()
+    else {
         return Ok(None);
     };
     let source = file.into_path().map_err(|_| "请选择本机文件".to_string())?;
@@ -637,8 +583,14 @@ pub async fn desktop_pick_template(window: Window, title: String) -> Result<Opti
 static TEMPLATE_STORE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 fn store_template_master(source: &Path, docs: &Path) -> Result<PathBuf, String> {
-    let dir = resolve_within_dir(&docs.join("拾绘").join("templates").to_string_lossy(), docs)?;
-    let _guard = TEMPLATE_STORE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    if !is_project_file(source) {
+        return Err("请选择支持的工程文件".into());
+    }
+    check_file_target(source)?;
+    let dir = FileScope::from_dirs(None, Some(docs)).templates()?;
+    let _guard = TEMPLATE_STORE_LOCK
+        .lock()
+        .unwrap_or_else(|e| e.into_inner());
     let target = pick_template_target(source, &dir)?;
     // pick_template_target 仅在同文件或逐字节同内容时返回已存在路径；直接复用可避免自覆盖大文件及 Windows 占用/只读报错
     if target.exists() {

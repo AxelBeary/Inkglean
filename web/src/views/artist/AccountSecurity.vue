@@ -152,11 +152,7 @@
           <template #default="{ row }">
             <el-button v-if="editingId === row.id" text size="small" :loading="savingNameId === row.id" :disabled="savingNameId != null" @click="saveName(row.id)">{{ t('common.save') }}</el-button>
             <el-button v-else text size="small" @click="startEdit(row)">{{ t('common.edit') }}</el-button>
-            <el-popconfirm :title="t('account.passkeyDeleteConfirm')" @confirm="deleteCredential(row.id)">
-              <template #reference>
-                <el-button text size="small" type="danger" :loading="deletingId === row.id" :disabled="deletingId != null">{{ t('account.passkeyDelete') }}</el-button>
-              </template>
-            </el-popconfirm>
+            <el-button text size="small" type="danger" :loading="deletingId === row.id" :disabled="deletingId != null" @click="deleteCredential(row.id)">{{ t('account.passkeyDelete') }}</el-button>
           </template>
         </el-table-column>
       </el-table>
@@ -252,7 +248,7 @@ import { useI18n } from 'vue-i18n'
 import { useArtistStore } from '../../stores/artist'
 import { webauthnApi, totpRebindApi, artistApi } from '../../api/index'
 import { WarningFilled, Loading } from '@element-plus/icons-vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import { usePasskeySupport } from './usePasskeySupport'
 import { useCalendarFeed } from './useCalendarFeed'
 import { safeGetItem, safeSetItem, safeRemoveItem } from '../../utils/storage'
@@ -378,10 +374,19 @@ async function deleteCredential(id: number) {
   if (deletingId.value != null) return
   deletingId.value = id
   try {
-    await webauthnApi.deleteCredential(id)
+    const { value } = await ElMessageBox.prompt(t('account.passkeyDeleteConfirm'), t('account.passkeySection'), {
+      inputPlaceholder: t('account.totpRebindCodeHint'),
+      inputPattern: /^[0-9]{6}$/,
+      inputErrorMessage: t('account.totpRebindCodeHint'),
+      confirmButtonText: t('account.passkeyDelete'),
+      cancelButtonText: t('common.cancel'),
+      confirmButtonType: 'danger'
+    })
+    await webauthnApi.deleteCredential(id, value)
     await loadCredentials()
-  } catch {
-    ElMessage.error(t('account.passkeyDeleteFailed'))
+  } catch (err) {
+    if (err === 'cancel' || err === 'close') return
+    ElMessage.error(err instanceof Error ? err.message : t('account.passkeyDeleteFailed'))
   } finally {
     deletingId.value = null
   }

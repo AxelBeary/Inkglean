@@ -55,9 +55,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         // 系统通知（REQ-014 首发）：留言待审等场景，前端经 bridge/notification.ts 逃生门调用
-        .plugin(tauri_plugin_notification::init())
-        // 本地数据层（本地核心环波1）：SQLite，建表/查询由前端经 @tauri-apps/plugin-sql 执行
-        .plugin(tauri_plugin_sql::Builder::default().build());
+        .plugin(tauri_plugin_notification::init());
     // 全局快捷键：注册在 Rust 侧，不经 IPC，无需 capabilities 放行；登记失败则不挂载该插件（M-7 降级）
     if let Some(plugin) = shortcut_plugin {
         builder = builder.plugin(plugin);
@@ -163,7 +161,10 @@ pub fn run() {
             bridge::files::desktop_export_save_b64,
             bridge::files::desktop_import_read_b64,
             bridge::files::desktop_pick_template,
-            bridge::files::desktop_delete_db_sidecar,
+            bridge::db::desktop_local_db_open,
+            bridge::db::desktop_local_db_query,
+            bridge::db::desktop_local_db_close,
+            bridge::backup_db::desktop_restore_backup_db,
             bridge::monitor::desktop_foreground_title,
             bridge::monitor::desktop_input_idle_secs,
             bridge::modules::desktop_list_module_dirs,

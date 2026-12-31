@@ -44,6 +44,32 @@ describe('B1: verify-current 成功清零 TOTP 失败计数', () => {
 
   afterEach(async () => { await app.close() })
 
+  it('不带重绑参数的当前码验证也只能成功一次', async () => {
+    const code = computeTotp(secret, Date.now())
+    expect((await verifyCurrent(code)).statusCode).toBe(200)
+    const replay = await verifyCurrent(code)
+    expect(replay.statusCode).toBe(401)
+    expect(replay.json().code).toBe('TOTP_INVALID')
+    expect(counter().totp_failed_attempts).toBe(0)
+  })
+
+  it('删除凭据须验证当前码，重复提交不得删除另一条凭据', async () => {
+    const insert = db.prepare('INSERT INTO webauthn_credentials (artist_id, credential_id, public_key, counter) VALUES (?, ?, ?, 0)')
+    const first = insert.run(artist.id, 'first', 'fixture').lastInsertRowid
+    const second = insert.run(artist.id, 'second', 'fixture').lastInsertRowid
+    const remove = (id: number | bigint, code?: string) => app.inject({
+      method: 'DELETE', headers, url: '/api/auth/webauthn/credentials/' + id, payload: { code }
+    })
+    const exists = (id: number | bigint) => !!db.prepare('SELECT 1 FROM webauthn_credentials WHERE id = ?').get(id)
+    expect((await remove(first)).statusCode).toBe(400)
+    expect(exists(first)).toBe(true)
+    const code = computeTotp(secret, Date.now())
+    expect((await remove(first, code)).statusCode).toBe(200)
+    expect(exists(first)).toBe(false)
+    expect((await remove(second, code)).statusCode).toBe(401)
+    expect(exists(second)).toBe(true)
+  })
+
   it('TC-B1-03: 已错 4 次后成功 → 计数清零，随后再错一次只计数不锁', async () => {
     // 造「已达阈值前一步」的账号级计数（历史错码累计）
     db.prepare('UPDATE artists SET totp_failed_attempts = ? WHERE id = ?').run(TOTP_MAX_ATTEMPTS - 1, artist.id)

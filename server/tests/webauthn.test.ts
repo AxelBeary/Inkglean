@@ -3,7 +3,8 @@
 // 测试注册、认证、counter 递增、删除、challenge 过期、防枚举
 // ============================================
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { createHash, generateKeyPairSync } from 'crypto'
+import { verifyAuthenticationResponse } from '@simplewebauthn/server'
+import { createHash, generateKeyPairSync, randomUUID } from 'crypto'
 import type { FastifyInstance } from 'fastify'
 import { db, cleanDb, seedArtist, type ArtistRow } from './setup.js'
 import {
@@ -27,6 +28,8 @@ import { buildApp } from '../src/app.js'
 import { createSession, resetTotpLoginAttemptStore } from '../src/features/auth/auth.service.js'
 import { computeTotp } from '../src/features/auth/totp.js'
 import { resetRateLimitBuckets } from '../src/shared/middleware/rate-limit.js'
+
+vi.mock('@simplewebauthn/server', { spy: true })
 
 describe('WebAuthn Passkey (REQ-040)', () => {
   let artist: ArtistRow
@@ -280,7 +283,19 @@ describe('WebAuthn 数据库操作', () => {
 })
 
 // 会话门禁批：动态口令未绑定（totp_verified=0）的画师禁止 Passkey 登录
-describe('会话门禁批：Passkey 登录入口未绑定拦截', () => {  /** 构造伪造凭据（签名必败，但未绑定门禁应先于签名校验生效） */
+describe('会话门禁批：Passkey 登录入口未绑定拦截', () => {
+  function acceptAssertionOnce(credentialID: string) {
+    vi.mocked(verifyAuthenticationResponse).mockResolvedValueOnce({
+      verified: true,
+      authenticationInfo: {
+        credentialID, newCounter: 1, userVerified: true, credentialDeviceType: 'singleDevice',
+        credentialBackedUp: false, origin: 'http://localhost', rpID: 'localhost'
+      }
+    })
+  }
+
+  afterEach(() => { vi.mocked(verifyAuthenticationResponse).mockReset() })
+
   function fakeCredential(credId: string, challenge: string) {
     return {
       id: credId,
@@ -300,7 +315,7 @@ describe('会话门禁批：Passkey 登录入口未绑定拦截', () => {  /** �
     cleanDb()
   })
 
-  it('服务层：未绑定画师的凭据被拒——抛 TOTP_BIND_REQUIRED（401），而非 WEBAUTHN_*', async () => {
+  it.each([false, true])('无效凭据统一拒绝，验签通过后才返回未绑定或封禁状态（封禁=%s）', async (banned) => {
     const unbound = seedArtist({ qq_number: '30001', subdomain: 'pk-unbound', totp_secret: null, totp_verified: 0 })
     db.prepare(`
       INSERT INTO webauthn_credentials (artist_id, credential_id, public_key, counter, device_name)
@@ -308,15 +323,22 @@ describe('会话门禁批：Passkey 登录入口未绑定拦截', () => {  /** �
     `).run(unbound.id, 'gate-cred-1', 'test-public-key', 0, '门禁测试设备')
     const options = await generateLoginOptions()
 
+    if (banned) db.prepare('UPDATE artists SET is_banned = 1 WHERE id = ?').run(unbound.id)
     await expect(verifyLogin(fakeCredential('gate-cred-1', options.challenge)))
-      .rejects.toMatchObject({ code: E.TOTP_BIND_REQUIRED, statusCode: 401 })
+      .rejects.toMatchObject({ code: E.WEBAUTHN_AUTHENTICATION_FAILED, statusCode: 401 })
+
+    acceptAssertionOnce('gate-cred-1')
+    const valid = await generateLoginOptions()
+    await expect(verifyLogin(fakeCredential('gate-cred-1', valid.challenge)))
+      .rejects.toMatchObject(banned ? { code: E.ARTIST_BANNED, statusCode: 403 } : { code: E.TOTP_BIND_REQUIRED, statusCode: 401 })
+    expect(getCredentials(unbound.id)[0].counter).toBe(0)
   })
 
   it('服务层对照：已绑定画师伪造签名仍按既有口径抛 WEBAUTHN_AUTHENTICATION_FAILED', async () => {
     const bound = seedArtist({ qq_number: '30002', subdomain: 'pk-bound' })
     // 伪造签名要走真实验签路径（库返回 verified=false 才抛 AppError），
     // 需结构合法：rawId===id、authenticatorData 含正确 rpIdHash、COSE 公钥为真实曲线点、signature 为合法 DER。
-    // 结构不合法时库会抛裸 Error（非本批语义，不在本用例验证范围）。
+    // 结构不合法时库抛出的异常也统一映射为身份验证失败。
     const credId = Buffer.from('gate-cred-2').toString('base64url')
     const { publicKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
     const spki = publicKey.export({ type: 'spki', format: 'der' })
@@ -377,10 +399,17 @@ describe('会话门禁批：Passkey 登录入口未绑定拦截', () => {  /** �
       expect(optRes.statusCode).toBe(200)
       const challenge = optRes.json().challenge as string
 
+      const rejected = await app.inject({
+        method: 'POST', url: '/api/auth/webauthn/login-verify', payload: fakeCredential('gate-cred-3', challenge)
+      })
+      expect(rejected.statusCode).toBe(401)
+      expect(rejected.json().code).toBe(E.WEBAUTHN_AUTHENTICATION_FAILED)
+      const next = await app.inject({ method: 'POST', url: '/api/auth/webauthn/login-options', payload: { qqNumber: '30003' } })
+      acceptAssertionOnce('gate-cred-3')
       const res = await app.inject({
         method: 'POST',
         url: '/api/auth/webauthn/login-verify',
-        payload: fakeCredential('gate-cred-3', challenge)
+        payload: fakeCredential('gate-cred-3', next.json().challenge)
       })
       expect(res.statusCode).toBe(401)
       expect(res.json().code).toBe('TOTP_BIND_REQUIRED')
@@ -435,6 +464,7 @@ describe('GHSA-6pf3 P1-2: WEBAUTHN_RP_ID/WEBAUTHN_ORIGIN 生产 fail-fast', () =
   }
 
   afterEach(() => {
+    vi.unstubAllEnvs()
     process.env.NODE_ENV = saved.nodeEnv
     if (saved.session === undefined) delete process.env.SESSION_SECRET
     else process.env.SESSION_SECRET = saved.session
@@ -486,6 +516,7 @@ describe('GHSA-6pf3 P1-2: WEBAUTHN_RP_ID/WEBAUTHN_ORIGIN 生产 fail-fast', () =
 
   it('TC-WFF-06: 生产缺时 buildApp 在 auth 路由注册期拒起（启动 fail-fast，同 SESSION_SECRET 口径）', async () => {
     process.env.NODE_ENV = 'production'
+    vi.stubEnv('SETUP_TOKEN', randomUUID())
     // F0156（B6 批熵检测）连带适配：'f'.repeat(64) 低熵会被 isWeakSessionSecret 先拦，
     // 盖掉本用例的 WEBAUTHN fail-fast 断言；改用高熵 hex 只为通过密钥前置检查。
     process.env.SESSION_SECRET = '9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08'
@@ -503,6 +534,7 @@ describe('GHSA-6pf3 P1-2: reqHost 走 trustProxy 语义（不再裸读 x-forward
   beforeEach(async () => {
     cleanDb()
     resetRateLimitBuckets()
+    vi.stubEnv('TRUST_PROXY', '10.0.0.5')
     // 本组用例验证「按 Host 推导」路径：显式清除钉死变量，防宿主环境误设改变行为
     delete process.env.WEBAUTHN_RP_ID
     delete process.env.WEBAUTHN_ORIGIN
@@ -512,6 +544,7 @@ describe('GHSA-6pf3 P1-2: reqHost 走 trustProxy 语义（不再裸读 x-forward
 
   afterEach(async () => {
     await app.close()
+    vi.unstubAllEnvs()
     if (saved.rpId === undefined) delete process.env.WEBAUTHN_RP_ID
     else process.env.WEBAUTHN_RP_ID = saved.rpId
     if (saved.origin === undefined) delete process.env.WEBAUTHN_ORIGIN
@@ -519,11 +552,11 @@ describe('GHSA-6pf3 P1-2: reqHost 走 trustProxy 语义（不再裸读 x-forward
   })
 
   it('TC-RH-01: 非信任来源伪造 X-Forwarded-Host 被忽略——rpId 不随伪造头走', async () => {
-    // 203.0.113.x 不在默认信任清单（私有网段）：旧实现会直接采纳 → 期望 rpId 被污染
+    // 相邻的内网地址不在本测试配置的信任清单内。
     const res = await app.inject({
       method: 'POST',
       url: '/api/auth/webauthn/login-options',
-      remoteAddress: '203.0.113.160',
+      remoteAddress: '10.0.0.6',
       headers: { 'x-forwarded-host': 'evil.example' },
       payload: { qqNumber: '12345' }
     })
@@ -532,7 +565,7 @@ describe('GHSA-6pf3 P1-2: reqHost 走 trustProxy 语义（不再裸读 x-forward
   })
 
   it('TC-RH-02: 信任来源透传 X-Forwarded-Host 正常采纳（反代场景不回退）', async () => {
-    // 10.0.0.0/8 在默认信任清单内（Caddy/内网反代链路）
+    // 只信任已显式配置的代理地址。
     const res = await app.inject({
       method: 'POST',
       url: '/api/auth/webauthn/login-options',

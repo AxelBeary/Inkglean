@@ -93,15 +93,11 @@ function rejectDownloadStream(reply: FastifyReply, status: number, error: string
 
 /** logger 入参：省略/布尔 = 默认控制台；stream = 写入指定流（测试捕获用）；对象 = pino 选项 */
 export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptions } = {}): Promise<FastifyInstance> {
-  // trustProxy：Docker 部署时 Caddy 和 web 在不同容器，需信任 Docker 网段
-  // 安全：默认只信任私有网段，防止攻击者伪造 X-Forwarded-For 绕过限流
-  // 生产环境 Caddy 为唯一入口时可设 TRUST_PROXY=true
-  const trustProxyEnv = process.env.TRUST_PROXY
+  // 直连默认不采信转发头。Compose 显式指定 Caddy 的容器地址。
+  const trustProxyEnv = process.env.TRUST_PROXY?.trim()
   const trustProxy = trustProxyEnv === 'true'
     ? true
-    : trustProxyEnv === 'false'
-      ? false
-      : (trustProxyEnv || ['172.16.0.0/12', '10.0.0.0/8', '192.168.0.0/16'])
+    : (!trustProxyEnv || trustProxyEnv === 'false' ? false : trustProxyEnv)
   // 815-P2 金额#7（清扫批实测坐实）：ajv 的 multipleOf: 0.01 因浮点误差误拒合法金额
   //（8.21/0.01 = 821.0000000000001 → 判非整倍数拒收）。显式传入与 fastify 默认同配置的
   // ajv 实例并注册浮点安全关键字 moneyPrecision 替代（四舍五入后整数比对，语义不变）。
@@ -302,9 +298,10 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
   // 删除可显著缩小 XSS 利用面；实测隔离实例无 CSP violation 后合入）
   // 812-B4: 首帧主题防闪白——index.html 头部内联脚本（纯原生 JS）需要精确哈希白名单；
   // 不放宽 'unsafe-inline'，脚本内容变更时需同步更新哈希（web/index.html 注释标有 CSP 锚点）
-  const cspHeader = `default-src 'self'; script-src 'self' 'sha256-jzYB8Dl3+AO/QlkS+Ln5a1NtuFOA9TBqLqSHu06N+p8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; ${cspConnectSrc}; font-src 'self'`
+  const cspHeader = `default-src 'self'; script-src 'self' 'sha256-jzYB8Dl3+AO/QlkS+Ln5a1NtuFOA9TBqLqSHu06N+p8='; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; ${cspConnectSrc}; font-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'`
 
-  app.addHook('onRequest', async (_request, reply) => {
+  app.addHook('onRequest', async (request, reply) => {
+    if (request.protocol === 'https') reply.header('Strict-Transport-Security', 'max-age=31536000')
     reply.header('X-Content-Type-Options', 'nosniff')
     // P2-#21: embed 已删除（v0.24 审计），统一 CSP
     reply.header('X-Frame-Options', 'DENY')
@@ -587,7 +584,7 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
       '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg',
       '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp',
       '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2',
-      '.ttf': 'font/ttf', '.map': 'application/json'
+      '.ttf': 'font/ttf', '.map': 'application/json', '.wasm': 'application/wasm'
     }
     // 通配路由：提供 dist/ 下真实文件，不存在则 SPA fallback
     // Fastify 路由优先级：静态路由 > 参数路由 > 通配路由，不会抢占 /api/* 和 /uploads/*
@@ -602,6 +599,10 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
       if ((filePath === WEB_DIST || filePath.startsWith(WEB_DIST + sep)) && existsSync(filePath) && statSync(filePath).isFile()) {
         const ext = filePath.slice(filePath.lastIndexOf('.'))
         reply.header('Content-Type', MIME[ext as keyof typeof MIME] || 'application/octet-stream')
+        // 仅同源 OCR Worker 需要编译 WebAssembly，页面脚本保持原策略。
+        if (urlPath === '/ocr/worker.min.js') {
+          reply.header('Content-Security-Policy', "default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self'")
+        }
         // 环境批 B1: 静态资源缓存头
         // /assets/*（vite hash 文件名产物）→ 长缓存 immutable（内容指纹变更即换文件名，永不失效）
         // 其余真实文件（如 favicon）→ 短缓存，避免与 index.html 同策略
