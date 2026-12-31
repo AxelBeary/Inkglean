@@ -14,7 +14,7 @@ where node >nul 2>nul
 if not errorlevel 1 goto run
 
 echo.
-echo [Node.js missing] Install Node.js 22, then run this file again.
+echo [Node.js missing] Install Node.js 26 LTS, then run this file again.
 echo Run install.bat first to complete installation.
 echo.
 pause

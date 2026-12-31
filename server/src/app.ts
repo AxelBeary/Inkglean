@@ -479,6 +479,7 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
         mcp: { inputs: false, outputs: false },
         databaseQueryData: false,
         queues: false,
+        hostName: false,
         stackFrameVariables: false,
         frameContextLines: 0
       },

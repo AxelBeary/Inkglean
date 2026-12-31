@@ -187,13 +187,13 @@ async function onMultiStyleChange(val: string | number | boolean) {
 
 /** 把指定画风移到数组首位并持久化 sort_order（设为默认 / 默认自动置顶共用）。
  *  独立啄虫审查 P2-3：原实现无排序在途锁——逐条 PUT 期间并发触发会就地改写数组，
- *  与 onStyleDragEnd 的 L-13 锁同口径：在途直接拒绝（false）；失败 load() 回滚并返回 false。 */
+ *  与拖拽/置顶锁同口径：在途直接拒绝（false）；失败 load() 回滚并返回 false。 */
 async function bringToFront(style: ManagerStyleRow): Promise<boolean> {
   if (reordering.value) return false // P2-3: 排序在途锁，绝不与拖拽/置顶并发写
   const idx = styles.value.findIndex(s => s.id === style.id)
   if (idx < 0) return false
   if (idx === 0) return true // 已在首位：幂等成功，不发请求
-  reordering.value = true
+  bringToFrontInFlight.value = true
   try {
     const [moved] = styles.value.splice(idx, 1)
     styles.value.unshift(moved)
@@ -209,7 +209,7 @@ async function bringToFront(style: ManagerStyleRow): Promise<boolean> {
     await load() // 回滚前端顺序
     return false
   } finally {
-    reordering.value = false
+    bringToFrontInFlight.value = false
   }
 }
 
@@ -224,35 +224,49 @@ async function setAsDefault(style: ManagerStyleRow) {
   if (ok === true) ElMessage.success(t('styleManage.defaultChanged'))
 }
 
-// ─── v0.35 补漏 A3: 拖拽排序（画风卡片 + 尺寸行双层） ───
-// 260830 审计 L-13：排序在途锁——逐条 PUT 期间二次拖拽会就地改写数组，
-// 循环按新下标继续写、两条请求互相抹平，服务端停在中间态且两边都不报错。
-// 口径：在途时拒绝二次拖拽并重拉权威顺序；循环前快照 id 序列，不读实时数组。
-const reordering = ref(false)
+// ─── v0.35 补漏 A3 / REQ-046 W2: 拖拽与键盘排序（最新顺序串行落库，不丢弃在途连续调序） ───
+// 旧版 L-13 遇并发直接 load() 会把用户刚完成的第二次排序回滚成旧顺序；
+// 现改为「在途串行 + pending 标记合并」：循环按每轮起始快照逐条 PUT，一旦有更新的调序立刻跳出并以最新顺序重跑一轮。
+const bringToFrontInFlight = ref(false)
+const styleSaveInFlight = ref(false)
+let styleSavePending = false
+const sizeSaveInFlight = new Set<number>()
+const sizeSavePending = new Set<number>()
+const activeSizeSaves = ref(0)
+const reordering = computed(() => bringToFrontInFlight.value || styleSaveInFlight.value || activeSizeSaves.value > 0)
 
-/** 画风卡片拖拽结束 — 逐条 PUT sort_order（后端无批量 reorder 端点） */
+/** 画风卡片拖拽/键盘结束 — 逐条 PUT sort_order（后端无批量 reorder 端点），连续调序以最后一次为准 */
 async function onStyleDragEnd() {
-  if (reordering.value) { await load(); return }
-  reordering.value = true
-  const snapshot = styles.value.map(s => ({ id: s.id }))
+  if (bringToFrontInFlight.value) return
+  if (styleSaveInFlight.value) {
+    styleSavePending = true
+    return
+  }
+  styleSaveInFlight.value = true
   try {
-    for (let i = 0; i < snapshot.length; i++) {
-      await artistApi.updateArtStyle(snapshot[i].id, { sort_order: i })
-      const cur = styles.value.find(s => s.id === snapshot[i].id)
-      if (cur) cur.sort_order = i
-    }
+    do {
+      styleSavePending = false
+      const snapshot = styles.value.map(s => ({ id: s.id }))
+      for (let i = 0; i < snapshot.length; i++) {
+        await artistApi.updateArtStyle(snapshot[i].id, { sort_order: i })
+        if (styleSavePending) break // 已有更新排序，放弃旧轮剩余写入并按最新顺序重跑
+        const cur = styles.value.find(s => s.id === snapshot[i].id)
+        if (cur) cur.sort_order = i
+      }
+    } while (styleSavePending)
     ElMessage.success(t('tiers.reorderSaved'))
   } catch (err) {
     ElMessage.error((err as Error).message)
     await load() // 回滚前端顺序
   } finally {
-    reordering.value = false
+    styleSavePending = false
+    styleSaveInFlight.value = false
   }
 }
 
-/** REQ-045 S03Touch：触屏/键盘 ↑↓ 调序 — 先就地换位，再复用拖拽同一条逐条 PUT sort_order 持久化路径 */
+/** REQ-045 S03Touch：触屏/键盘 ↑↓ 调序 — 先就地换位，再复用拖拽同一条串行持久化队列 */
 async function moveStyle(style: ManagerStyleRow, dir: -1 | 1) {
-  if (reordering.value) { await load(); return } // 排序在途锁（L-13 同口径）
+  if (bringToFrontInFlight.value) return
   const idx = styles.value.findIndex(s => s.id === style.id)
   const target = idx + dir
   if (idx < 0 || target < 0 || target >= styles.value.length) return
@@ -260,23 +274,42 @@ async function moveStyle(style: ManagerStyleRow, dir: -1 | 1) {
   await onStyleDragEnd()
 }
 
-/** 尺寸行拖拽结束 — 逐条 PUT sort_order */
+/** 尺寸行拖拽/键盘结束 — 逐条 PUT sort_order，按画风维度串行合并连续调序 */
 async function onSizeDragEnd(style: ManagerStyleRow) {
-  if (reordering.value) { await load(); return }
-  reordering.value = true
-  const snapshot = style.sizes.map(s => ({ id: s.id }))
+  if (bringToFrontInFlight.value) return
+  const styleId = style.id
+  if (sizeSaveInFlight.has(styleId)) {
+    sizeSavePending.add(styleId)
+    return
+  }
+  sizeSaveInFlight.add(styleId)
+  activeSizeSaves.value++
+  let styleMissing = false
   try {
-    for (let i = 0; i < snapshot.length; i++) {
-      await artistApi.updateStyleSize(style.id, snapshot[i].id, { sort_order: i })
-      const cur = style.sizes.find(s => s.id === snapshot[i].id)
-      if (cur) cur.sort_order = i
-    }
-    ElMessage.success(t('tiers.reorderSaved'))
+    do {
+      sizeSavePending.delete(styleId)
+      const currentStyle = styles.value.find(s => s.id === styleId)
+      if (!currentStyle) {
+        styleMissing = true
+        break
+      }
+      const snapshot = currentStyle.sizes.map(s => ({ id: s.id }))
+      for (let i = 0; i < snapshot.length; i++) {
+        await artistApi.updateStyleSize(styleId, snapshot[i].id, { sort_order: i })
+        if (sizeSavePending.has(styleId)) break
+        const latestStyle = styles.value.find(s => s.id === styleId)
+        const cur = latestStyle?.sizes.find(s => s.id === snapshot[i].id)
+        if (cur) cur.sort_order = i
+      }
+    } while (sizeSavePending.has(styleId))
+    if (!styleMissing) ElMessage.success(t('tiers.reorderSaved'))
   } catch (err) {
     ElMessage.error((err as Error).message)
     await load()
   } finally {
-    reordering.value = false
+    sizeSavePending.delete(styleId)
+    sizeSaveInFlight.delete(styleId)
+    activeSizeSaves.value--
   }
 }
 

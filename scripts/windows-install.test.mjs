@@ -184,3 +184,27 @@ test('launcher removes only its own smoke directory after success and failure', 
     assert.deepEqual(readdirSync(home), ['smoke-keep'])
   }
 })
+
+test('installer --start rejects Node.js below 26 LTS before checking files or launching server', t => {
+  const cwd = fixture(t)
+  copyFileSync(join(root, 'install.mjs'), join(cwd, 'install.mjs'))
+  mkdirSync(join(cwd, 'server', 'node_modules'), { recursive: true })
+  mkdirSync(join(cwd, 'web', 'dist'), { recursive: true })
+  // Override process.versions.node to simulate Node 22 and fail if server launch is attempted.
+  writeFileSync(join(cwd, 'fake-node22.mjs'), `
+import cp from 'node:child_process'
+import { syncBuiltinESMExports } from 'node:module'
+Object.defineProperty(process, 'versions', { value: { ...process.versions, node: '22.23.5' } })
+cp.spawn = () => { throw Error('unexpected server launch') }
+syncBuiltinESMExports()
+`)
+  const result = spawnSync(process.execPath, ['--import', './fake-node22.mjs', 'install.mjs', '--start'], {
+    cwd,
+    encoding: 'utf8',
+    env: { ...process.env, INKGLEAN_NO_BROWSER: '1' },
+    timeout: 15000,
+  })
+  assert.equal(result.status, 1)
+  assert.match(result.stdout + result.stderr, /Node\.js 26 LTS/)
+  assert.doesNotMatch(result.stdout + result.stderr, /unexpected server launch/)
+})

@@ -92,6 +92,7 @@ const fixCwd = (dir) => (IS_WIN ? dir.replace(/^([a-z]):/, (m, d) => `${d.toUppe
 
 // 帮用户直接打开网页（打不开就只打印网址，不阻断流程）
 function openUrl(url) {
+  if (process.env.INKGLEAN_NO_BROWSER || AUTO_YES) return
   try {
     if (IS_WIN) spawnSync('cmd', ['/c', 'start', '""', url], { stdio: 'ignore' })
     else if (process.platform === 'darwin') spawnSync('open', [url], { stdio: 'ignore' })
@@ -465,47 +466,11 @@ function checkAdminQQ(value) {
   if (value && !/^\d{5,15}$/.test(value)) throw Error('管理员 QQ 号应为 5 到 15 位数字')
 }
 
-async function main() {
-  for (const name of ['--domain', '--admin-qq', '--port']) {
-    if (hasFlag(name) && getArg(name) == null) throw Error(name + ' 缺少参数')
-  }
-  let domain = getArg('--domain')
-  let adminQQ = getArg('--admin-qq')
-  if (domain != null) checkDomain(domain)
-  checkAdminQQ(adminQQ)
-  if (hasFlag('--port')) parsePort(getArg('--port'))
-  console.log('')
-  console.log(cyan('╔════════════════════════════════════════╗'))
-  console.log(cyan('║   拾绘 Inkglean · 安装向导             ║'))
-  console.log(cyan('╚════════════════════════════════════════╝'))
-  console.log('')
-
-  // ─── 0818 拍板 C：Linux root 全新安装时，建议把安装目录挪到规范的 /opt/inkglean ───
-  // 触发条件刻意收紧，只在「Linux + root + 还没装过（无 .env）+ 当前不在 /opt」时开口；
-  // Windows/Mac、重复安装、已配置过、--start 启动模式一律不触发，影响面最小。
-  // 搬家后从新位置重新执行本脚本（--relocated 防止二次触发）。
-  await maybeRelocateToOpt()
-
-  // ─── 启动模式：日常开门营业，跳过安装直接启动（启动网站.bat 用）───
-  if (hasFlag('--start')) {
-    if (!existsSync(join(ROOT, 'server', 'node_modules')) || !existsSync(join(ROOT, 'web', 'dist'))) {
-      fail('这个文件夹里还没有安装过网站，请先双击 install.bat 完成安装')
-      process.exit(1)
-    }
-    const startPort = parsePort(getArg('--port') || envValue('PORT') || 3000)
-    console.log(bold('正在启动网站，请稍等...'))
-    await launchNativeSite(startPort)
-    rl?.close()
-    return
-  }
-
-  // ─── Phase 1：环境检测 ───
-  console.log(bold('[1/4] 检查你的电脑环境'))
-
+// 与 package.json engines.node (>=26 <27) 保持一致：要求 Node 26 Active LTS（支持至 2029-04）；
+// 高于 26 时若检测到编译工具允许老手继续尝试
+const NODE26_URL = 'https://nodejs.org/dist/latest-v26.x/'
+function checkNodeRuntime({ announceOk = true } = {}) {
   const nodeMajor = Number(process.versions.node.split('.')[0])
-  // 与 package.json engines.node (>=26 <27) 保持一致：要求 Node 26 Active LTS（支持至 2029-04）；
-  // 高于 26 时若检测到编译工具允许老手继续尝试
-  const NODE26_URL = 'https://nodejs.org/dist/latest-v26.x/'
   if (nodeMajor < 26) {
     fail(`当前 Node.js 版本是 ${process.versions.node}，低于要求的 Node.js 26 LTS`)
     console.log(`  已经帮你打开了推荐版本的下载页面：${NODE26_URL}`)
@@ -537,7 +502,47 @@ async function main() {
       process.exit(1)
     }
   }
-  ok(`Node.js ${process.versions.node}`)
+  if (announceOk) ok(`Node.js ${process.versions.node}`)
+}
+
+async function main() {
+  for (const name of ['--domain', '--admin-qq', '--port']) {
+    if (hasFlag(name) && getArg(name) == null) throw Error(name + ' 缺少参数')
+  }
+  let domain = getArg('--domain')
+  let adminQQ = getArg('--admin-qq')
+  if (domain != null) checkDomain(domain)
+  checkAdminQQ(adminQQ)
+  if (hasFlag('--port')) parsePort(getArg('--port'))
+  console.log('')
+  console.log(cyan('╔════════════════════════════════════════╗'))
+  console.log(cyan('║   拾绘 Inkglean · 安装向导             ║'))
+  console.log(cyan('╚════════════════════════════════════════╝'))
+  console.log('')
+
+  // ─── 0818 拍板 C：Linux root 全新安装时，建议把安装目录挪到规范的 /opt/inkglean ───
+  // 触发条件刻意收紧，只在「Linux + root + 还没装过（无 .env）+ 当前不在 /opt」时开口；
+  // Windows/Mac、重复安装、已配置过、--start 启动模式一律不触发，影响面最小。
+  // 搬家后从新位置重新执行本脚本（--relocated 防止二次触发）。
+  await maybeRelocateToOpt()
+
+  // ─── 启动模式：日常开门营业，跳过安装直接启动（启动网站.bat 用）───
+  if (hasFlag('--start')) {
+    checkNodeRuntime({ announceOk: false })
+    if (!existsSync(join(ROOT, 'server', 'node_modules')) || !existsSync(join(ROOT, 'web', 'dist'))) {
+      fail('这个文件夹里还没有安装过网站，请先双击 install.bat 完成安装')
+      process.exit(1)
+    }
+    const startPort = parsePort(getArg('--port') || envValue('PORT') || 3000)
+    console.log(bold('正在启动网站，请稍等...'))
+    await launchNativeSite(startPort)
+    rl?.close()
+    return
+  }
+
+  // ─── Phase 1：环境检测 ───
+  console.log(bold('[1/4] 检查你的电脑环境'))
+  checkNodeRuntime()
 
   let dockerVersion = null
   const dockerProbe = runCapture('docker', ['--version'])
