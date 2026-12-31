@@ -1,6 +1,6 @@
 {
   "name": "artist-commission-server",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "画师约稿管理平台 - 后端服务",
   "author": "AxelBeary",
   "license": "AGPL-3.0-only",
@@ -50,6 +50,9 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
+    "@fastify/static": {
+      "glob": "^15.0.14"
+    },
     "undici": "^8.14.1",
     "postcss": {
       "nanoid": "^3.3.18"

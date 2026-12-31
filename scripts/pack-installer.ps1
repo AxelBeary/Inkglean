@@ -1,4 +1,4 @@
-# pack-installer.ps1 — 拾绘安装包打包脚本（v1.0.0-beta.4 发版起定型，永久保存）
+﻿# pack-installer.ps1 — 拾绘安装包打包脚本（v1.0.0-beta.4 发版起定型，永久保存）
 #
 # 用法：pwsh scripts/pack-installer.ps1
 #   自动读取 web/package.json 版本号，产出 inkglean-installer-v<版本>.zip
@@ -32,7 +32,7 @@ $rootFiles = @(
 )
 # ── scripts/ 白名单（运营脚本及 daily-backup.bat 的直接依赖）──
 $opsScripts = @(
-  'scripts/move-to-opt.sh', 'scripts/server-backup.sh', 'scripts/update.sh',
+  'scripts/move-to-opt.sh', 'scripts/server-backup.sh', 'scripts/db-snapshot.cjs', 'scripts/update.sh',
   'scripts/backup-log.ps1', 'scripts/rotate-log.ps1', 'scripts/verify-backup.mjs',
   'scripts/U01-backup-freshness.mjs', 'scripts/menu.sh',
   'scripts/install-shortcut.sh', 'scripts/server-swap.sh'
@@ -57,7 +57,7 @@ foreach ($f in $rootFiles) {
   if (Test-Path (Join-Path $root $f)) { $files += $f } else { Write-Warning "缺失根文件: $f" }
 }
 foreach ($f in $opsScripts) {
-  if (Test-Path (Join-Path $root $f)) { $files += $f } else { Write-Warning "缺失脚本: $f" }
+  if (Test-Path (Join-Path $root $f)) { $files += $f } else { throw "缺失脚本: $f" }
 }
 $files += Get-TreeFiles 'server' $serverExcludes
 $files += Get-TreeFiles 'web' $webExcludes
