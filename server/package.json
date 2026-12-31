@@ -50,6 +50,9 @@
     "vitest": "^4.1.12"
   },
   "overrides": {
+    "@fastify/static": {
+      "glob": "^15.0.14"
+    },
     "undici": "^8.14.1",
     "postcss": {
       "nanoid": "^3.3.18"
