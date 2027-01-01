@@ -59,7 +59,7 @@
 | pinia | MIT |
 | dompurify | Apache-2.0 / MPL-2.0 双许可 |
 | simple-icons | CC0-1.0 |
-| vuedraggable | MIT |
+| sortablejs | MIT |
 | chart.js | MIT |
 | tesseract.js | Apache-2.0 |
 | @tesseract.js-data/chi_sim、@tesseract.js-data/eng（均为 1.0.0） | npm 包标记为 MIT，内含的 Tesseract 语言数据为 Apache-2.0 |

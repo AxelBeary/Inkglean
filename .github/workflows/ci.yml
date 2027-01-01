@@ -40,7 +40,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 26
       - name: Giant file check（check-file-size）
         run: node scripts/check-file-size.mjs .
 
@@ -57,7 +57,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 26
       - name: Route guard check（check-route-guards）
         run: node scripts/check-route-guards.mjs .
 
@@ -73,7 +73,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 26
       - name: Internal docs guard（check-no-internal-docs）
         run: node scripts/check-no-internal-docs.mjs
       - name: Release workflow regression checks
@@ -91,7 +91,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: server/package-lock.json
       - run: npm ci
@@ -112,7 +112,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: |
             web/package-lock.json
@@ -129,6 +129,7 @@ jobs:
       # 清扫批#4: web 单测进 CI（此前只跑 lint+build，224 用例仅本地验证）
       - run: npx vitest run
       - run: npm run build
+      - run: npm run check:dist-css
       # 源头防屎门禁：硬编码中文增量拦截（存量已进 baseline）
       - run: npm run check:i18n
 
@@ -147,7 +148,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: shared/package-lock.json
       - run: npm ci
@@ -183,7 +184,7 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: |
             desktop/package-lock.json

@@ -132,25 +132,33 @@
                   size="small" type="danger" plain
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="banArtist(row)"
-                >{{ $t('compliance.admin.ban') }}</el-button>
+                >
+                  {{ $t('compliance.admin.ban') }}
+                </el-button>
                 <el-button
                   v-else-if="can('artists:manage') && row.is_banned && !row.isAdmin"
                   size="small" type="success" plain
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="unbanArtist(row)"
-                >{{ $t('compliance.admin.unban') }}</el-button>
+                >
+                  {{ $t('compliance.admin.unban') }}
+                </el-button>
                 <el-button
                   v-if="(can('artists:manage') || can('content:moderate')) && !row.home_takedown_at && !row.isAdmin"
                   size="small" type="warning" plain
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="homeTakedown(row)"
-                >{{ $t('compliance.admin.homeTakedown') }}</el-button>
+                >
+                  {{ $t('compliance.admin.homeTakedown') }}
+                </el-button>
                 <el-button
                   v-else-if="(can('artists:manage') || can('content:moderate')) && row.home_takedown_at && !row.isAdmin"
                   size="small" type="success" plain
                   :loading="banUpdatingId === row.id" :disabled="banUpdatingId != null"
                   @click="homeRestore(row)"
-                >{{ $t('compliance.admin.homeRestore') }}</el-button>
+                >
+                  {{ $t('compliance.admin.homeRestore') }}
+                </el-button>
                 <el-button v-if="can('artists:manage')" size="small" type="danger" plain @click="remove(row)" :disabled="row.isAdmin">{{ $t('common.remove') }}</el-button>
               </template>
             </div>

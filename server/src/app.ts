@@ -467,7 +467,22 @@ export async function buildApp(opts: { logger?: boolean | Writable | LoggerOptio
       dsn: sentryDsn,
       release,
       environment: process.env.NODE_ENV || 'production',
-      sendDefaultPii: false, // S-AC6: 不上传用户 IP
+      // S-AC6 / @sentry/node v11：sendDefaultPii 已迁至 dataCollection，全量显式关闭防漏采默认 true 项
+      dataCollection: {
+        userInfo: false,
+        cookies: false,
+        httpHeaders: false,
+        httpBodies: [],
+        urlQueryParams: false,
+        graphQL: { document: false, variables: false },
+        genAI: { inputs: false, outputs: false },
+        mcp: { inputs: false, outputs: false },
+        databaseQueryData: false,
+        queues: false,
+        hostName: false,
+        stackFrameVariables: false,
+        frameContextLines: 0
+      },
       tracesSampleRate: 0, // 不做性能追踪，只捕获错误
       beforeSend: sentryBeforeSend
     })

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { mkdtempSync, mkdirSync, writeFileSync, rmSync, readdirSync, existsSync, readFileSync, copyFileSync } from 'fs'
-import { join } from 'path'
+import { basename, join } from 'path'
 import { tmpdir } from 'os'
 import { gunzipSync } from 'zlib'
 import Database from 'better-sqlite3'
@@ -153,12 +153,16 @@ describe('审计批E 运维脚本 (R-6)', () => {
         writeFileSync(join(backupDir, `uploads-${stamp}.tar.gz`), 'fake')
       }
 
-      await backupUploads({ uploadDir, backupDir })
+      const beforeYear = new Date().getUTCFullYear()
+      const res = await backupUploads({ uploadDir, backupDir })
+      const afterYear = new Date().getUTCFullYear()
 
       const baks = readdirSync(backupDir).filter(f => f.startsWith('uploads-')).sort()
       expect(baks).toHaveLength(2) // keep=2：仅留最新两份（本次真实归档 + 最新假归档）
       expect(baks[0]).toBe('uploads-2020-01-08T00-00-00-000Z.tar.gz')
-      expect(baks[1].startsWith('uploads-2026-')).toBe(true) // 最新一份是本次真实归档
+      const yearRe = beforeYear === afterYear ? `${beforeYear}` : `(?:${beforeYear}|${afterYear})`
+      expect(baks[1]).toBe(basename(res.path)) // 最新一份是本次真实归档
+      expect(baks[1]).toMatch(new RegExp(`^uploads-${yearRe}-\\d{2}-\\d{2}T\\d{2}-\\d{2}-\\d{2}-\\d{3}Z\\.tar\\.gz$`))
     } finally {
       rmSync(uploadDir, { recursive: true, force: true })
       rmSync(backupDir, { recursive: true, force: true })

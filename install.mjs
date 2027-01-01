@@ -47,6 +47,11 @@ if (hasFlag('--help') || hasFlag('-h')) {
   console.log(`
 拾绘 Inkglean · 一键安装脚本
 
+三条安装路径速查：
+  1. Docker 容器部署（推荐服务器）：运行本脚本选 (1) 或传 --docker
+  2. Windows 独立服务端 EXE（免装 Node.js）：前往 GitHub Releases 下载 Inkglean-Windows-Server-x64-*.exe
+  3. 本地源码原生安装（需 Node.js 26 LTS）：运行本脚本选 (2) 或传 --native
+
 用法：node install.mjs [参数]
 
 不带任何参数 = 小白模式，一路按回车即可完成安装。
@@ -87,6 +92,7 @@ const fixCwd = (dir) => (IS_WIN ? dir.replace(/^([a-z]):/, (m, d) => `${d.toUppe
 
 // 帮用户直接打开网页（打不开就只打印网址，不阻断流程）
 function openUrl(url) {
+  if (process.env.INKGLEAN_NO_BROWSER || AUTO_YES) return
   try {
     if (IS_WIN) spawnSync('cmd', ['/c', 'start', '""', url], { stdio: 'ignore' })
     else if (process.platform === 'darwin') spawnSync('open', [url], { stdio: 'ignore' })
@@ -460,6 +466,45 @@ function checkAdminQQ(value) {
   if (value && !/^\d{5,15}$/.test(value)) throw Error('管理员 QQ 号应为 5 到 15 位数字')
 }
 
+// 与 package.json engines.node (>=26 <27) 保持一致：要求 Node 26 Active LTS（支持至 2029-04）；
+// 高于 26 时若检测到编译工具允许老手继续尝试
+const NODE26_URL = 'https://nodejs.org/dist/latest-v26.x/'
+function checkNodeRuntime({ announceOk = true } = {}) {
+  const nodeMajor = Number(process.versions.node.split('.')[0])
+  if (nodeMajor < 26) {
+    fail(`当前 Node.js 版本是 ${process.versions.node}，低于要求的 Node.js 26 LTS`)
+    console.log(`  已经帮你打开了推荐版本的下载页面：${NODE26_URL}`)
+    if (IS_WIN) {
+      console.log('  提示：如果只想在 Windows 运行服务端且不想装 Node.js，也可直接下载 GitHub Releases 里的独立 EXE。')
+    }
+    console.log('  请下载安装 Node.js 26 LTS 后重新运行本脚本。')
+    openUrl(NODE26_URL)
+    process.exit(1)
+  }
+  if (nodeMajor > 26) {
+    if (hasBuildTools()) {
+      warn(`你的 Node.js 是 ${process.versions.node}，比推荐的 26 LTS 更新`)
+      console.log('  检测到你电脑上有编译工具，可以继续安装。')
+      console.log('  如果接下来安装失败，请改用 Node 26 LTS 再试。')
+    } else {
+      fail(`当前 Node.js 版本是 ${process.versions.node}，太新了，而且你的电脑没有编译工具`)
+      console.log('  当前预编译原生依赖主要覆盖到 Node 26 LTS，更新的版本可能需要现场编译，')
+      console.log('  而现场编译需要一套专业的开发工具，你的电脑上没有。')
+      console.log(`  已经帮你打开了推荐版本的下载页面：${NODE26_URL}`)
+      if (IS_WIN) {
+        console.log('  请在页面里点击 node-v26 开头、以 -x64.msi 结尾的文件下载，')
+        console.log('  双击安装一路“下一步”。请先在“设置 → 应用”里把旧版 Node.js 卸载掉，')
+        console.log('  再装新版，然后重新双击安装。')
+      } else {
+        console.log('  请下载对应你系统的安装包，安装后重新运行本脚本。')
+      }
+      openUrl(NODE26_URL)
+      process.exit(1)
+    }
+  }
+  if (announceOk) ok(`Node.js ${process.versions.node}`)
+}
+
 async function main() {
   for (const name of ['--domain', '--admin-qq', '--port']) {
     if (hasFlag(name) && getArg(name) == null) throw Error(name + ' 缺少参数')
@@ -483,6 +528,7 @@ async function main() {
 
   // ─── 启动模式：日常开门营业，跳过安装直接启动（启动网站.bat 用）───
   if (hasFlag('--start')) {
+    checkNodeRuntime({ announceOk: false })
     if (!existsSync(join(ROOT, 'server', 'node_modules')) || !existsSync(join(ROOT, 'web', 'dist'))) {
       fail('这个文件夹里还没有安装过网站，请先双击 install.bat 完成安装')
       process.exit(1)
@@ -496,42 +542,7 @@ async function main() {
 
   // ─── Phase 1：环境检测 ───
   console.log(bold('[1/4] 检查你的电脑环境'))
-
-  const nodeMajor = Number(process.versions.node.split('.')[0])
-  // 支持 Node 22~26（数据库零件 better-sqlite3 v12 的预编译覆盖范围）；
-  // 推荐 22（与 Docker 生产环境一致）；超出范围时需要现场编译，有编译工具的老手放行
-  const NODE22_URL = 'https://nodejs.org/dist/latest-v22.x/'
-  if (nodeMajor < 22) {
-    fail(`当前 Node.js 版本是 ${process.versions.node}，太旧了（需要 22 或更新）`)
-    console.log(`  已经帮你打开了推荐版本的下载页面：${NODE22_URL}`)
-    console.log('  请下载安装后重新运行本脚本。')
-    openUrl(NODE22_URL)
-    process.exit(1)
-  }
-  if (nodeMajor > 26) {
-    if (hasBuildTools()) {
-      warn(`你的 Node.js 是 ${process.versions.node}，比支持的 22~26 更新`)
-      console.log('  检测到你电脑上有编译工具，可以继续安装。')
-      console.log('  如果接下来安装失败，请改装 Node 22 再试。')
-    } else {
-      fail(`当前 Node.js 版本是 ${process.versions.node}，太新了，而且你的电脑没有编译工具`)
-      console.log('  程序里的数据库零件只支持到 Node 26，更新的版本需要现场编译，')
-      console.log('  而现场编译需要一套专业的开发工具，你的电脑上没有。')
-      console.log(`  已经帮你打开了推荐版本的下载页面：${NODE22_URL}`)
-      if (IS_WIN) {
-        console.log('  请在页面里点击 node-v22 开头、以 -x64.msi 结尾的文件下载，')
-        console.log('  双击安装一路“下一步”。请先在“设置 → 应用”里把旧版 Node.js 卸载掉，')
-        console.log('  再装新版，然后重新双击安装。')
-      } else {
-        console.log('  请下载对应你系统的安装包，安装后重新运行本脚本。')
-      }
-      openUrl(NODE22_URL)
-      process.exit(1)
-    }
-  } else if (nodeMajor > 22) {
-    warn(`你的 Node.js 是 ${process.versions.node}，比推荐的 22 版新，但在支持范围内，继续安装`)
-  }
-  ok(`Node.js ${process.versions.node}`)
+  checkNodeRuntime()
 
   let dockerVersion = null
   const dockerProbe = runCapture('docker', ['--version'])
@@ -666,7 +677,8 @@ async function main() {
       fail('后端依赖下载失败')
       console.log('  可能原因一：网络不稳定——稍等片刻重新双击即可。')
       console.log('  可能原因二：如果上面出现了 Visual Studio 或 node-gyp 字样，')
-      console.log('  说明 Node.js 版本不对（需要正好 22 版），请到 https://nodejs.org/dist/latest-v22.x/ 下载 22 版重装。')
+      console.log('  说明当前 Node.js 版本缺少预编译二进制，请到 https://nodejs.org/dist/latest-v26.x/ 下载 Node 26 LTS 重装，')
+      console.log('  或在 Windows 上改用 GitHub Releases 提供的独立服务端 EXE。')
       process.exit(1)
     }
     ok('后端依赖下载完成')

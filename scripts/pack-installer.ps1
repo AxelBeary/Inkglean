@@ -35,7 +35,8 @@ $opsScripts = @(
   'scripts/move-to-opt.sh', 'scripts/server-backup.sh', 'scripts/db-snapshot.cjs', 'scripts/update.sh',
   'scripts/backup-log.ps1', 'scripts/rotate-log.ps1', 'scripts/verify-backup.mjs',
   'scripts/U01-backup-freshness.mjs', 'scripts/menu.sh',
-  'scripts/install-shortcut.sh', 'scripts/server-swap.sh'
+  'scripts/install-shortcut.sh', 'scripts/server-swap.sh',
+  'scripts/check-dist-css-probe.mjs'
 )
 
 # ── server/ web/ shared/ 整树收录 + 排除段 ──

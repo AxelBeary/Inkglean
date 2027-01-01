@@ -279,8 +279,8 @@ function probeSetupStatus(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<SetupStatusPr
   return setupStatusInFlight
 }
 
-// 路由守卫
-router.beforeEach(async (to, _from, next) => {
+// 路由守卫（vue-router 5 口径：返回值替代已废弃的 next 回调）
+router.beforeEach(async (to, _from) => {
   // 工作台内部主动返回首页（包括导览上一步）时，保留用户选择，默认面板只用于进入后台。
   if (to.name === 'ArtistDashboard') to.meta.withinWorkbench = _from.meta.requiresAuth === true
   // REQ-038: 开箱设置初始化守卫
@@ -295,7 +295,7 @@ router.beforeEach(async (to, _from, next) => {
         if (probe.kind === 'setupRequired') {
           safeRemoveItem('setup_initialized')
           if (!router.hasRoute('SetupWizard')) router.addRoute(SETUP_ROUTE)
-          return next({ name: 'SetupWizard' })
+          return { name: 'SetupWizard' }
         }
         // res.ok 守卫：其余 404/5xx 的响应不带 initialized，不得误触重定向
         if (probe.kind === 'ok') {
@@ -306,7 +306,7 @@ router.beforeEach(async (to, _from, next) => {
           setupStore.tokenRequired = probe.tokenRequired
           if (probe.initialized === false) {
             if (!router.hasRoute('SetupWizard')) router.addRoute(SETUP_ROUTE)
-            return next({ name: 'SetupWizard' })
+            return { name: 'SetupWizard' }
           }
           // 缓存已初始化状态
           safeSetItem('setup_initialized', '1')
@@ -320,7 +320,7 @@ router.beforeEach(async (to, _from, next) => {
   }
   // 已初始化状态下访问 /setup → 重定向到 /login
   if (to.name === 'SetupWizard' && safeGetItem('setup_initialized') === '1') {
-    return next({ name: 'ArtistLogin' })
+    return { name: 'ArtistLogin' }
   }
   // P2-C: 页面标题通过 i18n key 动态渲染
   const titleKey = to.meta.titleKey
@@ -349,30 +349,30 @@ router.beforeEach(async (to, _from, next) => {
   if (to.meta.requiresAuth || to.meta.requiresAdmin) {
     // P3-10: 存储禁用/未登录时按未登录处理（跳登录页），不让守卫抛错白屏
     if (!artistStore.loggedIn) {
-      return next({ name: 'ArtistLogin', query: { redirect: to.fullPath } })
+      return { name: 'ArtistLogin', query: { redirect: to.fullPath } }
     }
   }
 
   if (to.meta.requiresAdmin && !artistStore.isAdmin) {
     // U28(b)：已登录非管理员进管理后台不再静默踢回，先给一条明确提示
     ElMessage.warning(i18n.global.t('router.insufficientPermission'))
-    return next({ name: 'ArtistDashboard' })
+    return { name: 'ArtistDashboard' }
   }
 
   if (to.meta.requiresAdmin && to.meta.adminPermission && !artistStore.hasAdminPermission(to.meta.adminPermission as import('../api/types').AdminPermission)) {
     ElMessage.warning(i18n.global.t('router.insufficientPermission'))
-    return next({ name: 'AdminDashboard' })
+    return { name: 'AdminDashboard' }
   }
 
   // 反向守卫：已登录访问 /login 直接回后台（不在登录页逗留）；
   // 带 redirect 参数则回原目标（仅放行站内路径，防开放重定向）
   if (to.name === 'ArtistLogin' && artistStore.loggedIn) {
     const redirect = typeof to.query.redirect === 'string' ? to.query.redirect : ''
-    if (isSafeInternalRedirect(redirect)) return next(redirect)
-    return next({ name: 'ArtistDashboard' })
+    if (isSafeInternalRedirect(redirect)) return redirect
+    return { name: 'ArtistDashboard' }
   }
 
-  next()
+  return true
 })
 
 export default router

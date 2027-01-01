@@ -14,6 +14,14 @@ export interface CustomLink {
   url: string
 }
 
+/** 门户预览价目概览（GET /artists 服务端批量聚合，REQ-046 W3-2） */
+export interface ArtistPeekPriceSummary {
+  minPrice: number
+  maxPrice: number
+  styleNames: string[]
+  sizeCount: number
+}
+
 /** GET /artists 列表项（裸数组返回） */
 export interface ArtistListItem {
   id: number
@@ -23,6 +31,9 @@ export interface ArtistListItem {
   bio: string | null
   status: ArtistStatus
   customLinks: CustomLink[]
+  priceSummary?: ArtistPeekPriceSummary | null
+  noticeSummary?: string | null
+  announcement?: string | null
 }
 
 /** 月度额度使用情况（S5） */

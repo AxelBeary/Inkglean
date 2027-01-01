@@ -9,24 +9,6 @@ vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: (key: string) => key })
 }))
 
-// draggable stub：正确渲染 scoped slot #item
-vi.mock('vuedraggable', () => ({
-  default: {
-    name: 'draggable',
-    props: ['modelValue', 'itemKey', 'handle'],
-    emits: ['update:modelValue', 'end'],
-    setup(props: { modelValue: unknown[] }, { slots }: { slots: Record<string, unknown> }) {
-      return () => {
-        const items = props.modelValue || []
-        return items.map((item: unknown, index: number) => {
-          const itemSlot = slots.item as ((p: { element: unknown; index: number }) => unknown) | undefined
-          return itemSlot ? itemSlot({ element: item, index }) : null
-        })
-      }
-    }
-  }
-}))
-
 const EP_STUBS = {
   'el-input': {
     props: ['modelValue'],

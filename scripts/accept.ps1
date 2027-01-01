@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env pwsh
+#!/usr/bin/env pwsh
 # accept.ps1 — 一号独立验收流水线（v2，2026-08-19：新增 test-tamper 测试同改标红闸门）
 # v3（2026-09-20，N2 门禁工具批）：test-tamper 基线策略修复——master 自检时 --base master
 # 与 HEAD 同一提交，diff 恒空、闸门结构性空转（ledger_R4 §4.4 定性）；改为按场景取基线。
@@ -226,6 +226,9 @@ $gates += @{ id = 'route-guards'; label = '路由归属守卫防阀（check-rout
 # 这类问题在本机完全测不出来，只能靠 git index 这个唯一事实源兜住。
 $gates += @{ id = 'script-perms'; label = '脚本可执行位防阀（check-script-perms）'; dir = ''; cmd = 'node'; npmArgs = @('scripts/check-script-perms.mjs') }
 
+# 生产构建 CSS 级联与命令式动效探针（REQ-046 W4-4）：依赖 web-build 产物，排入串行段执行
+$gates += @{ id = 'web-dist-css'; label = '生产构建 CSS/动效探针（check-dist-css-probe）'; dir = ''; cmd = 'node'; npmArgs = @('scripts/check-dist-css-probe.mjs') }
+
 # ---------- 基线（用例数只增不减；增长后同步更新本文件） ----------
 $baselinePath = Join-Path $repo 'scripts/accept-baseline.json'
 
@@ -236,9 +239,9 @@ $totalSw = [System.Diagnostics.Stopwatch]::StartNew()
 # 40s 期间其余门禁全部排队。现在非 E2E 门禁走 ForEach-Object -Parallel（默认并发数
 # 按逻辑核数取 2–4，-MaxParallel 1 可退回串行）；E2E 三道共享 5099 单服务器 + 单数据库，
 # 必须串行且依赖 web build 产物，排在并行段之后。结果按门禁清单顺序重排，报告格式不变。
-$e2eIds = @('e2e', 'e2e-locators', 'e2e-regressions')
-$parallelGates = @($gates | Where-Object { $e2eIds -notcontains $_.id })
-$serialGates = @($gates | Where-Object { $e2eIds -contains $_.id })
+$serialIds = @('web-dist-css', 'e2e', 'e2e-locators', 'e2e-regressions')
+$parallelGates = @($gates | Where-Object { $serialIds -notcontains $_.id })
+$serialGates = @($gates | Where-Object { $serialIds -contains $_.id })
 
 $gateBlock = {
   $gate = $_
@@ -299,7 +302,7 @@ if ($parallelGates.Count -gt 0) {
   $parallelGates | ForEach-Object -Parallel $gateBlock -ThrottleLimit $MaxParallel | ForEach-Object { $byId[$_.id] = $_ }
 }
 if ($serialGates.Count -gt 0) {
-  Write-Host "串行段：$($serialGates.Count) 道 E2E 门禁（单服务器/单库，禁止并行）" -ForegroundColor DarkGray
+  Write-Host "串行段：$($serialGates.Count) 道后置门禁（依赖 web build 产物 / 单服务器 E2E，禁止并行）" -ForegroundColor DarkGray
   $serialGates | ForEach-Object -Parallel $gateBlock -ThrottleLimit 1 | ForEach-Object { $byId[$_.id] = $_ }
 }
 

@@ -3,7 +3,7 @@
 # 拾绘 Inkglean · Docker 兜底安装脚本
 # 适用场景：裸 Linux 服务器、还没装 Node.js（装不了 install.mjs）
 # 用法：bash setup.sh
-# 如果服务器已有 Node.js 22+，推荐改用：node install.mjs（功能更全）
+# 如果服务器已有 Node.js 26+，推荐改用：node install.mjs（功能更全）
 # ============================================
 set -euo pipefail
 

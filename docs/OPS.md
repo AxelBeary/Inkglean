@@ -150,7 +150,7 @@ node server/scripts/restore-db.ts       # 在仓库根执行；可显式指定�
 # 2) 路径②（必须在容器内时，覆盖 ENTRYPOINT 才能真正执行 restore）
 docker compose run --rm --entrypoint sh web -c "cd /app/server && node dist/scripts/restore-db.js"
 
-# 3) 起服务并验证（容器内自检用 node fetch，镜像 node:22-slim 无 curl/wget）
+# 3) 起服务并验证（容器内自检用 node fetch，镜像 node:26-slim 无 curl/wget）
 docker compose up -d
 docker compose exec -T web node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>r.text()).then(console.log).catch(()=>process.exit(1))"   # 期望 {"status":"ok",...}
 ```
@@ -235,7 +235,7 @@ docker compose exec -T web node -e "fetch('http://127.0.0.1:3000/api/anon-token'
 docker compose exec web ls /app/web/dist/assets/ | tail            # ③ 前端产物：应看到本次版本新增的 chunk
 ```
 
-> 🔒 **容器内自检纪律（防再犯，F-13）**：容器镜像是 `node:22-slim`，**不带 curl/wget**——`docker compose exec web curl ...` 必报 `curl: not found`，易被误判「服务挂了」进而误重启生产。容器内自检一律用 `docker compose exec -T web node -e "fetch('http://127.0.0.1:3000/...').then(r=>r.text()).then(console.log).catch(()=>process.exit(1))"`（与仓库四处自有写法同源：compose healthcheck / update.sh / move-to-opt.sh / patrol.sh）。文档不得再写 `exec ... curl`。（宿主机 / 服务器本机的 curl 不受此限，如 §13.2 AOP 自检。）
+> 🔒 **容器内自检纪律（防再犯，F-13）**：容器镜像是 `node:26-slim`，**不带 curl/wget**——`docker compose exec web curl ...` 必报 `curl: not found`，易被误判「服务挂了」进而误重启生产。容器内自检一律用 `docker compose exec -T web node -e "fetch('http://127.0.0.1:3000/...').then(r=>r.text()).then(console.log).catch(()=>process.exit(1))"`（与仓库四处自有写法同源：compose healthcheck / update.sh / move-to-opt.sh / patrol.sh）。文档不得再写 `exec ... curl`。（宿主机 / 服务器本机的 curl 不受此限，如 §13.2 AOP 自检。）
 >
 > 注意：`docker compose up -d` 不会应用 compose 新增的 logging/mem_limit 等创建期选项，需 `--build`（或 `--force-recreate`）重建容器才生效。
 

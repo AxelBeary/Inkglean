@@ -30,7 +30,7 @@
            刷新期间保留旧数据渲染，新数据到达后原子替换，避免点操作后整块闪没 -->
       <HySkeleton v-if="loading && queue.length === 0" count="6" />
       <div class="queue-container" v-if="!loading || queue.length > 0">
-        <draggable
+        <SortableList
           v-model="queueModel"
           item-key="id"
           handle=".drag-handle"
@@ -146,7 +146,7 @@
               />
             </div>
           </template>
-        </draggable>
+        </SortableList>
 
         <InkEmpty v-if="!loading && queue.length === 0" :title="$t('queue.empty')" />
       </div>
@@ -265,11 +265,11 @@
 import { ref, computed, onMounted } from 'vue'
 import type { PropType } from 'vue'
 import { useRouter } from 'vue-router'
-import draggable from 'vuedraggable'
+import SortableList from '../../common/SortableList.vue'
 import { artistApi } from '../../../api/index'
 import type { ApiError } from '../../../api/index'
 import type { WorkflowStageDTO } from '../../../api/types'
-import { ElMessage, ElMessageBox } from 'element-plus'
+import { ElMessage } from 'element-plus'
 import { Plus } from '@element-plus/icons-vue'
 import { useI18n } from 'vue-i18n'
 import InkEmpty from '../visual/InkEmpty.vue'
@@ -280,10 +280,10 @@ import HySkeleton from '../../shared/HySkeleton.vue'
 import QueueCardSortHandles from './list/QueueCardSortHandles.vue'
 import QueueCardActions from './list/QueueCardActions.vue'
 import QueueCardSlideCancel from './list/QueueCardSlideCancel.vue'
+import { useQueueSlideCancel } from './useQueueSlideCancel'
 import { useDropGuard } from '../../../composables/useDropGuard'
 import { statusType, priorityType } from '../../../constants/order'
 import { MAX_IMAGE_BYTES } from '../../../constants/upload'
-import { formatCents } from '../../../utils/money'
 import { uploadReferenceWithAnonToken, AnonTokenUnavailableError } from '../../../utils/anonUpload'
 
 const { t } = useI18n()
@@ -496,135 +496,20 @@ async function uploadAndSetFocus(file: File, order: QueueRow) {
   }
 }
 
-// ─── R30e: 滑块确认取消（拖到底触发，防误触） ───
-const cancellingId = ref<number | null>(null)
-/** 取消请求在途锁（防滑块/按钮重复触发；409 二次确认期间同样上锁） */
-const cancellingBusyId = ref<number | null>(null)
-const slideProgress = ref(0)
-let slideRect: DOMRect | null = null
-function openSlideCancel(order: QueueRow) {
-  if (cancellingBusyId.value !== null) return
-  cancellingId.value = order.id
-  slideProgress.value = 0
-}
-function closeSlideCancel() {
-  cancellingId.value = null
-  slideProgress.value = 0
-}
-function onSlideStart(e: PointerEvent) {
-  if (cancellingBusyId.value !== null) return
-  const thumb = e.currentTarget as HTMLElement
-  const track = thumb.closest('.slide-cancel') as HTMLElement
-  slideRect = track.getBoundingClientRect()
-  thumb.setPointerCapture(e.pointerId)
-}
-function onSlideMove(e: PointerEvent) {
-  if (cancellingBusyId.value !== null) return
-  if (!slideRect) return
-  const x = e.clientX - slideRect.left - 20
-  slideProgress.value = Math.max(0, Math.min(1, x / (slideRect.width - 40)))
-}
-async function onSlideEnd(_e: PointerEvent, order: QueueRow) {
-  if (cancellingBusyId.value !== null) return
-  if (!slideRect) return
-  slideRect = null
-  if (slideProgress.value >= 0.9) {
-    closeSlideCancel()
-    await doCancelWithUndo(order)
-  } else {
-    slideProgress.value = 0
-  }
-}
-
-/** 键盘等价：滑块取消的替代按钮路径（与滑到底行为一致） */
-async function confirmSlideCancel(order: QueueRow) {
-  closeSlideCancel()
-  await doCancelWithUndo(order)
-}
-
-// 815 拍板 #1：取消走带 5 秒撤销窗口的新端点（队列重排延迟结算）
-interface CancelUndoState {
-  visible: boolean
-  orderId: number | null
-  label: string
-  windowMs: number
-  /** 同一订单二次取消也要重挂提示（issue #53-4） */
-  seq: number
-}
-const cancelUndo = ref<CancelUndoState>({ visible: false, orderId: null, label: '', windowMs: 5000, seq: 0 })
-
-async function doCancelWithUndo(order: QueueRow) {
-  if (cancellingBusyId.value === order.id) return
-  cancellingBusyId.value = order.id
-  // 815 审计 P1-3：取消同为订单写路径——携带 version，冲突时提示并重拉队列
-  const vOpt = order.version != null ? { version: order.version } : {}
-  try {
-    const res = await artistApi.cancelOrder(order.id, vOpt)
-    cancelUndo.value = {
-      visible: true,
-      orderId: order.id,
-      label: res.order_no || order.orderNo || String(order.id),
-      windowMs: res.undoWindowMs ?? 5000,
-      seq: cancelUndo.value.seq + 1
-    }
-    ElMessage.success(t('queue.statusUpdated'))
-    emit('refresh-queue')
-  } catch (err) {
-    // 已收款取消：后端 409 CANCEL_WITH_PAYMENT + detail.paidCents → 二次确认后带 confirmPaidCancel 重发
-    const apiErr = err as ApiError
-    if (apiErr.code === 'ORDER_CONFLICT') {
-      ElMessage.warning(t('common.orderConflict'))
-      emit('refresh-queue')
-    } else if (apiErr.code === 'CANCEL_WITH_PAYMENT' && apiErr.detail?.paidCents != null) {
-      try {
-        await ElMessageBox.confirm(
-          t('orderDetail.cancelPaidConfirm', { amount: formatCents(apiErr.detail.paidCents as number) }),
-          t('orderDetail.confirmTitle'),
-          { type: 'warning', confirmButtonText: t('common.confirm'), cancelButtonText: t('common.cancel') }
-        )
-      } catch {
-        return // 用户取消二次确认：不取消订单
-      }
-      try {
-        const res = await artistApi.cancelOrder(order.id, { ...vOpt, confirmPaidCancel: true })
-        cancelUndo.value = {
-          visible: true,
-          orderId: order.id,
-          label: res.order_no || order.orderNo || String(order.id),
-          windowMs: res.undoWindowMs ?? 5000,
-          seq: cancelUndo.value.seq + 1
-        }
-        ElMessage.success(t('queue.statusUpdated'))
-        emit('refresh-queue')
-      } catch (err2) {
-        const apiErr2 = err2 as ApiError
-        if (apiErr2.code === 'ORDER_CONFLICT') {
-          ElMessage.warning(t('common.orderConflict'))
-          emit('refresh-queue')
-        } else {
-          ElMessage.error((err2 as Error).message)
-        }
-      }
-    } else {
-      ElMessage.error((err as Error).message)
-    }
-  } finally {
-    cancellingBusyId.value = null
-  }
-}
-
-async function onUndoCancel() {
-  const id = cancelUndo.value.orderId
-  cancelUndo.value.visible = false
-  if (id == null) return
-  try {
-    await artistApi.undoCancelOrder(id)
-    ElMessage.success(t('orderDetail.cancelUndone'))
-  } catch (err) {
-    ElMessage.error((err as ApiError).code === 'CANCEL_UNDO_EXPIRED' ? t('orderDetail.cancelUndoExpired') : (err as Error).message)
-  }
-  emit('refresh-queue')
-}
+// ─── R30e + 815 拍板 #1：滑块确认取消 + 5 秒撤销窗口（REQ-046 W4-2 拆至 useQueueSlideCancel.ts） ───
+const {
+  cancellingId,
+  cancellingBusyId,
+  slideProgress,
+  cancelUndo,
+  openSlideCancel,
+  closeSlideCancel,
+  onSlideStart,
+  onSlideMove,
+  onSlideEnd,
+  confirmSlideCancel,
+  onUndoCancel
+} = useQueueSlideCancel({ t, onRefreshQueue: () => emit('refresh-queue') })
 
 // ─── R30c: 手机端左滑进详情（触屏专属，C43 桌面不做等效） ───
 let swipeStart: { x: number; y: number } | null = null

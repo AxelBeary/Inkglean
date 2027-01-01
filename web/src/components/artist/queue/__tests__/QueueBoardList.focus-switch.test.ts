@@ -17,10 +17,6 @@ vi.mock('element-plus', () => ({
   ElMessageBox: { confirm: vi.fn() }
 }))
 
-vi.mock('vuedraggable', () => ({
-  default: { name: 'draggable', template: '<div><slot /></div>' }
-}))
-
 vi.mock('../../../../api/index.js', () => ({
   artistApi: {}
 }))

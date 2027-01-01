@@ -70,18 +70,25 @@ export default defineConfig({
     // 关掉「构建后统计每个 chunk 的 gzip 体积」：它对产物无影响，只是构建期额外压缩一遍
     // 所有产物（含数百个小 chunk），在小内存机器上是白花的峰值。
     reportCompressedSize: false,
-    // 小内存机器（1.6G 宿主机）友好：rollup 默认按 CPU 核数并发读/转文件，峰值 RSS 里
-    // 有相当一部分是并发带来的瞬时占用。限到 2 不改变产物，只降低并发峰值。
-    rollupOptions: {
-      maxParallelFileOps: 2,
+    // Vite 8 (Rolldown)：改用原生 rolldownOptions + codeSplitting 替代 Rollup 的 rollupOptions/manualChunks，
+    // 显著降低小内存机（1.6G 宿主机）前端构建峰值内存与耗时。
+    rolldownOptions: {
       input: {
         main: resolve(__dirname, 'index.html')
       },
       output: {
-        manualChunks: {
-          // REQ-037 b5: 框架/监控供应商拆包，减小 main chunk gzip
-          'vendor-vue': ['vue', 'vue-router', 'pinia', 'vue-i18n'],
-          'vendor-sentry': ['@sentry/vue']
+        codeSplitting: {
+          groups: [
+            {
+              // REQ-037 b5: 框架/监控供应商拆包，减小 main chunk 体积
+              name: 'vendor-vue',
+              test: /[\\/]node_modules[\\/](vue|@vue|vue-router|pinia|vue-i18n|@intlify)[\\/]/
+            },
+            {
+              name: 'vendor-sentry',
+              test: /[\\/]node_modules[\\/]@sentry[\\/]/
+            }
+          ]
         }
       }
     }

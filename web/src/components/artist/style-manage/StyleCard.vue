@@ -67,16 +67,17 @@
           <h4 class="section-title">{{ $t('styleManage.sizeTitle') }}</h4>
           <el-button size="small" :disabled="locked" @click="emit('add-size')">{{ $t('styleManage.sizeAddBtn') }}</el-button>
         </div>
-        <draggable
+        <SortableList
           :model-value="style.sizes"
           item-key="id"
           handle=".size-drag-handle"
           ghost-class="ghost"
+          :disabled="locked"
           class="size-row-list"
           @update:model-value="onSizesReorder"
           @end="emit('size-drag-end')"
         >
-          <template #item="{ element: size }">
+          <template #item="{ element: size, index }">
             <div
               class="size-row"
               :class="{ 'size-row--dim': size.display_status === 'closed' }"
@@ -85,7 +86,15 @@
             >
               <!-- 第一行：拖拽柄 + 缩略图 + 名称/价/工期 + 三态 + 操作 -->
               <div class="size-row-top">
-                <span class="size-drag-handle" :title="$t('tiers.dragHint')">⠿</span>
+                <span
+                  class="size-drag-handle"
+                  :tabindex="locked ? -1 : 0"
+                  role="button"
+                  :aria-label="$t('tiers.dragHint')"
+                  :title="$t('tiers.dragHint')"
+                  @keydown.up.prevent="moveSize(index, -1)"
+                  @keydown.down.prevent="moveSize(index, 1)"
+                >⠿</span>
                 <el-image v-if="sizeThumb(size)" :src="`/uploads/${sizeThumb(size)}`" fit="cover" class="size-thumb" />
                 <span class="size-row-name">{{ size.name }}</span>
                 <el-tag v-if="size.image_artwork_id" size="small" effect="plain" class="size-thumb-tag">{{ $t('styleManage.sizeFromArtworkTag') }}</el-tag>
@@ -129,7 +138,7 @@
               </div>
             </div>
           </template>
-        </draggable>
+        </SortableList>
         <el-empty v-if="!style.sizes.length" :description="$t('styleManage.sizeEmpty')" :image-size="40" />
       </div>
 
@@ -183,7 +192,7 @@
 
 <script setup lang="ts">
 import type { PropType } from 'vue'
-import draggable from 'vuedraggable'
+import SortableList from '../../common/SortableList.vue'
 import { useI18n } from 'vue-i18n'
 import { formatYuanValue } from '../../../utils/money'
 import { addonCategory, addonChipKind, addonPriceText, categoryLabel, controlLabel as controlLabelText } from '../addon-utils'
@@ -246,9 +255,20 @@ const emit = defineEmits<{
 }>()
 
 /** 尺寸行拖拽排序：本卡不直写 props，按拆分前 v-model 的等价口径把新数组上报父组件写回。
- *  vuedraggable 在 end 之前同步发出 update:modelValue，故 @size-drag-end 到达时父级数组已重排。 */
+ *  SortableList 在 end 之前同步发出 update:modelValue，故 @size-drag-end 到达时父级数组已重排。 */
 function onSizesReorder(sizes: unknown[]) {
   emit('sizes-reorder', sizes as ManagerSizeRow[])
+}
+
+/** 键盘等价：尺寸行 ↑↓ 调序，与拖拽同走 sizes-reorder + size-drag-end 持久化路径 */
+function moveSize(index: number, delta: -1 | 1) {
+  if (props.locked) return
+  const target = index + delta
+  if (target < 0 || target >= props.style.sizes.length) return
+  const next = props.style.sizes.slice()
+  ;[next[index], next[target]] = [next[target], next[index]]
+  emit('sizes-reorder', next)
+  emit('size-drag-end')
 }
 
 /** 尺寸缩略图：image_artwork_id 有值 → 作品集实图；否则独立上传图（渲染优先级与客户端一致） */

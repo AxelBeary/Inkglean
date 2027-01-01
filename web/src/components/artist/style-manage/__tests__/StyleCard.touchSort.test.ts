@@ -11,25 +11,6 @@ vi.mock('vue-i18n', () => ({
   })
 }))
 
-// draggable stub：正确渲染 scoped slot #item
-vi.mock('vuedraggable', () => ({
-  default: {
-    name: 'draggable',
-    inheritAttrs: false,
-    props: ['modelValue', 'itemKey', 'handle', 'ghostClass'],
-    emits: ['update:modelValue', 'end'],
-    setup(props: { modelValue: unknown[] }, { slots }: { slots: Record<string, unknown> }) {
-      return () => {
-        const items = props.modelValue || []
-        return items.map((item: unknown, index: number) => {
-          const itemSlot = slots.item as ((p: { element: unknown; index: number }) => unknown) | undefined
-          return itemSlot ? itemSlot({ element: item, index }) : null
-        })
-      }
-    }
-  }
-}))
-
 const EP_STUBS = {
   'el-card': { template: '<div class="el-card-stub"><slot name="header" /><slot /></div>' },
   'el-image': { template: '<div class="el-image-stub" />' },
@@ -137,5 +118,35 @@ describe('StyleCard REQ-045 S03Touch：↑↓ 调序按钮', () => {
     const [up] = wrapper.findAll('.style-move-btn')
     await up.trigger('click')
     expect(wrapper.emitted('move-up')).toBeFalsy()
+  })
+
+  it('尺寸拖拽柄支持键盘 ArrowUp / ArrowDown 调序并与拖拽共用持久化事件', async () => {
+    const style = buildStyle()
+    style.sizes = [
+      { id: 10, name: '头像', base_price: 100, sort_order: 0 },
+      { id: 20, name: '半身', base_price: 200, sort_order: 1 }
+    ]
+    const wrapper = mount(StyleCard, {
+      props: {
+        style,
+        locked: false,
+        multiStyleEnabled: true,
+        styleCount: 2,
+        defaultStyleId: 1,
+        statusOptions: STATUS_OPTIONS,
+        artworks: [],
+        poolDragOver: false,
+        isFirst: false,
+        isLast: false
+      },
+      global: { mocks: { $t: (key: string) => key }, stubs: EP_STUBS }
+    })
+    const handles = wrapper.findAll('.size-drag-handle')
+    expect(handles).toHaveLength(2)
+    await handles[0].trigger('keydown', { key: 'ArrowDown' })
+    const emitted = wrapper.emitted('sizes-reorder')?.[0]?.[0] as ManagerSizeRow[]
+    expect(emitted.map(s => s.id)).toEqual([20, 10])
+    expect(wrapper.emitted('size-drag-end')).toHaveLength(1)
+    wrapper.unmount()
   })
 })

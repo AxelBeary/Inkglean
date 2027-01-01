@@ -633,6 +633,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     passkeyRenameFailed: 'Failed to save device name. Please retry.',
     passkeyDeleteFailed: 'Failed to delete passkey. Please retry.',
     totpRebindFailed: 'Failed to rebind TOTP. Please retry.',
+    totpQrAlt: 'TOTP QR code',
     // oimimo absorption batch 1: calendar subscription (ICS) — sync schedule & deadlines to phone calendar
     feedSection: 'Calendar Subscription',
     feedTitle: 'Sync to Phone Calendar',
@@ -908,6 +909,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     exporting: 'Exporting…',
     noImage: 'Choose an image first',
     preview: 'Preview',
+    previewAlt: 'Watermarked image preview',
     renderError: 'Image compositing failed, please try another image',
     fileTypeError: 'Please choose an image file (LOGO must be PNG)',
     fileTooBig: 'Image exceeds {mb}MB limit and may crash the canvas, please use a smaller image', // F0305
@@ -1226,7 +1228,13 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     peekCloseMask: 'Close preview',
     peekWorks: 'Works',
     peekNoWorks: 'This artist has not published any artwork yet.',
+    peekAnnouncement: 'Announcement',
+    peekPricing: 'Pricing',
+    peekPriceRange: '{min} – {max}',
+    peekSizesCount: 'Open options: {count}',
+    peekNotice: 'Commission guidelines',
     peekMoreOnPage: 'Prices, commission guidelines and the full portfolio are on the artist page.',
+    peekMoreDetails: 'Full pricing options, samples and portfolio are on the artist page.',
     peekContinue: 'Keep browsing',
     backToList: 'All artists',
   },
@@ -2832,6 +2840,11 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     reorderLabel: 'Reorder stages', moveUp: 'Move stage up', moveDown: 'Move stage down', deleteStage: 'Delete stage', dragSort: 'Drag to reorder',
     reset: 'Reset to Default', resetConfirm: 'Reset to default template? All custom stages and payment splits will be overwritten. This cannot be undone.', resetDone: 'Reset to default template',
     descPlaceholder: 'Click to add a note',
+    templateNoAdd: 'Adding stages is not supported in template mode',
+    templateNoEdit: 'Editing stages is not supported in template mode',
+    templateNoDelete: 'Deleting stages is not supported in template mode',
+    templateNoReorder: 'Reordering stages is not supported in template mode',
+    adminTemplateLocalOnly: 'Admin default template edits are handled locally',
     // plan-node-speech: node speech ({客户名} etc. are backend variable tokens — kept in Chinese in both locales)
     // Bug 1: braces are parsed as ICU placeholders by vue-i18n (Chinese is not a valid identifier → crash); escape with {'{'} literals
     speechLabel: 'Speech', speechPlaceholder: "{'{'}客户名{'}'}, your order has reached {'{'}节点名{'}'}.",
@@ -2945,6 +2958,7 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
     totpRegenerate: 'Regenerate QR', totpRegenerateHint: 'Regenerating invalidates the old QR immediately; the artist must scan again',
     // F0189（B6）: opening the dialog no longer auto-rebinds — generation now requires explicit confirmation
     totpGenerate: 'Generate QR code',
+    totpQrAlt: 'TOTP QR code',
     totpGenConfirm: 'Generating a new QR code overwrites the current TOTP secret of "{name}": the old binding is invalidated immediately, all active sessions of the artist are signed out, and a re-scan is required before login. Generate now?',
     orderColNo: 'Order No.', orderColQq: 'Client QQ', orderColStatus: 'Status',
     orderColType: 'Type', orderColTime: 'Order time',

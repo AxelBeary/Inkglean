@@ -4,7 +4,7 @@
     <div v-loading="totpLoading">
       <p class="totp-step">{{ $t('admin.totpStep1') }}</p>
       <div class="totp-qr-wrap">
-        <img v-if="totpQr" :src="totpQr" alt="TOTP QR" class="totp-qr" />
+        <img v-if="totpQr" :src="totpQr" :alt="$t('admin.totpQrAlt')" class="totp-qr" />
         <!-- F0189（B6）: 首产按钮——打开弹窗不再自动 bind-init，由管理员显式点击触发生成 -->
         <el-button v-else text type="primary" @click="genTotpQr">{{ $t('admin.totpGenerate') }}</el-button>
       </div>
