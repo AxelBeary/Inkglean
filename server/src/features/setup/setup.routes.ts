@@ -31,6 +31,10 @@ function guardSetupGone(): void {
   }
 }
 
+// 与 GET /api/public/capabilities、GET /api/artists 同口径：首访探测后前端缓存 setup_initialized，
+// 60 次/分钟兼顾共享出口 NAT 与 E2E，同时防止无鉴权刷库（Code Scanning #33）。
+const SETUP_STATUS_RATE_LIMIT_PER_MINUTE = 60
+
 export default async function setupRoutes(fastify: FastifyInstance) {
   if (process.env.NODE_ENV === 'production' && !process.env.SETUP_TOKEN?.trim() && !isSetupCompleted()) {
     throw new Error('首次部署需要设置 SETUP_TOKEN，完成初始化后可移除')
@@ -39,8 +43,10 @@ export default async function setupRoutes(fastify: FastifyInstance) {
   /**
    * GET /api/setup/status
    * 公开端点：查询系统初始化状态
+   * 限流：同 IP 60 次/分钟
    */
-  fastify.get('/api/setup/status', async () => {
+  fastify.get('/api/setup/status', async (request: FastifyRequest) => {
+    guardRateLimit(`setup-status:${request.ip}`, SETUP_STATUS_RATE_LIMIT_PER_MINUTE, 60_000)
     return getSetupStatus()
   })
 
