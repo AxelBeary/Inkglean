@@ -24,6 +24,7 @@
       item-key="id"
       handle=".style-drag-handle"
       ghost-class="ghost"
+      :disabled="bringToFrontInFlight"
       class="style-grid"
       @end="onStyleDragEnd"
     >
@@ -197,10 +198,12 @@ async function bringToFront(style: ManagerStyleRow): Promise<boolean> {
   try {
     const [moved] = styles.value.splice(idx, 1)
     styles.value.unshift(moved)
-    for (let i = 0; i < styles.value.length; i++) {
-      if (styles.value[i].sort_order !== i) {
-        await artistApi.updateArtStyle(styles.value[i].id, { sort_order: i })
-        styles.value[i].sort_order = i
+    const snapshot = styles.value.map(s => ({ id: s.id, sort_order: s.sort_order }))
+    for (let i = 0; i < snapshot.length; i++) {
+      if (snapshot[i].sort_order !== i) {
+        await artistApi.updateArtStyle(snapshot[i].id, { sort_order: i })
+        const cur = styles.value.find(s => s.id === snapshot[i].id)
+        if (cur) cur.sort_order = i
       }
     }
     return true
@@ -237,7 +240,7 @@ const reordering = computed(() => bringToFrontInFlight.value || styleSaveInFligh
 
 /** 画风卡片拖拽/键盘结束 — 逐条 PUT sort_order（后端无批量 reorder 端点），连续调序以最后一次为准 */
 async function onStyleDragEnd() {
-  if (bringToFrontInFlight.value) return
+  if (bringToFrontInFlight.value) { await load(); return }
   if (styleSaveInFlight.value) {
     styleSavePending = true
     return
@@ -276,7 +279,7 @@ async function moveStyle(style: ManagerStyleRow, dir: -1 | 1) {
 
 /** 尺寸行拖拽/键盘结束 — 逐条 PUT sort_order，按画风维度串行合并连续调序 */
 async function onSizeDragEnd(style: ManagerStyleRow) {
-  if (bringToFrontInFlight.value) return
+  // style_sizes 与 art_styles 相互独立，bringToFront 在途时不得静默丢弃尺寸排序保存
   const styleId = style.id
   if (sizeSaveInFlight.has(styleId)) {
     sizeSavePending.add(styleId)

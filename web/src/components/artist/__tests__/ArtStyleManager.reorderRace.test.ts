@@ -60,6 +60,7 @@ vi.mock('../../../api/index.js', () => ({
 
 import ArtStyleManager from '../ArtStyleManager.vue'
 import StyleCard from '../style-manage/StyleCard.vue'
+import SortableList from '../../common/SortableList.vue'
 
 interface FakeDb {
   styles: Array<{ id: number; name: string; sort_order: number; is_active: number; sizes: Array<{ id: number; name: string; base_price: number; sort_order: number }>; addons: [] }>
@@ -231,5 +232,97 @@ describe('ArtStyleManager + StyleCard 连续排序竞态（REQ-046 W2）', () =>
     ])
     expect(h.msgError).not.toHaveBeenCalled()
     expect(h.msgSuccess).toHaveBeenCalledTimes(1)
+  })
+
+  it('bringToFront 在途期间禁用画风 SortableList，并按快照写完后恢复可用', async () => {
+    h.getProfile.mockReset().mockResolvedValue({ multi_style_enabled: 0 })
+    const firstWrite = createDeferred()
+    let callCount = 0
+    h.updateArtStyle.mockImplementation(async (styleId: number, patch: { sort_order: number }) => {
+      callCount += 1
+      if (callCount === 1) await firstWrite.promise
+      const style = db.styles.find((s) => s.id === styleId)
+      if (style) style.sort_order = patch.sort_order
+      return {}
+    })
+
+    const wrapper = mountRealManager()
+    await flushPromises()
+
+    const styleList = wrapper.findAllComponents(SortableList).find((c) => c.classes().includes('style-grid'))
+    expect(styleList).toBeDefined()
+    const isStyleListDisabled = () => (styleList!.props() as { disabled?: boolean }).disabled
+    expect(isStyleListDisabled()).toBe(false)
+
+    const secondCard = wrapper.findAllComponents(StyleCard).find((c) => c.props('style').id === 2)!
+    const setDefaultBtn = secondCard.findAll('button').find((b) => b.text().trim() === 'styleManage.setAsDefault')
+    expect(setDefaultBtn).toBeDefined()
+
+    await setDefaultBtn!.trigger('click')
+    expect(h.updateArtStyle).toHaveBeenCalledTimes(1)
+    expect(isStyleListDisabled()).toBe(true)
+
+    firstWrite.resolve()
+    await flushPromises()
+
+    expect(isStyleListDisabled()).toBe(false)
+    const finalDbOrder = [...db.styles]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((s) => ({ id: s.id, sort_order: s.sort_order }))
+    expect(finalDbOrder).toEqual([
+      { id: 2, sort_order: 0 },
+      { id: 1, sort_order: 1 },
+      { id: 3, sort_order: 2 }
+    ])
+    expect(h.msgError).not.toHaveBeenCalled()
+  })
+
+  it('bringToFront 在途期间调整默认画风尺寸顺序不被静默丢弃，UI 与 DB 均落新顺序', async () => {
+    h.getProfile.mockReset().mockResolvedValue({ multi_style_enabled: 0 })
+    db.styles[1].sizes = [
+      { id: 21, name: '水彩头像', base_price: 120, sort_order: 0 },
+      { id: 22, name: '水彩半身', base_price: 220, sort_order: 1 },
+      { id: 23, name: '水彩全身', base_price: 320, sort_order: 2 }
+    ]
+    const artStyleWrite = createDeferred()
+    let artStyleCalls = 0
+    h.updateArtStyle.mockImplementation(async (styleId: number, patch: { sort_order: number }) => {
+      artStyleCalls += 1
+      if (artStyleCalls === 1) await artStyleWrite.promise
+      const style = db.styles.find((s) => s.id === styleId)
+      if (style) style.sort_order = patch.sort_order
+      return {}
+    })
+    h.updateStyleSize.mockImplementation(async (styleId: number, sizeId: number, patch: { sort_order: number }) => {
+      const style = db.styles.find((s) => s.id === styleId)
+      const size = style?.sizes.find((sz) => sz.id === sizeId)
+      if (size) size.sort_order = patch.sort_order
+      return {}
+    })
+
+    const wrapper = mountRealManager()
+    await flushPromises()
+
+    // 触发画风 #2 设为默认（bringToFront 置顶后 #2 成为新的未锁定默认画风，首个 art_styles PUT 挂起）
+    const secondCard = wrapper.findAllComponents(StyleCard).find((c) => c.props('style').id === 2)!
+    const setDefaultBtn = secondCard.findAll('button').find((b) => b.text().trim() === 'styleManage.setAsDefault')
+    expect(setDefaultBtn).toBeDefined()
+    await setDefaultBtn!.trigger('click')
+    expect(h.updateArtStyle).toHaveBeenCalledTimes(1)
+
+    const promotedCard = wrapper.findAllComponents(StyleCard).find((c) => c.props('style').id === 2)!
+    expect(promotedCard.props('locked')).toBe(false)
+    await promotedCard.findAll('.size-drag-handle')[0].trigger('keydown.down')
+
+    artStyleWrite.resolve()
+    await flushPromises()
+
+    expect(h.updateStyleSize).toHaveBeenCalled()
+    expect(promotedCard.findAll('.size-row-name').map((n) => n.text())).toEqual(['水彩半身', '水彩头像', '水彩全身'])
+    const finalDbSizes = [...db.styles.find((s) => s.id === 2)!.sizes]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((sz) => sz.name)
+    expect(finalDbSizes).toEqual(['水彩半身', '水彩头像', '水彩全身'])
+    expect(h.msgError).not.toHaveBeenCalled()
   })
 })
