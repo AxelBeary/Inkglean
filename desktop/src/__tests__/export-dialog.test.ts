@@ -18,7 +18,7 @@ vi.mock('../bridge', () => ({
 }))
 
 import { runExport } from '../tools/exportData'
-import { exportSaveB64, saveFile, checkpointWalForBackup } from '../bridge'
+import { exportSaveB64, saveFile, checkpointWalForBackup, fileSizes } from '../bridge'
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -68,5 +68,28 @@ describe('runExport 桌面路径 · S5B dialog 命令', () => {
     expect(r.ok).toBe(false)
     expect(r.path).toBe('cancelled')
     expect(saveFile).not.toHaveBeenCalled()
+  })
+
+  it('准确回传 zeroSizeFiles：全部大于 0 时为 0，存在未确认/丢失 0 大小时如实计数', async () => {
+    const files = [
+      { id: 1, order_id: 1, file_name: 'a.psd', file_path: 'D:\\art\\a.psd', added_at: '' },
+      { id: 2, order_id: 1, file_name: 'b.clip', file_path: 'D:\\art\\b.clip', added_at: '' }
+    ]
+    vi.mocked(fileSizes).mockResolvedValueOnce([1024, 2048])
+    const allGood = await runExport(files, [])
+    expect(allGood.ok).toBe(true)
+    expect(allGood.zeroSizeFiles).toBe(0)
+
+    vi.mocked(fileSizes).mockResolvedValueOnce([0, 2048])
+    const partialZero = await runExport(files, [])
+    expect(partialZero.ok).toBe(true)
+    expect(partialZero.zeroSizeFiles).toBe(1)
+
+    vi.mocked(fileSizes).mockResolvedValueOnce([0, 0])
+    vi.mocked(exportSaveB64).mockResolvedValueOnce({ savedPath: null })
+    const cancelledZero = await runExport(files, [])
+    expect(cancelledZero.ok).toBe(false)
+    expect(cancelledZero.path).toBe('cancelled')
+    expect(cancelledZero.zeroSizeFiles).toBe(2)
   })
 })

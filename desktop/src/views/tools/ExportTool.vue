@@ -3,7 +3,7 @@
 // 导出纯手动一键（数据包＝库+设置+文件清单）；导入＝替换策略（不合并），
 // 有本地数据时先自动备份再替换（冲突强提醒口径），工程文件关联复用 F1 重新指路；
 // 波16 补工时明细 CSV（F8 输出件「导出含工时列」）。
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { notifyLocalLedgerUpdated, useLocalLedgerStore } from '../../stores/localLedger'
 import { useLocalFilesStore } from '../../stores/localFiles'
@@ -11,6 +11,7 @@ import { useLocalProfileStore } from '../../stores/localProfile'
 import { useLocalTemplatesStore } from '../../stores/localTemplates'
 import { useAutoTimeStore } from '../../stores/autoTime'
 import { useImageCacheStore } from '../../stores/imageCache'
+import { useAuthStore } from '../../stores/auth'
 import { runExport } from '../../tools/exportData'
 import { hasLocalData, parseBackup, pickAndReadBackup, preferenceConflicts, runImport } from '../../tools/importData'
 import { buildWorklogCsv } from '../../tools/worklogCsv'
@@ -22,6 +23,7 @@ import { openLocalDb } from '../../bridge/db'
 
 const router = useRouter()
 const toast = useToolToast()
+const auth = useAuthStore()
 const ledger = useLocalLedgerStore()
 const filesStore = useLocalFilesStore()
 const profile = useLocalProfileStore()
@@ -30,10 +32,23 @@ const autoTime = useAutoTimeStore()
 const imageCache = useImageCacheStore()
 
 const busy = ref(false)
+const isCloudMode = computed(() => auth.mode === 'cloud')
+const allFiles = computed(() => Object.values(filesStore.files).flat())
+const unconfirmedCount = computed(() =>
+  !filesStore.loaded || filesStore.unavailable
+    ? 0
+    : allFiles.value.filter(f => filesStore.availability[f.id] == null).length
+)
+const missingCount = computed(() =>
+  !filesStore.loaded || filesStore.unavailable
+    ? 0
+    : allFiles.value.filter(f => filesStore.availability[f.id] === false).length
+)
 
 onMounted(async () => {
   if (!ledger.loaded) await ledger.loadAll()
   if (!filesStore.loaded) await filesStore.loadAll()
+  else if (!filesStore.unavailable && allFiles.value.length > 0) await filesStore.checkAvailability(allFiles.value)
   if (!profile.loaded) await profile.load()
   if (!templates.loaded) await templates.loadAll()
 })
@@ -44,9 +59,13 @@ async function doExport() {
   if (busy.value || !isDesktop()) return
   busy.value = true
   try {
-    const allFiles = Object.values(filesStore.files).flat()
-    const r = await runExport(allFiles, ledger.orders)
-    if (r.ok) toast.show(`已导出（${r.counts.orders} 笔账 · ${r.counts.files} 个文件关联）`)
+    const r = await runExport(allFiles.value, ledger.orders)
+    if (r.ok) {
+      const zeroHint = r.zeroSizeFiles > 0
+        ? `，${r.zeroSizeFiles} 个文件大小记为 0`
+        : ''
+      toast.show(`已导出（${r.counts.orders} 笔账 · ${r.counts.files} 个文件关联${zeroHint}）`)
+    }
     else if (r.path === 'cancelled') { /* 用户收手，不提示 */ }
     else toast.show('导出失败，请重试', 'err')
   } catch {
@@ -204,7 +223,7 @@ async function doImport() {
           </div>
           <div class="exp-row">
             <span class="k">文件清单</span>
-            <span class="v">{{ Object.values(filesStore.files).flat().length }} 个工程文件的路径与所属委托（本体不打包）</span>
+            <span class="v">{{ allFiles.length }} 个工程文件的路径与所属委托（本体不打包）</span>
           </div>
           <div class="exp-row">
             <span class="k">本地设置</span>
@@ -214,6 +233,25 @@ async function doImport() {
             <span class="k">不包含</span>
             <span class="v dim">平台缓存图片（登录重新拉）· 工程文件本体（自行搬运最快）</span>
           </div>
+        </div>
+
+        <div v-if="unconfirmedCount > 0 || missingCount > 0" class="exp-warn" role="note" data-testid="exp-file-warn">
+          <p class="exp-warn-text">
+            <template v-if="unconfirmedCount > 0">
+              <template v-if="isCloudMode">
+                有 {{ unconfirmedCount }} 个工程文件在重启后尚未重新确认路径，位于拾绘目录外的文件导出清单大小可能记为 0；当前为云端模式，如需记录准确大小，请先切回本地模式并在首页「本地记账」里重新确认路径后再导出。
+              </template>
+              <template v-else>
+                有 {{ unconfirmedCount }} 个工程文件在重启后尚未重新确认路径，位于拾绘目录外的文件导出清单大小可能记为 0；如需记录准确大小，请先回首页在「本地记账」里重新确认路径后再导出。
+              </template>
+            </template>
+            <template v-if="missingCount > 0">
+              {{ unconfirmedCount > 0 ? '另有 ' : '有 ' }}{{ missingCount }} 个关联文件已找不到，导出清单中大小也将记为 0。
+            </template>
+          </p>
+          <button v-if="!isCloudMode" type="button" class="exp-warn-link" data-testid="exp-go-home-btn" @click="goHome">
+            回首页确认路径
+          </button>
         </div>
 
         <button type="button" class="ok" :disabled="busy" @click="doExport">
@@ -274,6 +312,19 @@ async function doImport() {
 .exp-row .k { flex: none; width: 84px; font-size: 12.5px; color: var(--ink3); }
 .exp-row .v { font-size: 12.5px; color: var(--ink2); }
 .exp-row .v.dim { color: var(--ink4); }
+
+.exp-warn {
+  display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap;
+  margin: 0 0 16px; padding: 8px 12px;
+  background: var(--th-t); border: 1px solid var(--th); border-radius: var(--r-s-hand);
+}
+.exp-warn-text { margin: 0; flex: 1; min-width: 0; font-size: calc(var(--font-scale, 1) * 12px); line-height: 1.5; color: var(--th); }
+.exp-warn-link {
+  flex: none; font-size: calc(var(--font-scale, 1) * 12px); font-weight: 500; color: var(--th); padding: 4px 8px;
+  background: transparent; border: 1px solid var(--th); border-radius: var(--r-s-hand);
+  transition: background var(--dur-fast), color var(--dur-fast);
+}
+.exp-warn-link:hover { background: var(--th); color: var(--card); }
 
 .ok {
   font-size: 13px; color: var(--hq-d); font-weight: 500; padding: 8px 22px;

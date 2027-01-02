@@ -40,6 +40,8 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
   const availability = ref<Record<number, boolean | null>>({})
   const loaded = ref(false)
   const unavailable = ref(false)
+  let availabilitySeq = 0
+  const latestAvailabilitySeq = new Map<number, number>()
 
   /** 全量载入 + 存在性校验（丢失提醒口径：面板打开即查一次） */
   async function loadAll(): Promise<void> {
@@ -57,6 +59,7 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
       }
       files.value = grouped
       availability.value = {}
+      latestAvailabilitySeq.clear()
       unavailable.value = false
       await checkAvailability(all)
     } catch {
@@ -67,9 +70,20 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
   }
 
   async function checkAvailability(rows: Pick<LocalFile, 'id' | 'file_path'>[]): Promise<void> {
+    if (!rows.length) return
+    const seq = ++availabilitySeq
+    for (const f of rows) latestAvailabilitySeq.set(f.id, seq)
     let states: (boolean | null)[] = []
     try { states = await checkFiles(rows.map(f => f.file_path)) } catch { /* 需要重新确认 */ }
-    rows.forEach((f, i) => { availability.value[f.id] = states[i] ?? null })
+    const currentPathById = new Map<number, string>()
+    for (const list of Object.values(files.value)) {
+      for (const item of list) currentPathById.set(item.id, item.file_path)
+    }
+    rows.forEach((f, i) => {
+      if (latestAvailabilitySeq.get(f.id) !== seq) return
+      if (currentPathById.has(f.id) && currentPathById.get(f.id) !== f.file_path) return
+      availability.value[f.id] = states[i] ?? null
+    })
   }
 
   /** 挂文件（路径来自系统多选对话框）；重复路径不重复挂 */
@@ -123,6 +137,8 @@ export const useLocalFilesStore = defineStore('desktop-local-files', () => {
         next[Number(oid)] = list.filter(f => f.id !== id)
       }
       files.value = next
+      latestAvailabilitySeq.set(id, ++availabilitySeq)
+      delete availability.value[id]
     } catch {
       // 写失败：界面态不动，下次重开自愈
     }
