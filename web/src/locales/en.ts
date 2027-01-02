@@ -3296,6 +3296,12 @@ loadRetry: 'Try again', networkError: 'Network error, please try again later', g
       revokedSuccess: 'Admin role revoked and recorded in audit log',
       loadFailed: 'Failed to load admin roles',
       saveFailed: 'Failed to save role changes',
+      accountStatus: {
+        banned: 'Banned',
+        deleted: 'Removed'
+      },
+      inactiveEditHint: 'Account status: {status}. Role editing is disabled; only historical access revocation is available.',
+      inactiveEditDisabledTitle: 'Deactivated accounts cannot be edited; restore the account or revoke access instead',
       roleNames: {
         owner: 'Site owner',
         sysadmin: 'Sysadmin',

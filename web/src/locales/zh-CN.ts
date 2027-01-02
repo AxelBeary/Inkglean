@@ -3314,6 +3314,12 @@ loadRetry: '再试一次', networkError: '网络错误，请稍后重试', globa
       revokedSuccess: '管理员权限已撤销并记入留痕',
       loadFailed: '角色列表加载失败',
       saveFailed: '角色保存失败',
+      accountStatus: {
+        banned: '已封禁',
+        deleted: '已移除'
+      },
+      inactiveEditHint: '该账号{status}，无法调整角色权限，仅可撤销历史授权。',
+      inactiveEditDisabledTitle: '停用账号不可编辑角色，请先恢复账号或直接撤销权限',
       roleNames: {
         owner: '站点所有者',
         sysadmin: '系统管理员',

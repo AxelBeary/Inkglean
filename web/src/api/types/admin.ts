@@ -212,6 +212,7 @@ export interface AdminRoleMember {
   subdomain: string
   role: import('./auth').AdminRole
   isSiteOwner: boolean
+  accountStatus?: 'deleted' | 'banned'
   privacy: import('./auth').AdminPrivacyScopes
   note: string | null
   grantedBy: number | null

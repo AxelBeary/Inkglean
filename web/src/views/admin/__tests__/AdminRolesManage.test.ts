@@ -213,4 +213,69 @@ describe('REQ-045 Wave 8 (T16): AdminRolesManage 与前端 RBAC 权限过滤', (
     expect(store.adminRole).toBeNull()
     expect(store.isSiteOwner).toBe(false)
   })
+
+  it.each([
+    ['banned', zhCN.admin.roles.accountStatus.banned],
+    ['deleted', zhCN.admin.roles.accountStatus.deleted]
+  ] as const)('停用账号（%s）显示状态徽章与说明、禁用编辑但保留撤销', async (accountStatus, statusLabel) => {
+    const inactiveMember = {
+      ...SNAPSHOT.members[0],
+      artistId: 22,
+      name: '停用客服',
+      accountStatus
+    }
+    const inactiveSnapshot: AdminRolesSnapshot = {
+      ...SNAPSHOT,
+      members: [inactiveMember]
+    }
+    h.getRoles.mockResolvedValueOnce(inactiveSnapshot)
+    h.revokeRole.mockResolvedValueOnce({ snapshot: { ...SNAPSHOT, members: [] } })
+
+    const w = mount(AdminRolesManage, {
+      global: { plugins: [i18n], stubs }
+    })
+    await flushPromises()
+
+    const card = w.get('[data-member-id="22"]')
+    expect(card.classes()).toContain('arm-member-card--inactive')
+    expect(card.get(`[data-account-status="${accountStatus}"]`).text()).toBe(statusLabel)
+    expect(card.get('.arm-inactive-hint').text()).toBe(
+      zhCN.admin.roles.inactiveEditHint.replace('{status}', statusLabel)
+    )
+
+    const editBtn = card.get('[data-testid="arm-edit-btn"]')
+    expect(editBtn.attributes('disabled')).toBeDefined()
+    expect(editBtn.attributes('title')).toBe(zhCN.admin.roles.inactiveEditDisabledTitle)
+    await editBtn.trigger('click')
+    await flushPromises()
+    expect(w.find('.dialog-stub').exists()).toBe(false)
+    expect(h.upsertRole).not.toHaveBeenCalled()
+
+    const revokeBtn = card.get('[data-testid="arm-revoke-btn"]')
+    expect(revokeBtn.attributes('disabled')).toBeUndefined()
+    await revokeBtn.trigger('click')
+    await flushPromises()
+    expect(h.confirm).toHaveBeenCalledTimes(1)
+    expect(h.revokeRole).toHaveBeenCalledWith(22)
+    expect(h.msgSuccess).toHaveBeenCalledWith(zhCN.admin.roles.revokedSuccess)
+    w.unmount()
+  })
+
+  it('正常在册成员保持编辑按钮可用并可打开编辑弹窗', async () => {
+    const w = mount(AdminRolesManage, {
+      global: { plugins: [i18n], stubs }
+    })
+    await flushPromises()
+
+    const card = w.get('[data-member-id="2"]')
+    expect(card.find('[data-account-status]').exists()).toBe(false)
+    expect(card.find('.arm-inactive-hint').exists()).toBe(false)
+
+    const editBtn = card.get('[data-testid="arm-edit-btn"]')
+    expect(editBtn.attributes('disabled')).toBeUndefined()
+    await editBtn.trigger('click')
+    await flushPromises()
+    expect(w.find('.dialog-stub').exists()).toBe(true)
+    w.unmount()
+  })
 })

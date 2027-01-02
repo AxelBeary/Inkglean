@@ -80,6 +80,8 @@ export interface ExportResult {
   /** 保存成功时为落盘路径；取消为 'cancelled'；失败为 '' */
   path: string
   counts: { orders: number; files: number }
+  /** manifest 中大小记为 0 的文件数（含重启后未重新确认的外部工程或已丢失文件） */
+  zeroSizeFiles: number
 }
 
 /** 快照自足性断言（纯函数可测，审计 #22 条目 1）：
@@ -94,16 +96,17 @@ export function assertBackupSnapshotSelfContained(walBytesAfterCheckpoint: numbe
   }
 }
 
-/** 打数据包（波10 抽出）：返回 zip Blob，供导出（对话框）与导入前自动备份（静默）共用。
- *  波2 DSK-02：库文件改走 readBackupB64（100MB 通道）——本地库含头像 base64 可超 5MB，
- *  旧的 readFileB64（5MB 上限，本为头像单件设）撑大后导出/备份双双失效。 */
-export async function buildBackupBlob(files: LocalFile[], orders: LocalOrder[]): Promise<Blob> {
+async function buildBackupPackage(
+  files: LocalFile[],
+  orders: LocalOrder[]
+): Promise<{ blob: Blob; zeroSizeFiles: number }> {
   const dbPath = await localDbPath()
   // 审计 #22 条目 1：读文件前先做 WAL checkpoint，并校验边车确已归零
   assertBackupSnapshotSelfContained(await checkpointWalForBackup())
   const dbB64 = await readBackupB64(dbPath)
   const sizes = await fileSizes(files.map(f => f.file_path))
   const manifest = buildManifest(files, orders, sizes)
+  const zeroSizeFiles = manifest.reduce((n, item) => n + (item.size > 0 ? 0 : 1), 0)
 
   const { BlobWriter, TextReader, Uint8ArrayReader, ZipWriter } = await import('@zip.js/zip.js/lib/zip-core-native.js')
   const writer = new ZipWriter(new BlobWriter('application/zip'), { useWebWorkers: false })
@@ -116,7 +119,15 @@ export async function buildBackupBlob(files: LocalFile[], orders: LocalOrder[]):
     exportedAt: new Date().toISOString(),
     note: '数据包含本地数据库/设置/文件清单；工程文件本体不在包内（清单内是路径）；平台缓存图片不含（登录重新拉）'
   }, null, 2)), { level: 0 })
-  return await writer.close()
+  return { blob: await writer.close(), zeroSizeFiles }
+}
+
+/** 打数据包（波10 抽出）：返回 zip Blob，供导出（对话框）与导入前自动备份（静默）共用。
+ *  波2 DSK-02：库文件改走 readBackupB64（100MB 通道）——本地库含头像 base64 可超 5MB，
+ *  旧的 readFileB64（5MB 上限，本为头像单件设）撑大后导出/备份双双失效。 */
+export async function buildBackupBlob(files: LocalFile[], orders: LocalOrder[]): Promise<Blob> {
+  const { blob } = await buildBackupPackage(files, orders)
+  return blob
 }
 
 /** 备份包文件名：拾绘备份-YYYYMMDD.zip（导出对话框默认名；用户经系统对话框确认落点，可改名） */
@@ -139,12 +150,12 @@ export function importBackupFileName(now = new Date()): string {
  *  落点由用户在 OS 对话框选定、不回传渲染层入参——自选目录（如 D:\拾绘导出）恢复可用，
  *  且渲染层被攻破也伪造不了「用户已选」。失败口径：抛由页面接住落 toast */
 export async function runExport(files: LocalFile[], orders: LocalOrder[]): Promise<ExportResult> {
-  if (!isDesktop()) return { ok: false, path: '', counts: { orders: 0, files: 0 } }
+  if (!isDesktop()) return { ok: false, path: '', counts: { orders: 0, files: 0 }, zeroSizeFiles: 0 }
 
-  const blob = await buildBackupBlob(files, orders)
+  const { blob, zeroSizeFiles } = await buildBackupPackage(files, orders)
   const counts = { orders: orders.length, files: files.length }
 
   const { savedPath } = await exportSaveB64(backupFileName(), new Uint8Array(await blob.arrayBuffer()))
-  if (!savedPath) return { ok: false, path: 'cancelled', counts }
-  return { ok: true, path: savedPath, counts }
+  if (!savedPath) return { ok: false, path: 'cancelled', counts, zeroSizeFiles }
+  return { ok: true, path: savedPath, counts, zeroSizeFiles }
 }

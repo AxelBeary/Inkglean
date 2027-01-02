@@ -76,6 +76,7 @@
             v-for="member in members"
             :key="member.artistId"
             class="arm-member-card"
+            :class="{ 'arm-member-card--inactive': Boolean(member.accountStatus) }"
             :data-member-id="member.artistId"
           >
             <div class="arm-member-main">
@@ -83,7 +84,17 @@
                 <span class="arm-member-name">{{ member.name }}</span>
                 <span class="arm-member-sub">/{{ member.subdomain }}</span>
                 <span class="arm-badge">{{ $t(`admin.roles.roleNames.${member.role}`) }}</span>
+                <span
+                  v-if="member.accountStatus"
+                  class="arm-badge arm-badge--inactive"
+                  :data-account-status="member.accountStatus"
+                >
+                  {{ $t(`admin.roles.accountStatus.${member.accountStatus}`) }}
+                </span>
               </div>
+              <p v-if="member.accountStatus" class="arm-inactive-hint" role="note">
+                {{ $t('admin.roles.inactiveEditHint', { status: $t(`admin.roles.accountStatus.${member.accountStatus}`) }) }}
+              </p>
               <p v-if="member.note" class="arm-member-meta">{{ member.note }}</p>
               <div class="arm-privacy-chips">
                 <span class="arm-chip" :class="{ 'arm-chip--on': member.privacy.privateOrders }">
@@ -98,8 +109,22 @@
               </div>
             </div>
             <div class="arm-member-actions">
-              <el-button size="small" @click="openEditDialog(member)">{{ $t('common.edit') }}</el-button>
-              <el-button size="small" type="danger" plain @click="confirmRevoke(member)">
+              <el-button
+                size="small"
+                data-testid="arm-edit-btn"
+                :disabled="Boolean(member.accountStatus)"
+                :title="member.accountStatus ? $t('admin.roles.inactiveEditDisabledTitle') : undefined"
+                @click="openEditDialog(member)"
+              >
+                {{ $t('common.edit') }}
+              </el-button>
+              <el-button
+                size="small"
+                type="danger"
+                plain
+                data-testid="arm-revoke-btn"
+                @click="confirmRevoke(member)"
+              >
                 {{ $t('admin.roles.revoke') }}
               </el-button>
             </div>
@@ -283,7 +308,7 @@ function openGrantDialog() {
 }
 
 function openEditDialog(member: AdminRoleMember) {
-  if (member.role === 'owner') return
+  if (member.role === 'owner' || member.accountStatus) return
   editingMember.value = member
   form.artistId = member.artistId
   form.role = member.role
@@ -317,7 +342,7 @@ async function onReauthVerified() {
 }
 
 async function submitRole() {
-  if (!form.artistId || saving.value) return
+  if (!form.artistId || saving.value || editingMember.value?.accountStatus) return
   const targetId = form.artistId
   const payload = {
     role: form.role,
@@ -504,6 +529,24 @@ onMounted(() => {
 .arm-member-card--owner {
   border-color: var(--hq);
   background: var(--paper2);
+}
+
+.arm-member-card--inactive {
+  border-style: dashed;
+  background: var(--paper2);
+}
+
+.arm-badge--inactive {
+  border-color: var(--zs);
+  color: var(--zs);
+  background: var(--paper2);
+}
+
+.arm-inactive-hint {
+  margin: 0;
+  font-size: calc(var(--font-scale, 1) * 12px);
+  color: var(--zs);
+  line-height: 1.5;
 }
 
 .arm-member-main {
