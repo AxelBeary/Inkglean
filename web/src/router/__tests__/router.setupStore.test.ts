@@ -78,6 +78,21 @@ describe('WEB-09: 路由守卫回写 setup store', () => {
       expect(router.currentRoute.value.name).toBe('SetupWizard')
     }
   )
+
+  it('429 RATE_LIMITED 时不缓存已初始化、不锁死已安装站点，窗口恢复后仍会跳向导', async () => {
+    const probe = vi.fn()
+      .mockResolvedValueOnce(Response.json({ code: 'RATE_LIMITED', error: 'too many requests' }, { status: 429 }))
+      .mockResolvedValueOnce(Response.json({ initialized: false, tokenRequired: true }))
+    vi.stubGlobal('fetch', probe)
+
+    await router.push({ path: '/artists', query: { from: 'rate-limit' } })
+    expect(window.localStorage.getItem('setup_initialized')).toBeNull()
+    expect(router.currentRoute.value.path).toBe('/artists')
+
+    await router.push({ path: '/', query: { retry: '1' } })
+    expect(probe).toHaveBeenCalledTimes(2)
+    expect(router.currentRoute.value.name).toBe('SetupWizard')
+  }, 20000)
 })
 
 // issue #52-6：守卫的 setup 状态探测原先是裸 fetch——无超时（服务端不响应则切页永久挂起）、
