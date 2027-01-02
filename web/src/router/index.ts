@@ -259,6 +259,10 @@ function probeSetupStatus(timeoutMs = DEFAULT_TIMEOUT_MS): Promise<SetupStatusPr
     try {
       const res = await fetch('/api/setup/status', { signal: controller.signal })
       if (!res.ok) {
+        // 含 429 RATE_LIMITED 在内的非 503 响应一律返回 unknown（不写缓存、放行导航）：
+        // 若在 429 上 fail-closed，共享 IP 限流会把已初始化生产站的访客自我拒绝服务；
+        // 未初始化生产站仍由 server/src/app.ts 对所有非 setup /api/* 强制返回 503 SETUP_REQUIRED，
+        // 并由 http.ts 拦截跳转 SetupWizard。窗口到期后下次导航会重新探测。
         if (res.status !== 503) return { kind: 'unknown' }
         // a3: 服务端重置后（503 SETUP_REQUIRED）清陈旧缓存并跳开箱向导，与 api 拦截器行为对齐
         try {
