@@ -40,6 +40,7 @@ vi.mock('../bridge/db', () => ({
 }))
 
 import ExportTool from '../views/tools/ExportTool.vue'
+import { useAuthStore } from '../stores/auth'
 import { useLocalFilesStore } from '../stores/localFiles'
 import { useLocalLedgerStore } from '../stores/localLedger'
 import { useLocalProfileStore } from '../stores/localProfile'
@@ -52,9 +53,23 @@ async function flush() {
   }
 }
 
-function mountTool() {
+function deferred<T>() {
+  let resolve!: (value: T) => void
+  const promise = new Promise<T>(r => { resolve = r })
+  return { promise, resolve }
+}
+
+function mountTool(options?: { cloudMode?: boolean }) {
   const pinia = createPinia()
   setActivePinia(pinia)
+  const auth = useAuthStore()
+  if (options?.cloudMode) {
+    auth.token = 'cloud-token'
+    auth.localMode = false
+  } else {
+    auth.token = null
+    auth.localMode = true
+  }
   const ledger = useLocalLedgerStore()
   ledger.loaded = true
   ledger.orders = []
@@ -114,6 +129,20 @@ describe('ExportTool 外部工程 0 大小提醒与确认引导', () => {
     }
   })
 
+  it('云端模式下隐藏回首页按钮并提示先切回本地模式', async () => {
+    h.checkFiles.mockResolvedValueOnce([null, true])
+    const ctx = mountTool({ cloudMode: true })
+    await ctx.mount()
+    try {
+      const warn = ctx.root.querySelector('[data-testid="exp-file-warn"]')
+      expect(warn).not.toBeNull()
+      expect(warn!.textContent).toContain('切回本地模式')
+      expect(ctx.root.querySelector('[data-testid="exp-go-home-btn"]')).toBeNull()
+    } finally {
+      ctx.unmount()
+    }
+  })
+
   it('存在已丢失文件时显示丢失文件的 0 大小提醒', async () => {
     h.checkFiles.mockResolvedValueOnce([false, true])
     const ctx = mountTool()
@@ -161,5 +190,42 @@ describe('ExportTool 外部工程 0 大小提醒与确认引导', () => {
     } finally {
       ctx.unmount()
     }
+  })
+
+  it('checkAvailability 乱序返回或路径已变更时不会用旧结果覆盖新状态', async () => {
+    const pinia = createPinia()
+    setActivePinia(pinia)
+    const filesStore = useLocalFilesStore()
+    filesStore.files = {
+      1: [{ id: 101, order_id: 1, file_name: 'a.clip', file_path: 'D:\\ext\\old.clip', added_at: '' }]
+    }
+
+    const older = deferred<(boolean | null)[]>()
+    const newer = deferred<(boolean | null)[]>()
+    h.checkFiles
+      .mockReturnValueOnce(older.promise)
+      .mockReturnValueOnce(newer.promise)
+
+    const pOld = filesStore.checkAvailability([{ id: 101, file_path: 'D:\\ext\\old.clip' }])
+    const pNew = filesStore.checkAvailability([{ id: 101, file_path: 'D:\\ext\\old.clip' }])
+
+    newer.resolve([true])
+    await pNew
+    expect(filesStore.availability[101]).toBe(true)
+
+    older.resolve([null])
+    await pOld
+    expect(filesStore.availability[101]).toBe(true)
+
+    // 路径已重指后，旧路径检查返回不得覆盖当前状态
+    const stalePath = deferred<(boolean | null)[]>()
+    h.checkFiles.mockReturnValueOnce(stalePath.promise)
+    const pPath = filesStore.checkAvailability([{ id: 101, file_path: 'D:\\ext\\old.clip' }])
+    filesStore.files = {
+      1: [{ id: 101, order_id: 1, file_name: 'new.clip', file_path: 'D:\\ext\\new.clip', added_at: '' }]
+    }
+    stalePath.resolve([false])
+    await pPath
+    expect(filesStore.availability[101]).toBe(true)
   })
 })

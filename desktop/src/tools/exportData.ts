@@ -122,7 +122,8 @@ async function buildBackupPackage(
   return { blob: await writer.close(), zeroSizeFiles }
 }
 
-/** 打数据包（波10 抽出）：返回 zip Blob，供导出（对话框）与导入前自动备份（静默）共用。
+/** 打数据包（波10 抽出）：返回 zip Blob，供导入前静默自动备份使用；
+ *  对话框导出走 `buildBackupPackage`（额外回传 zeroSizeFiles 计数）。
  *  波2 DSK-02：库文件改走 readBackupB64（100MB 通道）——本地库含头像 base64 可超 5MB，
  *  旧的 readFileB64（5MB 上限，本为头像单件设）撑大后导出/备份双双失效。 */
 export async function buildBackupBlob(files: LocalFile[], orders: LocalOrder[]): Promise<Blob> {

@@ -11,6 +11,7 @@ import { useLocalProfileStore } from '../../stores/localProfile'
 import { useLocalTemplatesStore } from '../../stores/localTemplates'
 import { useAutoTimeStore } from '../../stores/autoTime'
 import { useImageCacheStore } from '../../stores/imageCache'
+import { useAuthStore } from '../../stores/auth'
 import { runExport } from '../../tools/exportData'
 import { hasLocalData, parseBackup, pickAndReadBackup, preferenceConflicts, runImport } from '../../tools/importData'
 import { buildWorklogCsv } from '../../tools/worklogCsv'
@@ -22,6 +23,7 @@ import { openLocalDb } from '../../bridge/db'
 
 const router = useRouter()
 const toast = useToolToast()
+const auth = useAuthStore()
 const ledger = useLocalLedgerStore()
 const filesStore = useLocalFilesStore()
 const profile = useLocalProfileStore()
@@ -30,6 +32,7 @@ const autoTime = useAutoTimeStore()
 const imageCache = useImageCacheStore()
 
 const busy = ref(false)
+const isCloudMode = computed(() => auth.mode === 'cloud')
 const allFiles = computed(() => Object.values(filesStore.files).flat())
 const unconfirmedCount = computed(() =>
   !filesStore.loaded || filesStore.unavailable
@@ -235,13 +238,18 @@ async function doImport() {
         <div v-if="unconfirmedCount > 0 || missingCount > 0" class="exp-warn" role="note" data-testid="exp-file-warn">
           <p class="exp-warn-text">
             <template v-if="unconfirmedCount > 0">
-              有 {{ unconfirmedCount }} 个工程文件在重启后尚未重新确认路径，位于拾绘目录外的文件导出清单大小可能记为 0；如需记录准确大小，请先回首页在「本地记账」里重新确认路径后再导出。
+              <template v-if="isCloudMode">
+                有 {{ unconfirmedCount }} 个工程文件在重启后尚未重新确认路径，位于拾绘目录外的文件导出清单大小可能记为 0；当前为云端模式，如需记录准确大小，请先切回本地模式并在首页「本地记账」里重新确认路径后再导出。
+              </template>
+              <template v-else>
+                有 {{ unconfirmedCount }} 个工程文件在重启后尚未重新确认路径，位于拾绘目录外的文件导出清单大小可能记为 0；如需记录准确大小，请先回首页在「本地记账」里重新确认路径后再导出。
+              </template>
             </template>
             <template v-if="missingCount > 0">
               {{ unconfirmedCount > 0 ? '另有 ' : '有 ' }}{{ missingCount }} 个关联文件已找不到，导出清单中大小也将记为 0。
             </template>
           </p>
-          <button type="button" class="exp-warn-link" data-testid="exp-go-home-btn" @click="goHome">
+          <button v-if="!isCloudMode" type="button" class="exp-warn-link" data-testid="exp-go-home-btn" @click="goHome">
             回首页确认路径
           </button>
         </div>
